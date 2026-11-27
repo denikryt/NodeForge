@@ -903,18 +903,16 @@ Raw-node declarations are validated before defaults, links, or result bindings a
 
 ### Base-tree Group Input
 
-During **Compile Script** root replacement, `node("NodeGroupInput", ...)` reads the base tree's existing interface inputs. Create the interface sockets in Blender first. For a Float input named **Radius**:
+Add an input socket to the main tree in Blender, then read it by name and type. For a Float input called **Radius**:
 
 ```python
 radius = node("NodeGroupInput", output="Radius", typ=Float)
 shape = cube(radius)
 ```
 
-All such reads use the first existing Group Input in the tree's node order, including reads inside inline functions and control-flow bodies. If the tree has no Group Input, the first read creates one. Further reads and later compiles reuse it. Other existing Group Input nodes remain in place. A script that never requests a Group Input creates none.
+Calls in the main tree use its first **Group Input** node and create one if needed. This includes calls inside functions inlined into the main tree. A grouped function uses its own tree.
 
-Reusing the selected node preserves its position, label, and properties. Links to replaced nodes follow the [base-tree compilation rules](GET_STARTED.md#update-a-script). On reuse, each supplied `props` value must already match the node's current property; a conflicting, unknown, or read-only property raises an error. The first call that creates a Group Input can set its properties normally. Each read validates its socket selectors and types against the existing sockets. Single-output and named `outputs=` forms use the selectors described above.
-
-This reuse applies to reads targeting the base tree. Separately compiled function groups construct their own raw nodes. Creating a new Group Output through `node()` during root replacement is unsupported; connect generated results to the base tree's existing Group Output in Blender.
+On an existing **Group Input**, `props=` checks property values. Edit those properties on the node in Blender. Creating a **Group Output** in the main tree with `node()` is unsupported.
 
 ## Runtime loops
 
