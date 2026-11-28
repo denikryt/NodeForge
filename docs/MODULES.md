@@ -47,29 +47,23 @@ Functions can be called before their declarations appear in the file. Function b
 
 ## Compose the base tree
 
-Open an editable base Geometry Nodes tree, select a Text datablock under **Text Script**, and click **Compile Script**. Imports and compile-time constants alone do not count as node-building code. A module with only top-level statements also works:
+1. Open the main tree in the **Geometry Node Editor**.
+2. In the **NodeForge** sidebar, select your Text under **Text Script** and click **Compile Script**.
+3. Connect the geometry you want to display to **Group Output**.
 
-```python
-shape = cube(1.0)
-moved = transform(shape, translation=vector(0, 0, 1))
-```
+To add groups to a tree you built by hand, keep the node-building code inside functions. **Compile Script** adds missing groups and keeps the nodes already in the tree.
 
-**Compile Script** uses the module in one of two ways:
+To build the main tree from your script, write node-building code at the top level. **Compile Script** replaces the ordinary nodes in that tree, including any you added by hand. It keeps **Group Input**, **Group Output**, and the tree's interface.
 
-- With top-level node-building code, it replaces all ordinary nodes in the base tree, including manually created nodes and Group Nodes. Group Input and Group Output nodes remain in place. A grouped function call creates a Group Node; functions it calls appear inside that group. Unused declarations add no node.
-- Without top-level node-building code, it creates or updates the module's entry function node-group datablocks and their required dependencies. An entry is a function that no other function in the module calls. The declaration-only example creates groups for `small_cube` and `large_cube`. Place instances manually through Blender's **Add → Group** menu and connect their sockets as needed.
+In either case, each function the module never calls appears as a separate Group Node. For example, the declarations above add two groups, `small_cube` and `large_cube`.
 
-Function names beginning with `_` follow the same entry and import rules as other function names.
+### Recompile the base tree
 
-The mode follows the node-building operations remaining after compile-time evaluation. A call inside a function declaration does not select root replacement. Neither do imports, constants, or calls in a branch discarded at compile time. For example, compiling `FLAG = False` leaves the base tree and previously compiled function groups in place.
+Edit the same Text and click **Compile Script** again. When the top-level code builds no nodes, groups with the same function name and parameter signature update in place. Check their connections if you change their sockets.
 
-Compiling without top-level node-building code preserves the base tree's nodes, layout, and connections. Recompiling a function with the same name and parameter signature from the same Text updates its existing group in place. Manually placed instances keep using that group; with an unchanged interface, their sockets and links remain connected. Interface changes can cause Blender to remove incompatible links, so inspect affected instances. Removing a declaration leaves its previously compiled group available while nodes still reference it.
+After rebuilding the main tree, check the links to **Group Input** and **Group Output**. NodeForge restores those links when it can match the sockets. For reading existing inputs in your script, see [Base-tree Group Input](BUILTINS.md#base-tree-group-input).
 
-Switching from node-building code to declarations or constants leaves the existing base graph in place. Switching back to node-building code replaces all ordinary base-tree nodes. Repeated node-building compiles replace nodes rather than accumulate them. See [Update a script](GET_STARTED.md#update-a-script) for interface-link preservation and target requirements.
-
-The selected Text identifies its source functions across compiles, base-tree renames, and saving and reopening the `.blend` file. Keep using the same Text when updating those functions. Copied Texts with duplicate source identities are rejected.
-
-Create base-tree interface sockets in Blender and connect generated nodes as needed. To read an existing interface input from source, use [`node("NodeGroupInput", ...)`](BUILTINS.md#base-tree-group-input).
+Use an editable base tree. Rebuilding it requires the ordinary nodes to be free of animation and drivers.
 
 ## Import functions
 
