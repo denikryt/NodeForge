@@ -1,6 +1,6 @@
 # NodeForge
 
-![NodeForge screenshot](media/Screenshot.png)
+![NodeForge demo](media/demo-1.avif)
 
 > **Disclaimer:** NodeForge is a vibe-coded project.
 
