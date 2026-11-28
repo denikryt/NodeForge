@@ -1,0 +1,3859 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://denikryt.github.io/NodeForge/docs/0.103.2/NODES/" />
+      <link rel="shortcut icon" href="../img/favicon.ico" />
+    <title>Coverage Reference - NodeForge Documentation</title>
+    <link rel="stylesheet" href="../css/theme.css" />
+    <link rel="stylesheet" href="../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+        <link href="../css/version-select.css" rel="stylesheet" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Coverage Reference";
+        var mkdocs_page_input_path = "NODES.md";
+        var mkdocs_page_url = "/NodeForge/docs/0.103.2/NODES/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href=".." class="icon icon-home"> NodeForge Documentation
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="..">Home</a>
+                </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../GET_STARTED/">Get Started</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">DSL</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../CORE_CONCEPTS/">Core Concepts</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MODULES/">Modules</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../SYNTAX/">Syntax</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../BUILTINS/">Built-ins</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../WRITING_FUNCTIONS/">Writing Functions</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MESH_COMPUTE/">Mesh Compute (Experimental)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../PACKAGES/">Package Guide</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../EXTENSION_API/">Extension API Reference</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../GEOMETRY_NODES_COVERAGE/">Geometry Nodes Coverage</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Libraries</span></p>
+              <ul class="current">
+                  <li class="toctree-l1 current"><a class="reference internal current" >Nodes</a>
+    <ul class="current">
+                <li class="toctree-l2"><a class="reference internal" href="../NODES_GUIDE/">Guide</a>
+                </li>
+                <li class="toctree-l2 current"><a class="reference internal current" href="#">Coverage Reference</a>
+    <ul class="current">
+    <li class="toctree-l3"><a class="reference internal" href="#coverage-summary">Coverage summary</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#socket-types">Socket types</a>
+    </li>
+    </ul>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Math</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../MATH_METHODS/">Methods</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../FUNCTIONS/">Functions</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../MATH_EXAMPLES/">Examples</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >LSystem</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../LSYSTEMS_SCRIPTING/">Guide</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../LSYSTEMS/">Reference</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="..">NodeForge Documentation</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href=".." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Libraries</li>
+          <li class="breadcrumb-item">Nodes</li>
+      <li class="breadcrumb-item active">Coverage Reference</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/denikryt/NodeForge/edit/master/docs/NODES.md">Edit on denikryt/NodeForge</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="nodeforge-nodes">NodeForge Nodes<a class="headerlink" href="#nodeforge-nodes" title="Permanent link">&para;</a></h1>
+<p>Coverage reference for <strong>Blender 5.2.0 LTS</strong>.</p>
+<p>The table maps Blender node names and <code>bpy</code> class identifiers to functions in the bundled <code>nodes</code> package. For examples and generator commands, see the <a href="../NODES_GUIDE/">Nodes Library guide</a>.</p>
+<h2 id="coverage-summary">Coverage summary<a class="headerlink" href="#coverage-summary" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Measure</th>
+<th style="text-align: right;">Count</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Inspected node classes</td>
+<td style="text-align: right;">360</td>
+</tr>
+<tr>
+<td>Generated functions</td>
+<td style="text-align: right;">297</td>
+</tr>
+<tr>
+<td>Full (within inspected scope)</td>
+<td style="text-align: right;">242</td>
+</tr>
+<tr>
+<td>Partial</td>
+<td style="text-align: right;">55</td>
+</tr>
+<tr>
+<td>No generated function</td>
+<td style="text-align: right;">63</td>
+</tr>
+<tr>
+<td>Of these: skipped by generator</td>
+<td style="text-align: right;">56</td>
+</tr>
+<tr>
+<td>Of these: excluded zone / bake nodes</td>
+<td style="text-align: right;">7</td>
+</tr>
+<tr>
+<td>Representable base configurations</td>
+<td style="text-align: right;">2671</td>
+</tr>
+<tr>
+<td>Applied Inspector base configurations</td>
+<td style="text-align: right;">4472</td>
+</tr>
+</tbody>
+</table>
+<h2 id="socket-types">Socket types<a class="headerlink" href="#socket-types" title="Permanent link">&para;</a></h2>
+<p>Runtime types exposed by Nodes: <code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Material</code>, <code>Object</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code>. Blender socket subtypes (for example, <code>FloatAngle</code> and <code>VectorEuler</code>) use the corresponding NodeForge runtime type.</p>
+<p>Blender socket classes observed in the catalogue but not supported as runtime values by this library: <code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Font</code>, <code>Image</code>, <code>IntVector3D</code>, <code>Matrix</code>, <code>Menu</code>, <code>Sound</code>, <code>Vector2D</code>, <code>VectorXYZ2D</code>. The core DSL also supports <code>Bundle</code> through its own <a href="../BUILTINS/#bundles">bundle operations</a>.</p>
+<p><code>Menu</code> input options exposed by a wrapper are compile-time string arguments. Runtime Menu socket links and Menu-valued results are not supported. Dynamic node item collections are a separate mechanism from <code>Collection</code> data-block sockets.</p>
+<p>A fixed wrapper argument supplies one value to a native multi-input socket. Use the core <a href="../BUILTINS/#geometry"><code>join()</code></a> operation when joining several geometries.</p>
+<!-- Generated by tools/nodegen/cli.py coverage. Do not edit this reference by hand. -->
+
+<table>
+<thead>
+<tr>
+<th>Blender node</th>
+<th><code>bpy</code> class</th>
+<th>Nodes function</th>
+<th>Coverage</th>
+<th style="text-align: right;">States</th>
+<th>Exposed sockets</th>
+<th>Not exposed</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3D Cursor</td>
+<td><code>GeometryNodeTool3DCursor</code></td>
+<td><code>nodes.option_3d_cursor()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Rotation</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Accumulate Field</td>
+<td><code>GeometryNodeAccumulateField</code></td>
+<td><code>nodes.accumulate_field()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">21/28</td>
+<td><code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td><code>Matrix</code></td>
+<td>7 unsupported base states</td>
+</tr>
+<tr>
+<td>Active Camera</td>
+<td><code>GeometryNodeInputActiveCamera</code></td>
+<td><code>nodes.active_camera()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Object</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Active Element</td>
+<td><code>GeometryNodeToolActiveElement</code></td>
+<td><code>nodes.active_element()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Bool</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Advect Grid</td>
+<td><code>GeometryNodeGridAdvect</code></td>
+<td><code>nodes.advect_grid()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">54/54</td>
+<td><code>Float</code>, <code>FloatTimeAbsolute</code>, <code>Int</code>, <code>Vector</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>integration_scheme</code>, <code>limiter</code></td>
+</tr>
+<tr>
+<td>Align Euler to Vector</td>
+<td><code>FunctionNodeAlignEulerToVector</code></td>
+<td><code>nodes.align_euler_to_vector()</code></td>
+<td>Full</td>
+<td style="text-align: right;">12/12</td>
+<td><code>FloatFactor</code>, <code>Vector</code>, <code>VectorEuler</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Align Rotation to Vector</td>
+<td><code>FunctionNodeAlignRotationToVector</code></td>
+<td><code>nodes.align_rotation_to_vector()</code></td>
+<td>Full</td>
+<td style="text-align: right;">12/12</td>
+<td><code>FloatFactor</code>, <code>Rotation</code>, <code>VectorXYZ</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Arc</td>
+<td><code>GeometryNodeCurveArc</code></td>
+<td><code>nodes.arc()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Bool</code>, <code>Float</code>, <code>FloatAngle</code>, <code>FloatDistance</code>, <code>Geometry</code>, <code>IntUnsigned</code>, <code>Vector</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Attribute Statistic</td>
+<td><code>GeometryNodeAttributeStatistic</code></td>
+<td><code>nodes.attribute_statistic()</code></td>
+<td>Full</td>
+<td style="text-align: right;">14/14</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Geometry</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Axes to Rotation</td>
+<td><code>FunctionNodeAxesToRotation</code></td>
+<td><code>nodes.axes_to_rotation()</code></td>
+<td>Full</td>
+<td style="text-align: right;">9/9</td>
+<td><code>Rotation</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Axis Angle to Rotation</td>
+<td><code>FunctionNodeAxisAngleToRotation</code></td>
+<td><code>nodes.axis_angle_to_rotation()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>FloatAngle</code>, <code>Rotation</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Bake</td>
+<td><code>GeometryNodeBake</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Bundle</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Matrix</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code></td>
+<td>Excluded zone or bake node</td>
+</tr>
+<tr>
+<td>Bit Math</td>
+<td><code>FunctionNodeBitMath</code></td>
+<td><code>nodes.bit_math()</code></td>
+<td>Full</td>
+<td style="text-align: right;">6/6</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Blackbody</td>
+<td><code>ShaderNodeBlackbody</code></td>
+<td><code>nodes.blackbody()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Color</code>, <code>FloatColorTemperature</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Blur Attribute</td>
+<td><code>GeometryNodeBlurAttribute</code></td>
+<td><code>nodes.blur_attribute()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Color</code>, <code>Float</code>, <code>FloatFactor</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Bone Info</td>
+<td><code>GeometryNodeBoneInfo</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/2</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Matrix</code>, <code>Object</code>, <code>String</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Boolean</td>
+<td><code>FunctionNodeInputBool</code></td>
+<td><code>nodes.boolean()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Bool</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Boolean Math</td>
+<td><code>FunctionNodeBooleanMath</code></td>
+<td><code>nodes.boolean_math()</code></td>
+<td>Full</td>
+<td style="text-align: right;">9/9</td>
+<td><code>Bool</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Bounding Box</td>
+<td><code>GeometryNodeBoundBox</code></td>
+<td><code>nodes.bounding_box()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Brick Texture</td>
+<td><code>ShaderNodeTexBrick</code></td>
+<td><code>nodes.brick_texture()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Color</code>, <code>Float</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Bézier Segment</td>
+<td><code>GeometryNodeCurvePrimitiveBezierSegment</code></td>
+<td><code>nodes.b_zier_segment()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Geometry</code>, <code>IntUnsigned</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Camera Info</td>
+<td><code>GeometryNodeCameraInfo</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Matrix</code>, <code>Object</code>, <code>Vector2D</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Capture Attribute</td>
+<td><code>GeometryNodeCaptureAttribute</code></td>
+<td><code>nodes.capture_attribute()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">7/7</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Rotation</code>, <code>Vector</code></td>
+<td><code>Matrix</code></td>
+<td>Capture item types: <code>FLOAT</code>, <code>INT</code>, <code>BOOLEAN</code>, <code>VECTOR</code>, <code>RGBA</code>, <code>ROTATION</code></td>
+</tr>
+<tr>
+<td>Checker Texture</td>
+<td><code>ShaderNodeTexChecker</code></td>
+<td><code>nodes.checker_texture()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Color</code>, <code>Float</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Clamp</td>
+<td><code>ShaderNodeClamp</code></td>
+<td><code>nodes.clamp()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Float</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Clip Grid</td>
+<td><code>GeometryNodeGridClip</code></td>
+<td><code>nodes.clip_grid()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Closure Input</td>
+<td><code>NodeClosureInput</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td>—</td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Closure Output</td>
+<td><code>NodeClosureOutput</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/2</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Color</code>, <code>Float</code>, <code>Font</code>, <code>Geometry</code>, <code>Image</code>, <code>Int</code>, <code>Material</code>, <code>Matrix</code>, <code>Menu</code>, <code>Object</code>, <code>Rotation</code>, <code>Sound</code>, <code>String</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Closure to List</td>
+<td><code>GeometryNodeClosureToList</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Color</code>, <code>Float</code>, <code>Font</code>, <code>Geometry</code>, <code>Image</code>, <code>Int</code>, <code>Material</code>, <code>Matrix</code>, <code>Menu</code>, <code>Object</code>, <code>Rotation</code>, <code>Sound</code>, <code>String</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Cluster by Connected</td>
+<td><code>GeometryNodeClusterByConnected</code></td>
+<td><code>nodes.cluster_by_connected()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>FloatDistance</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Cluster by Distance</td>
+<td><code>GeometryNodeClusterByDistance</code></td>
+<td><code>nodes.cluster_by_distance()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>FloatDistance</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Collection</td>
+<td><code>GeometryNodeInputCollection</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Collection</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Collection Children</td>
+<td><code>GeometryNodeCollectionChildren</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Collection</code>, <code>Object</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Collection Info</td>
+<td><code>GeometryNodeCollectionInfo</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/2</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Collection</code>, <code>Geometry</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Color</td>
+<td><code>FunctionNodeInputColor</code></td>
+<td><code>nodes.color()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Color</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Color Ramp</td>
+<td><code>ShaderNodeValToRGB</code></td>
+<td><code>nodes.color_ramp()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Color</code>, <code>Float</code>, <code>FloatFactor</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Combine Bundle</td>
+<td><code>NodeCombineBundle</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/2</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Color</code>, <code>Float</code>, <code>Font</code>, <code>Geometry</code>, <code>Image</code>, <code>Int</code>, <code>Material</code>, <code>Matrix</code>, <code>Menu</code>, <code>Object</code>, <code>Rotation</code>, <code>Sound</code>, <code>String</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Combine Color</td>
+<td><code>FunctionNodeCombineColor</code></td>
+<td><code>nodes.combine_color()</code></td>
+<td>Full</td>
+<td style="text-align: right;">3/3</td>
+<td><code>Color</code>, <code>FloatFactor</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Combine Matrix</td>
+<td><code>FunctionNodeCombineMatrix</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Float</code>, <code>Matrix</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Combine Transform</td>
+<td><code>FunctionNodeCombineTransform</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Matrix</code>, <code>Rotation</code>, <code>VectorTranslation</code>, <code>VectorXYZ</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Combine XYZ</td>
+<td><code>ShaderNodeCombineXYZ</code></td>
+<td><code>nodes.combine_xyz()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Compare</td>
+<td><code>FunctionNodeCompare</code></td>
+<td><code>nodes.compare()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">220/340</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>FloatAngle</code>, <code>Int</code>, <code>Material</code>, <code>Object</code>, <code>String</code>, <code>Vector</code></td>
+<td><code>Collection</code>, <code>Font</code>, <code>Image</code>, <code>Sound</code></td>
+<td>120 unsupported base states</td>
+</tr>
+<tr>
+<td>Cone</td>
+<td><code>GeometryNodeMeshCone</code></td>
+<td><code>nodes.cone()</code></td>
+<td>Full</td>
+<td style="text-align: right;">3/3</td>
+<td><code>Bool</code>, <code>FloatDistance</code>, <code>Geometry</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Convex Hull</td>
+<td><code>GeometryNodeConvexHull</code></td>
+<td><code>nodes.convex_hull()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Corners of Edge</td>
+<td><code>GeometryNodeCornersOfEdge</code></td>
+<td><code>nodes.corners_of_edge()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Corners of Face</td>
+<td><code>GeometryNodeCornersOfFace</code></td>
+<td><code>nodes.corners_of_face()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Corners of Vertex</td>
+<td><code>GeometryNodeCornersOfVertex</code></td>
+<td><code>nodes.corners_of_vertex()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Cube</td>
+<td><code>GeometryNodeMeshCube</code></td>
+<td><code>nodes.cube()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code>, <code>Int</code>, <code>Vector</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Cube Grid Topology</td>
+<td><code>GeometryNodeCubeGridTopology</code></td>
+<td><code>nodes.cube_grid_topology()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Curve Circle</td>
+<td><code>GeometryNodeCurvePrimitiveCircle</code></td>
+<td><code>nodes.curve_circle()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>FloatDistance</code>, <code>Geometry</code>, <code>Int</code>, <code>Vector</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Curve Handle Positions</td>
+<td><code>GeometryNodeInputCurveHandlePositions</code></td>
+<td><code>nodes.curve_handle_positions()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Curve Length</td>
+<td><code>GeometryNodeCurveLength</code></td>
+<td><code>nodes.curve_length()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Curve Line</td>
+<td><code>GeometryNodeCurvePrimitiveLine</code></td>
+<td><code>nodes.curve_line()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>FloatDistance</code>, <code>Geometry</code>, <code>Vector</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Curve of Point</td>
+<td><code>GeometryNodeCurveOfPoint</code></td>
+<td><code>nodes.curve_of_point()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Curve Tangent</td>
+<td><code>GeometryNodeInputTangent</code></td>
+<td><code>nodes.curve_tangent()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Curve Tilt</td>
+<td><code>GeometryNodeInputCurveTilt</code></td>
+<td><code>nodes.curve_tilt()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Curve to Mesh</td>
+<td><code>GeometryNodeCurveToMesh</code></td>
+<td><code>nodes.curve_to_mesh()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Curve to Points</td>
+<td><code>GeometryNodeCurveToPoints</code></td>
+<td><code>nodes.curve_to_points()</code></td>
+<td>Full</td>
+<td style="text-align: right;">3/3</td>
+<td><code>FloatDistance</code>, <code>Geometry</code>, <code>Int</code>, <code>Rotation</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Curves to Grease Pencil</td>
+<td><code>GeometryNodeCurvesToGreasePencil</code></td>
+<td><code>nodes.curves_to_grease_pencil()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Cylinder</td>
+<td><code>GeometryNodeMeshCylinder</code></td>
+<td><code>nodes.cylinder()</code></td>
+<td>Full</td>
+<td style="text-align: right;">3/3</td>
+<td><code>Bool</code>, <code>FloatDistance</code>, <code>Geometry</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Deform Curves on Surface</td>
+<td><code>GeometryNodeDeformCurvesOnSurface</code></td>
+<td><code>nodes.deform_curves_on_surface()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Delete Geometry</td>
+<td><code>GeometryNodeDeleteGeometry</code></td>
+<td><code>nodes.delete_geometry()</code></td>
+<td>Full</td>
+<td style="text-align: right;">18/18</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Dial Gizmo</td>
+<td><code>GeometryNodeGizmoDial</code></td>
+<td><code>nodes.dial_gizmo()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">5/5</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Geometry</code>, <code>VectorTranslation</code>, <code>VectorXYZ</code></td>
+<td>—</td>
+<td>One value per multi-input socket: <code>value</code></td>
+</tr>
+<tr>
+<td>Distribute Points in Grid</td>
+<td><code>GeometryNodeDistributePointsInGrid</code></td>
+<td><code>nodes.distribute_points_in_grid()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>VectorXYZ</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Distribute Points in Volume</td>
+<td><code>GeometryNodeDistributePointsInVolume</code></td>
+<td><code>nodes.distribute_points_in_volume()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>VectorXYZ</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>mode</code></td>
+</tr>
+<tr>
+<td>Distribute Points on Faces</td>
+<td><code>GeometryNodeDistributePointsOnFaces</code></td>
+<td><code>nodes.distribute_points_on_faces()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Bool</code>, <code>Float</code>, <code>FloatDistance</code>, <code>FloatFactor</code>, <code>Geometry</code>, <code>Int</code>, <code>Rotation</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Domain Size</td>
+<td><code>GeometryNodeAttributeDomainSize</code></td>
+<td><code>nodes.domain_size()</code></td>
+<td>Full</td>
+<td style="text-align: right;">5/5</td>
+<td><code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Dual Mesh</td>
+<td><code>GeometryNodeDualMesh</code></td>
+<td><code>nodes.dual_mesh()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Duplicate Elements</td>
+<td><code>GeometryNodeDuplicateElements</code></td>
+<td><code>nodes.duplicate_elements()</code></td>
+<td>Full</td>
+<td style="text-align: right;">6/6</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Edge Angle</td>
+<td><code>GeometryNodeInputMeshEdgeAngle</code></td>
+<td><code>nodes.edge_angle()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Edge Neighbors</td>
+<td><code>GeometryNodeInputMeshEdgeNeighbors</code></td>
+<td><code>nodes.edge_neighbors()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Edge Paths to Curves</td>
+<td><code>GeometryNodeEdgePathsToCurves</code></td>
+<td><code>nodes.edge_paths_to_curves()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Edge Paths to Selection</td>
+<td><code>GeometryNodeEdgePathsToSelection</code></td>
+<td><code>nodes.edge_paths_to_selection()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Edge Vertices</td>
+<td><code>GeometryNodeInputMeshEdgeVertices</code></td>
+<td><code>nodes.edge_vertices()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Edges of Corner</td>
+<td><code>GeometryNodeEdgesOfCorner</code></td>
+<td><code>nodes.edges_of_corner()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Edges of Vertex</td>
+<td><code>GeometryNodeEdgesOfVertex</code></td>
+<td><code>nodes.edges_of_vertex()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Edges to Face Groups</td>
+<td><code>GeometryNodeEdgesToFaceGroups</code></td>
+<td><code>nodes.edges_to_face_groups()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Enable Output</td>
+<td><code>NodeEnableOutput</code></td>
+<td><code>nodes.enable_output()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">10/18</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Material</code>, <code>Object</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code></td>
+<td><code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Font</code>, <code>Image</code>, <code>Matrix</code>, <code>Menu</code>, <code>Sound</code></td>
+<td>8 unsupported base states</td>
+</tr>
+<tr>
+<td>Endpoint Selection</td>
+<td><code>GeometryNodeCurveEndpointSelection</code></td>
+<td><code>nodes.endpoint_selection()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Euler to Rotation</td>
+<td><code>FunctionNodeEulerToRotation</code></td>
+<td><code>nodes.euler_to_rotation()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Rotation</code>, <code>VectorEuler</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Evaluate at Index</td>
+<td><code>GeometryNodeFieldAtIndex</code></td>
+<td><code>nodes.evaluate_at_index()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">42/49</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Int</code>, <code>Rotation</code>, <code>Vector</code></td>
+<td><code>Matrix</code></td>
+<td>7 unsupported base states</td>
+</tr>
+<tr>
+<td>Evaluate Closure</td>
+<td><code>NodeEvaluateClosure</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/2</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Color</code>, <code>Float</code>, <code>Font</code>, <code>Geometry</code>, <code>Image</code>, <code>Int</code>, <code>Material</code>, <code>Matrix</code>, <code>Menu</code>, <code>Object</code>, <code>Rotation</code>, <code>Sound</code>, <code>String</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Evaluate on Domain</td>
+<td><code>GeometryNodeFieldOnDomain</code></td>
+<td><code>nodes.evaluate_on_domain()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">42/49</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Int</code>, <code>Rotation</code>, <code>Vector</code></td>
+<td><code>Matrix</code></td>
+<td>7 unsupported base states</td>
+</tr>
+<tr>
+<td>Extrude Mesh</td>
+<td><code>GeometryNodeExtrudeMesh</code></td>
+<td><code>nodes.extrude_mesh()</code></td>
+<td>Full</td>
+<td style="text-align: right;">3/3</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Geometry</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Face Area</td>
+<td><code>GeometryNodeInputMeshFaceArea</code></td>
+<td><code>nodes.face_area()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Face Group Boundaries</td>
+<td><code>GeometryNodeMeshFaceSetBoundaries</code></td>
+<td><code>nodes.face_group_boundaries()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Face Neighbors</td>
+<td><code>GeometryNodeInputMeshFaceNeighbors</code></td>
+<td><code>nodes.face_neighbors()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Face of Corner</td>
+<td><code>GeometryNodeFaceOfCorner</code></td>
+<td><code>nodes.face_of_corner()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Face Set</td>
+<td><code>GeometryNodeToolFaceSet</code></td>
+<td><code>nodes.face_set()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Field Average</td>
+<td><code>GeometryNodeFieldAverage</code></td>
+<td><code>nodes.field_average()</code></td>
+<td>Full</td>
+<td style="text-align: right;">14/14</td>
+<td><code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Field Min &amp; Max</td>
+<td><code>GeometryNodeFieldMinAndMax</code></td>
+<td><code>nodes.field_min_max()</code></td>
+<td>Full</td>
+<td style="text-align: right;">21/21</td>
+<td><code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Field to Grid</td>
+<td><code>GeometryNodeFieldToGrid</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/4</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Field to List</td>
+<td><code>GeometryNodeFieldToList</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Int</code>, <code>Matrix</code>, <code>Menu</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Field Variance</td>
+<td><code>GeometryNodeFieldVariance</code></td>
+<td><code>nodes.field_variance()</code></td>
+<td>Full</td>
+<td style="text-align: right;">14/14</td>
+<td><code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Fill Curve</td>
+<td><code>GeometryNodeFillCurve</code></td>
+<td><code>nodes.fill_curve()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Geometry</code>, <code>Int</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>fill_rule</code>, <code>mode</code></td>
+</tr>
+<tr>
+<td>Fillet Curve</td>
+<td><code>GeometryNodeFilletCurve</code></td>
+<td><code>nodes.fillet_curve()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Bool</code>, <code>FloatDistance</code>, <code>Geometry</code>, <code>Int</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>mode</code></td>
+</tr>
+<tr>
+<td>Filter List</td>
+<td><code>GeometryNodeFilterList</code></td>
+<td><code>nodes.filter_list()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">10/18</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Material</code>, <code>Object</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code></td>
+<td><code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Font</code>, <code>Image</code>, <code>Matrix</code>, <code>Menu</code>, <code>Sound</code></td>
+<td>8 unsupported base states</td>
+</tr>
+<tr>
+<td>Find in String</td>
+<td><code>FunctionNodeFindInString</code></td>
+<td><code>nodes.find_in_string()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Int</code>, <code>String</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>mode</code></td>
+</tr>
+<tr>
+<td>Flip Faces</td>
+<td><code>GeometryNodeFlipFaces</code></td>
+<td><code>nodes.flip_faces()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Float Curve</td>
+<td><code>ShaderNodeFloatCurve</code></td>
+<td><code>nodes.float_curve()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>FloatFactor</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Float to Integer</td>
+<td><code>FunctionNodeFloatToInt</code></td>
+<td><code>nodes.float_to_integer()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Float</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Font</td>
+<td><code>GeometryNodeInputFont</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Font</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>For Each Geometry Element Input</td>
+<td><code>GeometryNodeForeachGeometryElementInput</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Int</code></td>
+<td>Excluded zone or bake node</td>
+</tr>
+<tr>
+<td>For Each Geometry Element Output</td>
+<td><code>GeometryNodeForeachGeometryElementOutput</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/7</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Matrix</code>, <code>Rotation</code>, <code>Vector</code></td>
+<td>Excluded zone or bake node</td>
+</tr>
+<tr>
+<td>Format String</td>
+<td><code>FunctionNodeFormatString</code></td>
+<td><code>nodes.format_string()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">1/1</td>
+<td><code>String</code></td>
+<td><code>Float</code>, <code>Int</code></td>
+<td>Dynamic items not exposed: <code>format_items</code></td>
+</tr>
+<tr>
+<td>Frame</td>
+<td><code>NodeFrame</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/2</td>
+<td>—</td>
+<td>—</td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Gabor Texture</td>
+<td><code>ShaderNodeTexGabor</code></td>
+<td><code>nodes.gabor_texture()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Float</code>, <code>FloatAngle</code>, <code>FloatFactor</code>, <code>Vector</code>, <code>VectorDirection</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Gamma</td>
+<td><code>ShaderNodeGamma</code></td>
+<td><code>nodes.gamma()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Color</code>, <code>Float</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Geometry Proximity</td>
+<td><code>GeometryNodeProximity</code></td>
+<td><code>nodes.geometry_proximity()</code></td>
+<td>Full</td>
+<td style="text-align: right;">3/3</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Geometry to Instance</td>
+<td><code>GeometryNodeGeometryToInstance</code></td>
+<td><code>nodes.geometry_to_instance()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code></td>
+<td>—</td>
+<td>One value per multi-input socket: <code>geometry</code></td>
+</tr>
+<tr>
+<td>Get Attribute Names</td>
+<td><code>GeometryNodeGetAttributeNames</code></td>
+<td><code>nodes.get_attribute_names()</code></td>
+<td>Full</td>
+<td style="text-align: right;">98/98</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>String</code></td>
+<td>—</td>
+<td>Menu options: <code>data_type</code>, <code>domain</code></td>
+</tr>
+<tr>
+<td>Get Bundle Item</td>
+<td><code>NodeGetBundleItem</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/108</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Color</code>, <code>Float</code>, <code>Font</code>, <code>Geometry</code>, <code>Image</code>, <code>Int</code>, <code>Material</code>, <code>Matrix</code>, <code>Menu</code>, <code>Object</code>, <code>Rotation</code>, <code>Sound</code>, <code>String</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Get Geometry Bundle</td>
+<td><code>GeometryNodeGetGeometryBundle</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Bundle</code>, <code>Geometry</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Get Geometry Component</td>
+<td><code>GeometryNodeGetGeometryComponent</code></td>
+<td><code>nodes.get_geometry_component()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">6/6</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>type</code></td>
+</tr>
+<tr>
+<td>Get List Item</td>
+<td><code>GeometryNodeListGetItem</code></td>
+<td><code>nodes.get_list_item()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">60/108</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Material</code>, <code>Object</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code></td>
+<td><code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Font</code>, <code>Image</code>, <code>Matrix</code>, <code>Menu</code>, <code>Sound</code></td>
+<td>48 unsupported base states</td>
+</tr>
+<tr>
+<td>Get Named Grid</td>
+<td><code>GeometryNodeGetNamedGrid</code></td>
+<td><code>nodes.get_named_grid()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>String</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Get Nested Bundle Paths</td>
+<td><code>NodeGetNestedBundlePaths</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/108</td>
+<td>—</td>
+<td><code>Bundle</code>, <code>Menu</code>, <code>String</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Gradient Texture</td>
+<td><code>ShaderNodeTexGradient</code></td>
+<td><code>nodes.gradient_texture()</code></td>
+<td>Full</td>
+<td style="text-align: right;">7/7</td>
+<td><code>Color</code>, <code>Float</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Grease Pencil to Curves</td>
+<td><code>GeometryNodeGreasePencilToCurves</code></td>
+<td><code>nodes.grease_pencil_to_curves()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Grid</td>
+<td><code>GeometryNodeMeshGrid</code></td>
+<td><code>nodes.grid()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>FloatDistance</code>, <code>Geometry</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Grid Curl</td>
+<td><code>GeometryNodeGridCurl</code></td>
+<td><code>nodes.grid_curl()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Grid Dilate &amp; Erode</td>
+<td><code>GeometryNodeGridDilateAndErode</code></td>
+<td><code>nodes.grid_dilate_erode()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">36/36</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>connectivity</code>, <code>tiles</code></td>
+</tr>
+<tr>
+<td>Grid Divergence</td>
+<td><code>GeometryNodeGridDivergence</code></td>
+<td><code>nodes.grid_divergence()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Grid Gradient</td>
+<td><code>GeometryNodeGridGradient</code></td>
+<td><code>nodes.grid_gradient()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Grid Info</td>
+<td><code>GeometryNodeGridInfo</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/4</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Int</code>, <code>Matrix</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Grid Laplacian</td>
+<td><code>GeometryNodeGridLaplacian</code></td>
+<td><code>nodes.grid_laplacian()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Grid Mean</td>
+<td><code>GeometryNodeGridMean</code></td>
+<td><code>nodes.grid_mean()</code></td>
+<td>Full</td>
+<td style="text-align: right;">3/3</td>
+<td><code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Grid Median</td>
+<td><code>GeometryNodeGridMedian</code></td>
+<td><code>nodes.grid_median()</code></td>
+<td>Full</td>
+<td style="text-align: right;">3/3</td>
+<td><code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Grid to Mesh</td>
+<td><code>GeometryNodeGridToMesh</code></td>
+<td><code>nodes.grid_to_mesh()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>FloatFactor</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Grid to Points</td>
+<td><code>GeometryNodeGridToPoints</code></td>
+<td><code>nodes.grid_to_points()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Group</td>
+<td><code>GeometryNodeGroup</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td>—</td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Group Input</td>
+<td><code>NodeGroupInput</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td>—</td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Group Output</td>
+<td><code>NodeGroupOutput</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td>—</td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Handle Type Selection</td>
+<td><code>GeometryNodeCurveHandleTypeSelection</code></td>
+<td><code>nodes.handle_type_selection()</code></td>
+<td>Full</td>
+<td style="text-align: right;">16/16</td>
+<td><code>Bool</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Hash Value</td>
+<td><code>FunctionNodeHashValue</code></td>
+<td><code>nodes.hash_value()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">6/7</td>
+<td><code>Color</code>, <code>Float</code>, <code>Int</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code></td>
+<td><code>Matrix</code></td>
+<td>1 unsupported base state</td>
+</tr>
+<tr>
+<td>Ico Sphere</td>
+<td><code>GeometryNodeMeshIcoSphere</code></td>
+<td><code>nodes.ico_sphere()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>FloatDistance</code>, <code>Geometry</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>ID</td>
+<td><code>GeometryNodeInputID</code></td>
+<td><code>nodes.id()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Image</td>
+<td><code>GeometryNodeInputImage</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Image</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Image Info</td>
+<td><code>GeometryNodeImageInfo</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Image</code>, <code>Int</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Image Texture</td>
+<td><code>GeometryNodeImageTexture</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/12</td>
+<td>—</td>
+<td><code>Color</code>, <code>Float</code>, <code>Image</code>, <code>Int</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Implicit Conversion</td>
+<td><code>NodeImplicitConversion</code></td>
+<td><code>nodes.implicit_conversion()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">10/18</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Material</code>, <code>Object</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code></td>
+<td><code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Font</code>, <code>Image</code>, <code>Matrix</code>, <code>Menu</code>, <code>Sound</code></td>
+<td>8 unsupported base states</td>
+</tr>
+<tr>
+<td>Import CSV</td>
+<td><code>GeometryNodeImportCSV</code></td>
+<td><code>nodes.import_csv()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code>, <code>String</code>, <code>StringFilePath</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Import OBJ</td>
+<td><code>GeometryNodeImportOBJ</code></td>
+<td><code>nodes.import_obj()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code>, <code>StringFilePath</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Import PLY</td>
+<td><code>GeometryNodeImportPLY</code></td>
+<td><code>nodes.import_ply()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code>, <code>StringFilePath</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Import STL</td>
+<td><code>GeometryNodeImportSTL</code></td>
+<td><code>nodes.import_stl()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code>, <code>StringFilePath</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Import Text</td>
+<td><code>GeometryNodeImportText</code></td>
+<td><code>nodes.import_text()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>String</code>, <code>StringFilePath</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Import VDB</td>
+<td><code>GeometryNodeImportVDB</code></td>
+<td><code>nodes.import_vdb()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code>, <code>StringFilePath</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Index</td>
+<td><code>GeometryNodeInputIndex</code></td>
+<td><code>nodes.index()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Index of Nearest</td>
+<td><code>GeometryNodeIndexOfNearest</code></td>
+<td><code>nodes.index_of_nearest()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Index Switch</td>
+<td><code>GeometryNodeIndexSwitch</code></td>
+<td><code>nodes.index_switch()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">10/18</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Material</code>, <code>Object</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code></td>
+<td><code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Font</code>, <code>Image</code>, <code>Matrix</code>, <code>Menu</code>, <code>Sound</code></td>
+<td>8 unsupported base states; Variable items via <code>elements</code></td>
+</tr>
+<tr>
+<td>Instance Bounds</td>
+<td><code>GeometryNodeInputInstanceBounds</code></td>
+<td><code>nodes.instance_bounds()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Instance on Points</td>
+<td><code>GeometryNodeInstanceOnPoints</code></td>
+<td><code>nodes.instance_on_points()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Int</code>, <code>Rotation</code>, <code>VectorXYZ</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Instance Reference</td>
+<td><code>GeometryNodeInputInstanceReference</code></td>
+<td><code>nodes.instance_reference()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Instance Rotation</td>
+<td><code>GeometryNodeInputInstanceRotation</code></td>
+<td><code>nodes.instance_rotation()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Rotation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Instance Scale</td>
+<td><code>GeometryNodeInputInstanceScale</code></td>
+<td><code>nodes.instance_scale()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Instance Transform</td>
+<td><code>GeometryNodeInstanceTransform</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Matrix</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Instances to Points</td>
+<td><code>GeometryNodeInstancesToPoints</code></td>
+<td><code>nodes.instances_to_points()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>FloatDistance</code>, <code>Geometry</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Integer</td>
+<td><code>FunctionNodeInputInt</code></td>
+<td><code>nodes.integer()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Integer Math</td>
+<td><code>FunctionNodeIntegerMath</code></td>
+<td><code>nodes.integer_math()</code></td>
+<td>Full</td>
+<td style="text-align: right;">18/18</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Integer Vector</td>
+<td><code>FunctionNodeInputIntVector</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>IntVector3D</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Interpolate Curves</td>
+<td><code>GeometryNodeInterpolateCurves</code></td>
+<td><code>nodes.interpolate_curves()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Invert Matrix</td>
+<td><code>FunctionNodeInvertMatrix</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Matrix</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Invert Rotation</td>
+<td><code>FunctionNodeInvertRotation</code></td>
+<td><code>nodes.invert_rotation()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Rotation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Is Edge Smooth</td>
+<td><code>GeometryNodeInputEdgeSmooth</code></td>
+<td><code>nodes.is_edge_smooth()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Is Face Planar</td>
+<td><code>GeometryNodeInputMeshFaceIsPlanar</code></td>
+<td><code>nodes.is_face_planar()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>FloatDistance</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Is Face Smooth</td>
+<td><code>GeometryNodeInputShadeSmooth</code></td>
+<td><code>nodes.is_face_smooth()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Is Spline Cyclic</td>
+<td><code>GeometryNodeInputSplineCyclic</code></td>
+<td><code>nodes.is_spline_cyclic()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Is Viewport</td>
+<td><code>GeometryNodeIsViewport</code></td>
+<td><code>nodes.is_viewport()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Join Bundle</td>
+<td><code>NodeJoinBundle</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bundle</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Join Geometry</td>
+<td><code>GeometryNodeJoinGeometry</code></td>
+<td><code>nodes.join_geometry()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code></td>
+<td>—</td>
+<td>One value per multi-input socket: <code>geometry</code></td>
+</tr>
+<tr>
+<td>Join Strings</td>
+<td><code>GeometryNodeStringJoin</code></td>
+<td><code>nodes.join_strings()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">1/1</td>
+<td><code>String</code></td>
+<td>—</td>
+<td>One value per multi-input socket: <code>strings</code></td>
+</tr>
+<tr>
+<td>Linear Gizmo</td>
+<td><code>GeometryNodeGizmoLinear</code></td>
+<td><code>nodes.linear_gizmo()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">15/15</td>
+<td><code>Float</code>, <code>Geometry</code>, <code>VectorTranslation</code>, <code>VectorXYZ</code></td>
+<td>—</td>
+<td>One value per multi-input socket: <code>value</code></td>
+</tr>
+<tr>
+<td>List Length</td>
+<td><code>GeometryNodeListLength</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/18</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Color</code>, <code>Float</code>, <code>Font</code>, <code>Geometry</code>, <code>Image</code>, <code>Int</code>, <code>Material</code>, <code>Matrix</code>, <code>Menu</code>, <code>Object</code>, <code>Rotation</code>, <code>Sound</code>, <code>String</code>, <code>Vector</code></td>
+<td>Option keys vary across otherwise representable states</td>
+</tr>
+<tr>
+<td>Magic Texture</td>
+<td><code>ShaderNodeTexMagic</code></td>
+<td><code>nodes.magic_texture()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Color</code>, <code>Float</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Map Range</td>
+<td><code>ShaderNodeMapRange</code></td>
+<td><code>nodes.map_range()</code></td>
+<td>Full</td>
+<td style="text-align: right;">16/16</td>
+<td><code>Float</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Match String</td>
+<td><code>FunctionNodeMatchString</code></td>
+<td><code>nodes.match_string()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">3/3</td>
+<td><code>Bool</code>, <code>String</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>operation</code></td>
+</tr>
+<tr>
+<td>Material</td>
+<td><code>GeometryNodeInputMaterial</code></td>
+<td><code>nodes.material()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Material</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Material Index</td>
+<td><code>GeometryNodeInputMaterialIndex</code></td>
+<td><code>nodes.material_index()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Material Selection</td>
+<td><code>GeometryNodeMaterialSelection</code></td>
+<td><code>nodes.material_selection()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Material</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Math</td>
+<td><code>ShaderNodeMath</code></td>
+<td><code>nodes.math()</code></td>
+<td>Full</td>
+<td style="text-align: right;">82/82</td>
+<td><code>Float</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Matrix Determinant</td>
+<td><code>FunctionNodeMatrixDeterminant</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Float</code>, <code>Matrix</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Matrix SVD</td>
+<td><code>FunctionNodeMatrixSVD</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Matrix</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Menu</td>
+<td><code>FunctionNodeInputMenu</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Menu</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Menu Switch</td>
+<td><code>GeometryNodeMenuSwitch</code></td>
+<td><code>nodes.menu_switch()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">20/36</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Material</code>, <code>Object</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code></td>
+<td><code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Font</code>, <code>Image</code>, <code>Matrix</code>, <code>Menu</code>, <code>Sound</code></td>
+<td>16 unsupported base states; Menu options: <code>menu</code>; Variable items via <code>elements</code></td>
+</tr>
+<tr>
+<td>Merge by Distance</td>
+<td><code>GeometryNodeMergeByDistance</code></td>
+<td><code>nodes.merge_by_distance()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Bool</code>, <code>FloatDistance</code>, <code>Geometry</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>mode</code></td>
+</tr>
+<tr>
+<td>Merge Layers</td>
+<td><code>GeometryNodeMergeLayers</code></td>
+<td><code>nodes.merge_layers()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Merge Points</td>
+<td><code>GeometryNodeMergePoints</code></td>
+<td><code>nodes.merge_points()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Mesh Bevel</td>
+<td><code>GeometryNodeMeshBevel</code></td>
+<td><code>nodes.mesh_bevel()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Bool</code>, <code>FloatDistance</code>, <code>FloatFactor</code>, <code>Geometry</code>, <code>Int</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>affect_kind</code></td>
+</tr>
+<tr>
+<td>Mesh Boolean</td>
+<td><code>GeometryNodeMeshBoolean</code></td>
+<td><code>nodes.mesh_boolean()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">9/9</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>One value per multi-input socket: <code>mesh_2</code></td>
+</tr>
+<tr>
+<td>Mesh Circle</td>
+<td><code>GeometryNodeMeshCircle</code></td>
+<td><code>nodes.mesh_circle()</code></td>
+<td>Full</td>
+<td style="text-align: right;">3/3</td>
+<td><code>FloatDistance</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Mesh Island</td>
+<td><code>GeometryNodeInputMeshIsland</code></td>
+<td><code>nodes.mesh_island()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Mesh Line</td>
+<td><code>GeometryNodeMeshLine</code></td>
+<td><code>nodes.mesh_line()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>FloatDistance</code>, <code>Geometry</code>, <code>Int</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Mesh to Curve</td>
+<td><code>GeometryNodeMeshToCurve</code></td>
+<td><code>nodes.mesh_to_curve()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Mesh to Density Grid</td>
+<td><code>GeometryNodeMeshToDensityGrid</code></td>
+<td><code>nodes.mesh_to_density_grid()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>FloatDistance</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Mesh to Points</td>
+<td><code>GeometryNodeMeshToPoints</code></td>
+<td><code>nodes.mesh_to_points()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Bool</code>, <code>FloatDistance</code>, <code>Geometry</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Mesh to SDF Grid</td>
+<td><code>GeometryNodeMeshToSDFGrid</code></td>
+<td><code>nodes.mesh_to_sdf_grid()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>FloatDistance</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Mesh to Volume</td>
+<td><code>GeometryNodeMeshToVolume</code></td>
+<td><code>nodes.mesh_to_volume()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Float</code>, <code>FloatDistance</code>, <code>Geometry</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>resolution_mode</code></td>
+</tr>
+<tr>
+<td>Mix</td>
+<td><code>ShaderNodeMix</code></td>
+<td><code>nodes.mix()</code></td>
+<td>Full</td>
+<td style="text-align: right;">608/608</td>
+<td><code>Color</code>, <code>Float</code>, <code>FloatFactor</code>, <code>Rotation</code>, <code>Vector</code>, <code>VectorFactor</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Mix (Legacy)</td>
+<td><code>ShaderNodeMixRGB</code></td>
+<td><code>nodes.mix_legacy()</code></td>
+<td>Full</td>
+<td style="text-align: right;">76/76</td>
+<td><code>Color</code>, <code>FloatFactor</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Mouse Position</td>
+<td><code>GeometryNodeToolMousePosition</code></td>
+<td><code>nodes.mouse_position()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Multiply Matrices</td>
+<td><code>FunctionNodeMatrixMultiply</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Matrix</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Named Attribute</td>
+<td><code>GeometryNodeInputNamedAttribute</code></td>
+<td><code>nodes.named_attribute()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">6/7</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Int</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code></td>
+<td><code>Matrix</code></td>
+<td>1 unsupported base state</td>
+</tr>
+<tr>
+<td>Named Layer Selection</td>
+<td><code>GeometryNodeInputNamedLayerSelection</code></td>
+<td><code>nodes.named_layer_selection()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>String</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Noise Texture</td>
+<td><code>ShaderNodeTexNoise</code></td>
+<td><code>nodes.noise_texture()</code></td>
+<td>Full</td>
+<td style="text-align: right;">40/40</td>
+<td><code>Color</code>, <code>Float</code>, <code>FloatFactor</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Normal</td>
+<td><code>GeometryNodeInputNormal</code></td>
+<td><code>nodes.normal()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Object</td>
+<td><code>GeometryNodeInputObject</code></td>
+<td><code>nodes.object()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Object</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Object Info</td>
+<td><code>GeometryNodeObjectInfo</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/2</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Matrix</code>, <code>Object</code>, <code>Rotation</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Offset Corner in Face</td>
+<td><code>GeometryNodeOffsetCornerInFace</code></td>
+<td><code>nodes.offset_corner_in_face()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Offset Point in Curve</td>
+<td><code>GeometryNodeOffsetPointInCurve</code></td>
+<td><code>nodes.offset_point_in_curve()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Pack UV Islands</td>
+<td><code>GeometryNodeUVPackIslands</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/3</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Menu</code>, <code>Vector</code>, <code>VectorXYZ2D</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Points</td>
+<td><code>GeometryNodePoints</code></td>
+<td><code>nodes.points()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>FloatDistance</code>, <code>Geometry</code>, <code>Int</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Points of Curve</td>
+<td><code>GeometryNodePointsOfCurve</code></td>
+<td><code>nodes.points_of_curve()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Points to Curves</td>
+<td><code>GeometryNodePointsToCurves</code></td>
+<td><code>nodes.points_to_curves()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Points to SDF Grid</td>
+<td><code>GeometryNodePointsToSDFGrid</code></td>
+<td><code>nodes.points_to_sdf_grid()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>FloatDistance</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Points to Vertices</td>
+<td><code>GeometryNodePointsToVertices</code></td>
+<td><code>nodes.points_to_vertices()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Points to Volume</td>
+<td><code>GeometryNodePointsToVolume</code></td>
+<td><code>nodes.points_to_volume()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Float</code>, <code>FloatDistance</code>, <code>Geometry</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>resolution_mode</code></td>
+</tr>
+<tr>
+<td>Position</td>
+<td><code>GeometryNodeInputPosition</code></td>
+<td><code>nodes.position()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Project Point</td>
+<td><code>FunctionNodeProjectPoint</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Matrix</code>, <code>VectorXYZ</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Prune Grid</td>
+<td><code>GeometryNodeGridPrune</code></td>
+<td><code>nodes.prune_grid()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">12/12</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>mode</code></td>
+</tr>
+<tr>
+<td>Quadratic Bézier</td>
+<td><code>GeometryNodeCurveQuadraticBezier</code></td>
+<td><code>nodes.quadratic_b_zier()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code>, <code>IntUnsigned</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Quadrilateral</td>
+<td><code>GeometryNodeCurvePrimitiveQuadrilateral</code></td>
+<td><code>nodes.quadrilateral()</code></td>
+<td>Full</td>
+<td style="text-align: right;">5/5</td>
+<td><code>FloatDistance</code>, <code>Geometry</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Quaternion to Rotation</td>
+<td><code>FunctionNodeQuaternionToRotation</code></td>
+<td><code>nodes.quaternion_to_rotation()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Rotation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Radial Tiling</td>
+<td><code>ShaderNodeRadialTiling</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/2</td>
+<td>—</td>
+<td><code>Float</code>, <code>FloatFactor</code>, <code>Vector</code>, <code>Vector2D</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Radius</td>
+<td><code>GeometryNodeInputRadius</code></td>
+<td><code>nodes.radius()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Random Value</td>
+<td><code>FunctionNodeRandomValue</code></td>
+<td><code>nodes.random_value()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Bool</code>, <code>Float</code>, <code>FloatFactor</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Raycast</td>
+<td><code>GeometryNodeRaycast</code></td>
+<td><code>nodes.raycast()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">12/14</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>FloatDistance</code>, <code>Geometry</code>, <code>Int</code>, <code>Rotation</code>, <code>Vector</code></td>
+<td><code>Matrix</code>, <code>Menu</code></td>
+<td>2 unsupported base states; Menu options: <code>interpolation</code></td>
+</tr>
+<tr>
+<td>Realize Instances</td>
+<td><code>GeometryNodeRealizeInstances</code></td>
+<td><code>nodes.realize_instances()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Remove Named Attribute</td>
+<td><code>GeometryNodeRemoveAttribute</code></td>
+<td><code>nodes.remove_named_attribute()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Geometry</code>, <code>String</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>pattern_mode</code></td>
+</tr>
+<tr>
+<td>Rename Attribute</td>
+<td><code>GeometryNodeRenameAttribute</code></td>
+<td><code>nodes.rename_attribute()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>String</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>mode</code></td>
+</tr>
+<tr>
+<td>Repeat Input</td>
+<td><code>GeometryNodeRepeatInput</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Int</code></td>
+<td>Excluded zone or bake node</td>
+</tr>
+<tr>
+<td>Repeat Output</td>
+<td><code>GeometryNodeRepeatOutput</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Color</code>, <code>Float</code>, <code>Font</code>, <code>Geometry</code>, <code>Image</code>, <code>Int</code>, <code>Material</code>, <code>Matrix</code>, <code>Menu</code>, <code>Object</code>, <code>Rotation</code>, <code>Sound</code>, <code>String</code>, <code>Vector</code></td>
+<td>Excluded zone or bake node</td>
+</tr>
+<tr>
+<td>Replace Material</td>
+<td><code>GeometryNodeReplaceMaterial</code></td>
+<td><code>nodes.replace_material()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code>, <code>Material</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Replace String</td>
+<td><code>FunctionNodeReplaceString</code></td>
+<td><code>nodes.replace_string()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>String</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Reroute</td>
+<td><code>NodeReroute</code></td>
+<td><code>nodes.reroute()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Color</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Resample Curve</td>
+<td><code>GeometryNodeResampleCurve</code></td>
+<td><code>nodes.resample_curve()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">6/6</td>
+<td><code>Bool</code>, <code>FloatDistance</code>, <code>Geometry</code>, <code>Int</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>mode</code></td>
+</tr>
+<tr>
+<td>Reverse Curve</td>
+<td><code>GeometryNodeReverseCurve</code></td>
+<td><code>nodes.reverse_curve()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Reverse String</td>
+<td><code>FunctionNodeReverseString</code></td>
+<td><code>nodes.reverse_string()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>String</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>RGB Curves</td>
+<td><code>ShaderNodeRGBCurve</code></td>
+<td><code>nodes.rgb_curves()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Color</code>, <code>FloatFactor</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Rotate Euler</td>
+<td><code>FunctionNodeRotateEuler</code></td>
+<td><code>nodes.rotate_euler()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>FloatAngle</code>, <code>Vector</code>, <code>VectorEuler</code>, <code>VectorXYZ</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Rotate Instances</td>
+<td><code>GeometryNodeRotateInstances</code></td>
+<td><code>nodes.rotate_instances()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Rotation</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Rotate Rotation</td>
+<td><code>FunctionNodeRotateRotation</code></td>
+<td><code>nodes.rotate_rotation()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Rotation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Rotate Vector</td>
+<td><code>FunctionNodeRotateVector</code></td>
+<td><code>nodes.rotate_vector()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Rotation</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Rotation</td>
+<td><code>FunctionNodeInputRotation</code></td>
+<td><code>nodes.rotation()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Rotation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Rotation to Axis Angle</td>
+<td><code>FunctionNodeRotationToAxisAngle</code></td>
+<td><code>nodes.rotation_to_axis_angle()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>FloatAngle</code>, <code>Rotation</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Rotation to Euler</td>
+<td><code>FunctionNodeRotationToEuler</code></td>
+<td><code>nodes.rotation_to_euler()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Rotation</code>, <code>VectorEuler</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Rotation to Quaternion</td>
+<td><code>FunctionNodeRotationToQuaternion</code></td>
+<td><code>nodes.rotation_to_quaternion()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Rotation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Sample Curve</td>
+<td><code>GeometryNodeSampleCurve</code></td>
+<td><code>nodes.sample_curve()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">24/28</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>FloatDistance</code>, <code>FloatFactor</code>, <code>Geometry</code>, <code>Int</code>, <code>Rotation</code>, <code>Vector</code></td>
+<td><code>Matrix</code></td>
+<td>4 unsupported base states</td>
+</tr>
+<tr>
+<td>Sample Grid</td>
+<td><code>GeometryNodeSampleGrid</code></td>
+<td><code>nodes.sample_grid()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">12/12</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>interpolation</code></td>
+</tr>
+<tr>
+<td>Sample Grid Index</td>
+<td><code>GeometryNodeSampleGridIndex</code></td>
+<td><code>nodes.sample_grid_index()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Sample Index</td>
+<td><code>GeometryNodeSampleIndex</code></td>
+<td><code>nodes.sample_index()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">84/98</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Rotation</code>, <code>Vector</code></td>
+<td><code>Matrix</code></td>
+<td>14 unsupported base states</td>
+</tr>
+<tr>
+<td>Sample Nearest</td>
+<td><code>GeometryNodeSampleNearest</code></td>
+<td><code>nodes.sample_nearest()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Geometry</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Sample Nearest Surface</td>
+<td><code>GeometryNodeSampleNearestSurface</code></td>
+<td><code>nodes.sample_nearest_surface()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">6/7</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Rotation</code>, <code>Vector</code></td>
+<td><code>Matrix</code></td>
+<td>1 unsupported base state</td>
+</tr>
+<tr>
+<td>Sample Sound Frequencies</td>
+<td><code>GeometryNodeSampleSoundFrequencies</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/36</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Float</code>, <code>FloatFrequency</code>, <code>FloatTimeAbsolute</code>, <code>Menu</code>, <code>Sound</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Sample UV Surface</td>
+<td><code>GeometryNodeSampleUVSurface</code></td>
+<td><code>nodes.sample_uv_surface()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">6/7</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Rotation</code>, <code>Vector</code></td>
+<td><code>Matrix</code></td>
+<td>1 unsupported base state</td>
+</tr>
+<tr>
+<td>Scale Elements</td>
+<td><code>GeometryNodeScaleElements</code></td>
+<td><code>nodes.scale_elements()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Geometry</code>, <code>Vector</code>, <code>VectorTranslation</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>scale_mode</code></td>
+</tr>
+<tr>
+<td>Scale Instances</td>
+<td><code>GeometryNodeScaleInstances</code></td>
+<td><code>nodes.scale_instances()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>VectorTranslation</code>, <code>VectorXYZ</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Scene Time</td>
+<td><code>GeometryNodeInputSceneTime</code></td>
+<td><code>nodes.scene_time()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>SDF Grid Boolean</td>
+<td><code>GeometryNodeSDFGridBoolean</code></td>
+<td><code>nodes.sdf_grid_boolean()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">3/3</td>
+<td><code>Float</code></td>
+<td>—</td>
+<td>One value per multi-input socket: <code>grid_2</code></td>
+</tr>
+<tr>
+<td>SDF Grid Fillet</td>
+<td><code>GeometryNodeSDFGridFillet</code></td>
+<td><code>nodes.sdf_grid_fillet()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>SDF Grid Laplacian</td>
+<td><code>GeometryNodeSDFGridLaplacian</code></td>
+<td><code>nodes.sdf_grid_laplacian()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>SDF Grid Mean</td>
+<td><code>GeometryNodeSDFGridMean</code></td>
+<td><code>nodes.sdf_grid_mean()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>SDF Grid Mean Curvature</td>
+<td><code>GeometryNodeSDFGridMeanCurvature</code></td>
+<td><code>nodes.sdf_grid_mean_curvature()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>SDF Grid Median</td>
+<td><code>GeometryNodeSDFGridMedian</code></td>
+<td><code>nodes.sdf_grid_median()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>SDF Grid Offset</td>
+<td><code>GeometryNodeSDFGridOffset</code></td>
+<td><code>nodes.sdf_grid_offset()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>FloatDistance</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Selection</td>
+<td><code>GeometryNodeToolSelection</code></td>
+<td><code>nodes.selection()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Float</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Self Object</td>
+<td><code>GeometryNodeSelfObject</code></td>
+<td><code>nodes.self_object()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Object</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Separate Bundle</td>
+<td><code>NodeSeparateBundle</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/2</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Color</code>, <code>Float</code>, <code>Font</code>, <code>Geometry</code>, <code>Image</code>, <code>Int</code>, <code>Material</code>, <code>Matrix</code>, <code>Menu</code>, <code>Object</code>, <code>Rotation</code>, <code>Sound</code>, <code>String</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Separate Color</td>
+<td><code>FunctionNodeSeparateColor</code></td>
+<td><code>nodes.separate_color()</code></td>
+<td>Full</td>
+<td style="text-align: right;">3/3</td>
+<td><code>Color</code>, <code>Float</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Separate Components</td>
+<td><code>GeometryNodeSeparateComponents</code></td>
+<td><code>nodes.separate_components()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Separate Geometry</td>
+<td><code>GeometryNodeSeparateGeometry</code></td>
+<td><code>nodes.separate_geometry()</code></td>
+<td>Full</td>
+<td style="text-align: right;">6/6</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Separate Matrix</td>
+<td><code>FunctionNodeSeparateMatrix</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Float</code>, <code>Matrix</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Separate Transform</td>
+<td><code>FunctionNodeSeparateTransform</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Matrix</code>, <code>Rotation</code>, <code>VectorTranslation</code>, <code>VectorXYZ</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Separate XYZ</td>
+<td><code>ShaderNodeSeparateXYZ</code></td>
+<td><code>nodes.separate_xyz()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Curve Normal</td>
+<td><code>GeometryNodeSetCurveNormal</code></td>
+<td><code>nodes.set_curve_normal()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">3/3</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>VectorXYZ</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>mode</code></td>
+</tr>
+<tr>
+<td>Set Curve Radius</td>
+<td><code>GeometryNodeSetCurveRadius</code></td>
+<td><code>nodes.set_curve_radius()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>FloatDistance</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Curve Tilt</td>
+<td><code>GeometryNodeSetCurveTilt</code></td>
+<td><code>nodes.set_curve_tilt()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>FloatAngle</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Face Set</td>
+<td><code>GeometryNodeToolSetFaceSet</code></td>
+<td><code>nodes.set_face_set()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Geometry Bundle</td>
+<td><code>GeometryNodeSetGeometryBundle</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bundle</code>, <code>Geometry</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Set Geometry Name</td>
+<td><code>GeometryNodeSetGeometryName</code></td>
+<td><code>nodes.set_geometry_name()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code>, <code>String</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Grease Pencil Color</td>
+<td><code>GeometryNodeSetGreasePencilColor</code></td>
+<td><code>nodes.set_grease_pencil_color()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Grease Pencil Depth</td>
+<td><code>GeometryNodeSetGreasePencilDepth</code></td>
+<td><code>nodes.set_grease_pencil_depth()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Grease Pencil Softness</td>
+<td><code>GeometryNodeSetGreasePencilSoftness</code></td>
+<td><code>nodes.set_grease_pencil_softness()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Grid Background</td>
+<td><code>GeometryNodeSetGridBackground</code></td>
+<td><code>nodes.set_grid_background()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Grid Transform</td>
+<td><code>GeometryNodeSetGridTransform</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/4</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Int</code>, <code>Matrix</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Set Handle Positions</td>
+<td><code>GeometryNodeSetCurveHandlePositions</code></td>
+<td><code>nodes.set_handle_positions()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Vector</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Handle Type</td>
+<td><code>GeometryNodeCurveSetHandles</code></td>
+<td><code>nodes.set_handle_type()</code></td>
+<td>Full</td>
+<td style="text-align: right;">16/16</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set ID</td>
+<td><code>GeometryNodeSetID</code></td>
+<td><code>nodes.set_id()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Instance Transform</td>
+<td><code>GeometryNodeSetInstanceTransform</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Matrix</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Set Material</td>
+<td><code>GeometryNodeSetMaterial</code></td>
+<td><code>nodes.set_material()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Material</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Material Index</td>
+<td><code>GeometryNodeSetMaterialIndex</code></td>
+<td><code>nodes.set_material_index()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Mesh Normal</td>
+<td><code>GeometryNodeSetMeshNormal</code></td>
+<td><code>nodes.set_mesh_normal()</code></td>
+<td>Full</td>
+<td style="text-align: right;">9/9</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>VectorXYZ</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set NURBS Order</td>
+<td><code>GeometryNodeSetNURBSOrder</code></td>
+<td><code>nodes.set_nurbs_order()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set NURBS Weight</td>
+<td><code>GeometryNodeSetNURBSWeight</code></td>
+<td><code>nodes.set_nurbs_weight()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Point Radius</td>
+<td><code>GeometryNodeSetPointRadius</code></td>
+<td><code>nodes.set_point_radius()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>FloatDistance</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Position</td>
+<td><code>GeometryNodeSetPosition</code></td>
+<td><code>nodes.set_position()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Vector</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Selection</td>
+<td><code>GeometryNodeToolSetSelection</code></td>
+<td><code>nodes.set_selection()</code></td>
+<td>Full</td>
+<td style="text-align: right;">8/8</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Shade Smooth</td>
+<td><code>GeometryNodeSetShadeSmooth</code></td>
+<td><code>nodes.set_shade_smooth()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Spline Cyclic</td>
+<td><code>GeometryNodeSetSplineCyclic</code></td>
+<td><code>nodes.set_spline_cyclic()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Spline Resolution</td>
+<td><code>GeometryNodeSetSplineResolution</code></td>
+<td><code>nodes.set_spline_resolution()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set Spline Type</td>
+<td><code>GeometryNodeCurveSplineType</code></td>
+<td><code>nodes.set_spline_type()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Set String Case</td>
+<td><code>FunctionNodeSetStringCase</code></td>
+<td><code>nodes.set_string_case()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">2/2</td>
+<td><code>String</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>case</code></td>
+</tr>
+<tr>
+<td>Shortest Edge Paths</td>
+<td><code>GeometryNodeInputShortestEdgePaths</code></td>
+<td><code>nodes.shortest_edge_paths()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Simulation Input</td>
+<td><code>GeometryNodeSimulationInput</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Float</code></td>
+<td>Excluded zone or bake node</td>
+</tr>
+<tr>
+<td>Simulation Output</td>
+<td><code>GeometryNodeSimulationOutput</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Bundle</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Matrix</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code></td>
+<td>Excluded zone or bake node</td>
+</tr>
+<tr>
+<td>Slice String</td>
+<td><code>FunctionNodeSliceString</code></td>
+<td><code>nodes.slice_string()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code>, <code>String</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Sort Elements</td>
+<td><code>GeometryNodeSortElements</code></td>
+<td><code>nodes.sort_elements()</code></td>
+<td>Full</td>
+<td style="text-align: right;">5/5</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Sort List</td>
+<td><code>GeometryNodeSortList</code></td>
+<td><code>nodes.sort_list()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">10/18</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Material</code>, <code>Object</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code></td>
+<td><code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Font</code>, <code>Image</code>, <code>Matrix</code>, <code>Menu</code>, <code>Sound</code></td>
+<td>8 unsupported base states</td>
+</tr>
+<tr>
+<td>Special Characters</td>
+<td><code>FunctionNodeInputSpecialCharacters</code></td>
+<td><code>nodes.special_characters()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>String</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Spiral</td>
+<td><code>GeometryNodeCurveSpiral</code></td>
+<td><code>nodes.spiral()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Float</code>, <code>FloatDistance</code>, <code>Geometry</code>, <code>IntUnsigned</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Spline Length</td>
+<td><code>GeometryNodeSplineLength</code></td>
+<td><code>nodes.spline_length()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Spline Parameter</td>
+<td><code>GeometryNodeSplineParameter</code></td>
+<td><code>nodes.spline_parameter()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Spline Resolution</td>
+<td><code>GeometryNodeInputSplineResolution</code></td>
+<td><code>nodes.spline_resolution()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Split Edges</td>
+<td><code>GeometryNodeSplitEdges</code></td>
+<td><code>nodes.split_edges()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Split String</td>
+<td><code>FunctionNodeSplitString</code></td>
+<td><code>nodes.split_string()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>String</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Split to Instances</td>
+<td><code>GeometryNodeSplitToInstances</code></td>
+<td><code>nodes.split_to_instances()</code></td>
+<td>Full</td>
+<td style="text-align: right;">6/6</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Star</td>
+<td><code>GeometryNodeCurveStar</code></td>
+<td><code>nodes.star()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>FloatAngle</code>, <code>FloatDistance</code>, <code>Geometry</code>, <code>IntUnsigned</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Store Bundle Item</td>
+<td><code>NodeStoreBundleItem</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/108</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Color</code>, <code>Float</code>, <code>Font</code>, <code>Geometry</code>, <code>Image</code>, <code>Int</code>, <code>Material</code>, <code>Matrix</code>, <code>Menu</code>, <code>Object</code>, <code>Rotation</code>, <code>Sound</code>, <code>String</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Store Named Attribute</td>
+<td><code>GeometryNodeStoreNamedAttribute</code></td>
+<td><code>nodes.store_named_attribute()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">70/77</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code></td>
+<td><code>Matrix</code></td>
+<td>7 unsupported base states</td>
+</tr>
+<tr>
+<td>Store Named Grid</td>
+<td><code>GeometryNodeStoreNamedGrid</code></td>
+<td><code>nodes.store_named_grid()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>String</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>String</td>
+<td><code>FunctionNodeInputString</code></td>
+<td><code>nodes.string()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>String</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>String Length</td>
+<td><code>FunctionNodeStringLength</code></td>
+<td><code>nodes.string_length()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code>, <code>String</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>String to Curves</td>
+<td><code>GeometryNodeStringToCurves</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/525</td>
+<td>—</td>
+<td><code>Float</code>, <code>FloatDistance</code>, <code>Font</code>, <code>Geometry</code>, <code>Int</code>, <code>Menu</code>, <code>String</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>String to Value</td>
+<td><code>FunctionNodeStringToValue</code></td>
+<td><code>nodes.string_to_value()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Float</code>, <code>Int</code>, <code>String</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Subdivide Curve</td>
+<td><code>GeometryNodeSubdivideCurve</code></td>
+<td><code>nodes.subdivide_curve()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Subdivide Mesh</td>
+<td><code>GeometryNodeSubdivideMesh</code></td>
+<td><code>nodes.subdivide_mesh()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Geometry</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Subdivision Surface</td>
+<td><code>GeometryNodeSubdivisionSurface</code></td>
+<td><code>nodes.subdivision_surface()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">12/12</td>
+<td><code>Bool</code>, <code>FloatFactor</code>, <code>Geometry</code>, <code>Int</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>boundary_smooth</code>, <code>uv_smooth</code></td>
+</tr>
+<tr>
+<td>Switch</td>
+<td><code>GeometryNodeSwitch</code></td>
+<td><code>nodes.switch()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">10/18</td>
+<td><code>Bool</code>, <code>Color</code>, <code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Material</code>, <code>Object</code>, <code>Rotation</code>, <code>String</code>, <code>Vector</code></td>
+<td><code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Font</code>, <code>Image</code>, <code>Matrix</code>, <code>Menu</code>, <code>Sound</code></td>
+<td>8 unsupported base states</td>
+</tr>
+<tr>
+<td>Tag Filter</td>
+<td><code>GeometryNodeTagFilter</code></td>
+<td><code>nodes.tag_filter()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>String</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Transfer Attributes</td>
+<td><code>GeometryNodeTransferAttributes</code></td>
+<td><code>nodes.transfer_attributes()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>Int</code>, <code>String</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>pattern_mode</code></td>
+</tr>
+<tr>
+<td>Transform Direction</td>
+<td><code>FunctionNodeTransformDirection</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Matrix</code>, <code>VectorXYZ</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Transform Geometry</td>
+<td><code>GeometryNodeTransform</code></td>
+<td><code>nodes.transform_geometry()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">1/2</td>
+<td><code>Geometry</code>, <code>Rotation</code>, <code>VectorTranslation</code>, <code>VectorXYZ</code></td>
+<td><code>Matrix</code>, <code>Menu</code></td>
+<td>1 unsupported base state; Menu options: <code>mode</code></td>
+</tr>
+<tr>
+<td>Transform Gizmo</td>
+<td><code>GeometryNodeGizmoTransform</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/512</td>
+<td>—</td>
+<td><code>Geometry</code>, <code>Matrix</code>, <code>Rotation</code>, <code>VectorTranslation</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Transform Point</td>
+<td><code>FunctionNodeTransformPoint</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Matrix</code>, <code>VectorXYZ</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Translate Instances</td>
+<td><code>GeometryNodeTranslateInstances</code></td>
+<td><code>nodes.translate_instances()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Geometry</code>, <code>VectorTranslation</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Transpose Matrix</td>
+<td><code>FunctionNodeTransposeMatrix</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Matrix</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Triangulate</td>
+<td><code>GeometryNodeTriangulate</code></td>
+<td><code>nodes.triangulate()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">10/10</td>
+<td><code>Bool</code>, <code>Geometry</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>n_gon_method</code>, <code>quad_method</code></td>
+</tr>
+<tr>
+<td>Trim Curve</td>
+<td><code>GeometryNodeTrimCurve</code></td>
+<td><code>nodes.trim_curve()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Bool</code>, <code>FloatDistance</code>, <code>FloatFactor</code>, <code>Geometry</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Trim String</td>
+<td><code>FunctionNodeTrimString</code></td>
+<td><code>nodes.trim_string()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>String</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>UV Sphere</td>
+<td><code>GeometryNodeMeshUVSphere</code></td>
+<td><code>nodes.uv_sphere()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>FloatDistance</code>, <code>Geometry</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>UV Tangent</td>
+<td><code>GeometryNodeUVTangent</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/2</td>
+<td>—</td>
+<td><code>Menu</code>, <code>Vector</code>, <code>VectorXYZ2D</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>UV Unwrap</td>
+<td><code>GeometryNodeUVUnwrap</code></td>
+<td><code>nodes.uv_unwrap()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">3/3</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>method</code></td>
+</tr>
+<tr>
+<td>Value</td>
+<td><code>ShaderNodeValue</code></td>
+<td><code>nodes.value()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Value to String</td>
+<td><code>FunctionNodeValueToString</code></td>
+<td><code>nodes.value_to_string()</code></td>
+<td>Full</td>
+<td style="text-align: right;">2/2</td>
+<td><code>Float</code>, <code>Int</code>, <code>String</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Vector</td>
+<td><code>FunctionNodeInputVector</code></td>
+<td><code>nodes.vector()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Vector Curves</td>
+<td><code>ShaderNodeVectorCurve</code></td>
+<td><code>nodes.vector_curves()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>FloatFactor</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Vector Math</td>
+<td><code>ShaderNodeVectorMath</code></td>
+<td><code>nodes.vector_math()</code></td>
+<td>Full</td>
+<td style="text-align: right;">30/30</td>
+<td><code>Float</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Vector Rotate</td>
+<td><code>ShaderNodeVectorRotate</code></td>
+<td><code>nodes.vector_rotate()</code></td>
+<td>Full</td>
+<td style="text-align: right;">10/10</td>
+<td><code>FloatAngle</code>, <code>Vector</code>, <code>VectorEuler</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Vertex Neighbors</td>
+<td><code>GeometryNodeInputMeshVertexNeighbors</code></td>
+<td><code>nodes.vertex_neighbors()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Vertex of Corner</td>
+<td><code>GeometryNodeVertexOfCorner</code></td>
+<td><code>nodes.vertex_of_corner()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Viewer</td>
+<td><code>GeometryNodeViewer</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/8</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Bundle</code>, <code>Closure</code>, <code>Collection</code>, <code>Color</code>, <code>Float</code>, <code>Font</code>, <code>Geometry</code>, <code>Image</code>, <code>Int</code>, <code>Material</code>, <code>Matrix</code>, <code>Menu</code>, <code>Object</code>, <code>Rotation</code>, <code>Sound</code>, <code>String</code>, <code>Vector</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Viewport Transform</td>
+<td><code>GeometryNodeViewportTransform</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bool</code>, <code>Matrix</code></td>
+<td>No representable configurations</td>
+</tr>
+<tr>
+<td>Volume Cube</td>
+<td><code>GeometryNodeVolumeCube</code></td>
+<td><code>nodes.volume_cube()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Float</code>, <code>Geometry</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Volume to Mesh</td>
+<td><code>GeometryNodeVolumeToMesh</code></td>
+<td><code>nodes.volume_to_mesh()</code></td>
+<td>Partial</td>
+<td style="text-align: right;">3/3</td>
+<td><code>Float</code>, <code>FloatDistance</code>, <code>FloatFactor</code>, <code>Geometry</code></td>
+<td><code>Menu</code></td>
+<td>Menu options: <code>resolution_mode</code></td>
+</tr>
+<tr>
+<td>Voronoi Texture</td>
+<td><code>ShaderNodeTexVoronoi</code></td>
+<td><code>nodes.voronoi_texture()</code></td>
+<td>Full</td>
+<td style="text-align: right;">160/160</td>
+<td><code>Color</code>, <code>Float</code>, <code>FloatFactor</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Voxel Index</td>
+<td><code>GeometryNodeInputVoxelIndex</code></td>
+<td><code>nodes.voxel_index()</code></td>
+<td>Full</td>
+<td style="text-align: right;">1/1</td>
+<td><code>Bool</code>, <code>Int</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Voxelize Grid</td>
+<td><code>GeometryNodeGridVoxelize</code></td>
+<td><code>nodes.voxelize_grid()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Bool</code>, <code>Float</code>, <code>Int</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Warning</td>
+<td><code>GeometryNodeWarning</code></td>
+<td><code>nodes.warning()</code></td>
+<td>Full</td>
+<td style="text-align: right;">3/3</td>
+<td><code>Bool</code>, <code>String</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Wave Texture</td>
+<td><code>ShaderNodeTexWave</code></td>
+<td><code>nodes.wave_texture()</code></td>
+<td>Full</td>
+<td style="text-align: right;">96/96</td>
+<td><code>Color</code>, <code>Float</code>, <code>FloatFactor</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>White Noise Texture</td>
+<td><code>ShaderNodeTexWhiteNoise</code></td>
+<td><code>nodes.white_noise_texture()</code></td>
+<td>Full</td>
+<td style="text-align: right;">4/4</td>
+<td><code>Color</code>, <code>Float</code>, <code>Vector</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>XPBD Solver</td>
+<td><code>GeometryNodeXPBDSolver</code></td>
+<td>—</td>
+<td>None</td>
+<td style="text-align: right;">0/1</td>
+<td>—</td>
+<td><code>Bundle</code>, <code>Float</code>, <code>FloatTimeAbsolute</code>, <code>Int</code>, <code>Matrix</code>, <code>String</code></td>
+<td>No representable configurations</td>
+</tr>
+</tbody>
+</table>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../NODES_GUIDE/" class="btn btn-neutral float-left" title="Guide"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../MATH_METHODS/" class="btn btn-neutral float-right" title="Methods">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+      <p>Copyright &copy; 2026 denikryt</p>
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/denikryt/NodeForge" class="fa fa-code-fork" style="color: #fcfcfc"> denikryt/NodeForge</a>
+        </span>
+    
+    
+      <span><a href="../NODES_GUIDE/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../MATH_METHODS/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "..";</script>
+    <script src="../js/theme_extra.js"></script>
+    <script src="../js/theme.js"></script>
+      <script src="../search/main.js"></script>
+      <script src="../js/version-select.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

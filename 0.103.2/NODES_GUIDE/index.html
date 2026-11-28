@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://denikryt.github.io/NodeForge/docs/0.103.2/NODES_GUIDE/" />
+      <link rel="shortcut icon" href="../img/favicon.ico" />
+    <title>Guide - NodeForge Documentation</title>
+    <link rel="stylesheet" href="../css/theme.css" />
+    <link rel="stylesheet" href="../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+        <link href="../css/version-select.css" rel="stylesheet" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Guide";
+        var mkdocs_page_input_path = "NODES_GUIDE.md";
+        var mkdocs_page_url = "/NodeForge/docs/0.103.2/NODES_GUIDE/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href=".." class="icon icon-home"> NodeForge Documentation
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="..">Home</a>
+                </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../GET_STARTED/">Get Started</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">DSL</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../CORE_CONCEPTS/">Core Concepts</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MODULES/">Modules</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../SYNTAX/">Syntax</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../BUILTINS/">Built-ins</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../WRITING_FUNCTIONS/">Writing Functions</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MESH_COMPUTE/">Mesh Compute (Experimental)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../PACKAGES/">Package Guide</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../EXTENSION_API/">Extension API Reference</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../GEOMETRY_NODES_COVERAGE/">Geometry Nodes Coverage</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Libraries</span></p>
+              <ul class="current">
+                  <li class="toctree-l1 current"><a class="reference internal current" >Nodes</a>
+    <ul class="current">
+                <li class="toctree-l2 current"><a class="reference internal current" href="#">Guide</a>
+    <ul class="current">
+    <li class="toctree-l3"><a class="reference internal" href="#use-node-functions">Use node functions</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#single-output">Single output</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#fixed-outputs">Fixed outputs</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#menu-inputs">Menu inputs</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#dynamic-items">Dynamic items</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#coverage">Coverage</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#regenerate-the-library">Regenerate the library</a>
+    </li>
+    </ul>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../NODES/">Coverage Reference</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Math</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../MATH_METHODS/">Methods</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../FUNCTIONS/">Functions</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../MATH_EXAMPLES/">Examples</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >LSystem</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../LSYSTEMS_SCRIPTING/">Guide</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../LSYSTEMS/">Reference</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="..">NodeForge Documentation</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href=".." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Libraries</li>
+          <li class="breadcrumb-item">Nodes</li>
+      <li class="breadcrumb-item active">Guide</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/denikryt/NodeForge/edit/master/docs/NODES_GUIDE.md">Edit on denikryt/NodeForge</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="nodes-library">Nodes Library<a class="headerlink" href="#nodes-library" title="Permanent link">&para;</a></h1>
+<p>NodeForge installs Nodes automatically when you enable the add-on. Import it in a <code>.nf</code> script with <code>from packages import nodes</code>.</p>
+<p>The library is generated from Blender's Python API (<code>bpy</code>). Each generated function wraps one Blender node and exposes its supported inputs and configurations. Use the <a href="../NODES/">Nodes coverage reference</a> to find the function for a Blender node and check which configurations and socket types are available.</p>
+<h2 id="use-node-functions">Use node functions<a class="headerlink" href="#use-node-functions" title="Permanent link">&para;</a></h2>
+<h3 id="single-output">Single output<a class="headerlink" href="#single-output" title="Permanent link">&para;</a></h3>
+<p>Use a single output directly. This example creates a Curve Line between two points. Omitted socket arguments keep their Blender defaults.</p>
+<pre class="highlight"><code class="language-python">from packages import nodes
+
+curve = nodes.curve_line(start=vector(0, 0, 0), end=vector(0, 0, 2))</code></pre>
+<h3 id="fixed-outputs">Fixed outputs<a class="headerlink" href="#fixed-outputs" title="Permanent link">&para;</a></h3>
+<p>Cylinder exposes several named outputs. Use <code>.mesh</code> for the geometry and <code>.top</code> for the top-face selection.</p>
+<pre class="highlight"><code class="language-python">from packages import nodes
+
+cylinder = nodes.cylinder(vertices=16, radius=0.5, depth=2.0)
+mesh = cylinder.mesh
+top = cylinder.top</code></pre>
+<h3 id="menu-inputs">Menu inputs<a class="headerlink" href="#menu-inputs" title="Permanent link">&para;</a></h3>
+<p>Supply a menu choice as a compile-time string. For Resample Curve, <code>"Count"</code> uses the <code>count</code> input and <code>"Length"</code> uses the <code>length</code> input. Both modes return a curve directly.</p>
+<pre class="highlight"><code class="language-python">from packages import nodes
+
+curve = nodes.curve_line(end=vector(0, 0, 2))
+by_count = nodes.resample_curve(curve=curve, mode="Count", count=8)
+by_length = nodes.resample_curve(curve=curve, mode="Length", length=0.25)</code></pre>
+<h3 id="dynamic-items">Dynamic items<a class="headerlink" href="#dynamic-items" title="Permanent link">&para;</a></h3>
+<p>For Capture Attribute, pass a dictionary in <code>elements</code>. Each key names a capture item and its output. The value supplies the field and determines the socket type. Use a string key to read an output name containing spaces.</p>
+<pre class="highlight"><code class="language-python">from packages import nodes
+
+base = nodes.cylinder().mesh
+result = nodes.capture_attribute(
+    geometry=base, domain="POINT",
+    elements={
+        "Rest Position": position(),
+        "point_index": index(),
+    },
+)
+geometry = result.geometry
+rest_position = result["Rest Position"]
+point_index = result.point_index</code></pre>
+<p>Menu Switch takes an ordered list of compile-time labels in <code>elements</code>. Positional values follow that order. The result exposes <code>output</code> and a Boolean output for each label.</p>
+<pre class="highlight"><code class="language-python">from packages import nodes
+
+options = ["Low", "High, x"]
+result = nodes.menu_switch(
+    0.25, 0.75,
+    data_type="FLOAT", menu="High, x", elements=options,
+)
+value = result.output
+high = result["High, x"]</code></pre>
+<p>Update scripts that use the earlier string form for <code>elements</code> and compile them into a fresh tree.</p>
+<p>NodeForge's Text Editor completion suggests Nodes functions and shows available parameter and output information. See <a href="../GET_STARTED/#text-editor-completion-prototype">Text Editor completion</a>.</p>
+<h2 id="coverage">Coverage<a class="headerlink" href="#coverage" title="Permanent link">&para;</a></h2>
+<p>Some nodes and configurations are unavailable because their sockets use types such as Matrix or Collection. The library exposes some Blender Menu inputs as compile-time strings. Runtime Menu links are unsupported. See the <a href="../NODES/">coverage reference</a> for node-specific limits and available configurations.</p>
+<h2 id="regenerate-the-library">Regenerate the library<a class="headerlink" href="#regenerate-the-library" title="Permanent link">&para;</a></h2>
+<p>The development tool inspects Blender with <code>bpy</code>, records node properties and socket layouts, and generates the bundled source package from that specification. Run its commands from the repository root.</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>python3 tools/nodegen/cli.py inspect --blender /path/to/blender</code></td>
+<td>Inspect Blender and save the merged specification.</td>
+</tr>
+<tr>
+<td><code>python3 tools/nodegen/cli.py generate</code></td>
+<td>Regenerate the package from the latest saved inspection or the pinned specification.</td>
+</tr>
+<tr>
+<td><code>python3 tools/nodegen/cli.py test --blender /path/to/blender</code></td>
+<td>Validate the generated package in Blender.</td>
+</tr>
+<tr>
+<td><code>python3 tools/nodegen/cli.py build --blender /path/to/blender</code></td>
+<td>Inspect Blender, regenerate the library, and validate it.</td>
+</tr>
+<tr>
+<td><code>python3 tools/nodegen/cli.py coverage</code></td>
+<td>Regenerate the coverage reference from the pinned specification.</td>
+</tr>
+</tbody>
+</table>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../GEOMETRY_NODES_COVERAGE/" class="btn btn-neutral float-left" title="Geometry Nodes Coverage"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../NODES/" class="btn btn-neutral float-right" title="Coverage Reference">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+      <p>Copyright &copy; 2026 denikryt</p>
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/denikryt/NodeForge" class="fa fa-code-fork" style="color: #fcfcfc"> denikryt/NodeForge</a>
+        </span>
+    
+    
+      <span><a href="../GEOMETRY_NODES_COVERAGE/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../NODES/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "..";</script>
+    <script src="../js/theme_extra.js"></script>
+    <script src="../js/theme.js"></script>
+      <script src="../search/main.js"></script>
+      <script src="../js/version-select.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>
