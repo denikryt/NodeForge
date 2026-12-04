@@ -70,14 +70,22 @@ def extrude(profile: G, height: F = 1.0, twist: F = 0.0, end_scale: F = 1.0,
 
 
 def extrude_until(profile: G, target: G, direction: V = (0.0, 0.0, 1.0),
-                  cap: B = True, tolerance: F = 0.00001) -> Geometry:
-    """Extrude an XY profile parallel to direction until a planar mesh target.
+                  cap: B = True, tolerance: F = 0.00001,
+                  method: S = "PLANAR", subdivisions: I = 3) -> Geometry:
+    """Extrude a closed XY contour or filled region along direction.
 
-    The target defines its infinite supporting plane, not a bounded clipping
-    region. Closed contours (including holes) or filled XY regions are accepted.
-    All profile points must reach the plane in the forward direction. Empty
-    or nonplanar targets, zero or parallel directions and intersections at or
-    behind the base return empty geometry. Tolerance is in Blender units.
+    PLANAR (default): exact extrusion to the target's infinite supporting
+    plane; nonplanar targets and nonpositive travel return empty geometry.
+    RAYCAST: approximate first-hit extrusion to a bounded mesh; subdivide
+    the filled profile (0–6 levels), reject any missing or too-close ray.
+    BOOLEAN: intersect a prism with the volume under a regular open
+    surface, single-valued along direction. Clips the profile to the
+    covered positive region; overlapping projections are unsupported.
+    Boolean uses the Exact solver and may produce numerical imperfections.
+    The target must be a mesh, and direction must have nonzero Z.
+    cap=False omits end faces (Boolean classifies them by face orientation).
+    tolerance in Blender units applies to PLANAR and RAYCAST; subdivisions
+    applies only to RAYCAST. method is compile-time only.
     """
     ...
 

@@ -29,11 +29,11 @@ from .profiles import (
 )
 from .forming import (
     extrude,
-    extrude_until,
     revolve,
     sweep,
     loft,
 )
+from .extrusion import extrude_until
 from .mesh import (
     union,
     difference,
