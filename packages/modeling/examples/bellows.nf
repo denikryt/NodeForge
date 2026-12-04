@@ -15,7 +15,7 @@ def bellows(
     i = index()
     j = math.select(i < n, i, 2 * n - 1 - i)
     h = j / 12.0
-    ripple = (1.0 - math.cos(h * 6.283185307179586)) * 0.5
+    ripple = (1.0 - math.cos(h * tau)) * 0.5
     inner = math.select(i >= n, 1.0, 0.0)
     rad = radius + depth * ripple - wall * inner
     profile = m.parametric_curve(count=n * 2, position=vector(rad, h * pitch, 0), closed=True)

@@ -17,10 +17,10 @@ def airship(
     ])
     fin = m.extrude(profile=fin_profile, height=radius * 0.07, profile_mode="CONTOUR")
     fin = m.translate(geometry=fin, offset=vector(0, 0, -radius * 0.035))
-    fin = m.rotate(geometry=fin, angle=1.57079632679, axis=(1, 0, 0))
+    fin = m.rotate(geometry=fin, angle=(pi / 2.0), axis=(1, 0, 0))
     fins = m.circular_pattern(geometry=fin, count=4, radius=0.0, realize=True)
     hull = m.union(a=hull, b=fins)
-    hull = m.rotate(geometry=hull, angle=1.57079632679, axis=(0, 1, 0))
+    hull = m.rotate(geometry=hull, angle=(pi / 2.0), axis=(0, 1, 0))
 
     cabin = m.scale(geometry=m.sphere(radius=1.0, segments=48, rings=24), factor=vector(cabin_span * 0.5, radius * 0.38, radius * 0.25))
     cabin = m.translate(geometry=cabin, offset=vector(span * 0.09, 0, -radius * 1.10))

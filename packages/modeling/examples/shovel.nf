@@ -30,9 +30,9 @@ def shovel(
     blade = m.displace(geometry=blade, offset=vector(0, 0, scoop))
     blade = m.rotate(geometry=blade, angle=blade_angle, axis=(1, 0, 0))
 
-    shaft = m.rotate(geometry=m.cylinder(radius=0.15, height=shaft_span, segments=32), angle=-1.57079632679, axis=(1, 0, 0))
+    shaft = m.rotate(geometry=m.cylinder(radius=0.15, height=shaft_span, segments=32), angle=-(pi / 2.0), axis=(1, 0, 0))
     shaft = m.translate(geometry=shaft, offset=vector(0, shaft_span * 0.5 - 0.18, 0.15))
-    grip = m.rotate(geometry=m.cylinder(radius=0.23, height=1.4, segments=32), angle=1.57079632679, axis=(0, 1, 0))
+    grip = m.rotate(geometry=m.cylinder(radius=0.23, height=1.4, segments=32), angle=(pi / 2.0), axis=(0, 1, 0))
     grip = m.translate(geometry=grip, offset=vector(0, shaft_span - 0.18, 0.15))
 
     return join([blade, shaft, grip])

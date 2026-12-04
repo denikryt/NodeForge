@@ -13,7 +13,7 @@ def bus_shelter(
     p = position()
     x = (p.x - 0.5) * span
     y = (p.y - 0.5) * depth
-    z = height + rise * math.sin(p.y * 3.141592653589793)
+    z = height + rise * math.sin(p.y * pi)
     skin = m.parametric_surface(count_u=13, count_v=roof_samples, position=vector(x, y, z))
     bottom = nodes.flip_faces(mesh=skin)
     raised = nodes.extrude_mesh(mesh=skin, offset_scale=0.045,

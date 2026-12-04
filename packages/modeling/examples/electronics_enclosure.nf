@@ -57,6 +57,6 @@ def electronics_enclosure(
                                      spacing_y=depth - 2 * inset, realize=True)
     lid = m.difference(a=lid, b=recesses)
 
-    lid = m.rotate(geometry=lid, angle=3.141592653589793, axis=vector(1, 0, 0),
+    lid = m.rotate(geometry=lid, angle=pi, axis=vector(1, 0, 0),
                    pivot=vector(0, 0, height * 0.5))
     return join([base, m.translate(geometry=lid, offset=vector(width + gap, 0, 0))])

@@ -11,7 +11,7 @@ def notched_ring(
         ) -> Geometry:
 
     ring = m.translate(geometry=m.tube(outer_radius=radius, inner_radius=radius - rim, height=thickness, segments=160, __inline__=False), offset=vector(0, 0, thickness * 0.5))
-    half = 3.141592654 * (2 * radius - notch_depth) / teeth * 0.3
+    half = pi * (2 * radius - notch_depth) / teeth * 0.3
     corner = math.sqrt(radius * radius - half * half)
     c = 0.08
     cutter_profile = m.polygon(points=[vector(radius - notch_depth, -half + c, 0), vector(radius - notch_depth + c, -half, 0), vector(corner - c, -half, 0), vector(radius + 0.3, -half - 0.3, 0), vector(radius + 0.3, half + 0.3, 0), vector(corner - c, half, 0), vector(radius - notch_depth + c, half, 0), vector(radius - notch_depth, half - c, 0)])

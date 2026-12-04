@@ -25,7 +25,7 @@ def robot_arm(
     forearm = m.translate(geometry=forearm, offset=vector(0, 0, upper_length * 0.5))
     forearm = m.transform(geometry=forearm, translation=elbow.origin, rotation=elbow.rotation)
 
-    axle = m.rotate(geometry=m.cylinder(radius=0.115, height=0.23, segments=32), angle=1.5707963267948966, axis=(1, 0, 0))
+    axle = m.rotate(geometry=m.cylinder(radius=0.115, height=0.23, segments=32), angle=(pi / 2.0), axis=(1, 0, 0))
     shoulder_joint = m.translate(geometry=axle, offset=shoulder.origin)
     elbow_joint = m.translate(geometry=axle, offset=elbow.origin)
     wrist_location = m.transform_point(point=vector(0, 0, upper_length), translation=elbow.origin, rotation=elbow.rotation)

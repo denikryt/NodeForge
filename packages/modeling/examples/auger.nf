@@ -18,7 +18,7 @@ def auger(
         vector(core_radius * 0.83, flight_width / 2, 0)
         ])
     
-    flight = m.extrude(profile=section, height=h, twist=turns * 6.283185307179586, segments=turns * 64, __inline__=False, profile_mode="CONTOUR", weld_distance=0.00001)
+    flight = m.extrude(profile=section, height=h, twist=turns * tau, segments=turns * 64, __inline__=False, profile_mode="CONTOUR", weld_distance=0.00001)
     core = m.translate(geometry=m.cylinder(radius=core_radius, height=h + 1.6, segments=64), offset=vector(0, 0, h / 2))
 
     return m.union(a=core, b=flight, solver="EXACT")

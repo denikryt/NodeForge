@@ -32,7 +32,7 @@ def shower_soap_dish(
     body = m.difference(a=outer, b=cavity)
     drain = m.rounded_rectangle(width=drain_width, height=drain_height, radius=1.0, segments=8)
     drain = m.extrude(profile=drain, height=depth * 0.5, profile_mode="CONTOUR", weld_distance=0.001)
-    drain = m.rotate(geometry=drain, angle=1.5707963267948966, axis=vector(1, 0, 0))
+    drain = m.rotate(geometry=drain, angle=(pi / 2.0), axis=vector(1, 0, 0))
     drain = m.translate(geometry=drain, offset=vector(0, depth * 0.75, base_thickness + drain_height * 0.5 - 0.05))
     drains = m.rectangular_pattern(geometry=drain, columns=2, rows=1, spacing_x=width / 3, spacing_y=1000.0, realize=True)
 

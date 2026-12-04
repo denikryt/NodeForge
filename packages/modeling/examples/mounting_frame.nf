@@ -17,7 +17,7 @@ def mounting_frame(
     corner = m.cylinder(radius=0.25, height=thickness * 3, segments=47)
     corners = m.rectangular_pattern(geometry=corner, columns=2, rows=2, spacing_x=corner_pitch, spacing_y=corner_pitch)
     plate = m.difference(a=plate, b=corners)
-    slot = m.rotate(geometry=m.cylinder(radius=0.25, height=1.44 + 0.2, segments=49), angle=1.57079632679, axis=vector(1, 0, 0))
+    slot = m.rotate(geometry=m.cylinder(radius=0.25, height=1.44 + 0.2, segments=49), angle=(pi / 2.0), axis=vector(1, 0, 0))
     slot = m.translate(geometry=slot, offset=vector(0, -outer * 0.5 + 0.62, thickness))
     plate = m.difference(a=plate, b=slot)
 

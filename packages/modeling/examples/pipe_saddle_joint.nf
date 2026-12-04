@@ -13,7 +13,7 @@ def pipe_saddle_joint(
         ) -> Geometry:
 
     main_outer = m.rotate(geometry=m.cylinder(radius=main_radius, height=main_length, segments=64),
-        angle=1.570796326794897, axis=(0, 1, 0))
+        angle=(pi / 2.0), axis=(0, 1, 0))
     branch_outer = m.cylinder(radius=branch_radius, height=branch_length, segments=48)
     branch_outer = m.translate(geometry=branch_outer, offset=vector(0, 0, branch_length * 0.5))
     branch_outer = m.rotate(geometry=branch_outer, angle=tilt, axis=(0, 1, 0))
@@ -24,7 +24,7 @@ def pipe_saddle_joint(
         profile_mode="CONTOUR", __inline__=False)
 
     main_bore = m.rotate(geometry=m.cylinder(radius=main_radius - wall, height=main_length + wall * 2, segments=64),
-        angle=1.570796326794897, axis=(0, 1, 0))
+        angle=(pi / 2.0), axis=(0, 1, 0))
     branch_bore = m.cylinder(radius=branch_radius - wall, height=branch_length + wall * 2, segments=48)
     branch_bore = m.translate(geometry=branch_bore, offset=vector(0, 0, branch_length * 0.5))
     branch_bore = m.rotate(geometry=branch_bore, angle=tilt, axis=(0, 1, 0))

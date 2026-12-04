@@ -24,9 +24,9 @@ def chair(
         vector(0.005, 0.0042, 0), vector(0, 0.005, 0)
     ]), segments=32, __inline__=False, profile_mode="CONTOUR")
     buttons = m.rectangular_pattern(geometry=button, columns=3, rows=2, spacing_x=0.1, spacing_y=0.11, realize=True)
-    buttons = m.rotate(geometry=buttons, angle=1.57079632679, axis=vector(1, 0, 0))
+    buttons = m.rotate(geometry=buttons, angle=(pi / 2.0), axis=vector(1, 0, 0))
     buttons = m.translate(geometry=buttons, offset=vector(0, depth * 0.5 - 0.032, seat_h + back_h * 0.6))
-    rail = m.rotate(geometry=m.cylinder(radius=0.009, height=depth - 2 * inset), angle=1.57079632679, axis=vector(1, 0, 0))
+    rail = m.rotate(geometry=m.cylinder(radius=0.009, height=depth - 2 * inset), angle=(pi / 2.0), axis=vector(1, 0, 0))
     rail = m.translate(geometry=rail, offset=vector(0, 0, 0.16))
     rails = m.rectangular_pattern(geometry=rail, columns=2, rows=1, spacing_x=width - 2 * inset, spacing_y=0.0, realize=True)
 

@@ -16,7 +16,7 @@ def boat_hull_frames(
         ) -> Geometry:
 
     p = position()
-    angle = (p.x - 0.5) * 3.141592653589793
+    angle = (p.x - 0.5) * pi
     fullness = 4.0 * p.y * (1.0 - p.y)
     breadth = beam * 0.5 * fullness ** 0.85
     rocker = hull_depth * 0.28 * (1.0 - fullness)
@@ -75,4 +75,4 @@ def boat_hull_frames(
     else:
         result = structure
 
-    return m.rotate(geometry=result, axis=(1, 0, 0), angle=1.5707963267948966)
+    return m.rotate(geometry=result, axis=(1, 0, 0), angle=(pi / 2.0))

@@ -12,11 +12,11 @@ def wave_cuff(
         samples_per_wave: Int["Samples per Wave"] = 40
         ) -> Geometry:
 
-    angle = 6.283185307179586 - opening
+    angle = tau - opening
     arc_length = radius * angle
     t = position().x
     x = line_width * 0.5 + t * (arc_length - line_width)
-    y = wave_height * 0.5 * math.cos(t * waves * 6.283185307179586)
+    y = wave_height * 0.5 * math.cos(t * waves * tau)
 
     path = m.parametric_curve(count=waves * samples_per_wave + 1,
         position=vector(x, y, 0), __inline__=False)
@@ -30,4 +30,4 @@ def wave_cuff(
         direction=(0, 0, -1), start=0.0, end=arc_length, __inline__=False)
     band = m.translate(geometry=band, offset=vector(0, 0, radius))
 
-    return m.rotate(geometry=band, angle=1.570796326794897, axis=(1, 0, 0))
+    return m.rotate(geometry=band, angle=(pi / 2.0), axis=(1, 0, 0))

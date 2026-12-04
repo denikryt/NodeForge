@@ -5,7 +5,7 @@ def pipe_elbow(
         bend_radius: Float["Bend Radius"] = 8.0,
         tube_radius: Float["Tube Radius"] = 2.0,
         wall: Float["Wall"] = 0.35,
-        bend_angle: Float["Bend Angle"] = 1.57079632679
+        bend_angle: Float["Bend Angle"] = (pi / 2.0)
         ) -> Geometry:
 
     outer = m.translate(geometry=m.circle(radius=tube_radius, segments=40), offset=vector(bend_radius, 0, 0))

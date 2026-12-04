@@ -16,7 +16,7 @@ def tire_swing(
     leg = m.translate(geometry=leg, offset=vector(-beam_span * 0.44, spread * 0.25, stand_height * 0.5))
     legs = join([leg, m.mirror(geometry=leg, normal=(0, 1, 0))])
     legs = join([legs, m.mirror(geometry=legs)])
-    beam = m.rotate(geometry=m.cylinder(radius=0.052, height=beam_span, segments=32), angle=1.57079632679, axis=(0, 1, 0))
+    beam = m.rotate(geometry=m.cylinder(radius=0.052, height=beam_span, segments=32), angle=(pi / 2.0), axis=(0, 1, 0))
     beam = m.translate(geometry=beam, offset=vector(0, 0, stand_height))
 
     tire_section = m.translate(geometry=m.ellipse(width=tire_radius * 0.43, height=tire_radius * 0.32, segments=32), offset=vector(tire_radius, 0, 0))

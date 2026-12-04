@@ -11,7 +11,7 @@ def curved_funnel(
         ) -> Geometry:
 
     p = position()
-    angle = p.x * 6.283185307179586
+    angle = p.x * tau
     radius = bottom_radius + (top_radius - bottom_radius) * p.y * p.y
     surface = m.parametric_surface(count_u=segments, count_v=levels,
         position=vector(radius * math.cos(angle), radius * math.sin(angle), height * p.y),

@@ -33,8 +33,8 @@ def tufted_chair(
     legs = m.rectangular_pattern(geometry=leg, columns=2, rows=2, spacing_x=width - 1.0, spacing_y=depth - 1.0, realize=True)
     back = m.loft(sections=[b0, b1, b2, b3, b4, b5, b6], segments=10, __inline__=False, profile_mode="CONTOUR", weld_distance=0.00001)
     p = position()
-    cx = math.cos(p.x * 7.853981634)
-    cz = math.cos((p.z - seat_z) * 7.853981634)
+    cx = math.cos(p.x * (5.0 * pi / 2.0))
+    cz = math.cos((p.z - seat_z) * (5.0 * pi / 2.0))
     pattern = math.pow((cx * cz + 1) * 0.5, 4.0)
     side_fade = math.abs(p.x) / (width * 0.4)
     side_fade = math.saturate(1.0 - side_fade)
@@ -44,9 +44,9 @@ def tufted_chair(
     back = nodes.set_position(geometry=back, offset=vector(0, dent * pattern * side_fade * lower_fade * upper_fade * front_fade, 0))
     # Project the staggered lattice onto the deformed upholstery.
     row_a = nodes.grid(size_x=3.2, size_y=2.4, vertices_x=5, vertices_y=4).mesh
-    row_a = m.translate(geometry=m.rotate(geometry=row_a, angle=1.570796327, axis=vector(1, 0, 0)), offset=vector(0, -3.0, seat_z + 2.0))
+    row_a = m.translate(geometry=m.rotate(geometry=row_a, angle=(pi / 2.0), axis=vector(1, 0, 0)), offset=vector(0, -3.0, seat_z + 2.0))
     row_b = nodes.grid(size_x=2.4, size_y=1.6, vertices_x=4, vertices_y=3).mesh
-    row_b = m.translate(geometry=m.rotate(geometry=row_b, angle=1.570796327, axis=vector(1, 0, 0)), offset=vector(0, -3.0, seat_z + 2.0))
+    row_b = m.translate(geometry=m.rotate(geometry=row_b, angle=(pi / 2.0), axis=vector(1, 0, 0)), offset=vector(0, -3.0, seat_z + 2.0))
     lattice = join([row_a, row_b])
     button = m.scale(geometry=m.sphere(radius=1, segments=16, rings=8), factor=vector(0.08, 0.08, 0.025))
     buttons = m.snap_to_surface(points=lattice, target=back, direction=vector(0, 1, 0), max_distance=20.0, instance=button)

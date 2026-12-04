@@ -20,9 +20,9 @@ def ironing_board(
     other = m.rotate(geometry=m.cylinder(radius=0.016, height=leg_span, segments=24), angle=-tilt, axis=(0, 1, 0))
     other = m.translate(geometry=other, offset=vector(0, -board_width * 0.19, board_height * 0.5))
     second_pair = join([other, m.mirror(geometry=other, normal=(0, 1, 0))])
-    foot = m.rotate(geometry=m.cylinder(radius=0.021, height=board_width * 0.94, segments=24), angle=1.57079632679, axis=(1, 0, 0))
+    foot = m.rotate(geometry=m.cylinder(radius=0.021, height=board_width * 0.94, segments=24), angle=(pi / 2.0), axis=(1, 0, 0))
     foot = m.translate(geometry=foot, offset=vector(-foot_span * 0.5, 0, 0))
-    axle = m.rotate(geometry=m.cylinder(radius=0.013, height=board_width * 0.67, segments=24), angle=1.57079632679, axis=(1, 0, 0))
+    axle = m.rotate(geometry=m.cylinder(radius=0.013, height=board_width * 0.67, segments=24), angle=(pi / 2.0), axis=(1, 0, 0))
     axle = m.translate(geometry=axle, offset=vector(0, 0, board_height * 0.5))
 
     return join([board, pair, second_pair, foot, m.mirror(geometry=foot), axle])

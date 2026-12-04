@@ -11,7 +11,7 @@ def corrugated_panel(
         ) -> Geometry:
 
     p = position()
-    angle = p.x * waves * 6.283185307179586
+    angle = p.x * waves * tau
     surface = m.parametric_surface(count_u=samples, count_v=2,
         position=vector((p.x - 0.5) * width, (p.y - 0.5) * panel_length,
                wave_height * 0.5 * math.cos(angle)))

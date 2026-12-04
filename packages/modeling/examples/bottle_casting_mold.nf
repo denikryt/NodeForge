@@ -43,7 +43,7 @@ def bottle_casting_mold(
     parts = m.split(geometry=block, normal=vector(0, 1, 0), __inline__=False)
     pin_r = border * 0.25
     peg = m.cylinder(radius=pin_r, height=border * 0.55, segments=32)
-    peg = m.rotate(geometry=peg, angle=1.5707963267948966, axis=vector(1, 0, 0))
+    peg = m.rotate(geometry=peg, angle=(pi / 2.0), axis=vector(1, 0, 0))
     peg = m.translate(geometry=peg, offset=vector(0, border * 0.12, 0))
     pegs = m.rectangular_pattern(geometry=peg, columns=2, rows=1, spacing_x=width + border, spacing_y=1000.0, realize=True)
     pegs = join([m.translate(geometry=pegs, offset=vector(0, 0, border * 0.6)),
@@ -52,6 +52,6 @@ def bottle_casting_mold(
     socket = m.offset_solid(geometry=pegs, distance=clearance, voxel_size=voxel * 0.5, __inline__=False)
     upper = m.difference(a=parts.positive, b=socket)
 
-    lower = m.rotate(geometry=lower, angle=1.5707963267948966, axis=vector(1, 0, 0))
-    upper = m.rotate(geometry=upper, angle=-1.5707963267948966, axis=vector(1, 0, 0))
+    lower = m.rotate(geometry=lower, angle=(pi / 2.0), axis=vector(1, 0, 0))
+    upper = m.rotate(geometry=upper, angle=-(pi / 2.0), axis=vector(1, 0, 0))
     return join([lower, m.translate(geometry=upper, offset=vector(mold_w + gap, 0, 0))])

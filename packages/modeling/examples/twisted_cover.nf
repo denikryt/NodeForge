@@ -5,7 +5,7 @@ def twisted_cover(
         height: Float["Height"] = 2.4,
         start_w: Float["Start Width"] = 0.6,
         end_w: Float["End Width"] = 0.3,
-        twist_angle: Float["Twist Angle (rad)"] = 3.141592653,
+        twist_angle: Float["Twist Angle (rad)"] = pi,
         segments: Int["Vertical Segments"] = 64
         ) -> Geometry:
 

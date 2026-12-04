@@ -13,7 +13,7 @@ def rotary_adjustment_plate(
 
     path = nodes.arc(radius=slot_radius, start_angle=-sweep_angle * 0.5,
         sweep_angle=sweep_angle, resolution=slot_samples)
-    opposite = m.rotate(geometry=path, angle=3.141592653589793)
+    opposite = m.rotate(geometry=path, angle=pi)
     slots = m.stroke(path=join([path, opposite]), width=slot_width,
         join="ROUND", cap="ROUND", __inline__=False)
 

@@ -19,9 +19,9 @@ def wall_safe(
     dial = m.tube(outer_radius=width * 0.09, inner_radius=width * 0.025, height=wall * 0.9, segments=64)
     marker = m.translate(geometry=m.box(width=width * 0.012, depth=width * 0.025, height=wall * 0.55), offset=vector(0, width * 0.065, wall * 0.5))
     dial = m.rotate(geometry=join([dial, marker]), angle=dial_angle)
-    dial = m.rotate(geometry=dial, angle=1.57079632679, axis=(1, 0, 0))
+    dial = m.rotate(geometry=dial, angle=(pi / 2.0), axis=(1, 0, 0))
     dial = m.translate(geometry=dial, offset=vector(width * 0.18, -depth * 0.5 - wall * 0.7, height * 0.15))
-    lever = m.rotate(geometry=m.cylinder(radius=wall * 0.3, height=width * 0.18, segments=24), angle=1.57079632679, axis=(0, 1, 0))
+    lever = m.rotate(geometry=m.cylinder(radius=wall * 0.3, height=width * 0.18, segments=24), angle=(pi / 2.0), axis=(0, 1, 0))
     lever = m.translate(geometry=lever, offset=vector(width * 0.18, -depth * 0.5 - wall * 0.53, -height * 0.15))
     door = m.rotate(geometry=join([door, dial, lever]), angle=-door_angle, pivot=vector(-width * 0.5 + wall * 1.09, -depth * 0.5 - wall * 0.3, 0))
 

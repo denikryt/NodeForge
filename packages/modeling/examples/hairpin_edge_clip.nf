@@ -13,7 +13,7 @@ def hairpin_edge_clip(
     radius = (gap + wall) * 0.5
     i = position().x * (samples + 1)
     t = math.min(math.max((i - 1) / (samples - 1), 0.0), 1.0)
-    angle = t * 3.141592653589793
+    angle = t * pi
     x = -radius * math.cos(angle)
     y = radius * math.sin(angle) - arm_length * math.max(1 - i, 0.0) - (arm_length + extension) * math.max(i - samples, 0.0)
 

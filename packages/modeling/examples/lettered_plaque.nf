@@ -22,7 +22,7 @@ def lettered_plaque(
     raised = nodes.extrude_mesh(mesh=flat, offset=vector(0, 0, thickness), individual=False).mesh
     bottom = nodes.flip_faces(mesh=flat)
     text = nodes.merge_by_distance(geometry=join([raised, bottom]), distance=0.00001)
-    text = m.rotate(geometry=text, angle=1.570796327, axis=vector(1, 0, 0))
+    text = m.rotate(geometry=text, angle=(pi / 2.0), axis=vector(1, 0, 0))
     text = m.translate(geometry=text, offset=vector(0, thickness * 0.5, thickness * 0.5))
 
     return m.union(a=base, b=text)

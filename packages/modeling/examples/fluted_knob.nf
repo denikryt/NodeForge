@@ -13,9 +13,9 @@ def fluted_knob(
         ) -> Geometry:
 
     p = position()
-    angle = p.x * 6.283185307179586
+    angle = p.x * tau
     taper = 1.0 - 0.15 * (2.0 * p.y - 1.0) ** 4
-    groove = flute_depth * (1.0 - math.cos(angle * flutes)) * 0.5 * math.sin(p.y * 3.141592653589793)
+    groove = flute_depth * (1.0 - math.cos(angle * flutes)) * 0.5 * math.sin(p.y * pi)
     r = radius * taper - groove
     surface = m.parametric_surface(count_u=radial_samples, count_v=vertical_samples,
         position=vector(r * math.cos(angle), r * math.sin(angle), height * p.y),
