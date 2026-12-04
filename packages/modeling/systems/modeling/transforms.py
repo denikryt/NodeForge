@@ -21,6 +21,13 @@ def rotate(context, geometry, angle=0., axis=(0., 0., 1.), pivot=(0., 0., 0.)):
     return g.finalize_result(result)
 
 
+def _reverse_reflected_mesh_faces(g, geometry):
+    """Correct mesh winding without passing non-mesh components to Flip Faces."""
+    components = g.create_node('GeometryNodeSeparateComponents', {'Geometry': geometry})
+    mesh = g.flip_faces(components.outputs['Mesh'])
+    return g.join_geometry(mesh, *(socket for socket in components.outputs if socket.name != 'Mesh'))
+
+
 def scale(context, geometry, factor=(1., 1., 1.), pivot=(0., 0., 0.)):
     """Scale around a dynamic pivot."""
     g = Graph(context)
@@ -30,7 +37,7 @@ def scale(context, geometry, factor=(1., 1., 1.), pivot=(0., 0., 0.)):
     geo = g.transform_geometry(geo, translation=pivot, scale=factor)
     x, y, z = g.separate_xyz(factor)
     reflected = g.math('LESS_THAN', g.math('MULTIPLY', g.math('MULTIPLY', x, y), z), 0.)
-    result = g.switch('GEOMETRY', reflected, false=geo, true=g.flip_faces(g.realize_instances(geo)))
+    result = g.switch('GEOMETRY', reflected, false=geo, true=_reverse_reflected_mesh_faces(g, g.realize_instances(geo)))
     return g.finalize_result(result)
 
 
@@ -41,8 +48,8 @@ def mirror(context, geometry, normal=(1., 0., 0.), pivot=(0., 0., 0.)):
     p = g.position_field()
     d = g.vector_math('DOT_PRODUCT', g.vector_math('SUBTRACT', p, pivot), n)
     new = g.vector_math('SUBTRACT', p, g.vector_math('SCALE', n, g.math('MULTIPLY', d, 2.)))
-    # Mesh Flip Faces operates on the mesh component; the other components pass through.
-    result = g.flip_faces(g.set_position(g.realize_instances(geometry), new))
+    reflected = g.set_position(g.realize_instances(geometry), new)
+    result = _reverse_reflected_mesh_faces(g, reflected)
     return g.finalize_result(result)
 
 
@@ -251,7 +258,7 @@ def transform(context, geometry, translation=(0., 0., 0.), rotation=None, scale=
     reflected = g.math('LESS_THAN', g.math('MULTIPLY', g.math('MULTIPLY', x, y), z), 0.)
     if isinstance(reflected, (int, float, bool)) and not reflected:
         return g.finalize_result(geo)
-    result = g.switch('GEOMETRY', reflected, false=geo, true=g.flip_faces(g.realize_instances(geo)))
+    result = g.switch('GEOMETRY', reflected, false=geo, true=_reverse_reflected_mesh_faces(g, g.realize_instances(geo)))
     return g.finalize_result(result)
 
 
