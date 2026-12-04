@@ -15,7 +15,7 @@ def mecanum_roller(
         ) -> Geometry:
 
     p = position()
-    angle = p.x * 6.283185307179586
+    angle = p.x * tau
     z = (p.y - 0.5) * roller_length
     r = end_radius + crown * (1.0 - (2.0 * p.y - 1.0) ** 2)
     surface = m.parametric_surface(count_u=96, count_v=41,
@@ -28,7 +28,7 @@ def mecanum_roller(
     inner = math.min(end_radius, end_radius + crown) * 0.5
     outer = math.max(end_radius, end_radius + crown) * 1.1
     sheet_r = inner + (outer - inner) * p.x
-    sheet_angle = 3.141592653589793 / 96.0 + groove_twist * p.y
+    sheet_angle = pi / 96.0 + groove_twist * p.y
     sheet_z = center_gap * 0.5 + (roller_length * 0.5 - end_margin - center_gap * 0.5) * p.y
     sheet = m.parametric_surface(count_u=2, count_v=64,
         position=vector(sheet_r * math.cos(sheet_angle), sheet_r * math.sin(sheet_angle), sheet_z))
@@ -44,7 +44,7 @@ def mecanum_roller(
     # At each end the same normal and tangent define the last tube ring and cap.
     ring = math.round(p.y * 52.0)
     factor = math.clamp((ring - 8.0) / 36.0, 0.0, 1.0)
-    cap_angle = (math.min(ring - 8.0, 0.0) + math.max(ring - 44.0, 0.0)) * 0.19634954084936207
+    cap_angle = (math.min(ring - 8.0, 0.0) + math.max(ring - 44.0, 0.0)) * (pi / 16.0)
     sample = nodes.sample_curve(curves=path, factor=factor)
     frame = math.cross(sample.tangent, sample.normal)
     radial = sample.normal * math.cos(angle) + frame * math.sin(angle)
