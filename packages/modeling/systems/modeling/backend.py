@@ -29,6 +29,7 @@ from .profiles import (
 )
 from .forming import (
     extrude,
+    extrude_until,
     revolve,
     sweep,
     loft,
@@ -86,6 +87,7 @@ __all__ = (
     'cone',
     'sphere',
     'extrude',
+    'extrude_until',
     'union',
     'difference',
     'intersection',

@@ -5,7 +5,7 @@ from NodeForge import EvaluationMode, Geometry, Float, Int, Vector, Bool, String
 EXTENSION_API = 2
 EXTENSIONS = {name: '.backend:' + name for name in (
     'rectangle', 'circle', 'polygon', 'cube', 'cylinder', 'cone', 'sphere',
-    'extrude', 'revolve', 'sweep', 'loft', 'union', 'difference', 'intersection',
+    'extrude', 'extrude_until', 'revolve', 'sweep', 'loft', 'union', 'difference', 'intersection',
     'fillet', 'chamfer', 'translate', 'rotate', 'scale', 'mirror',
     'linear_pattern', 'rectangular_pattern', 'circular_pattern', 'bounds',
     'box', 'tube', 'rounded_rectangle', 'ellipse', 'superellipse', 'polyline',
@@ -66,6 +66,19 @@ def sphere(radius: F = 0.5, segments: I = 64, rings: I = 32) -> Geometry:
 def extrude(profile: G, height: F = 1.0, twist: F = 0.0, end_scale: F = 1.0,
             segments: I = 1, cap: B = True, weld_distance: F = 0.000001, profile_mode: S = "AUTO") -> Geometry:
     """Extrude a closed XY contour or filled XY region, including holes, along Z."""
+    ...
+
+
+def extrude_until(profile: G, target: G, direction: V = (0.0, 0.0, 1.0),
+                  cap: B = True, tolerance: F = 0.00001) -> Geometry:
+    """Extrude an XY profile parallel to direction until a planar mesh target.
+
+    The target defines its infinite supporting plane, not a bounded clipping
+    region. Closed contours (including holes) or filled XY regions are accepted.
+    All profile points must reach the plane in the forward direction. Empty
+    or nonplanar targets, zero or parallel directions and intersections at or
+    behind the base return empty geometry. Tolerance is in Blender units.
+    """
     ...
 
 
