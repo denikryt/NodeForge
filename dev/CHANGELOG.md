@@ -889,3 +889,7 @@ lifecycle.
 - Place uncalled independent function groups alongside top-level nodes in Compile Script, without duplicate instances on recompilation.
 - Add the bundled Nodes guide and document named results and structured extension parameters.
 - Check the generated Nodes coverage reference in CI.
+
+## 0.103.3
+
+- Import the Modeling library into `packages/modeling/` with its complete 16-commit history.
