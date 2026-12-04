@@ -893,3 +893,11 @@ lifecycle.
 ## 0.103.3
 
 - Import the Modeling library into `packages/modeling/` with its complete 16-commit history.
+
+## 0.103.4
+
+- Document all Modeling operations and add executable example scripts with Blender geometry images.
+
+## 0.103.5
+
+- Document the declared return types and concrete geometry forms of all Modeling operations.

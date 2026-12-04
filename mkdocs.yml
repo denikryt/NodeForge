@@ -9,6 +9,9 @@ site_dir: site
 
 use_directory_urls: true
 
+hooks:
+  - tools/docs_media.py
+
 copyright: Copyright &copy; 2026 denikryt
 
 theme:
@@ -35,6 +38,9 @@ nav:
           - Methods: MATH_METHODS.md
           - Functions: FUNCTIONS.md
           - Examples: MATH_EXAMPLES.md
+      - Modeling:
+          - Reference: MODELING_METHODS.md
+          - Examples: MODELING_EXAMPLES.md
       - LSystem:
           - Guide: LSYSTEMS_SCRIPTING.md
           - Reference: LSYSTEMS.md
