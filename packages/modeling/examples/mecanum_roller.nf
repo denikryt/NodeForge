@@ -34,23 +34,35 @@ def mecanum_roller(
         position=vector(sheet_r * math.cos(sheet_angle), sheet_r * math.sin(sheet_angle), sheet_z))
     path = m.intersection_curve(a=body, b=sheet, __inline__=False)
     radius = math.abs(groove_radius)
-    # Reserve one radius of arc length for the rounded ends.
+    # Reserve the ends of the original path for the hemispheres.
     trim = math.min(radius / math.max(nodes.curve_length(curve=path), 0.000001), 0.49)
     path = nodes.trim_curve(curve=path, start=trim, end=1.0 - trim)
     path = nodes.resample_curve(curve=path, count=37)
-    cutter = m.sweep(profile=m.circle(radius=radius, segments=24),
-        path=path, profile_mode="CONTOUR", __inline__=False)
-    # Add spherical ends to the swept cutter before repeating it.
-    ends = nodes.curve_to_points(curve=path, count=2).points
-    caps = nodes.instance_on_points(points=ends, instance=m.sphere(radius=radius, segments=24, rings=12))
-    cutter = m.union(a=cutter, b=nodes.realize_instances(geometry=caps), solver="MANIFOLD")
+
+    # Construct the tube and both hemispheres in one indexed surface.
+    # 37 path rings plus 8 rings at each end, including the poles.
+    # At each end the same normal and tangent define the last tube ring and cap.
+    ring = math.round(p.y * 52.0)
+    factor = math.clamp((ring - 8.0) / 36.0, 0.0, 1.0)
+    cap_angle = (math.min(ring - 8.0, 0.0) + math.max(ring - 44.0, 0.0)) * 0.19634954084936207
+    sample = nodes.sample_curve(curves=path, factor=factor)
+    frame = math.cross(sample.tangent, sample.normal)
+    radial = sample.normal * math.cos(angle) + frame * math.sin(angle)
+    cap_radius = radius * math.max(math.cos(cap_angle), 0.0)
+    center = sample.position + sample.tangent * (radius * math.sin(cap_angle))
+    cutter = m.parametric_surface(count_u=24, count_v=53,
+        position=center + radial * cap_radius, closed_u=True)
+    cutter = nodes.merge_by_distance(geometry=cutter, distance=0.000001, mode="Connected")
     cutters = m.circular_pattern(geometry=cutter, count=groove_count, radius=0.0, realize=True)
     opposite = m.mirror(geometry=cutters, normal=(0, 0, 1))
 
     # Unite overlapping cutters before subtraction (negative center gap).
-    cutters = m.union(a=cutters, b=opposite, solver="MANIFOLD")
-    body = m.difference(a=body, b=cutters, solver="MANIFOLD")
-    body = m.hole(geometry=body, radius=axle_radius, depth=roller_length + 2.0,
+    cutters = m.union(a=cutters, b=opposite)
+    if radius > 0.0:
+        grooved = m.difference(a=body, b=cutters)
+    else:
+        grooved = body
+    body = m.hole(geometry=grooved, radius=axle_radius, depth=roller_length + 2.0,
         origin=vector(0, 0, -roller_length * 0.5 - 1.0))
 
     return nodes.merge_by_distance(geometry=body, distance=0.000001, mode="Connected")
