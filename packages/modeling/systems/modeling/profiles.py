@@ -1,5 +1,6 @@
 """Planar filled regions, contours and profile Boolean operations."""
 from .graph import Graph
+from .transforms import _orientation_rotation, _rotate_vector_by_rotation
 
 
 def _fill_contours(g, curves, fill_rule='EVEN_ODD', *, cleanup_slivers=True):
@@ -222,3 +223,117 @@ def offset_profile(context, profile, distance=.1, segments=32):
     moved = g.switch('GEOMETRY', g.math('GREATER_THAN', distance, 0.), false=inward, true=outward)
     result = g.switch('GEOMETRY', g.math('GREATER_THAN', radius, 0.), false=region, true=moved)
     return g.finalize_result(result)
+
+
+def project_profile(context, geometry, origin=(0., 0., 0.), normal=(0., 0., 1.),
+                    up=(0., 1., 0.)):
+    """Union orthogonal projections of the mesh faces in plane-local XY."""
+    g = Graph(context)
+    mesh = g.create_node_output(
+        'GeometryNodeSeparateComponents', {'Geometry': g.realize_instances(geometry)},
+        output='Mesh',
+    )
+    # Triangulate in 3D, before projection: projected nonplanar n-gons may
+    # overlap or become concave, and cannot reliably be triangulated afterward.
+    mesh = g.create_node_output('GeometryNodeTriangulate', {'Mesh': mesh})
+    rotation = _orientation_rotation(g, normal, up, 0., 'Z', 'Y')
+    inverse = g.create_node_output('FunctionNodeInvertRotation', {'Rotation': rotation})
+    local = _rotate_vector_by_rotation(
+        g, g.vector_math('SUBTRACT', g.position_field(), origin), inverse)
+
+    # Work in the projection plane frame, retaining depth for ray tests.
+    local_mesh = g.set_position(mesh, local)
+    bounds = g.create_node('GeometryNodeBoundBox', {'Geometry': local_mesh})
+    lo, hi = bounds.outputs['Min'], bounds.outputs['Max']
+    size = g.vector_math('SUBTRACT', hi, lo)
+    sx, sy, sz = g.separate_xyz(size)
+    cx, cy, _ = g.separate_xyz(g.vector_math('SCALE', g.vector_math('ADD', lo, hi), .5))
+    _, _, low_z = g.separate_xyz(lo)
+    # Do not let separation in depth determine the planar welding tolerance.
+    planar_size = g.vector_math('LENGTH', g.combine_xyz(sx, sy, 0.))
+    planar_margin = g.math('MAXIMUM', planar_size, 1e-6)
+    tolerance = g.math('MULTIPLY', planar_margin, 2.4e-7)
+    ray_margin = g.math('MAXIMUM', sz, planar_margin)
+    outer = g.create_node_output('GeometryNodeMeshGrid', {
+        'Vertices X': 2, 'Vertices Y': 2,
+        'Size X': g.math('ADD', sx, planar_margin),
+        'Size Y': g.math('ADD', sy, planar_margin),
+    })
+    outer = g.transform_geometry(outer, translation=g.combine_xyz(cx, cy, 0.))
+    # Keep only the boundaries between front-facing, back-facing and
+    # edge-on faces, plus the boundaries of open surfaces.
+    _, _, facing = g.separate_xyz(g.create_node_output('GeometryNodeInputNormal', output='True Normal'))
+    outlines = []
+    for operation in ('GREATER_THAN', 'LESS_THAN'):
+        side = g.create_node_output('GeometryNodeDeleteGeometry', {
+            'Geometry': local_mesh,
+            'Selection': g.boolean_math('NOT', g.math(operation, facing, 0.)),
+        }, domain='FACE', mode='ONLY_FACE')
+        outline = _region_boundary(g, side)
+        x, y, _ = g.separate_xyz(g.position_field())
+        outlines.append(g.set_position(outline, g.combine_xyz(x, y, 0.)))
+    outlines = g.join_geometry(*outlines)
+    # Fill Curve needs area-bearing contours to retain edge intersections.
+    # Extrude every disconnected constraint edge into a planar strip, orient
+    # the strips positively, and fill them together with the outer rectangle.
+    # The strips add triangulation constraints, not coverage: only the
+    # original mesh determines coverage in the subsequent ray tests.
+    wire = g.create_node_output('GeometryNodeCurveToMesh', {'Curve': outlines})
+    wire = g.merge_by_distance(wire, tolerance)
+    edges = g.create_node_output('GeometryNodeDuplicateElements', {
+        'Geometry': wire, 'Amount': 1,
+    }, domain='EDGE')
+    endpoints = g.create_node('GeometryNodeInputMeshEdgeVertices')
+    tangent = g.vector_math('SUBTRACT', endpoints.outputs['Position 2'], endpoints.outputs['Position 1'])
+    perpendicular = g.vector_math('NORMALIZE', g.vector_math('CROSS_PRODUCT', tangent, (0., 0., 1.)))
+    offset = g.vector_math('SCALE', perpendicular, g.math('MULTIPLY', planar_margin, .125))
+    strips = g.create_node_output('GeometryNodeExtrudeMesh', {
+        'Mesh': edges, 'Offset': offset,
+    }, mode='EDGES')
+    strips = _orient_region_upward(g, strips)
+    arrangement = g.create_node_output('GeometryNodeFillCurve', {
+        'Curve': g.join_geometry(_faces_to_curves(g, strips), _faces_to_curves(g, outer)),
+        'Mode': 'Triangles', 'Fill Rule': 'Non-Zero',
+    })
+    # Coincident constraints can yield distinct float-coordinate vertices.
+    # Weld before classifying so collapsed slivers cannot create false holes.
+    arrangement = g.merge_by_distance(arrangement, tolerance)
+    # Classify the arrangement on the face domain using one vertical ray per
+    # cell. Its interior cannot cross a projected silhouette constraint.
+    centers = g.create_node_output('GeometryNodeFieldOnDomain', {'Value': g.position_field()},
+                                   data_type='FLOAT_VECTOR', domain='FACE')
+    x, y, _ = g.separate_xyz(centers)
+    hit = g.create_node_output('GeometryNodeRaycast', {
+        'Target Geometry': local_mesh,
+        'Source Position': g.combine_xyz(x, y, g.math('SUBTRACT', low_z, ray_margin)),
+        'Ray Direction': (0., 0., 1.),
+        'Ray Length': g.math('ADD', sz, g.math('MULTIPLY', ray_margin, 2.)),
+    }, output='Is Hit')
+    covered = g.create_node_output('GeometryNodeDeleteGeometry', {
+        'Geometry': arrangement, 'Selection': g.boolean_math('NOT', hit),
+    }, domain='FACE', mode='ALL')
+    contour = _region_boundary(g, covered)
+    # Strip intersections subdivide straight silhouette edges. Remove these
+    # redundant vertices before refilling, so later offsets and extrusions
+    # do not inherit the triangulation's auxiliary edge splits.
+    previous = g.create_node_output('GeometryNodeOffsetPointInCurve', {
+        'Point Index': g.index_field(), 'Offset': -1,
+    }, output='Point Index')
+    following = g.create_node_output('GeometryNodeOffsetPointInCurve', {
+        'Point Index': g.index_field(), 'Offset': 1,
+    }, output='Point Index')
+    p = g.position_field()
+    incoming = g.vector_math('SUBTRACT', p, g.sample_point_position(contour, previous))
+    outgoing = g.vector_math('SUBTRACT', g.sample_point_position(contour, following), p)
+    deviation = g.math('DIVIDE',
+        g.vector_math('LENGTH', g.vector_math('CROSS_PRODUCT', incoming, outgoing)),
+        g.vector_math('LENGTH', g.vector_math('ADD', incoming, outgoing)))
+    collinear = g.boolean_math('AND', g.math('LESS_THAN', deviation, tolerance),
+        g.math('GREATER_THAN', g.vector_math('DOT_PRODUCT', incoming, outgoing), 0.))
+    cyclic = g.create_node_output('GeometryNodeInputSplineCyclic')
+    contour = g.create_node_output('GeometryNodeDeleteGeometry', {
+        'Geometry': contour, 'Selection': g.boolean_math('AND', cyclic, collinear),
+    }, domain='POINT')
+    result = _fill_contours(g, contour)
+    valid = g.math('GREATER_THAN', g.vector_math('LENGTH', normal), 1e-8)
+    return g.finalize_result(g.switch('GEOMETRY', valid, true=result))

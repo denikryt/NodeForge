@@ -12,7 +12,7 @@ EXTENSIONS = {name: '.backend:' + name for name in (
     'hole', 'pocket', 'anchor', 'align', 'attach', 'snap_to_surface',
     'parametric_curve', 'parametric_surface', 'surface_from_boundaries',
     'fill_profile', 'profile_boundary', 'profile_union', 'profile_difference',
-    'profile_intersection', 'offset_profile', 'stroke',
+    'profile_intersection', 'offset_profile', 'stroke', 'project_profile',
     'orient', 'frame', 'compose_frames', 'inverse_frame', 'transform', 'transform_point',
     'twist', 'bend', 'taper', 'displace',
     'solidify', 'shell', 'offset_solid', 'split', 'cap', 'section', 'intersection_curve',
@@ -280,6 +280,22 @@ def surface_from_boundaries(bottom: G, top: G, left: G, right: G,
 
 def fill_profile(profile: G, fill_rule: S = "EVEN_ODD") -> Geometry:
     """Fill closed planar contours in XY as a mesh region, using the chosen winding rule."""
+    ...
+
+
+def project_profile(geometry: G, origin: V = (0.0, 0.0, 0.0),
+                    normal: V = (0.0, 0.0, 1.0), up: V = (0.0, 1.0, 0.0)) -> Geometry:
+    """Project realized mesh faces orthogonally and return their union in local XY.
+
+    Origin is the plane's coordinate origin, normal its local +Z axis and
+    up the reference for local +Y (with deterministic fallback as in frame).
+    The filled mesh lies at local Z=0, so it can be used by profile operations
+    and extrusion. Holes survive only where no projected face covers them.
+    Closed and open mesh surfaces are supported; curves, loose edges and points
+    are ignored. A zero normal or no area-bearing projection returns empty.
+    Inputs are uniform, not per-element fields. Projection uses the actual
+    mesh tessellation and finite-precision planar constrained filling.
+    """
     ...
 
 
