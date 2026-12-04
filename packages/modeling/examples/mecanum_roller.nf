@@ -24,8 +24,9 @@ def mecanum_roller(
     body = m.cap(geometry=body, origin=vector(0, 0, roller_length * 0.5), __inline__=False)
 
     # Intersect the barrel with a radial helical sheet, not a fixed-radius helix.
-    inner = end_radius * 0.5
-    outer = end_radius + crown + groove_radius
+    # The sheet must span the barrel independently of the groove radius.
+    inner = math.min(end_radius, end_radius + crown) * 0.5
+    outer = math.max(end_radius, end_radius + crown) * 1.1
     sheet_r = inner + (outer - inner) * p.x
     sheet_angle = 3.141592653589793 / 96.0 + groove_twist * p.y
     sheet_z = center_gap * 0.5 + (roller_length * 0.5 - end_margin - center_gap * 0.5) * p.y
@@ -33,11 +34,13 @@ def mecanum_roller(
         position=vector(sheet_r * math.cos(sheet_angle), sheet_r * math.sin(sheet_angle), sheet_z))
     path = m.intersection_curve(a=body, b=sheet, __inline__=False)
     path = nodes.resample_curve(curve=path, count=37)
-    cutter = m.sweep(profile=m.circle(radius=groove_radius, segments=12),
+    cutter = m.sweep(profile=m.circle(radius=math.abs(groove_radius), segments=12),
         path=path, profile_mode="CONTOUR", __inline__=False)
     cutters = m.circular_pattern(geometry=cutter, count=groove_count, radius=0.0, realize=True)
-    cutters = join([cutters, m.mirror(geometry=cutters, normal=(0, 0, 1))])
+    opposite = m.mirror(geometry=cutters, normal=(0, 0, 1))
 
+    # Unite overlapping cutters before subtraction (negative center gap).
+    cutters = m.union(a=cutters, b=opposite)
     body = m.difference(a=body, b=cutters)
     body = m.hole(geometry=body, radius=axle_radius, depth=roller_length + 2.0,
         origin=vector(0, 0, -roller_length * 0.5 - 1.0))
