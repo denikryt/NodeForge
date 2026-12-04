@@ -12,7 +12,7 @@ EXTENSIONS = {name: '.backend:' + name for name in (
     'hole', 'pocket', 'anchor', 'align', 'attach', 'snap_to_surface',
     'parametric_curve', 'parametric_surface', 'surface_from_boundaries',
     'fill_profile', 'profile_boundary', 'profile_union', 'profile_difference',
-    'profile_intersection', 'offset_profile',
+    'profile_intersection', 'offset_profile', 'stroke',
     'orient', 'frame', 'compose_frames', 'inverse_frame', 'transform', 'transform_point',
     'twist', 'bend', 'taper', 'displace',
     'solidify', 'shell', 'offset_solid', 'split', 'cap', 'section',
@@ -291,7 +291,20 @@ def offset_profile(profile: G, distance: F = 0.1, segments: I = 32) -> Geometry:
     """Offset a planar region by a signed distance with polygonal round joins."""
     ...
 
- 
+def stroke(path: G, width: F = 0.5, join: S = "ROUND", cap: S = "ROUND",
+           segments: I = 32, miter_limit: F = 4.0) -> Geometry:
+    """Buffer evaluated curve paths in XY into a filled region of full width.
+
+    join: ROUND, BEVEL or MITER (bevel fallback beyond miter_limit).
+    cap: ROUND, BUTT or SQUARE; ignored for cyclic splines.
+    ROUND uses segments as full-circle angular resolution (minimum 8).
+    Evaluated points are projected to XY; overlaps are unioned. Nonpositive
+    width and paths without nonzero-length segments return empty geometry.
+    Exact point contacts and features below mesh precision may be degenerate.
+    """
+    ...
+
+
 def orient(direction: V = (0.0, 0.0, 1.0), up: V = (0.0, 1.0, 0.0),
            twist: F = 0.0, axis: S = "Z", up_axis: S = "Y") -> Rotation:
     """Align a local axis to direction and a second axis to the projected up vector."""

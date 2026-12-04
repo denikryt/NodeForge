@@ -27,6 +27,7 @@ from .profiles import (
     profile_intersection,
     offset_profile,
 )
+from .stroke import stroke
 from .forming import (
     extrude,
     revolve,
@@ -124,6 +125,7 @@ __all__ = (
     'profile_difference',
     'profile_intersection',
     'offset_profile',
+    'stroke',
     'revolve',
     'sweep',
     'loft',
