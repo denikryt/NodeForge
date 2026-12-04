@@ -18,7 +18,7 @@ from .primitives import (
     parametric_surface,
 )
 from .surfaces import surface_from_boundaries, cap
-from .sections import section
+from .sections import section, intersection_curve
 from .profiles import (
     fill_profile,
     profile_boundary,
@@ -119,6 +119,7 @@ __all__ = (
     'surface_from_boundaries',
     'cap',
     'section',
+    'intersection_curve',
     'fill_profile',
     'profile_boundary',
     'profile_union',

@@ -15,7 +15,7 @@ EXTENSIONS = {name: '.backend:' + name for name in (
     'profile_intersection', 'offset_profile', 'stroke',
     'orient', 'frame', 'compose_frames', 'inverse_frame', 'transform', 'transform_point',
     'twist', 'bend', 'taper', 'displace',
-    'solidify', 'shell', 'offset_solid', 'split', 'cap', 'section',
+    'solidify', 'shell', 'offset_solid', 'split', 'cap', 'section', 'intersection_curve',
 )}
 
 # Explicit annotations: the declaration loader resolves these aliases normally.
@@ -119,6 +119,22 @@ def difference(a: G, b: G, solver: S = "EXACT") -> Geometry:
 
 def intersection(a: G, b: G, solver: S = "EXACT") -> Geometry:
     """Mesh Boolean intersection of two geometries."""
+    ...
+
+
+def intersection_curve(a: G, b: G, tolerance: F = 0.000001) -> Geometry:
+    """Extract transverse mesh-surface intersections as poly curves.
+
+    Realizes inputs and ignores non-mesh components and loose wires.
+    Uses the Exact Boolean Union solver's intersecting-edge field, without
+    returning the union. Intended for consistently wound, non-self-
+    intersecting mesh surfaces. Closed solids are the primary use case;
+    regular open sheets can produce open curves. Coplanar overlaps, shared
+    edges, tangencies and complex nonmanifold inputs are not guaranteed.
+    Disjoint and strictly nested closed solids return empty geometry.
+    tolerance merges short connected seam edges in Blender units; unrelated
+    nearby loops are not welded.
+    """
     ...
 
 

@@ -1,4 +1,4 @@
-"""Mesh-plane intersection contours constructed from source topology."""
+"""Intersection curves for mesh surfaces and planes."""
 from .graph import Graph
 from .solids import _extract_mesh_surface
 from .topology import _index_coordinates, _index_from_coordinates
@@ -113,3 +113,28 @@ def section(context, geometry, origin=(0., 0., 0.), normal=(0., 0., 1.),
     result = g.create_node_output('GeometryNodeMeshToCurve', {'Mesh': wire}, mode='EDGES')
     valid = g.math('GREATER_THAN', g.vector_math('LENGTH', normal), 1e-8)
     return g.finalize_result(g.switch('GEOMETRY', valid, true=result))
+
+
+
+def intersection_curve(context, a, b, tolerance=0.000001):
+    """Extract transverse mesh intersection edges as connected poly curves."""
+    g = Graph(context)
+    a = _extract_mesh_surface(g, a)
+    b = _extract_mesh_surface(g, b)
+    # Union retains the seam on overlapping solids and can also retain
+    # transverse intersections of open sheets, unlike Boolean Intersection.
+    boolean = g.create_node('GeometryNodeMeshBoolean', operation='UNION', solver='EXACT')
+    socket = next(s for s in boolean.inputs if s.enabled and s.type == 'GEOMETRY')
+    g.set_input(socket, a)
+    g.set_input(socket, b)
+    curves = g.create_node_output('GeometryNodeMeshToCurve',
+        {'Mesh': boolean.outputs['Mesh'], 'Selection': boolean.outputs['Intersecting Edges']},
+        mode='EDGES')
+    # The exact solver still writes float coordinates. Coincident seam
+    # vertices can appear when intersections hit existing tessellation
+    # vertices. Weld only connected seam edges, not unrelated nearby loops.
+    wire = g.create_node_output('GeometryNodeCurveToMesh', {'Curve': curves})
+    wire = g.create_node_output('GeometryNodeMergeByDistance',
+        {'Geometry': wire, 'Mode': 'Connected', 'Distance': g.math('MAXIMUM', tolerance, 0.)})
+    result = g.create_node_output('GeometryNodeMeshToCurve', {'Mesh': wire}, mode='EDGES')
+    return g.finalize_result(result)

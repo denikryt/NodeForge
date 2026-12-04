@@ -153,6 +153,7 @@ cases={
  'surface_from_boundaries':'m.surface_from_boundaries(nodes.curve_line(start=(0,0,0),end=(2,0,0)),nodes.curve_line(start=(0,1,1),end=(2,1,1)),nodes.curve_line(start=(0,0,0),end=(0,1,1)),nodes.curve_line(start=(2,0,0),end=(2,1,1)),8,5)',
  'extrude_until':'m.extrude_until(profile=m.rectangle(width=1,height=2),target=m.translate(geometry=m.fill_profile(profile=m.rectangle(width=4,height=4)),offset=(0,0,3)))',
  'section':'m.section(geometry=m.cube(size=2),origin=(0,0,0.3))',
+ 'intersection_curve':'m.intersection_curve(a=m.cube(size=2),b=m.translate(geometry=m.cube(size=2),offset=(.7,.3,.4)))',
  'cap':'m.cap(geometry=m.extrude(profile=m.rectangle(width=2,height=3),height=2,cap=False,profile_mode="CONTOUR"),origin=(0,0,2))',
  'loft_two':'m.loft([m.rectangle(1.,1.),m.translate(m.rectangle(2.,2.),(0.,0.,2.))])',
  'flange':'m.fillet(m.difference(m.difference(m.cylinder(1.1,.17),m.cylinder(.41,.51)),m.circular_pattern(m.cylinder(.07,.51),8,.75)),.01,selection=position().z>.0425)',
