@@ -33,15 +33,23 @@ def mecanum_roller(
     sheet = m.parametric_surface(count_u=2, count_v=64,
         position=vector(sheet_r * math.cos(sheet_angle), sheet_r * math.sin(sheet_angle), sheet_z))
     path = m.intersection_curve(a=body, b=sheet, __inline__=False)
+    radius = math.abs(groove_radius)
+    # Reserve one radius of arc length for the rounded ends.
+    trim = math.min(radius / math.max(nodes.curve_length(curve=path), 0.000001), 0.49)
+    path = nodes.trim_curve(curve=path, start=trim, end=1.0 - trim)
     path = nodes.resample_curve(curve=path, count=37)
-    cutter = m.sweep(profile=m.circle(radius=math.abs(groove_radius), segments=12),
+    cutter = m.sweep(profile=m.circle(radius=radius, segments=24),
         path=path, profile_mode="CONTOUR", __inline__=False)
+    # Add spherical ends to the swept cutter before repeating it.
+    ends = nodes.curve_to_points(curve=path, count=2).points
+    caps = nodes.instance_on_points(points=ends, instance=m.sphere(radius=radius, segments=24, rings=12))
+    cutter = m.union(a=cutter, b=nodes.realize_instances(geometry=caps), solver="MANIFOLD")
     cutters = m.circular_pattern(geometry=cutter, count=groove_count, radius=0.0, realize=True)
     opposite = m.mirror(geometry=cutters, normal=(0, 0, 1))
 
     # Unite overlapping cutters before subtraction (negative center gap).
-    cutters = m.union(a=cutters, b=opposite)
-    body = m.difference(a=body, b=cutters)
+    cutters = m.union(a=cutters, b=opposite, solver="MANIFOLD")
+    body = m.difference(a=body, b=cutters, solver="MANIFOLD")
     body = m.hole(geometry=body, radius=axle_radius, depth=roller_length + 2.0,
         origin=vector(0, 0, -roller_length * 0.5 - 1.0))
 
