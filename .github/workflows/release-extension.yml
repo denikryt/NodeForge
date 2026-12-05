@@ -71,11 +71,17 @@ jobs:
           set -euo pipefail
           cp ./*.py blender_manifest.toml LICENCE README.md staging/
           cp -R blender semantic extensions examples editor staging/
-          # Bundled Nodes is shipped as source, not a nested ZIP.
+          # Nodes and Modeling are shipped as source, not nested ZIPs.
           mkdir -p staging/packages
           cp -R packages/nodes staging/packages/
           test -f staging/packages/nodes/nodeforge_package.json
           test -f staging/packages/nodes/systems/blender/interface.py
+          mkdir -p staging/packages/modeling
+          cp packages/modeling/nodeforge_package.json staging/packages/modeling/
+          cp -R packages/modeling/systems packages/modeling/examples staging/packages/modeling/
+          test -f staging/packages/modeling/nodeforge_package.json
+          test -f staging/packages/modeling/systems/modeling/interface.py
+          test -d staging/packages/modeling/examples
           # The generator and inspector are development tools, not extension runtime files.
           test ! -e staging/tools
           # Only these code directories are part of the extension (no tests or .git).
@@ -103,14 +109,16 @@ jobs:
                   assert tuple(int(part) for part in minimum.split('.')) <= nodeforge_version, archive
                   seen[package_id] = archive.name
           assert set(seen) == set(expected), seen
-          # The included Nodes package is installed directly from its source tree.
-          builtin = Path('staging/packages/nodes/nodeforge_package.json')
-          assert builtin.is_file()
-          node_meta = json.loads(builtin.read_text())
-          assert node_meta['id'] == 'nodeforge.nodes'
-          assert node_meta['contents']['systems'] == 'systems'
-          assert tuple(int(part) for part in node_meta['nodeforge_min_version'].split('.')) <= nodeforge_version
-          assert 'nodeforge.nodes' not in seen
+          # Source packages are installed directly from their included directories.
+          for name in ('nodes', 'modeling'):
+              builtin = Path('staging/packages') / name / 'nodeforge_package.json'
+              assert builtin.is_file()
+              meta = json.loads(builtin.read_text())
+              assert meta['id'] == f'nodeforge.{name}'
+              assert meta['import_name'] == name
+              assert meta['contents']['systems'] == 'systems'
+              assert tuple(int(part) for part in meta['nodeforge_min_version'].split('.')) <= nodeforge_version
+              assert meta['id'] not in seen
           PY
       - name: Cache Blender 5.2
         id: blender-cache
@@ -157,7 +165,11 @@ jobs:
                       assert 'nodeforge_package.json' in bundled.namelist(), archive_name
               assert 'packages/nodes/nodeforge_package.json' in files
               assert 'packages/nodes/systems/blender/interface.py' in files
-              assert not any(n.startswith('package_install/nodeforge.nodes-') for n in files)
+              assert 'packages/modeling/nodeforge_package.json' in files
+              assert 'packages/modeling/systems/modeling/interface.py' in files
+              assert any(n.startswith('packages/modeling/examples/') and n.endswith('.nf') for n in files)
+              assert not any(n.startswith('packages/modeling/tests/') for n in files)
+              assert not any(n.startswith(('package_install/nodeforge.nodes-', 'package_install/nodeforge.modeling-')) for n in files)
               assert not any(n.startswith(('.git/', 'tests/', 'dev/', 'tools/')) for n in files)
           PY
           "$BLENDER" -b --command extension server-generate --repo-dir public

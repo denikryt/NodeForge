@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "nodeforge.modeling",
+  "import_name": "modeling",
+  "name": "NodeForge Modeling",
+  "version": "1.0",
+  "author": "NodeForge",
+  "description": "Parametric profile, solid and pattern modeling with native Geometry Nodes.",
+  "nodeforge_min_version": "0.103.2",
+  "contents": {
+    "systems": "systems",
+    "examples": "examples"
+  }
+}

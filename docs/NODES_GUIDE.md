@@ -1,6 +1,6 @@
 # Nodes Library
 
-NodeForge installs Nodes automatically when you enable the add-on. Import it in a `.nf` script with `from packages import nodes`.
+The `nodeforge.nodes` package is one of the [bundled libraries](LIBRARIES.md).
 
 The library is generated from Blender's Python API (`bpy`). Each generated function wraps one Blender node and exposes its supported inputs and configurations. Use the [Nodes coverage reference](NODES.md) to find the function for a Blender node and check which configurations and socket types are available.
 

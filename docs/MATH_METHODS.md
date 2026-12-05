@@ -1,6 +1,6 @@
 # Math Methods
 
-These callables are provided by the included `nodeforge.math` package.
+These callables are provided by the `nodeforge.math` package.
 
 The Math library adds scalar and procedural callables to the DSL. Import its package namespace and use qualified calls.
 

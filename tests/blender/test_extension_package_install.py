@@ -168,6 +168,27 @@ def test_included_nodes_package_exposes_generated_blender_wrappers():
         bpy.data.node_groups.remove(group)
 
 
+def test_included_modeling_package_exposes_modeling_operations():
+    """Compile a Modeling operation from the source package installed by the extension."""
+    extension = _installed_extension()
+    packages = importlib.import_module(extension.__name__ + '.packages')
+    compiler = importlib.import_module(extension.__name__ + '.compiler')
+    records = {record.manifest.package_id: record for record in packages.active_package_records()}
+    manifest = records['nodeforge.modeling'].manifest
+    assert manifest.import_name == 'modeling'
+    assert any((manifest.root / 'examples').glob('*.nf'))
+    assert any(record.system_id == 'modeling' and record.package_id == 'nodeforge.modeling'
+               for record in packages.system_package_records())
+    source = ('from packages import modeling as m\n\n'
+              'def entry() -> Geometry:\n'
+              '    return m.cube(size=2.0)\n')
+    group = compiler.create_expression_group(source, name='NF_BundledModelingSmoke')
+    try:
+        assert any(node.bl_idname == 'GeometryNodeMeshCube' for node in group.nodes)
+    finally:
+        bpy.data.node_groups.remove(group)
+
+
 def test_included_nodes_package_local_operator_preserves_named_outputs(tmp_path):
     """Compile a linked Local script against the actually installed Nodes library."""
     extension = _installed_extension()

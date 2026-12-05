@@ -889,3 +889,22 @@ lifecycle.
 - Place uncalled independent function groups alongside top-level nodes in Compile Script, without duplicate instances on recompilation.
 - Add the bundled Nodes guide and document named results and structured extension parameters.
 - Check the generated Nodes coverage reference in CI.
+
+## 0.103.3
+
+- Import the Modeling library into `packages/modeling/` with its complete 16-commit history.
+
+## 0.103.4
+
+- Document all Modeling operations and add executable example scripts with Blender geometry images.
+
+## 0.103.5
+
+- Document the declared return types and concrete geometry forms of all Modeling operations.
+- Centralize bundled library documentation and include the Modeling source package and examples in release builds.
+- List bundled libraries in the README and describe installing third-party and custom packages through the NodeForge UI.
+- Improve Modeling example scripts and illustrations with input geometry, consistent-scale comparisons and visible construction geometry.
+
+## 0.104.0
+
+- Version bump
