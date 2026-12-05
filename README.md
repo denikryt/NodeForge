@@ -4,7 +4,7 @@
 
 > **Disclaimer:** NodeForge is a vibe-coded project.
 
-NodeForge is a Blender add-on for describing Geometry Nodes logic in a Python-like language. Executable statements create ordinary nodes directly in the current base Geometry Nodes tree. User-defined functions compile to reusable nested Geometry Nodes groups with typed inputs and outputs.
+NodeForge is a Blender add-on for describing Geometry Nodes logic in a Python-like language. Executable statements create ordinary nodes directly in the current base Geometry Nodhttps://denikryt.github.io/NodeForge/es tree. User-defined functions compile to reusable nested Geometry Nodes groups with typed inputs and outputs.
 
 ## Installation
 
@@ -92,9 +92,9 @@ NodeForge ships with the following libraries, which are installed automatically 
 - **Math** — mathematical and procedural functions.
 - **L-System** — procedural geometry generation using Lindenmayer systems.
 
-See [Bundled Libraries](docs/LIBRARIES.md) for links to each library's documentation and how to use libraries in scripts.
+See [Bundled Libraries](https://denikryt.github.io/NodeForge/latest/docs/LIBRARIES) for links to each library's documentation and how to use libraries in scripts.
 
-You can also install third-party libraries or create your own NodeForge packages. See the [Package Guide](docs/PACKAGES.md) for instructions on creating and installing packages.
+You can also install third-party libraries or create your own NodeForge packages. See the [Package Guide](https://denikryt.github.io/NodeForge/docs/latest/PACKAGES) for instructions on creating and installing packages.
 
 Reusable `.nf` files from the Local library, including folders added from disk with **Add Folder...**, can be imported and called from other scripts:
 
@@ -106,9 +106,9 @@ result = erosion.apply(geometry)
 
 ## Coverage
 
-The generated Nodes library aims to cover as many native Blender Geometry Nodes and their configurations as NodeForge currently supports. See the [Nodes coverage reference](docs/NODES.md) for the full coverage table.
+The generated Nodes library aims to cover as many native Blender Geometry Nodes and their configurations as NodeForge currently supports. See the [Nodes coverage reference](https://denikryt.github.io/NodeForge/docs/latest/NODES) for the full coverage table.
 
-Blender nodes can also be created directly with [`node(...)`](docs/BUILTINS.md#raw-blender-node-construction).
+Blender nodes can also be created directly with [`node(...)`](https://denikryt.github.io/NodeForge/docs/latest/BUILTINS#raw-blender-node-construction).
 
 ### How the compiler works
 
