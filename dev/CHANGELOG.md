@@ -903,3 +903,4 @@ lifecycle.
 - Document the declared return types and concrete geometry forms of all Modeling operations.
 - Centralize bundled library documentation and include the Modeling source package and examples in release builds.
 - List bundled libraries in the README and describe installing third-party and custom packages through the NodeForge UI.
+- Improve Modeling example scripts and illustrations with input geometry, consistent-scale comparisons and visible construction geometry.

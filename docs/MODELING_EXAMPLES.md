@@ -2,7 +2,7 @@
 
 The examples below are complete NodeForge scripts. Compile each script separately using Compile Script and connect the function’s geometry output to a Group Output or Viewer. See [Modeling Library Reference](MODELING_METHODS.md) for parameter descriptions and configuration choices.
 
-Images show the evaluated geometry in Blender. Curve outputs are displayed as thin amber lines; this display does not add thickness to the script’s result.
+Images show evaluated geometry in Blender. Comparison images use the same scale for inputs and results. Colored contours, control points and mesh edges are display aids; they do not add geometry to the script’s result.
 
 Each example imports Modeling as `m`. Examples that use native node functions also import Nodes.
 
@@ -117,7 +117,7 @@ def example() -> Geometry:
 
 ### `parametric_surface`
 
-A saddle-shaped quad surface.
+Map a regular 13 × 13 parameter grid to a curved quad surface.
 
 ```python
 from packages import modeling as m
@@ -126,27 +126,33 @@ def example() -> Geometry:
     p = position()
     u = 4*p.x - 2
     v = 4*p.y - 2
-    return m.parametric_surface(count_u=24, count_v=24, position=vector(u, v, u*v/4))
+    return m.parametric_surface(count_u=13, count_v=13, position=vector(u, v, (u*u + v*v)/4))
 ```
 
-![A saddle-shaped quad surface](../media/modeling/parametric_surface.png)
+![Map a regular 13 × 13 parameter grid to a curved quad surface](../media/modeling/parametric_surface.png)
+
+The normalized parameters in `position().x` and `position().y` run from 0 to 1. Each pair defines a vertex position; the grid connectivity forms the quad faces.
+
 
 ### `surface_from_boundaries`
 
-A patch spanning four joined boundary curves.
+Fill the space between four boundary curves with a quad patch.
 
 ```python
 from packages import modeling as m
 
 def example() -> Geometry:
-    bottom = m.polyline(points=[(0, 0, 0), (2, 0, 1), (4, 0, 0)])
-    top = m.polyline(points=[(0, 3, 0), (2, 3, 2), (4, 3, 0)])
-    left = m.polyline(points=[(0, 0, 0), (0, 3, 0)])
-    right = m.polyline(points=[(4, 0, 0), (4, 3, 0)])
-    return m.surface_from_boundaries(bottom=bottom, top=top, left=left, right=right)
+    bottom = m.polyline(points=[(0, 0, 0), (2, 0, 0.8), (4, 0, 0)])
+    top = m.polyline(points=[(0, 3, 0.6), (2, 3, 2), (4, 3, 0.6)])
+    left = m.polyline(points=[(0, 0, 0), (0, 3, 0.6)])
+    right = m.polyline(points=[(4, 0, 0), (4, 3, 0.6)])
+    return m.surface_from_boundaries(bottom=bottom, top=top, left=left, right=right, count_u=13, count_v=9)
 ```
 
-![A patch spanning four joined boundary curves](../media/modeling/surface_from_boundaries.png)
+![Fill the space between four boundary curves with a quad patch](../media/modeling/surface_from_boundaries.png)
+
+The four curves meet at their endpoints: bottom is amber, top is green, left is violet and right is rose. Dots mark the polyline control points; the surface spans the curves and interpolates the interior.
+
 
 ## Planar regions
 
@@ -194,9 +200,10 @@ def example() -> Geometry:
 
 ![Combine two overlapping circular regions](../media/modeling/profile_union.png)
 
+
 ### `profile_difference`
 
-Subtract two overlapping circular regions.
+Remove the region of B from A.
 
 ```python
 from packages import modeling as m
@@ -207,11 +214,12 @@ def example() -> Geometry:
     return m.profile_difference(a=a, b=b)
 ```
 
-![Subtract two overlapping circular regions](../media/modeling/profile_difference.png)
+![Remove the region of B from A](../media/modeling/profile_difference.png)
+
 
 ### `profile_intersection`
 
-Keep the overlap of two overlapping circular regions.
+Keep only the shared area of A and B.
 
 ```python
 from packages import modeling as m
@@ -222,11 +230,12 @@ def example() -> Geometry:
     return m.profile_intersection(a=a, b=b)
 ```
 
-![Keep the overlap of two overlapping circular regions](../media/modeling/profile_intersection.png)
+![Keep only the shared area of A and B](../media/modeling/profile_intersection.png)
+
 
 ### `offset_profile`
 
-Expand a rectangular region with rounded outer corners.
+Expand a rectangular region outward.
 
 ```python
 from packages import modeling as m
@@ -236,9 +245,11 @@ def example() -> Geometry:
     return m.offset_profile(profile=profile, distance=0.4)
 ```
 
-![Expand a rectangular region with rounded outer corners](../media/modeling/offset_profile.png)
+![Expand a rectangular region outward](../media/modeling/offset_profile.png)
 
-Shrink a rounded rectangular region.
+Both views use the same scale. The amber contour marks the original boundary.
+
+Shrink a rounded rectangular region inward.
 
 ```python
 from packages import modeling as m
@@ -248,7 +259,10 @@ def example() -> Geometry:
     return m.offset_profile(profile=profile, distance=-0.4)
 ```
 
-![Shrink a rounded rectangular region](../media/modeling/offset_profile_inward.png)
+![Shrink a rounded rectangular region inward](../media/modeling/offset_profile_inward.png)
+
+Both views use the same scale. The amber contour marks the original boundary.
+
 
 ### `stroke`
 
@@ -398,46 +412,60 @@ def example() -> Geometry:
 
 ### `extrude_until`
 
-Extrude to a tilted plane.
+Extrude toward an inclined planar target.
 
 ```python
 from packages import modeling as m
 from packages import nodes
 
 def example() -> Geometry:
-    target = nodes.grid(size_x=8, size_y=8).mesh
+    profile = m.circle(radius=1.5)
+    target = nodes.grid(size_x=4.8, size_y=4.8, vertices_x=5, vertices_y=5).mesh
     target = m.rotate(geometry=target, angle=pi/6, axis=(1, 0, 0))
     target = m.translate(geometry=target, offset=(0, 0, 3))
-    return m.extrude_until(profile=m.circle(radius=1.5), target=target, method="PLANAR")
+    return m.extrude_until(profile=profile, target=target, method="PLANAR")
 ```
 
-![Extrude to a tilted plane](../media/modeling/extrude_until.png)
+![Extrude toward an inclined planar target](../media/modeling/extrude_until.png)
 
-Extrude to a curved target with raycast termination.
+The end face follows the supporting plane.
+
+Extrude to the first hit on a curved target.
 
 ```python
 from packages import modeling as m
 
 def example() -> Geometry:
+    profile = m.circle(radius=1.5)
     p = position()
-    target = m.parametric_surface(count_u=32, count_v=32, position=vector(6*p.x-3, 6*p.y-3, 2+p.x*p.x*2))
-    return m.extrude_until(profile=m.circle(radius=1.5), target=target, method="RAYCAST")
+    x = 4.8*p.x - 2.4
+    y = 4.8*p.y - 2.4
+    target = m.parametric_surface(count_u=17, count_v=9, position=vector(x, y, 3.6 - x*x/3))
+    return m.extrude_until(profile=profile, target=target, method="RAYCAST")
 ```
 
-![Extrude to a curved target with raycast termination](../media/modeling/extrude_until_raycast.png)
+![Extrude to the first hit on a curved target](../media/modeling/extrude_until_raycast.png)
 
-Extrude to a curved target with boolean termination.
+The profile is fully covered by the target; the top follows its curved surface.
+
+Trim an extrusion to the region covered by a curved target.
 
 ```python
 from packages import modeling as m
 
 def example() -> Geometry:
+    profile = m.circle(radius=1.5)
     p = position()
-    target = m.parametric_surface(count_u=32, count_v=32, position=vector(6*p.x-3, 6*p.y-3, 2+p.x*p.x*2))
-    return m.extrude_until(profile=m.circle(radius=1.5), target=target, method="BOOLEAN")
+    x = 2.2*p.x - 1.1
+    y = 4*p.y - 2
+    target = m.parametric_surface(count_u=11, count_v=17, position=vector(x, y, 3 + y*y/3))
+    return m.extrude_until(profile=profile, target=target, method="BOOLEAN")
 ```
 
-![Extrude to a curved target with boolean termination](../media/modeling/extrude_until_boolean.png)
+![Trim an extrusion to the region covered by a curved target](../media/modeling/extrude_until_boolean.png)
+
+The narrower target clips the circular footprint as well as setting the height. This illustrates the Boolean method’s bounded coverage.
+
 
 ### `revolve`
 
@@ -455,34 +483,41 @@ def example() -> Geometry:
 
 ### `sweep`
 
-Sweep a circular section along a spatial curve.
+Sweep a circular profile along a spatial curve, leaving both ends open.
 
 ```python
 from packages import modeling as m
 
 def example() -> Geometry:
     t = position().x
-    path = m.parametric_curve(count=48, position=vector(4*t, 2*t*t, t))
-    return m.sweep(profile=m.circle(radius=0.35), path=path, profile_mode="CONTOUR")
+    path = m.parametric_curve(count=48, position=vector(4*t, 2*t*t, 1.2*t))
+    profile = m.circle(radius=0.55)
+    return m.sweep(profile=profile, path=path, cap=False, profile_mode="CONTOUR")
 ```
 
-![Sweep a circular section along a spatial curve](../media/modeling/sweep.png)
+![Sweep a circular profile along a spatial curve, leaving both ends open](../media/modeling/sweep.png)
+
+The profile follows the local frame of the path. The open end shows the circular cross-section.
+
 
 ### `loft`
 
-Connect three circular sections at different heights.
+Connect a square section to a smaller circular section.
 
 ```python
 from packages import modeling as m
 
 def example() -> Geometry:
-    a = m.circle(radius=1.4)
-    b = m.translate(geometry=m.circle(radius=0.7), offset=(0, 0, 1.5))
-    c = m.translate(geometry=m.circle(radius=1.1), offset=(0.5, 0, 3))
-    return m.loft(sections=[a, b, c], profile_mode="CONTOUR")
+    bottom = m.rectangle(width=3, height=3)
+    top = m.circle(radius=1)
+    top = m.translate(geometry=top, offset=(0.5, 0, 3))
+    return m.loft(sections=[bottom, top], samples=64, profile_mode="CONTOUR")
 ```
 
-![Connect three circular sections at different heights](../media/modeling/loft.png)
+![Connect a square section to a smaller circular section](../media/modeling/loft.png)
+
+The operation resamples both profiles to corresponding points and connects them. The amber lines mark the two sections.
+
 
 ## Boolean operations and cuts
 
@@ -501,6 +536,7 @@ def example() -> Geometry:
 
 ![Combine two overlapping cubes](../media/modeling/union.png)
 
+
 ### `difference`
 
 Remove the overlap from the first cube.
@@ -516,6 +552,7 @@ def example() -> Geometry:
 
 ![Remove the overlap from the first cube](../media/modeling/difference.png)
 
+
 ### `intersection`
 
 Keep only the overlapping volume.
@@ -530,6 +567,7 @@ def example() -> Geometry:
 ```
 
 ![Keep only the overlapping volume](../media/modeling/intersection.png)
+
 
 ### `hole`
 
@@ -603,16 +641,20 @@ def example() -> Geometry:
 
 ### `offset_solid`
 
-Expand a cube using a voxel-based distance offset.
+Expand a cube by 0.5 units using a voxel-based distance offset.
 
 ```python
 from packages import modeling as m
 
 def example() -> Geometry:
-    return m.offset_solid(geometry=m.cube(size=2), distance=0.5, voxel_size=0.08)
+    body = m.cube(size=2)
+    return m.offset_solid(geometry=body, distance=0.5, voxel_size=0.08)
 ```
 
-![Expand a cube using a voxel-based distance offset](../media/modeling/offset_solid.png)
+![Expand a cube by 0.5 units using a voxel-based distance offset](../media/modeling/offset_solid.png)
+
+Both views use the same scale. The offset expands the entire solid, including its planar faces.
+
 
 ## Edge modification
 
@@ -631,16 +673,20 @@ def example() -> Geometry:
 
 ### `chamfer`
 
-Bevel only the upper edges of a box.
+Bevel every sharp edge of a box using a single flat segment.
 
 ```python
 from packages import modeling as m
 
 def example() -> Geometry:
-    return m.chamfer(geometry=m.box(width=4, depth=3, height=2), distance=0.3, selection=position().z > 0.9)
+    body = m.box(width=4, depth=3, height=2)
+    return m.chamfer(geometry=body, distance=0.3)
 ```
 
-![Bevel only the upper edges of a box](../media/modeling/chamfer.png)
+![Bevel every sharp edge of a box using a single flat segment](../media/modeling/chamfer.png)
+
+The default selection includes vertical, upper and lower edges. Supply an edge-domain selection to bevel only specific edges.
+
 
 ## Deformations
 
@@ -688,19 +734,22 @@ def example() -> Geometry:
 
 ### `displace`
 
-Displace a subdivided plane using a position field.
+Move the vertices of an existing grid upward by a varying offset.
 
 ```python
 from packages import modeling as m
 from packages import nodes
 
 def example() -> Geometry:
-    surface = nodes.grid(size_x=4, size_y=4, vertices_x=24, vertices_y=24).mesh
+    surface = nodes.grid(size_x=4, size_y=4, vertices_x=13, vertices_y=13).mesh
     p = position()
-    return m.displace(geometry=surface, offset=vector(0, 0, p.x*p.y/4))
+    return m.displace(geometry=surface, offset=vector(0, 0, p.x*p.x/3))
 ```
 
-![Displace a subdivided plane using a position field](../media/modeling/displace.png)
+![Move the vertices of an existing grid upward by a varying offset](../media/modeling/displace.png)
+
+The existing vertex positions change by the specified offset field. The connectivity stays the same; vertices farther from X=0 move farther upward.
+
 
 ## Transformations
 
@@ -982,17 +1031,21 @@ def example() -> Geometry:
 
 ### `cap`
 
-Close the bottom opening of an uncapped extrusion.
+Close the upper opening of an uncapped extrusion.
 
 ```python
 from packages import modeling as m
 
 def example() -> Geometry:
-    body = m.extrude(profile=m.circle(radius=1.5), height=2, cap=False, profile_mode="CONTOUR")
-    return m.cap(geometry=body, origin=(0, 0, 0))
+    profile = m.circle(radius=1.5)
+    body = m.extrude(profile=profile, height=2, cap=False, profile_mode="CONTOUR")
+    return m.cap(geometry=body, origin=(0, 0, 2))
 ```
 
-![Close the bottom opening of an uncapped extrusion](../media/modeling/cap.png)
+![Close the upper opening of an uncapped extrusion](../media/modeling/cap.png)
+
+The plane through Z=2 selects the upper boundary loop. The lower opening stays open.
+
 
 ### `section`
 
@@ -1027,14 +1080,18 @@ def example() -> Geometry:
 
 ### `project_profile`
 
-Project a tilted tube onto a plane, retaining the visible opening.
+Project the faces of a tilted tube orthogonally onto the XY plane.
 
 ```python
 from packages import modeling as m
 
 def example() -> Geometry:
-    body = m.rotate(geometry=m.tube(outer_radius=2, inner_radius=1.2, height=1), angle=pi/6, axis=(0, 1, 0))
+    body = m.tube(outer_radius=2, inner_radius=1.2, height=1)
+    body = m.rotate(geometry=body, angle=pi/5, axis=(0, 1, 0))
+    body = m.translate(geometry=body, offset=(0, 0, 2.5))
     return m.project_profile(geometry=body)
 ```
 
-![Project a tilted tube onto a plane, retaining the visible opening](../media/modeling/project_profile.png)
+![Project the faces of a tilted tube orthogonally onto the XY plane](../media/modeling/project_profile.png)
+
+The amber outline shows the source above the projected region. The central opening remains only where no source face covers the plane along the projection direction.
