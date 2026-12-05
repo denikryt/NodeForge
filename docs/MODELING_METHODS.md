@@ -1,6 +1,6 @@
 # Modeling Library Reference
 
-The Modeling library is provided by the `nodeforge.modeling` package. See the [Package Guide](PACKAGES.md) for installation. Import Modeling in a `.nf` script with `from packages import modeling as m`. Calls accept positional or named arguments. The [Modeling Examples](MODELING_EXAMPLES.md) page contains scripts and images for each operation.
+The Modeling library is provided by the `nodeforge.modeling` package. See [Bundled Libraries](LIBRARIES.md) for availability. Import Modeling in a `.nf` script with `from packages import modeling as m`. Calls accept positional or named arguments. The [Modeling Examples](MODELING_EXAMPLES.md) page contains scripts and images for each operation.
 
 ## Conventions
 

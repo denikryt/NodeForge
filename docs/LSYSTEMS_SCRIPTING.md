@@ -2,7 +2,7 @@
 
 Use this page to learn the `nodeforge.lsystem` library by building scripts. Exact constructor contracts, turtle commands, grammar restrictions, and limits are collected in the [L-System Reference](LSYSTEMS.md).
 
-NodeForge includes the L-System library. Import it with an alias:
+Import the L-System package with an alias:
 
 ```python
 from packages import lsystem as ls

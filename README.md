@@ -83,21 +83,18 @@ combined = join([sub_pair, center])
 
 NodeForge scripts can call reusable functions and can be extended through installable third-party packages. This allows project-specific operations and larger procedural components to become part of the language used by other scripts.
 
-## Additional libraries
+## Libraries
 
-Enabling NodeForge installs three bundled libraries for Blender node functions, math operations, and procedural L-system generation. See [Nodes](docs/NODES_GUIDE.md), [Math](docs/MATH_METHODS.md), and [L-System](docs/LSYSTEMS_SCRIPTING.md).
+NodeForge ships with the following libraries, which are installed automatically when you enable the add-on:
 
-Install or update other libraries from **NodeForge → Packages → Install ZIP**.
+- **Nodes** — functions for native Blender Geometry Nodes.
+- **Modeling** — parametric modeling operations.
+- **Math** — mathematical and procedural functions.
+- **L-System** — procedural geometry generation using Lindenmayer systems.
 
-Installed package APIs are imported through the package namespace (see the
-[Package Guide](docs/PACKAGES.md#importing-package-callables)):
+See [Bundled Libraries](docs/LIBRARIES.md) for links to each library's documentation and how to use libraries in scripts.
 
-```python
-from packages import math
-
-def sine(x: Float) -> Float:
-    return math.sin(x)
-```
+You can also install third-party libraries or create your own NodeForge packages. See the [Package Guide](docs/PACKAGES.md) for instructions on creating and installing packages.
 
 Reusable `.nf` files from the Local library, including folders added from disk with **Add Folder...**, can be imported and called from other scripts:
 
@@ -109,9 +106,9 @@ result = erosion.apply(geometry)
 
 ## Coverage
 
-The syntax follows Python as closely as the Geometry Nodes model allows. The built-in function library covers only part of Geometry Nodes. When a dedicated NodeForge function is not available, `node(...)` can create the Blender node directly.
+The generated Nodes library aims to cover as many native Blender Geometry Nodes and their configurations as NodeForge currently supports. See the [Nodes coverage reference](docs/NODES.md) for the full coverage table.
 
-See the [Geometry Nodes coverage](https://denikryt.github.io/NodeForge/docs/latest/GEOMETRY_NODES_COVERAGE/) page for the current feature matrix and the [Core DSL Built-ins](https://denikryt.github.io/NodeForge/docs/latest/BUILTINS/) reference for the complete `node(...)` syntax.
+Blender nodes can also be created directly with [`node(...)`](docs/BUILTINS.md#raw-blender-node-construction).
 
 ### How the compiler works
 

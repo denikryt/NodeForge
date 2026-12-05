@@ -1,6 +1,6 @@
 # Package Guide
 
-A NodeForge package is an installable distribution unit for reusable DSL functions, examples, and optional Python-backed extensions. This page covers package structure, manifests, imports, packaging, and installation. The Python callable ABI is documented separately in the [Extension API Reference](EXTENSION_API.md).
+A NodeForge package is an installable distribution unit for reusable DSL functions, examples, and optional Python-backed extensions. This page covers package structure, manifests, imports, packaging, and installation. The Python callable ABI is documented separately in the [Extension API Reference](EXTENSION_API.md). See [Bundled Libraries](LIBRARIES.md) for the libraries shipped with NodeForge.
 
 For scripts used only on one machine or project, the [Local catalog](GET_STARTED.md#save-a-module-to-local) is usually simpler than creating a package.
 
