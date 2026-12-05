@@ -904,3 +904,7 @@ lifecycle.
 - Centralize bundled library documentation and include the Modeling source package and examples in release builds.
 - List bundled libraries in the README and describe installing third-party and custom packages through the NodeForge UI.
 - Improve Modeling example scripts and illustrations with input geometry, consistent-scale comparisons and visible construction geometry.
+
+## 0.104.0
+
+- Version bump
