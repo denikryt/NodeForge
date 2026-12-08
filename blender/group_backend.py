@@ -269,15 +269,20 @@ class BlenderGroupBuildTransaction:
         """Publish a single unchanged original through Blender's native user remap."""
         original.user_remap(working)
 
-    def _retire_native_original(self, row):
-        """Remove only an original with no remaining real native users."""
+    def _finalize_native_authority(self, row):
+        """Release the logical name and ownership of an already remapped original."""
+        mark_transaction_private(row.original)
         row.original.use_fake_user = False
-        if row.original.users:
-            raise CompileError(f"Retired original {row.final_name!r} still has native users")
-        bpy.data.node_groups.remove(row.original, do_unlink=False)
+        row.original.name = "NodeForge Retired " + uuid.uuid4().hex
         row.tree.name = row.final_name
         if row.tree.name != row.final_name:
             raise CompileError(f"Cannot finalize native authority name {row.final_name!r}")
+
+    def _retire_native_original(self, row):
+        """Remove only a demoted original with no remaining real native users."""
+        if row.original.users:
+            raise CompileError(f"Retired original {row.final_name!r} still has native users")
+        bpy.data.node_groups.remove(row.original, do_unlink=False)
 
     def _publish_native(self):
         """Publish fully built native IDs; never reverse a started remap."""
@@ -298,9 +303,11 @@ class BlenderGroupBuildTransaction:
             for row in pairs:
                 self._remap_native(row.original, row.tree)
                 completed.append(row.final_name)
+            # All remaps completed. Make the actual live consumers' groups
+            # authoritative before fallible deletion of any superseded ID.
             phase = "authority finalization"
             for row in pairs:
-                self._retire_native_original(row)
+                self._finalize_native_authority(row)
             for row in ordered:
                 del row.tree[TRANSACTION_PRIVATE_PROP]
             publish_provisional([row.tree for row in ordered])
@@ -309,10 +316,14 @@ class BlenderGroupBuildTransaction:
                 action()
             self._external_rollback.clear()
             self._binding_commit.clear()
-            phase = "resource retirement"
+            phase = "resource ownership"
             for row in ordered:
                 if row.resource_transaction is not None:
                     row.resource_transaction.mark_committed()
+            phase = "original retirement"
+            for row in pairs:
+                self._retire_native_original(row)
+            phase = "resource retirement"
             for row in ordered:
                 if row.old_manifest is not None:
                     new = row.new_manifest or generated_resources.build_manifest(

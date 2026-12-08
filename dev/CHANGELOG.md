@@ -914,3 +914,4 @@ lifecycle.
 - Separate source preparation and native Geometry Nodes publication; build in attempt-owned working copies and remap original datablocks only after successful validation.
 - Preserve compatible local manually edited values and structural I/O links using the unchanged original graph; remove custom graph transfer, external-user reconstruction and animation recovery.
 - Return published datablocks to callers, retain logical root identity, and make partial publication errors Undo-aware.
+- Finalize the remapped groups and their canonical names before retiring superseded IDs, so a retirement error leaves the newly used graphs authoritative.

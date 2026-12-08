@@ -191,9 +191,13 @@ def test_retirement_failure_is_not_clean_cancellation(monkeypatch):
         tx.commit()
     assert caught.value.primary_error is error
     assert caught.value.completed == ("Core retirement",)
-    assert caught.value.phase == "authority finalization"
+    assert caught.value.phase == "original retirement"
     assert consumer.node_tree == working
     assert working.use_fake_user
+    assert working.name == "Core retirement"
+    assert not group_authority.is_authority_ineligible_group(working)
+    assert group_authority.is_authority_ineligible_group(original)
+    assert original.name != working.name and not original.use_fake_user
     assert tx._closed
 
 
@@ -429,3 +433,46 @@ a = r.double
         compiler.compile_source_in_tree(source.replace("foo(v)", "foo(v * 2.0)"), root, module_context=origin)
     assert not caught.value.may_have_mutated
     assert (inventory(), {m.as_pointer() for m in bpy.data.meshes}) == before
+
+
+def test_all_remapped_roots_are_authoritative_even_if_first_retirement_fails(monkeypatch):
+    """Real remaps finish; a retirement failure cannot make active roots private."""
+    from NodeForge import compiler
+    from NodeForge.blender.root_update import RootUpdateError, validate_base_target
+
+    root = tree("Core retirement actual root")
+    origin = "text:core-retirement-actual"
+    source = "def shape() -> Geometry:\n    return cube(1)\nresult = shape()\n"
+    root = compiler.compile_source_in_tree(source, root, module_context=origin).published_tree
+    child = next(node.node_tree for node in root.nodes if node.bl_idname == "GeometryNodeGroup")
+    root_name, child_name = root.name, child.name
+    caller = tree("Core retirement actual caller")
+    consumer = call(caller, root)
+    external_child = call(caller, child)
+    error = RuntimeError("first original retirement")
+
+    def fail(self, row):
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(group_backend.BlenderGroupBuildTransaction, "_retire_native_original", fail)
+        with pytest.raises(RootUpdateError, match="first original retirement") as caught:
+            compiler.compile_source_in_tree(source.replace("cube(1)", "cube(2)"),
+                                            root, module_context=origin)
+    assert caught.value.may_have_mutated
+    recovery = caught.value.__cause__
+    assert recovery.primary_error is error
+    assert recovery.phase == "original retirement"
+    assert set(recovery.completed) == {root_name, child_name} and not recovery.pending
+    new_root, new_child = consumer.node_tree, external_child.node_tree
+    assert new_root.name == root_name and new_child.name == child_name
+    assert not group_authority.is_authority_ineligible_group(new_root)
+    assert not group_authority.is_authority_ineligible_group(new_child)
+    assert group_authority.is_authority_ineligible_group(root)
+    assert group_authority.is_authority_ineligible_group(child)
+    validate_base_target(new_root)
+    final = compiler.compile_source_in_tree(source.replace("cube(1)", "cube(3)"),
+                                           new_root, module_context=origin).published_tree
+    assert consumer.node_tree == final
+    assert final.name == root_name
+    assert next(n.node_tree for n in final.nodes if n.bl_idname == "GeometryNodeGroup") == external_child.node_tree
