@@ -134,7 +134,7 @@ class FunctionMaterializer:
         selected_group=None,
         selected_instance_key: str | None = None,
     ) -> MaterializedFunctionGroup:
-        """Publish a source-module definition through the existing in-place backend.
+        """Materialize a source-module definition through the native working backend.
 
         A definition has one canonical source identity and one inferred type
         specialization. Its physical owner additionally includes the optional
@@ -192,8 +192,7 @@ class FunctionMaterializer:
             group["nodeforge_module_origin"] = function_id.module.stable_key()
             group["nodeforge_library_source"] = prepared.source
             if selected_group is not None:
-                if (group is not selected_group
-                        or group.get(FUNCTION_DEFINITION_OWNER_PROP) != function_id.stable_key()
+                if (group.get(FUNCTION_DEFINITION_OWNER_PROP) != function_id.stable_key()
                         or group.get("nodeforge_module_definition") != function_id.stable_key()
                         or str(group.get(FUNCTION_INSTANCE_KEY_PROP) or "") != instance_key
                         or prepared.identity.owner_scope != module_definition_owner_scope(

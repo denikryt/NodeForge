@@ -452,6 +452,87 @@ def _create_group_input_socket(
     return make_value(socket, typ), iface
 
 
+def reconcile_group_interface(group, inputs, outputs, *, panels=()):
+    """Reconcile a function's declared interface in its native working tree.
+
+    Inputs are (origin, label, type, default, declaration) records; outputs
+    are (label, type). Preserve unambiguous native socket IDs, then resolve
+    panel layout and record fresh provenance from the final schema.
+    """
+    old = [item for item in group.interface.items_tree if item.item_type == "SOCKET"]
+    provenance = _get_group_input_declarations(group)
+    by_locator = {_interface_socket_key(group, item): item for item in old if item.in_out == "INPUT"}
+    by_declaration = {
+        key: by_locator.get((record["display_name"], record["socket_type"], record["occurrence"]))
+        for key, record in provenance.items()
+    }
+    declared_old = {item.identifier for item in by_declaration.values() if item is not None}
+    used = set()
+
+    def choose(direction, label, typ, declaration=None):
+        """Prefer existing logical provenance; use unique exact physical fallback."""
+        native_type = socket_type_for_nf_type(typ)
+        key = declaration.stable_key() if declaration is not None else None
+        prior = by_declaration.get(key)
+        if prior is not None:
+            if _interface_socket_type_name(prior) == native_type and prior.identifier not in used:
+                return prior
+            return None
+        matches = [item for item in old if item.in_out == direction
+                   and item.name == label and _interface_socket_type_name(item) == native_type
+                   and item.identifier not in used and item.identifier not in declared_old]
+        return matches[0] if len(matches) == 1 else None
+
+    def socket(direction, label, typ, declaration=None):
+        """Select or allocate one final interface item, never predict an ID."""
+        item = choose(direction, label, typ, declaration)
+        if item is None:
+            item = group.interface.new_socket(
+                name=label, in_out=direction, socket_type=socket_type_for_nf_type(typ),
+            )
+        item.name = label
+        used.add(item.identifier)
+        return item
+
+    in_items = [socket("INPUT", label, typ, decl) for _, label, typ, _, decl in inputs]
+    out_items = [socket("OUTPUT", label, typ) for label, typ in outputs]
+    for item in old:
+        if item.identifier not in used:
+            group.interface.remove(item)
+
+    # Flatten retained sockets before applying the source-ordered panel layout.
+    for item in tuple(group.interface.items_tree):
+        if item.item_type == "PANEL":
+            group.interface.remove(item, move_content_to_parent=True)
+    for index, item in enumerate(out_items + in_items):
+        group.interface.move(item, index)
+    by_origin = {origin: item for (origin, *_), item in zip(inputs, in_items) if origin is not None}
+    for panel in panels:
+        _create_interface_panel(group, [by_origin[origin] for origin in panel.member_origins],
+                                panel.name, collapsed=panel.collapsed)
+
+    group[INPUT_DEFAULTS_PROP] = {}
+    if INPUT_DECLARATIONS_PROP in group:
+        del group[INPUT_DECLARATIONS_PROP]
+    native_defaults = {
+        NFType.FLOAT: 0.0, NFType.INT: 0, NFType.BOOL: False,
+        NFType.VECTOR: (0.0, 0.0, 0.0), NFType.ROTATION: (0.0, 0.0, 0.0),
+        NFType.COLOR: (0.0, 0.0, 0.0, 1.0), NFType.STRING: "",
+    }
+    for (_, label, typ, default, decl), item in zip(inputs, in_items):
+        physical_default = default if default is not None else native_defaults.get(typ)
+        if physical_default is not None:
+            if not _set_socket_default(item, physical_default):
+                raise CompileError(f"Failed to apply {typ.value} interface default")
+        elif typ in {NFType.OBJECT, NFType.MATERIAL}:
+            item.default_value = None
+        if decl is not None:
+            _record_group_input_declaration(group, decl, label, typ, default, interface_item=item)
+        elif default is not None:
+            _record_group_input_default(group, label, typ, default, interface_item=item)
+    return tuple(in_items), tuple(out_items)
+
+
 def _is_root_interface_item(item):
     """Return whether a Blender interface item is attached to the implicit root panel."""
     parent = getattr(item, "parent", None)

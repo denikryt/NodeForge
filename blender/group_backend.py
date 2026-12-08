@@ -1618,20 +1618,62 @@ class BlenderGroupBackend:
             raise ValueError("Candidate publication requires one open group transaction")
         if not callable(populate):
             raise TypeError("Candidate publication requires a populate callback")
-        if existing_group is None:
-            return self._create_fresh(
-                name, build_tx, populate,
-                outermost=outermost,
-                finalize_before_commit=finalize_before_commit,
-            )
-        if getattr(existing_group, "bl_idname", None) != "GeometryNodeTree":
+        if existing_group is not None and getattr(existing_group, "bl_idname", None) != "GeometryNodeTree":
             raise CompileError("Selected node group is not a GeometryNodeTree")
-        return self._update_existing(
-            name, existing_group, build_tx, populate,
-            outermost=outermost,
-            preserve_if_equivalent=preserve_if_equivalent,
-            finalize_before_commit=finalize_before_commit,
-        )
+        if existing_group is not None:
+            working = build_tx.working_for(existing_group)
+            if working is not existing_group:
+                return working
+        savepoint = build_tx.savepoint()
+        old_manifest = (generated_resources.read_group_manifest(existing_group)
+                        if existing_group is not None else None)
+        owner = old_manifest["owner_group_uuid"] if old_manifest else uuid.uuid4().hex
+        resources = generated_resources.GeneratedResourceTransaction(owner_group_uuid=owner)
+        try:
+            group = build_tx.allocate_working(original=existing_group, name=name,
+                                              resource_transaction=resources)
+            populate(group, resources)
+            manifest = resources.manifest() if resources.resources or old_manifest is not None else None
+            if manifest is not None:
+                generated_resources.write_group_manifest(group, manifest)
+            if finalize_before_commit is not None:
+                finalize_before_commit(group)
+            if (existing_group is not None and preserve_if_equivalent
+                    and self._equivalent_working(existing_group, group)):
+                build_tx.rollback_to_savepoint(savepoint)
+                if outermost:
+                    build_tx.commit()
+                return existing_group
+            build_tx.complete_working(group, new_manifest=manifest)
+            if outermost:
+                build_tx.commit()
+            return group
+        except Exception as error:
+            if not build_tx._closed:
+                try:
+                    if outermost:
+                        build_tx.rollback()
+                    else:
+                        build_tx.rollback_to_savepoint(savepoint)
+                except CompileRecoveryError as cleanup:
+                    raise CompileRecoveryError(error, (cleanup.primary_error, *cleanup.cleanup_errors),
+                                               phase="discard") from error
+            raise
+
+    @staticmethod
+    def _equivalent_working(original, working):
+        """Reuse an equivalent authority without mutating it or its local UI state."""
+        from .interface import _idprop_to_plain
+        old_fp = stored_fingerprint(original)
+        contract = stored_interface_contract(original)
+        if not (old_fp and old_fp == stored_fingerprint(working) and contract
+                and contract == interface_contract(original) == interface_contract(working)
+                and has_named_results(original) == has_named_results(working)):
+            return False
+        ignored = {TRANSACTION_PRIVATE_PROP, generated_resources.GROUP_MANIFEST_PROP}
+        def metadata(group):
+            return {key: _idprop_to_plain(group[key]) for key in group.keys() if key not in ignored}
+        return metadata(original) == metadata(working)
 
     def _populate(self, group, request, resource_tx):
         """Populate an owned candidate from prepared semantics only."""

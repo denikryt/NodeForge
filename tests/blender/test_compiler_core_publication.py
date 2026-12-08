@@ -212,3 +212,95 @@ def test_clean_discard_removes_registered_resources():
     assert inventory() == before
     assert bpy.data.meshes.get(name) is None
     assert bpy.data.meshes.get(old_mesh.name) == old_mesh
+
+
+def materialize_entries(source, origin, tx):
+    """Drive prepared definition materialization without root publication."""
+    from NodeForge import compiler
+    from NodeForge.blender.direct_composition import materialize_definition_entries
+    from NodeForge.blender.function_materializer import FunctionMaterializer, FunctionMaterializationContext
+    from NodeForge.function_instances import FunctionCompilationTrace
+    prepared = compiler.prepare_direct_source(source, module_context=origin)
+    context = FunctionMaterializationContext(
+        function_group_cache={}, function_group_transaction=tx,
+        function_compilation_trace=FunctionCompilationTrace(),
+        source_callable_session=prepared.session,
+    )
+    return materialize_definition_entries(prepared.entries, FunctionMaterializer(group_backend=prepared.backend), context)
+
+
+def input_id(group):
+    """Return the single parameter's stable native identifier."""
+    return next(item.identifier for item in group.interface.items_tree if item.in_out == "INPUT")
+
+
+def test_native_function_copy_retains_input_and_external_users():
+    """Compatible parameter provenance retains ID even across label/default changes."""
+    origin = "text:core-parameter-provenance"
+    source = 'def entry(size: Float["Old"] = 2.0) -> Geometry:\n    return cube(size)\n'
+    tx = group_backend.BlenderGroupBuildTransaction()
+    original, = materialize_entries(source, origin, tx)
+    tx.commit()
+    old_id = input_id(original)
+    caller = tree("Core external parameter caller")
+    external = call(caller, original)
+    external.inputs[0].default_value = 9
+    tx = group_backend.BlenderGroupBuildTransaction()
+    working, = materialize_entries(source.replace('"Old" =', '"New" =').replace('"Old"] = 2.0', '"New"] = 5.0'), origin, tx)
+    assert working != original
+    assert input_id(working) == old_id
+    assert original.interface.items_tree[-1].name == "Old"
+    assert external.node_tree == original
+    assert external.inputs[0].default_value == 9
+    tx.commit()
+    assert external.node_tree == working
+    assert external.inputs[0].identifier == old_id
+    assert external.inputs[0].default_value == 9
+    assert external.inputs[0].name == "New"
+
+
+def test_native_nested_function_discard_and_reuse():
+    """A fully built working leaf and entry never mutate their old graphs on discard."""
+    origin = "text:core-nested-native"
+    source = '''def leaf(size: Float) -> Geometry:
+    return cube(size)
+
+def entry(size: Float) -> Geometry:
+    return leaf(size)
+'''
+    tx = group_backend.BlenderGroupBuildTransaction()
+    original, = materialize_entries(source, origin, tx)
+    tx.commit()
+    original_leaf = next(n.node_tree for n in original.nodes if n.bl_idname == "GeometryNodeGroup")
+    before = inventory()
+    tx = group_backend.BlenderGroupBuildTransaction()
+    same, = materialize_entries(source, origin, tx)
+    assert same == original
+    tx.commit()
+    assert inventory() == before
+    tx = group_backend.BlenderGroupBuildTransaction()
+    changed, = materialize_entries(source.replace("cube(size)", "cube(size * 2.0)"), origin, tx)
+    changed_leaf = next(n.node_tree for n in changed.nodes if n.bl_idname == "GeometryNodeGroup")
+    assert changed != original and changed_leaf != original_leaf
+    assert next(n.node_tree for n in original.nodes if n.bl_idname == "GeometryNodeGroup") == original_leaf
+    tx.rollback()
+    assert inventory() == before
+
+
+def test_reconcile_interface_removed_type_and_default():
+    """Retained compatible declared inputs keep IDs, obsolete types do not."""
+    from NodeForge.blender.interface import reconcile_group_interface
+    from NodeForge.nf_types import NFType
+    group = tree("Core socket reconciliation")
+    (a, b), _ = reconcile_group_interface(
+        group, [("a", "A", NFType.FLOAT, 2.0, None), ("b", "B", NFType.FLOAT, 3.0, None)],
+        [("Result", NFType.GEOMETRY)],
+    )
+    ids = a.identifier, b.identifier
+    (a, b), _ = reconcile_group_interface(
+        group, [("a", "A", NFType.FLOAT, None, None), ("b", "B", NFType.INT, 4, None)],
+        [("Result", NFType.GEOMETRY)],
+    )
+    assert a.identifier == ids[0] and a.default_value == 0.0
+    assert b.identifier != ids[1] and b.default_value == 4
+    assert not any(item.identifier == ids[1] for item in group.interface.items_tree)

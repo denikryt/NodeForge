@@ -116,19 +116,18 @@ def materialize_extension_call(context, operation, operands, x, y):
         def populate(candidate, resources):
             set_named_results(candidate, operation.result_names is not None)
             layout = dict(operation.structured_arguments)
+            from .interface import reconcile_group_interface
+            candidate.nodes.clear()
+            specs = []
             for name, argument in zip(input_names, operation.arguments):
-                item = candidate.interface.new_socket(
-                    name=name, in_out='INPUT', socket_type=socket_type_for_nf_type(argument.value.typ),
-                )
+                declaration = None
                 if argument.parameter_index in layout:
                     key = layout[argument.parameter_index][argument.variadic_index]
                     parameter = spec.parameters[argument.parameter_index].name
                     declaration = InputDeclarationId(identity, json.dumps((parameter, key), ensure_ascii=False, separators=(',', ':')), 0)
-                    _record_group_input_declaration(candidate, declaration, name, argument.value.typ, None, interface_item=item)
-            for name, result in zip(output_names, operation.results):
-                candidate.interface.new_socket(
-                    name=name, in_out='OUTPUT', socket_type=socket_type_for_nf_type(result.typ),
-                )
+                specs.append((declaration, name, argument.value.typ, None, declaration))
+            reconcile_group_interface(candidate, specs, [(name, result.typ)
+                                               for name, result in zip(output_names, operation.results)])
             entry = candidate.nodes.new('NodeGroupInput')
             outlet = candidate.nodes.new('NodeGroupOutput')
             outlet.is_active_output = True

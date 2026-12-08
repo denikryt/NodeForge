@@ -9,8 +9,9 @@ from ..errors import CompileError
 from ..compiler_identities import BindingId
 from .values import Value, make_value
 from .nodes import _new_node, _socket_type_for
-from .storage import _store_group_source, INPUT_DEFAULTS_PROP
-from .interface import _create_group_input_socket, set_named_results
+from .storage import _store_group_source
+from .interface import reconcile_group_interface, _runtime_output_for_interface_item, set_named_results
+from ..semantic.ir import IRInputDeclaration, IRPanelDeclaration
 from ..function_instances import (
     FUNCTION_ROOT_OWNER_ID_PROP,
     function_group_owner_scope as make_function_group_owner_scope,
@@ -85,41 +86,42 @@ def _populate_group(
     if identity.root_owner_id is not None:
         group[FUNCTION_ROOT_OWNER_ID_PROP] = identity.root_owner_id
     _store_group_source(group, prepared.source)
-    try:
-        group[INPUT_DEFAULTS_PROP] = {}
-    except Exception:
-        pass
-
-    if prepared.geometry_mode:
-        group.interface.new_socket(
-            name="Geometry", in_out="INPUT", socket_type="NodeSocketGeometry"
-        )
+    group.nodes.clear()
+    declarations = {statement.declaration_id: statement for statement in prepared.body.statements
+                    if isinstance(statement, IRInputDeclaration)}
+    input_specs = [
+        (contract.interface_origin, contract.display_name, contract.typ,
+         contract.default if contract.has_default else None,
+         contract.interface_origin if contract.interface_origin in declarations else None)
+        for contract in prepared.interface.inputs
+    ]
+    panels = tuple(statement for statement in prepared.body.statements
+                   if isinstance(statement, IRPanelDeclaration))
+    inputs, outputs = reconcile_group_interface(
+        group, input_specs,
+        [(contract.display_name, contract.typ) for contract in prepared.interface.outputs],
+        panels=panels,
+    )
     group_input = _new_node(group, "NodeGroupInput", -1100, 0)
     group_output = _new_node(group, "NodeGroupOutput", 1100, 0)
     group_output.is_active_output = True
-
     runtime_values = {}
     interface_items = {}
-    for contract in prepared.interface.inputs:
-        binding_id = contract.interface_origin
-        if not isinstance(binding_id, BindingId):
-            continue
-        value, iface = _create_group_input_socket(
-            group,
-            group_input,
-            contract.display_name,
-            contract.typ,
-            contract.default if contract.has_default else None,
-        )
-        runtime_values[binding_id] = value
-        interface_items[binding_id] = iface
-
     geometry_value = None
-    if prepared.geometry_mode:
-        geometry_socket = next((socket for socket in group_input.outputs if socket.name == "Geometry"), None)
-        if geometry_socket is None:
-            raise CompileError("Internal error: prepared Geometry input did not materialize")
-        geometry_value = make_value(geometry_socket, TYPE_GEOMETRY)
+    for contract, item in zip(prepared.interface.inputs, inputs):
+        origin = contract.interface_origin
+        value = make_value(_runtime_output_for_interface_item(group_input, group, item), contract.typ)
+        if origin is None:
+            if prepared.geometry_mode and contract.typ is TYPE_GEOMETRY:
+                geometry_value = value
+            continue
+        interface_items[origin] = item
+        if origin in declarations:
+            runtime_values[declarations[origin].target_binding_id] = value
+        elif isinstance(origin, BindingId):
+            runtime_values[origin] = value
+    if prepared.geometry_mode and geometry_value is None:
+        raise CompileError("Internal error: prepared Geometry input did not materialize")
 
     session = request.source_callable_session
     materializer = FunctionMaterializer(group_backend=group_backend)
@@ -174,15 +176,15 @@ def _populate_group(
             prepared.body,
             runtime_values,
             base_depth=1,
-            group_input=group_input,
+            group_input=None,
         )
 
         if prepared.geometry_mode:
             current_geometry = body_result.group_context_values.get(GroupContextSlot.CURRENT_GEOMETRY)
             if not isinstance(current_geometry, Value) or current_geometry.typ is not TYPE_GEOMETRY:
                 raise CompileError("Internal error: prepared geometry body lost current Geometry value")
-            group.interface.new_socket(name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
-            group.links.new(current_geometry.socket, group_output.inputs["Geometry"])
+            socket = next(s for s in group_output.inputs if s.identifier == outputs[0].identifier)
+            group.links.new(current_geometry.socket, socket)
 
         body_outputs = (
             body_result.explicit_outputs
@@ -192,15 +194,12 @@ def _populate_group(
         expected_outputs = prepared.interface.outputs[1:] if prepared.geometry_mode else prepared.interface.outputs
         if len(body_outputs) != len(expected_outputs):
             raise CompileError("Internal error: physical body output count disagrees with semantic summary")
-        for (_source_name, value), contract in zip(body_outputs, expected_outputs):
+        out_items = outputs[1:] if prepared.geometry_mode else outputs
+        for (_source_name, value), contract, item in zip(body_outputs, expected_outputs, out_items):
             if value.typ is not contract.typ:
                 raise CompileError("Internal error: physical output type disagrees with semantic output contract")
-            group.interface.new_socket(
-                name=contract.display_name,
-                in_out="OUTPUT",
-                socket_type=_socket_type_for(contract.typ),
-            )
-            group.links.new(value.socket, group_output.inputs[contract.display_name])
+            socket = next(s for s in group_output.inputs if s.identifier == item.identifier)
+            group.links.new(value.socket, socket)
 
         _assert_prepared_interface_parity(group, prepared)
         if frame is not None:
