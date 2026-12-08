@@ -96,3 +96,165 @@ def test_no_directive_is_noop(tree):
     assert reconcile_root_outputs(tree, _body()) is None
     assert len(tree.nodes) == 0
     assert tree.interface.items_tree[0].identifier == identifier
+
+
+def _compile(tree, source):
+    """Compile through the public facade and return the authoritative result."""
+    from NodeForge import compiler
+    return compiler.compile_source_in_tree(source, tree, module_context="text:root-output")
+
+
+def _schema(tree):
+    """Read the ordered output direction and persistent identifiers."""
+    return tuple((item.name, item.identifier) for item in tree.interface.items_tree
+                 if item.item_type == "SOCKET" and item.in_out == "OUTPUT")
+
+
+def test_successive_authored_scripts_replace_output_and_ordinary_nodes(tree):
+    """A newly compiled function result wholly replaces the previous root output."""
+    from NodeForge.blender.root_update import _interface_signature
+
+    # The fixture owns an original ID, not the remapped authoritative root.
+    root = bpy.data.node_groups.new("Output successive", "GeometryNodeTree")
+    _socket(root, "Geometry")
+    initial_id = _schema(root)[0][1]
+    root = _compile(root, "def old() -> Geometry:\n    return cube(1)\na=old()\noutput(a)").published_tree
+    assert _schema(root) == (("Geometry", initial_id),)
+    assert len(root.links) == 1
+    root = _compile(root, "def new() -> Geometry:\n    return cube(2)\nb=new()\noutput(b)").published_tree
+    assert _schema(root) == (("Geometry", initial_id),)
+    assert len(root.links) == 1
+    assert root.links[0].from_node.node_tree.get("nodeforge_module_name") == "new"
+    root = _compile(root, 'a=cube(1)\noutput({"Before":a})\na=cube(2)\noutput({"After":a})').published_tree
+    assert [name for name, _ in _schema(root)] == ["Before", "After"]
+    assert len(root.links) == 2 and root.links[0].from_node != root.links[1].from_node
+    signature = _interface_signature(root)
+    root = _compile(root, 'a=cube(1)').published_tree
+    assert _interface_signature(root) == signature
+
+
+def test_structural_output_preserves_manual_graph_and_clears_old_edges(tree):
+    """Structural-only output retains ordinary graph, inputs, and unrelated links."""
+    root = bpy.data.node_groups.new("Output structural", "GeometryNodeTree")
+    input_id = _socket(root, "Incoming", "INPUT").identifier
+    old = _socket(root, "Geometry").identifier
+    stale = _socket(root, "Stale").identifier
+    inp = root.nodes.new("NodeGroupInput")
+    out = root.nodes.new("NodeGroupOutput")
+    inactive = root.nodes.new("NodeGroupOutput")
+    out.is_active_output = True
+    manual = root.nodes.new("GeometryNodeTransform")
+    manual.location = (123, 456)
+    manual_name = manual.name
+    root.links.new(inp.outputs[input_id], manual.inputs["Geometry"]).is_muted = True
+    root.links.new(manual.outputs["Geometry"], out.inputs[old])
+    root.links.new(inp.outputs[input_id], inactive.inputs[stale]).is_muted = True
+    result = _compile(root, 'geo=node("NodeGroupInput", output="Incoming", typ=Geometry)\noutput(geo)')
+    root = result.published_tree
+    assert result.outcome == "GROUPS_ONLY" and result.skipped_boundary_links == 0
+    assert _schema(root) == (("Geometry", old),)
+    assert len(root.nodes) == 4
+    assert tuple(root.nodes.get(manual_name).location) == (123, 456)
+    assert len(root.links) == 2
+    authored = [edge for edge in root.links if edge.to_node.bl_idname == "NodeGroupOutput"]
+    assert len(authored) == 1 and authored[0].to_node.is_active_output
+    assert authored[0].from_node.bl_idname == "NodeGroupInput" and not authored[0].is_muted
+    assert any(edge.is_muted for edge in root.links if edge.to_node.bl_idname != "NodeGroupOutput")
+
+
+def test_late_output_failure_preserves_original_and_muted_link(monkeypatch, tree):
+    """Failed final verification never changes authoritative roots or their resources."""
+    from NodeForge.blender import root_outputs
+    from NodeForge.blender.root_update import RootUpdateError
+
+    input_id = _socket(tree, "Incoming", "INPUT").identifier
+    output_id = _socket(tree, "Geometry").identifier
+    inp = tree.nodes.new("NodeGroupInput")
+    out = tree.nodes.new("NodeGroupOutput")
+    tree.links.new(inp.outputs[input_id], out.inputs[output_id]).is_muted = True
+    before = {group.as_pointer() for group in bpy.data.node_groups}
+    original = root_outputs.verify_root_outputs
+    calls = 0
+
+    def fail(*args):
+        """Fail only after binding and local reconciliation are complete."""
+        nonlocal calls
+        original(*args)
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("late output fault")
+
+    monkeypatch.setattr(root_outputs, "verify_root_outputs", fail)
+    with pytest.raises(RootUpdateError, match="late output fault") as caught:
+        _compile(tree, 'output(cube(1))')
+    assert not caught.value.may_have_mutated
+    assert _schema(tree) == (("Geometry", output_id),)
+    assert len(tree.links) == 1 and tree.links[0].is_muted
+    assert {group.as_pointer() for group in bpy.data.node_groups} == before
+
+
+def test_modifier_uses_first_geometry_output():
+    """The modifier evaluates only the first physical output, without auto-joining."""
+    root = bpy.data.node_groups.new("Output evaluated", "GeometryNodeTree")
+    obj = bpy.data.objects.new("Output evaluated", bpy.data.meshes.new("Output evaluated"))
+    bpy.context.collection.objects.link(obj)
+    modifier = obj.modifiers.new("Nodes", "NODES")
+    modifier.node_group = root
+    try:
+        for order, size in (("small,large", 2.0), ("large,small", 6.0)):
+            root = _compile(root, f"small=cube(2)\nlarge=cube(6)\noutput({order})").published_tree
+            assert modifier.node_group == root
+            assert len(root.links) == 2
+            bpy.context.view_layer.update()
+            evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            mesh = evaluated.to_mesh()
+            try:
+                assert len(mesh.vertices) == 8
+                xs = [vertex.co.x for vertex in mesh.vertices]
+                assert max(xs) - min(xs) == pytest.approx(size)
+            finally:
+                evaluated.to_mesh_clear()
+    finally:
+        bpy.data.objects.remove(obj, do_unlink=True)
+
+
+def test_structural_output_retains_manifest_and_resource_identity():
+    """Preserving ordinary nodes preserves exact old generated registrations."""
+    import tempfile
+    from NodeForge.blender.generated_resources import GROUP_MANIFEST_PROP, read_group_manifest
+    from test_root_extension_materialization import _package
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _package(tmp)
+        root = bpy.data.node_groups.new("Output resources", "GeometryNodeTree")
+        _socket(root, "Incoming", "INPUT")
+        root = _compile(root, "from packages import dynamic\nr=foo(1.0)\na=r.double").published_tree
+        manifest = read_group_manifest(root)
+        assert manifest["resources"]
+        serialized = root[GROUP_MANIFEST_PROP]
+        root = _compile(root, 'a=node("NodeGroupInput", output="Incoming", typ=Geometry)\noutput(a)').published_tree
+        assert root[GROUP_MANIFEST_PROP] == serialized
+        assert read_group_manifest(root) == manifest
+        assert any(node.bl_idname == "ShaderNodeMath" for node in root.nodes)
+        root = _compile(root, 'output(cube(1))').published_tree
+        assert not read_group_manifest(root)["resources"]
+
+
+def test_retained_manifest_union_keeps_reference_generations(tree):
+    """Union new registrations without losing old generation or provenance."""
+    from NodeForge.blender.generated_resources import (
+        GROUP_MANIFEST_PROP, GeneratedResourceRef, GeneratedResourceTransaction, build_manifest,
+    )
+    from NodeForge.blender.root_update import _retained_root_manifest
+
+    old = GeneratedResourceRef("MESH", "Old", "owner", "previous", "old").to_dict()
+    previous = build_manifest("owner", [old], generation_uuid="previous")
+    transaction = GeneratedResourceTransaction("owner", generation_uuid="new")
+    ref = GeneratedResourceRef("MESH", "New", "owner", "new", "new")
+    transaction.resources.append(ref)
+    combined = _retained_root_manifest(tree, previous, transaction)
+    assert combined["resources"] == [old, ref.to_dict()]
+    assert combined["generation_uuid"] == "previous"
+    tree[GROUP_MANIFEST_PROP] = "broken"
+    with pytest.raises(CompileError, match="unreadable"):
+        _retained_root_manifest(tree, None, transaction)

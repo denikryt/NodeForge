@@ -31,6 +31,8 @@ def output_items(call):
             items = tuple((key.value, expr) for key, expr in zip(value.keys, value.values))
         else:
             items = (("Geometry", value),)
+    elif len(call.args) == 2 and isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, str):
+        raise _error(call, "legacy output(name, value) syntax is unsupported; use a named dictionary")
     elif all(isinstance(arg, ast.Name) for arg in call.args):
         items = tuple((arg.id, arg) for arg in call.args)
     else:

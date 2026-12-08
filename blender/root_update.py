@@ -276,7 +276,7 @@ def _reconcile_local_defaults(old, new, explicit):
             raise CompileError("Could not reconcile compatible local function input")
 
 
-def reconcile_working_root(original, working, mode, explicit_inputs, created_entries):
+def reconcile_working_root(original, working, mode, explicit_inputs, created_entries, *, authored_output=False):
     """Reconcile only eligible local state from the intact original before remap."""
     from .node_selection import select_new_nodes
 
@@ -302,6 +302,8 @@ def reconcile_working_root(original, working, mode, explicit_inputs, created_ent
     restored_multi = {}
     for link in original.links:
         old_src, old_dst = link.from_node, link.to_node
+        if authored_output and old_dst.bl_idname == "NodeGroupOutput":
+            continue
         src, dst = matched.get(old_src.as_pointer()), matched.get(old_dst.as_pointer())
         if mode == "ROOT_REPLACEMENT":
             if old_src.bl_idname not in _IO_TYPES and old_dst.bl_idname not in _IO_TYPES:
@@ -347,6 +349,14 @@ def reconcile_working_root(original, working, mode, explicit_inputs, created_ent
             if wanted != ordered[index]:
                 wanted.swap_multi_input_sort_id(ordered[index])
 
+    if authored_output and not any(node.bl_idname == "NodeGroupOutput" for node in original.nodes):
+        output = next(node for node in working.nodes if node.bl_idname == "NodeGroupOutput")
+        output.location = (
+            max((_point(node)[0] + max(node.width, node.dimensions.x)
+                 for node in working.nodes if node != output
+                 and node.as_pointer() not in created_entry_ids), default=0) + 80, 0,
+        )
+
     if created_entries:
         x = 0
         if mode == "ROOT_REPLACEMENT":
@@ -361,6 +371,26 @@ def reconcile_working_root(original, working, mode, explicit_inputs, created_ent
     return skipped
 
 
+def _retained_root_manifest(target, previous, resources):
+    """Union exact registrations when existing ordinary nodes remain authoritative."""
+    from .generated_resources import GROUP_MANIFEST_PROP, build_manifest
+
+    if previous is None:
+        if GROUP_MANIFEST_PROP in target:
+            raise CompileError("Cannot extend an unreadable root resource manifest")
+        return resources.manifest()
+    if previous["owner_group_uuid"] != resources.owner_group_uuid:
+        raise CompileError("Cannot extend a root resource manifest with a different owner")
+    records = {}
+    for ref in (*previous["resources"], *(ref.to_dict() for ref in resources.resources)):
+        key = tuple(ref[field] for field in ("kind", "name", "owner_group_uuid", "generation_uuid"))
+        if key in records and records[key] != ref:
+            raise CompileError("Conflicting root resource registrations")
+        records[key] = ref
+    return build_manifest(previous["owner_group_uuid"], list(records.values()),
+                          generation_uuid=previous["generation_uuid"])
+
+
 def publish_prepared_root(prepared, target, backend, session, *, entries,
                           root_owner_uuid, mode):
     """Build root and all child groups in one attempt, then publish native IDs."""
@@ -370,6 +400,8 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
     )
     from .function_materializer import FunctionMaterializationContext, FunctionMaterializer
     from .root_candidate import build_working_root
+    from ..semantic.root_outputs import has_root_outputs
+    from .root_outputs import bind_root_outputs, verify_root_outputs
     from .generated_resources import (
         GeneratedResourceTransaction, read_group_manifest, write_group_manifest,
     )
@@ -384,19 +416,30 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
     explicit_inputs = {}
     skipped = 0
     manifest = read_group_manifest(target)
+    authored_output = has_root_outputs(prepared.body)
+    output_plan = None
+    output_values = ()
     try:
-        if mode == "ROOT_REPLACEMENT":
-            resources = GeneratedResourceTransaction(owner_group_uuid=root_owner_uuid)
-            working, context = build_working_root(
+        if mode == "ROOT_REPLACEMENT" or authored_output:
+            resource_owner = (manifest["owner_group_uuid"] if mode == "GROUPS_ONLY" and manifest
+                              else root_owner_uuid)
+            resources = GeneratedResourceTransaction(owner_group_uuid=resource_owner)
+            working, context, output_plan, output_values = build_working_root(
                 prepared, target, backend, session, transaction=transaction,
-                root_owner_uuid=root_owner_uuid, resource_transaction=resources,
+                root_owner_uuid=root_owner_uuid, resource_transaction=resources, mode=mode,
             )
             explicit_inputs = context.explicit_group_inputs
             groups = materialize_definition_entries(
                 entries, context.function_materializer, context.function_materialization_context,
             )
-            manifest = resources.manifest()
-            write_group_manifest(working, manifest)
+            if mode == "ROOT_REPLACEMENT":
+                manifest = resources.manifest()
+                write_group_manifest(working, manifest)
+            elif resources.resources:
+                from ..compiler import _validate_composition_root_owner_id
+                _validate_composition_root_owner_id(target, root_owner_uuid)
+                manifest = _retained_root_manifest(target, manifest, resources)
+                write_group_manifest(working, manifest)
         else:
             # Materialize required children before deciding whether the root itself
             # needs a copy. True no-ops retain the original native root.
@@ -424,9 +467,15 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
                     if child is not node.node_tree:
                         node.node_tree = child
             create_definition_entries(working, groups, created_nodes=created)
-            if _interface_signature(working) != _interface_signature(target):
-                raise CompileError("Native working root changed the existing interface")
-            skipped = reconcile_working_root(target, working, mode, explicit_inputs, created)
+            if output_plan is not None:
+                bind_root_outputs(working, output_plan, output_values)
+                skipped = reconcile_working_root(target, working, mode, explicit_inputs, created,
+                                                 authored_output=True)
+                verify_root_outputs(working, output_plan, output_values)
+            else:
+                if _interface_signature(working) != _interface_signature(target):
+                    raise CompileError("Native working root changed the existing interface")
+                skipped = reconcile_working_root(target, working, mode, explicit_inputs, created)
             transaction.complete_working(working, new_manifest=manifest)
         transaction.commit()
         return RootUpdateResult(working, skipped, tuple(node.node_tree.name for node in created))
