@@ -304,3 +304,128 @@ def test_reconcile_interface_removed_type_and_default():
     assert a.identifier == ids[0] and a.default_value == 0.0
     assert b.identifier != ids[1] and b.default_value == 4
     assert not any(item.identifier == ids[1] for item in group.interface.items_tree)
+
+
+def test_native_root_modes_shared_users_and_recompile():
+    """Group-only retains the manual graph, replacement rebuilds ordinary nodes."""
+    from NodeForge import compiler
+    original = tree("Core shared native root")
+    manual = original.nodes.new("GeometryNodeMeshCube")
+    manual.location = (500, 70)
+    external = tree("Core shared root caller")
+    consumer = call(external, original)
+    source = "def entry(size: Float) -> Geometry:\n    return cube(size)\n"
+    result = compiler.compile_source_in_tree(source, original, module_context="text:core-modes")
+    root = result.published_tree
+    assert consumer.node_tree == root
+    assert result.outcome == "GROUPS_ONLY"
+    manual = next(n for n in root.nodes if n.bl_idname == "GeometryNodeMeshCube")
+    assert tuple(manual.location) == (500, 70)
+    placed = next(n for n in root.nodes if n.bl_idname == "GeometryNodeGroup")
+    assert tuple(placed.location) == (0, 0)
+    before = inventory()
+    assert compiler.compile_source_in_tree(source, root, module_context="text:core-modes").published_tree == root
+    assert inventory() == before
+    result = compiler.compile_source_in_tree(source + "\na = cube(2)\n", root, module_context="text:core-modes")
+    root = result.published_tree
+    assert result.outcome == "ROOT_REPLACEMENT" and consumer.node_tree == root
+    assert len(root.nodes) == 2
+    assert sum(n.bl_idname == "GeometryNodeGroup" for n in root.nodes) == 1
+
+
+def test_native_root_failure_after_working_children_preserves_originals(monkeypatch):
+    """No remap can occur on a late physical construction exception."""
+    from NodeForge import compiler
+    from NodeForge.blender import direct_composition
+    from NodeForge.blender.root_update import RootUpdateError
+    root = tree("Core root clean physical failure")
+    root.nodes.new("GeometryNodeMeshCube")
+    origin = "text:core-root-clean-failure"
+    source = "def preview(size: Float) -> Geometry:\n    return cube(size)\na = cube(1)\n"
+    root = compiler.compile_source_in_tree(source, root, module_context=origin).published_tree
+    preview = next(n.node_tree for n in root.nodes if n.bl_idname == "GeometryNodeGroup")
+    before = inventory()
+    old_nodes = tuple(n.as_pointer() for n in root.nodes)
+    old = direct_composition.place_definition_entries
+    def fail(*args, **kwargs):
+        assert args[0] != root
+        assert args[1][0] != preview
+        assert tuple(n.as_pointer() for n in root.nodes) == old_nodes
+        old(*args, **kwargs)
+        raise RuntimeError("late placement failure")
+    monkeypatch.setattr(direct_composition, "place_definition_entries", fail)
+    with pytest.raises(RootUpdateError, match="late placement failure") as caught:
+        compiler.compile_source_in_tree(source.replace("cube(size)", "cube(size * 2.0)"), root, module_context=origin)
+    assert not caught.value.may_have_mutated
+    assert inventory() == before
+    assert tuple(n.as_pointer() for n in root.nodes) == old_nodes
+
+
+def test_native_root_preserves_direct_passthrough_interface():
+    """Native root copy preserves structural-only links and interface IDs."""
+    from NodeForge import compiler
+    root = tree("Core native direct pass through")
+    ins = root.interface.new_socket(name="Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    outs = root.interface.new_socket(name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    ids = ins.identifier, outs.identifier
+    entry, outlet = root.nodes.new("NodeGroupInput"), root.nodes.new("NodeGroupOutput")
+    root.links.new(entry.outputs[ids[0]], outlet.inputs[ids[1]])
+    root = compiler.compile_source_in_tree("a = cube(2)", root).published_tree
+    assert len(root.links) == 1
+    edge = root.links[0]
+    assert edge.from_socket.identifier == ids[0] and edge.to_socket.identifier == ids[1]
+
+
+def test_integrated_equivalent_native_group_cycle(monkeypatch):
+    """Prepared acyclicity alone does not prove a reused manually edited graph safe."""
+    from NodeForge import compiler
+    from NodeForge.blender.root_update import RootUpdateError
+    root = tree("Core integrated cycle root")
+    origin = "text:core-integrated-cycle"
+    source = "def entry(size: Float) -> Geometry:\n    return cube(size)\n"
+    tx = group_backend.BlenderGroupBuildTransaction()
+    entry, = materialize_entries(source, origin, tx)
+    tx.commit()
+    call(entry, root)
+    before = inventory()
+    def fail(*args):
+        pytest.fail("cycle reached a real remap")
+    monkeypatch.setattr(group_backend.BlenderGroupBuildTransaction, "_remap_native", fail)
+    with pytest.raises(RootUpdateError, match="Projected native.*cycle") as caught:
+        compiler.compile_source_in_tree(source + "\nx = entry(1.0)", root, module_context=origin)
+    assert not caught.value.may_have_mutated
+    assert inventory() == before and not root.nodes
+
+
+def test_native_root_and_child_registered_resources(tmp_path, monkeypatch):
+    """Generated extension resources belong to the same root-and-child attempt."""
+    from NodeForge import compiler, packages
+    from NodeForge.blender import direct_composition
+    from NodeForge.blender.generated_resources import read_group_manifest
+    from NodeForge.blender.root_update import RootUpdateError
+    from test_extension_dynamic_results import _write_package
+    _write_package(tmp_path / "package")
+    packages.install_package_directory(tmp_path / "package")
+    source = """from packages import dynamic
+def entry(v: Float) -> Float:
+    r = foo(v)
+    return r.double
+r = foo(1.0)
+a = r.double
+"""
+    origin = "text:core-root-and-child-resource"
+    root = tree("Core extension root and child")
+    root = compiler.compile_source_in_tree(source, root, module_context=origin).published_tree
+    child = next(n.node_tree for n in root.nodes if n.bl_idname == "GeometryNodeGroup")
+    assert len(read_group_manifest(root)["resources"]) == 1
+    assert len(read_group_manifest(child)["resources"]) == 1
+    before = inventory(), {m.as_pointer() for m in bpy.data.meshes}
+    old_place = direct_composition.place_definition_entries
+    def fail(*args, **kwargs):
+        old_place(*args, **kwargs)
+        raise RuntimeError("failure after physical extension builds")
+    monkeypatch.setattr(direct_composition, "place_definition_entries", fail)
+    with pytest.raises(RootUpdateError, match="failure after physical extension builds") as caught:
+        compiler.compile_source_in_tree(source.replace("foo(v)", "foo(v * 2.0)"), root, module_context=origin)
+    assert not caught.value.may_have_mutated
+    assert (inventory(), {m.as_pointer() for m in bpy.data.meshes}) == before

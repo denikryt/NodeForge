@@ -89,4 +89,30 @@ def build_private_root_candidate(prepared, target, backend, session, *, transact
         raise
 
 
+def build_working_root(prepared, original, backend, session, *, transaction,
+                       root_owner_uuid, resource_transaction):
+    """Build the executable body directly in the root's final native copy."""
+    from .direct_composition import lower_prepared_root_body
+
+    signature = _interface_signature(original)
+    working = transaction.allocate_working(
+        original=original, resource_transaction=resource_transaction,
+    )
+    for node in tuple(working.nodes):
+        if node.bl_idname not in {"NodeGroupInput", "NodeGroupOutput"}:
+            working.nodes.remove(node)
+    endpoint = RootInputEndpoint(node=next(
+        (node for node in working.nodes if node.bl_idname == "NodeGroupInput"), None,
+    ))
+    _, context = lower_prepared_root_body(
+        prepared, working, backend, session, transaction=transaction,
+        root_input_endpoint=endpoint,
+        generated_resource_transaction=resource_transaction,
+    )
+    if _interface_signature(working) != signature:
+        raise CompileError("Working root body modified the native interface")
+    working[COMPOSITION_ROOT_ID_PROP] = root_owner_uuid
+    return working, context
+
+
 __all__ = ['PrivateRootCandidate', 'build_private_root_candidate', 'discard_private_root_candidate']

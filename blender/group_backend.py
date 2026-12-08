@@ -1158,6 +1158,8 @@ class BlenderGroupBuildTransaction:
                     generated_resources.cleanup_previous_after_commit(
                         row.old_manifest, new, captured_ids=row.captured_resources,
                     )
+            from .extension_group_materializer import retire_unused_extension_groups
+            retire_unused_extension_groups()
         except Exception as error:
             failures = []
             # Even an attempted remap can have made copies/resources live. Preserve

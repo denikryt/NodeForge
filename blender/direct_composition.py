@@ -127,8 +127,8 @@ def materialize_definition_entries(entries, materializer, materialization_contex
     ).group for entry in entries)
 
 
-def place_definition_entries(target, groups, created_nodes):
-    """Place missing entry groups and journal new nodes for the caller's rollback."""
+def place_definition_entries(target, groups, created_nodes, *, mode="ROOT_REPLACEMENT"):
+    """Place missing independent entries under the prepared root graph mode."""
     from .library_groups import apply_function_node_display_name
 
     existing = {
@@ -144,7 +144,7 @@ def place_definition_entries(target, groups, created_nodes):
         (node.location_absolute.x + max(node.width, node.dimensions.x) for node in target.nodes),
         default=-spacing,
     )
-    x = right_edge + spacing
+    x = 0 if mode == "GROUPS_ONLY" else right_edge + spacing
     for group in missing:
         node = target.nodes.new('GeometryNodeGroup')
         created_nodes.append(node)

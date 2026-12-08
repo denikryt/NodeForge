@@ -42,6 +42,7 @@ def test_prepare_exact_module_without_target(kind, tmp_path, monkeypatch):
     monkeypatch.setattr(attempt.session, "prepare_definition", fail_analysis)
     result = compiler.publish_prepared_source(attempt, root)
     assert result.outcome == "GROUPS_ONLY"
+    root = result.published_tree
     assert len(root.nodes) == 1
     assert COMPOSITION_ROOT_ID_PROP not in root
     with pytest.raises(CompileError, match="exactly once"):

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import bpy
 
-from ..errors import CompileError
+from ..errors import CompileError, CompileRecoveryError
 from ..function_instances import FUNCTION_ROOT_OWNER_ID_PROP
 from .group_authority import is_authority_ineligible_group, mark_transaction_private
 from .group_backend import (
@@ -29,10 +29,11 @@ _IO_TYPES = frozenset({'NodeGroupInput', 'NodeGroupOutput'})
 
 @dataclass(frozen=True)
 class RootUpdateResult:
-    """Successful in-place update and the count of discarded old I/O edges."""
+    """Successful native root publication and local compatibility results."""
 
     target: object
     skipped_boundary_links: int
+    placed_function_groups: tuple[str, ...] = ()
 
 
 class RootUpdateError(CompileError):
@@ -482,209 +483,89 @@ def _fail(error, failures, *, possible_change):
     raise RootUpdateError(summary, may_have_mutated=possible_change or bool(failures)) from error
 
 
-def replace_prepared_root(prepared, target, backend, session, *, entries, root_owner_uuid=None):
-    """Publish one privately lowered root graph with one rollback/commit owner."""
-    import warnings
-
-    from ..function_instances import (
-        COMPOSITION_ROOT_ID_PROP, new_root_owner_id, validate_root_owner_id,
+def publish_prepared_root(prepared, target, backend, session, *, entries,
+                          root_owner_uuid, mode):
+    """Build root and all child groups in one attempt, then publish native IDs."""
+    from ..function_instances import FunctionCompilationTrace
+    from .direct_composition import (
+        validate_prepared_direct, materialize_definition_entries, place_definition_entries,
     )
-    from .direct_composition import validate_prepared_direct
+    from .function_materializer import FunctionMaterializationContext, FunctionMaterializer
+    from .root_candidate import build_working_root
     from .generated_resources import (
-        GROUP_MANIFEST_PROP, capture_owned_resource_ids, cleanup_previous_after_commit,
-        read_group_manifest, write_group_manifest,
+        GeneratedResourceTransaction, read_group_manifest, write_group_manifest,
     )
-    from .root_candidate import build_private_root_candidate, discard_private_root_candidate
-    from .root_subgraph_transfer import transfer_private_root_subgraph
+
     validate_base_target(target)
-    reject_node_local_animation(target)
     validate_prepared_direct(prepared)
-    root_owner_uuid = validate_root_owner_id(root_owner_uuid or target.get(COMPOSITION_ROOT_ID_PROP)
-                                            or new_root_owner_id())
-    root_pointer, root_name = target.as_pointer(), target.name
-    interface_before = _interface_signature(target)
-    old = _ordinary(target)
-    old_ptrs = {node.as_pointer() for node in old}
-    preexisting_ptrs = {node.as_pointer() for node in target.nodes}
-    old_positions = {node.as_pointer(): _point(node) for node in old}
-    io_nodes = tuple(node for node in target.nodes if node.bl_idname in _IO_TYPES)
-    io_positions = {node.as_pointer(): _point(node) for node in io_nodes}
-    io_active = {node.as_pointer(): getattr(node, 'is_active_output', False) for node in io_nodes
-                 if node.bl_idname == 'NodeGroupOutput'}
-    io_parent_names = {node.as_pointer(): node.parent.name for node in io_nodes
-                       if node.parent is not None and node.parent.as_pointer() in old_ptrs}
-    boundary = _boundary(target)
-    original_node_order = tuple(node.as_pointer() for node in target.nodes)
-    def link_contracts():
-        return tuple((link.from_node.as_pointer(), _socket_ref(link.from_node, link.from_socket, output=True),
-                      link.to_node.as_pointer(), _socket_ref(link.to_node, link.to_socket, output=False))
-                     for link in target.links)
-
-    original_link_endpoints = link_contracts()
-    old_manifest = read_group_manifest(target)
-    old_resource_ids = capture_owned_resource_ids(target, old_manifest) if old_manifest else ()
-    old_ownership = {key: target.get(key) for key in (COMPOSITION_ROOT_ID_PROP, GROUP_MANIFEST_PROP)}
+    if mode not in {"ROOT_REPLACEMENT", "GROUPS_ONLY"}:
+        raise CompileError("Unsupported prepared root mode")
     transaction = BlenderGroupBuildTransaction()
-    backup = None
-    candidate = None
-    resource_tx = None
-    cutover_started = False
-    removed = set()
-    backup_pairs = None
-    io_detach_started = False
+    created = []
+    working = target
+    manifest = read_group_manifest(target)
     try:
-        has_collections = _validate_collection_copy_source(target)
-        backup = target.copy()
-        mark_transaction_private(backup)
-        backup_pairs = _backup_node_pairs(target, backup)
-        if has_collections:
-            _rehearse_root_restore(target, backup)
-        candidate = build_private_root_candidate(
-            prepared, target, backend, session, transaction=transaction,
-            root_owner_uuid=root_owner_uuid, entries=entries,
-        )
-        resource_tx = candidate.resource_transaction
+        if mode == "ROOT_REPLACEMENT":
+            resources = GeneratedResourceTransaction(owner_group_uuid=root_owner_uuid)
+            working, context = build_working_root(
+                prepared, target, backend, session, transaction=transaction,
+                root_owner_uuid=root_owner_uuid, resource_transaction=resources,
+            )
+            groups = materialize_definition_entries(
+                entries, context.function_materializer, context.function_materialization_context,
+            )
+            manifest = resources.manifest()
+            write_group_manifest(working, manifest)
+        else:
+            # Materialize required children before deciding whether the root itself
+            # needs a copy. True no-ops retain the original native root.
+            context = FunctionMaterializationContext(
+                function_group_cache={}, function_group_transaction=transaction,
+                function_compilation_trace=FunctionCompilationTrace(),
+                source_callable_session=session,
+            )
+            groups = materialize_definition_entries(
+                entries, FunctionMaterializer(group_backend=backend), context,
+            )
+            current = {transaction.working_for(node.node_tree).as_pointer()
+                       for node in target.nodes if node.bl_idname == "GeometryNodeGroup"
+                       and node.node_tree is not None}
+            rebinding = any(transaction.working_for(node.node_tree) is not node.node_tree
+                            for node in target.nodes if node.bl_idname == "GeometryNodeGroup"
+                            and node.node_tree is not None)
+            if rebinding or any(group.as_pointer() not in current for group in groups):
+                working = transaction.allocate_working(original=target)
 
-        def restore_resource_ownership():
-            """Restore pre-attempt root metadata and remove exact new IDs on rollback."""
-            for key, value in old_ownership.items():
-                if value is None:
-                    if key in target:
-                        del target[key]
-                else:
-                    target[key] = value
-            resource_tx.rollback()
-
-        # Root resource publication shares the nested-group PONR. This callback
-        # only restores state before commit; it never starts another transaction.
-        transaction.register_external_cutover(
-            rollback=restore_resource_ownership, commit=lambda: None,
-        )
-
-        # A Python backend only sees its private candidate. Nevertheless,
-        # refuse to overwrite unexplained changes to authoritative root state.
-        # Updating a nested authoritative group can reallocate the native
-        # Socket_N IDs on existing manual Group Nodes even without adding links.
-        # That Blender-side change is permitted; unexplained root mutations are not.
-        updated_group_ids = {record['group'].as_pointer() for record in transaction.updated_groups}
-        updated_nodes = {
-            node.as_pointer() for node in target.nodes
-            if node.bl_idname == 'GeometryNodeGroup' and node.node_tree is not None
-            and node.node_tree.as_pointer() in updated_group_ids
-        }
-
-        def stable_link(contract):
-            source_id, from_socket, destination_id, to_socket = contract
-            if source_id in updated_nodes:
-                from_socket = ('<updated-group>',) + from_socket[1:]
-            if destination_id in updated_nodes:
-                to_socket = ('<updated-group>',) + to_socket[1:]
-            return source_id, from_socket, destination_id, to_socket
-
-        original_stable = tuple(stable_link(link) for link in original_link_endpoints)
-        current_stable = tuple(stable_link(link) for link in link_contracts())
-        removed_links = [link for link in original_stable if link not in current_stable]
-        added_links = [link for link in current_stable if link not in original_stable]
-        valid_blender_removal = all(link[0] in updated_nodes or link[2] in updated_nodes
-                                    for link in removed_links)
-        if (_interface_signature(target) != interface_before
-                or tuple(n.as_pointer() for n in target.nodes) != original_node_order
-                or added_links or not valid_blender_removal):
-            raise CompileError('Root backend inserted unapproved structural or other nodes/links')
-        transferred = transfer_private_root_subgraph(
-            candidate, target, interface_signature=interface_before,
-        )
-        new = tuple(node for node in transferred.created_nodes if node.bl_idname not in _IO_TYPES)
-        matched = _matches(old, new)
-        for node in io_nodes:
-            if node.parent is not None and node.parent.as_pointer() in old_ptrs:
-                absolute = io_positions[node.as_pointer()]
-                io_detach_started = True
-                node.parent = None
-                _place_absolute(node, absolute)
-        _root_rollback_projection(transaction, target, backup, backup_pairs, removed)
-        for node in old:
-            cutover_started = True
-            _remove_original_node(target, node, removed)
-        skipped = _reconnect_boundary(target, boundary, matched)
-        for pointer, node in sorted(matched.items(), key=lambda item: _parent_depth(item[1])):
-            _place_absolute(node, old_positions[pointer])
-        if (target.as_pointer() != root_pointer or target.name != root_name
-                or _interface_signature(target) != interface_before
-                or any(not any(n.as_pointer() == io.as_pointer() for n in target.nodes) for io in io_nodes)
-                or any(_point(n) != io_positions[n.as_pointer()] for n in io_nodes)
-                or any(getattr(n, 'is_active_output', False) != io_active[n.as_pointer()]
-                       for n in io_nodes if n.bl_idname == 'NodeGroupOutput')):
-            raise RuntimeError('Update changed root identity, interface or structural I/O')
-        if {node.as_pointer() for node in _ordinary(target)} != {node.as_pointer() for node in new}:
-            raise RuntimeError('Update left old ordinary nodes or lost staged nodes')
-
-        # No other Blender ID is mutated after the nested group commit begins.
-        # Dispose both private copies first (their pointers could otherwise keep
-        # old resources and groups artificially alive during retirement).
-        discard_private_root_candidate(candidate)
-        candidate = None
-        target[COMPOSITION_ROOT_ID_PROP] = root_owner_uuid
-        new_manifest = resource_tx.manifest()
-        write_group_manifest(target, new_manifest)
-        _remove_backup(backup)
-        backup = None
+        if working is not target:
+            for node in working.nodes:
+                if node.bl_idname == "GeometryNodeGroup" and node.node_tree is not None:
+                    child = transaction.working_for(node.node_tree)
+                    if child is not node.node_tree:
+                        node.node_tree = child
+            place_definition_entries(working, groups, created_nodes=created, mode=mode)
+            if _interface_signature(working) != _interface_signature(target):
+                raise CompileError("Native working root changed the existing interface")
+            transaction.complete_working(working, new_manifest=manifest)
         transaction.commit()
-        resource_tx.mark_committed()
-        if old_manifest is not None:
-            try:
-                cleanup_previous_after_commit(old_manifest, new_manifest, captured_ids=old_resource_ids)
-            except Exception as cleanup_error:
-                warnings.warn(f'NodeForge committed with root resource cleanup warning: {cleanup_error}',
-                              RuntimeWarning, stacklevel=2)
-        return RootUpdateResult(target, skipped)
-    except Exception as exc:
+        return RootUpdateResult(working, 0, tuple(node.node_tree.name for node in created))
+    except Exception as error:
+        if isinstance(error, CompileRecoveryError):
+            if not transaction._closed:
+                try:
+                    transaction.rollback()
+                except CompileRecoveryError as cleanup:
+                    error = CompileRecoveryError(error.primary_error,
+                                                 (*error.cleanup_errors, cleanup.primary_error,
+                                                  *cleanup.cleanup_errors), phase=error.phase)
+            raise RootUpdateError(str(error), may_have_mutated=True) from error
         if transaction._closed:
-            # An exception from best-effort retirement cannot roll back groups
-            # or the already-published root. Preserve UI Undo explicitly.
-            if resource_tx is not None:
-                resource_tx.mark_committed()
-            raise RootUpdateError(
-                f'Root graph committed, but postcommit cleanup failed: {exc}',
-                may_have_mutated=True,
-            ) from exc
-        possible_change = cutover_started or bool(transaction.updated_groups)
-        errors = _remove_staged(target, preexisting_ptrs)
-        if candidate is not None:
-            try:
-                discard_private_root_candidate(candidate)
-            except Exception as cleanup_error:
-                errors.append(f'candidate cleanup: {cleanup_error}')
-        if removed and backup_pairs is not None:
-            try:
-                _root_rollback_projection(transaction, target, backup, backup_pairs, removed)
-            except Exception as projection_error:
-                errors.append(f'root rollback journal: {projection_error}')
+            # Preflight rejection has already discarded the attempt. Only the
+            # structured recovery error above indicates an uncertain publication.
+            raise RootUpdateError(str(error), may_have_mutated=transaction._publication_started) from error
         try:
             transaction.rollback()
-        except Exception as rollback_error:
-            detail = str(rollback_error)
-            if rollback_error.__cause__ is not None:
-                detail += f': {rollback_error.__cause__}'
-            errors.append(f'nested-group/resource rollback: {detail}')
-        if removed and backup is not None:
-            try:
-                _copy_missing_old_nodes(target, backup, old_ptrs)
-                _restore_structural_io(target, io_nodes, io_positions, io_active, io_parent_names)
-            except Exception as restore_error:
-                errors.append(f'root restoration: {restore_error}')
-        elif removed:
-            errors.append('root restoration: native root backup unavailable')
-        elif io_detach_started:
-            try:
-                _restore_structural_io(target, io_nodes, io_positions, io_active, io_parent_names)
-            except Exception as restore_error:
-                errors.append(f'structural I/O restoration: {restore_error}')
-                possible_change = True
-        try:
-            _remove_backup(backup)
-        except Exception as cleanup_error:
-            errors.append(f'backup cleanup: {cleanup_error}')
-        if {node.as_pointer() for node in target.nodes} != preexisting_ptrs:
-            possible_change = True
-        _fail(exc, errors, possible_change=possible_change)
+        except CompileRecoveryError as cleanup:
+            recovery = CompileRecoveryError(error, (cleanup.primary_error, *cleanup.cleanup_errors),
+                                            phase="discard")
+            raise RootUpdateError(str(recovery), may_have_mutated=True) from recovery
+        raise RootUpdateError(str(error), may_have_mutated=False) from error

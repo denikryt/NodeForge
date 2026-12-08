@@ -246,6 +246,11 @@ class RootCompileResult:
     skipped_boundary_links: int = 0
     placed_function_groups: tuple[str, ...] = ()
 
+    @property
+    def published_tree(self):
+        """Return the actual live authoritative root, including on a no-op."""
+        return self.target
+
 
 def compile_source_in_tree(source: str, target, *, module_context: str | None = None,
                            resolved_environment=None) -> RootCompileResult:
@@ -263,15 +268,8 @@ def compile_source_in_tree(source: str, target, *, module_context: str | None = 
 
 def publish_prepared_source(attempt: PreparedDirectSource, target) -> RootCompileResult:
     """Consume the exact prepared attempt against its admitted base tree."""
-    from .blender.root_update import (
-        RootUpdateError, reject_node_local_animation, replace_prepared_root, validate_base_target,
-    )
-    from .blender.direct_composition import materialize_definition_entries, place_definition_entries
-    from .blender.function_materializer import FunctionMaterializationContext, FunctionMaterializer
-    from .blender.group_backend import BlenderGroupBuildTransaction
-    from .function_instances import (
-        COMPOSITION_ROOT_ID_PROP, FunctionCompilationTrace, validate_root_owner_id,
-    )
+    from .blender.root_update import publish_prepared_root, validate_base_target
+    from .function_instances import COMPOSITION_ROOT_ID_PROP, validate_root_owner_id
 
     if not isinstance(attempt, PreparedDirectSource) or attempt._consumed:
         raise CompileError('Prepared direct source must be used exactly once')
@@ -283,54 +281,14 @@ def publish_prepared_source(attempt: PreparedDirectSource, target) -> RootCompil
     current_root_id = validate_root_owner_id(stored) if stored else None
     if current_root_id != attempt.original_root_id:
         raise CompileError('Prepared direct source root owner changed')
-    prepared, backend, session = attempt.prepared, attempt.backend, attempt.session
     if attempt.mode == 'ROOT_REPLACEMENT':
         _validate_composition_root_owner_id(target, attempt.physical_root_id)
-        reject_node_local_animation(target)
-        updated = replace_prepared_root(prepared, target, backend, session,
-                                       root_owner_uuid=attempt.physical_root_id, entries=attempt.entries)
-        return RootCompileResult(target, 'ROOT_REPLACEMENT', updated.skipped_boundary_links)
-
-    transaction = BlenderGroupBuildTransaction()
-    context = FunctionMaterializationContext(
-        function_group_cache={}, function_group_transaction=transaction,
-        function_compilation_trace=FunctionCompilationTrace(),
-        source_callable_session=session,
+    updated = publish_prepared_root(
+        attempt.prepared, target, attempt.backend, attempt.session,
+        entries=attempt.entries, root_owner_uuid=attempt.physical_root_id, mode=attempt.mode,
     )
-    created_nodes = []
-    try:
-        groups = materialize_definition_entries(
-            attempt.entries, FunctionMaterializer(group_backend=backend), context,
-        )
-        place_definition_entries(target, groups, created_nodes)
-        placed_groups = tuple(node.node_tree.name for node in created_nodes)
-        transaction.commit()
-    except Exception as original_error:
-        if transaction._closed:
-            # Commit has crossed the point of no return. A cleanup warning
-            # promoted to an exception cannot be repaired by rollback.
-            raise RootUpdateError(
-                f"Function groups were committed, but postcommit cleanup failed: {original_error}",
-                may_have_mutated=True,
-            ) from original_error
-        rollback_failures = []
-        for node in reversed(created_nodes):
-            try:
-                target.nodes.remove(node)
-            except Exception as rollback_error:
-                rollback_failures.append(rollback_error)
-        try:
-            transaction.rollback()
-        except Exception as rollback_error:
-            rollback_failures.append(rollback_error)
-        if rollback_failures:
-            details = ", ".join(str(error) for error in rollback_failures)
-            raise RootUpdateError(
-                f"Function-group rollback failed after {original_error}: {details}",
-                may_have_mutated=True,
-            ) from rollback_failures[0]
-        raise
-    return RootCompileResult(target, 'GROUPS_ONLY', placed_function_groups=placed_groups)
+    return RootCompileResult(updated.target, attempt.mode, updated.skipped_boundary_links,
+                             updated.placed_function_groups)
 
 
 def _requires_mesh_compute(prepared) -> bool:
