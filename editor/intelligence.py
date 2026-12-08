@@ -109,13 +109,21 @@ def _core_signature(name: str) -> Signature:
         key, colon, typ = head.partition(": ")
         positional_only = (name == "points" or name == "join" or
                            (name == "set_position" and key != "selection") or
-                           (name == "transform" and key == "geometry") or
-                           name == "output")
+                           (name == "transform" and key == "geometry"))
         params.append(Parameter(key, typ if colon else "", default if separator else None,
                                 None if positional_only else key))
     typ = _CORE_OUTPUT_TYPES.get(name)
     outputs = (Output("Value", typ),) if typ else ()
     return Signature(name, tuple(params), outputs)
+
+
+def _root_output_signatures():
+    """Expose the three root directive forms, never ordinary return values."""
+    return (
+        Signature("output", (Parameter("geometry", "Geometry"),), result_kind="root_output"),
+        Signature("output", (Parameter("a, b, ...", "Geometry variables"),), result_kind="root_output"),
+        Signature("output", (Parameter('{"Label": geometry, ...}', "Geometry mapping"),), result_kind="root_output"),
+    )
 
 
 def _socket_selector_name(expr: ast.expr) -> str | None:
@@ -907,7 +915,8 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex) -
             before = source[:position]
             match = re.search(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*$", before)
             name = match.group(1) if tok.string == "(" and match else None
-            frames.append({"open": tok.string, "name": name, "position": 0,
+            root_output = name == "output" and not frames and re.fullmatch(r"output\s*", before.rsplit("\n", 1)[-1]) is not None
+            frames.append({"open": tok.string, "name": name, "root_output": root_output, "position": 0,
                            "arg_start": position + 1, "used": set()})
         elif tok.string in ")]}":
             if frames:
@@ -926,7 +935,8 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex) -
     active_parameter = 0
     if frame is not None:
         path = frame["name"].split(".")
-        signatures = (bare_signatures(path[0]) if len(path) == 1 else
+        signatures = (_root_output_signatures() if frame["root_output"] else
+                      bare_signatures(path[0]) if len(path) == 1 else
                       names.get(".".join(path[:-1]), {}).get(path[-1], ()))
         active_parameter = frame["position"]
         segment = prefix[frame["arg_start"]:]
@@ -981,5 +991,7 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex) -
                 Suggestion(name, name, "function", _return_preview(sigs[0]) if sigs else "")
                 for name, sigs in sorted(table.items()) if name.startswith(partial) and name != partial
             )
+            if qualifier is None and not frames and suffix == partial and "output".startswith(partial) and partial != "output":
+                candidates += (Suggestion("output", "output", "function", "Top-level only · Geometry"),)
             return Assistance(candidates, signatures, active_parameter, column - len(partial), column, line)
     return Assistance((), signatures, active_parameter, column, column, line)

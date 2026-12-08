@@ -543,8 +543,6 @@ def parse_source_module(source: str, module_id: ModuleId) -> SourceModuleSnapsho
     # Validate once at source capture, before imports, residualization or IR.
     from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES
     obsolete = set(INPUT_DECLARATION_BUILTIN_NAMES)
-    from .root_outputs import validate_root_outputs
-    validate_root_outputs(tree.body, allowed=module_id.kind in {'ROOT_TEXT', 'LOCAL', 'EXAMPLES'})
     for statement in tree.body:
         if isinstance(statement, (ast.FunctionDef, ast.ImportFrom)):
             continue
@@ -555,6 +553,8 @@ def parse_source_module(source: str, module_id: ModuleId) -> SourceModuleSnapsho
                     f"Unsupported legacy .nf interface {node.func.id}() "
                     f"at line {node.lineno}, column {node.col_offset + 1}"
                 )
+    from .root_outputs import validate_root_outputs
+    validate_root_outputs(tree.body, allowed=module_id.kind in {'ROOT_TEXT', 'LOCAL', 'EXAMPLES'})
     imports = []
     functions = {}
     assignments = []

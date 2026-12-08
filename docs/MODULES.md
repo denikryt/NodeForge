@@ -49,11 +49,11 @@ Functions can be called before their declarations appear in the file. Function b
 
 1. Open the main tree in the **Geometry Node Editor**.
 2. In the **NodeForge** sidebar, select your Text under **Text Script** and click **Compile Script**.
-3. Connect the geometry you want to display to **Group Output**.
+3. Declare `output(geometry)` in the top-level script, or connect geometry manually when there is no output declaration.
 
 To add groups to a tree you built by hand, keep the node-building code inside functions. **Compile Script** adds missing groups and keeps the nodes already in the tree.
 
-To build the main tree from your script, write node-building code at the top level. **Compile Script** replaces the ordinary nodes in that tree, including any you added by hand. It keeps **Group Input**, **Group Output**, and the tree's interface.
+To build the main tree from your script, write node-building code at the top level. **Compile Script** replaces the ordinary nodes in that tree, including any you added by hand. It keeps **Group Input**, **Group Output**, and the INPUT interface. If the script uses `output()`, it replaces the entire OUTPUT direction; otherwise that interface is kept. A script that only reads existing Group Input sockets and declares outputs keeps ordinary nodes in place.
 
 In either case, each function the module never calls appears as a separate Group Node. For example, the declarations above add two groups, `small_cube` and `large_cube`.
 
@@ -61,7 +61,7 @@ In either case, each function the module never calls appears as a separate Group
 
 Edit the same Text and click **Compile Script** again. When the top-level code builds no nodes, existing groups with the same function name and parameter signature are updated for all their users. Missing groups appear in a row starting at (0, 0). Compatible interface sockets keep their native identifiers. Check connections if you remove sockets or change their types.
 
-After rebuilding the main tree, check the links to **Group Input** and **Group Output**. NodeForge restores those links when it can match the sockets. For reading existing inputs in your script, see [Base-tree Group Input](BUILTINS.md#base-tree-group-input).
+After rebuilding the main tree, NodeForge restores eligible links to **Group Input** and, without an authored `output()`, **Group Output** when it can match the sockets. With `output()`, only the newly declared sources are connected to the active Group Output. For reading existing inputs in your script, see [Base-tree Group Input](BUILTINS.md#base-tree-group-input).
 
 In the current base tree, compatible manually edited and unlinked Group Node inputs keep their values unless the script supplies a new argument. Untouched inputs follow the new function defaults. Other trees retain their compatible socket values and connections through Blender.
 

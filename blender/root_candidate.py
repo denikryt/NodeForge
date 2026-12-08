@@ -21,6 +21,8 @@ def build_working_root(prepared, original, backend, session, *, transaction,
         for node in tuple(working.nodes):
             if node.bl_idname not in {"NodeGroupInput", "NodeGroupOutput"}:
                 working.nodes.remove(node)
+    preserved_ordinary = {node.as_pointer() for node in working.nodes
+                          if node.bl_idname not in {"NodeGroupInput", "NodeGroupOutput"}}
     output_plan = reconcile_root_outputs(working, prepared.body)
     signature = _interface_signature(working)
     structural = {node.as_pointer() for node in working.nodes
@@ -40,6 +42,10 @@ def build_working_root(prepared, original, backend, session, *, transaction,
                          if node.bl_idname in {"NodeGroupInput", "NodeGroupOutput"}}
     if actual_structural != expected_structural:
         raise CompileError("Working root body modified structural Group Input/Output nodes")
+    if mode == "GROUPS_ONLY" and preserved_ordinary != {
+            node.as_pointer() for node in working.nodes
+            if node.bl_idname not in {"NodeGroupInput", "NodeGroupOutput"}}:
+        raise CompileError("Structural-only root body modified ordinary nodes")
     if _interface_signature(working) != signature:
         raise CompileError("Working root body modified the native interface")
     if mode == "ROOT_REPLACEMENT" or resource_transaction.resources:

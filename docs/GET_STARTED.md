@@ -42,9 +42,10 @@ A script can also build ordinary nodes directly:
 
 ```python
 geometry = cube(2.0)
+output(geometry)
 ```
 
-**Compile Script** replaces all ordinary nodes in the open base tree with this script's nodes, including the Group Node from the previous example. Connect the Cube output to **Group Output** to display it.
+**Compile Script** replaces all ordinary nodes in the open base tree with this script's nodes, including the Group Node from the previous example. The `output(geometry)` declaration connects Cube to the active **Group Output** and makes the object visible. Each compile replaces the entire output direction with the new declarations.
 
 ## Update a script
 

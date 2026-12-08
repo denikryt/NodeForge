@@ -421,9 +421,7 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
     output_values = ()
     try:
         if mode == "ROOT_REPLACEMENT" or authored_output:
-            resource_owner = (manifest["owner_group_uuid"] if mode == "GROUPS_ONLY" and manifest
-                              else root_owner_uuid)
-            resources = GeneratedResourceTransaction(owner_group_uuid=resource_owner)
+            resources = GeneratedResourceTransaction(owner_group_uuid=root_owner_uuid)
             working, context, output_plan, output_values = build_working_root(
                 prepared, target, backend, session, transaction=transaction,
                 root_owner_uuid=root_owner_uuid, resource_transaction=resources, mode=mode,

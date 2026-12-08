@@ -923,3 +923,7 @@ lifecycle.
 ## 0.104.3
 
 - Remove obsolete lowering-time interface creation, redundant provisional group tracking, raw-source backend orchestration, and production-only remnants of legacy graph cutover. Keep native interface reconciliation, session extension retirement proof and raw metadata regression assertions.
+
+## 0.105.0
+
+- Add top-level Geometry `output()` declarations with ordered variable or custom labels, complete OUTPUT replacement on compile, compatible native socket identity preservation, and Text Editor help.

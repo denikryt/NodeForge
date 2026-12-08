@@ -110,11 +110,10 @@ def _schema(tree):
                  if item.item_type == "SOCKET" and item.in_out == "OUTPUT")
 
 
-def test_successive_authored_scripts_replace_output_and_ordinary_nodes(tree):
+def test_successive_authored_scripts_replace_output_and_ordinary_nodes():
     """A newly compiled function result wholly replaces the previous root output."""
     from NodeForge.blender.root_update import _interface_signature
 
-    # The fixture owns an original ID, not the remapped authoritative root.
     root = bpy.data.node_groups.new("Output successive", "GeometryNodeTree")
     _socket(root, "Geometry")
     initial_id = _schema(root)[0][1]
@@ -133,7 +132,7 @@ def test_successive_authored_scripts_replace_output_and_ordinary_nodes(tree):
     assert _interface_signature(root) == signature
 
 
-def test_structural_output_preserves_manual_graph_and_clears_old_edges(tree):
+def test_structural_output_preserves_manual_graph_and_clears_old_edges():
     """Structural-only output retains ordinary graph, inputs, and unrelated links."""
     root = bpy.data.node_groups.new("Output structural", "GeometryNodeTree")
     input_id = _socket(root, "Incoming", "INPUT").identifier
@@ -258,3 +257,137 @@ def test_retained_manifest_union_keeps_reference_generations(tree):
     tree[GROUP_MANIFEST_PROP] = "broken"
     with pytest.raises(CompileError, match="unreadable"):
         _retained_root_manifest(tree, None, transaction)
+
+
+def test_external_consumers_preserve_only_compatible_ids():
+    """Native root replacement never transfers an obsolete socket's consumer."""
+    root = bpy.data.node_groups.new("Output external root", "GeometryNodeTree")
+    keep_id = _socket(root, "Keep").identifier
+    remove_id = _socket(root, "Remove").identifier
+    outer = bpy.data.node_groups.new("Output external outer", "GeometryNodeTree")
+    group = outer.nodes.new("GeometryNodeGroup")
+    group.node_tree = root
+    keep, remove = (outer.nodes.new("GeometryNodeTransform") for _ in range(2))
+    outer.links.new(group.outputs[keep_id], keep.inputs["Geometry"]).is_muted = True
+    outer.links.new(group.outputs[remove_id], remove.inputs["Geometry"])
+    root = _compile(root, 'output({"New":cube(3),"Keep":cube(1)})').published_tree
+    assert group.node_tree == root and _schema(root)[1] == ("Keep", keep_id)
+    assert len(outer.links) == 1 and outer.links[0].to_node == keep
+    assert outer.links[0].from_socket.identifier == keep_id and outer.links[0].is_muted
+    assert not remove.inputs["Geometry"].is_linked
+    root = _compile(root, 'output({"Keep":cube(4),"New":cube(1)})').published_tree
+    assert len(outer.links) == 1 and outer.links[0].from_socket.identifier == keep_id
+
+
+@pytest.mark.parametrize("kind", ["LOCAL", "EXAMPLES"])
+def test_full_disk_module_authorizes_output(kind, tmp_path):
+    """Full selected disk modules use the same root-only output contract as Text."""
+    from NodeForge import compiler
+    from NodeForge.compiler_identities import ModuleId
+
+    root = bpy.data.node_groups.new("Output disk " + kind, "GeometryNodeTree")
+    path = tmp_path / "output.nf"
+    source = 'def shape() -> Geometry:\n    return cube(2)\noutput(shape())'
+    path.write_text(source)
+    module_id = ModuleId(kind, str(path.resolve()))
+    attempt = compiler.prepare_direct_source(source, root, source_module_id=module_id)
+    root = compiler.publish_prepared_source(attempt, root).published_tree
+    assert [name for name, _ in _schema(root)] == ["Geometry"]
+    assert len(root.links) == 1
+
+
+def test_structural_only_output_plus_definition_rebind():
+    """Existing manual and generated nodes survive structural-only mixed scripts."""
+    root = bpy.data.node_groups.new("Output mixed structural", "GeometryNodeTree")
+    _socket(root, "Incoming", "INPUT")
+    declaration = "def entry(size: Float = 1.0) -> Geometry:\n    return cube(size)\n"
+    root = _compile(root, declaration).published_tree
+    placed = next(node for node in root.nodes if node.bl_idname == "GeometryNodeGroup")
+    name = placed.name
+    placed.inputs[0].default_value = 8.0
+    placed.location = (100, -250)
+    source = declaration.replace("1.0", "2.0") + 'a=node("NodeGroupInput", output="Incoming", typ=Geometry)\noutput(a)\n'
+    for _ in range(2):
+        result = _compile(root, source)
+        root = result.published_tree
+        assert result.outcome == "GROUPS_ONLY"
+        assert len([n for n in root.nodes if n.bl_idname == "GeometryNodeGroup"]) == 1
+        placed = root.nodes[name]
+        assert tuple(placed.location) == (100, -250) and placed.inputs[0].default_value == 8.0
+        assert len(root.links) == 1
+
+
+def test_output_popup_has_three_forms_and_no_expression_return():
+    """The actual popup renders all three forms and the root-only constraint."""
+    from NodeForge.editor.blender_ui import _popup_rows
+    from NodeForge.editor.intelligence import Assistance, _root_output_signatures
+
+    rows = _popup_rows(Assistance(signatures=_root_output_signatures()), 0, 500)
+    assert [row[0] for row in rows[:3]] == [
+        "output(geometry)", "output(a, b, ...)", 'output({"Label": geometry, ...})',
+    ]
+    assert any("Top-level only" in label and "Geometry" in label for label, _, _ in rows)
+    assert all("→" not in label for label, _, _ in rows)
+
+
+def test_imported_module_and_selected_reload_do_not_publish_root_outputs(tmp_path, monkeypatch):
+    """Only compiling a full root executes its output directives."""
+    from NodeForge import compiler, local_sources
+
+    folder = tmp_path / "local"
+    folder.mkdir()
+    path = folder / "shapes.nf"
+    path.write_text('def shape() -> Geometry:\n    return cube(2)\noutput({"Ignored":cube(99)})\n')
+    monkeypatch.setattr(local_sources, "_catalog_input_paths", lambda: ((folder,), ()))
+    root = bpy.data.node_groups.new("Output import", "GeometryNodeTree")
+    root = _compile(root, 'from local.shapes import shape\noutput(shape())').published_tree
+    assert [name for name, _ in _schema(root)] == ["Geometry"]
+    call = next(node for node in root.nodes if node.bl_idname == "GeometryNodeGroup")
+    previous = _schema(root)
+    path.write_text('def shape() -> Geometry:\n    return cube(3)\noutput({"Changed":cube(100)})\n')
+    replacement = compiler.update_library_catalog_group(call.node_tree)
+    assert call.node_tree == replacement
+    assert _schema(root) == previous and len(root.links) == 1
+    assert not any(node.bl_idname == "GeometryNodeMeshCube" for node in root.nodes)
+    assert [name for name, _ in _schema(replacement)] != ["Changed"]
+
+
+def test_late_mixed_output_failure_preserves_child_consumers_and_resources(tmp_path, monkeypatch):
+    """A late prepublication rejection discards staged child/mesh IDs only."""
+    from NodeForge.blender import root_outputs
+    from NodeForge.blender.generated_resources import read_group_manifest
+    from NodeForge.blender.root_update import RootUpdateError
+    from test_root_extension_materialization import _package
+
+    _package(tmp_path)
+    root = bpy.data.node_groups.new("Output failed mixed", "GeometryNodeTree")
+    source = ("from packages import dynamic\nr=foo(1.0)\na=r.double\n"
+              "def shape() -> Geometry:\n    return cube(1)\noutput(shape())")
+    root = _compile(root, source).published_tree
+    call = next(node for node in root.nodes if node.bl_idname == "GeometryNodeGroup")
+    old_child = call.node_tree
+    outside = bpy.data.node_groups.new("Output failed consumer", "GeometryNodeTree")
+    consumer = outside.nodes.new("GeometryNodeGroup")
+    consumer.node_tree = old_child
+    before_groups = {group.as_pointer() for group in bpy.data.node_groups}
+    before_meshes = {mesh.as_pointer() for mesh in bpy.data.meshes}
+    before_schema, before_manifest = _schema(root), read_group_manifest(root)
+    original = root_outputs.verify_root_outputs
+    calls = 0
+
+    def fail(*args):
+        """Inject a fault at final validation rather than during lowering."""
+        nonlocal calls
+        original(*args)
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("late mixed fault")
+
+    monkeypatch.setattr(root_outputs, "verify_root_outputs", fail)
+    with pytest.raises(RootUpdateError, match="late mixed fault") as error:
+        _compile(root, source.replace("cube(1)", "cube(4)").replace("output(shape())", 'output({"Other":shape()})'))
+    assert not error.value.may_have_mutated
+    assert _schema(root) == before_schema and read_group_manifest(root) == before_manifest
+    assert call.node_tree == old_child and consumer.node_tree == old_child
+    assert {group.as_pointer() for group in bpy.data.node_groups} == before_groups
+    assert {mesh.as_pointer() for mesh in bpy.data.meshes} == before_meshes
