@@ -927,3 +927,7 @@ lifecycle.
 ## 0.105.0
 
 - Add top-level Geometry `output()` declarations with ordered variable or custom labels, complete OUTPUT replacement on compile, compatible native socket identity preservation, and Text Editor help.
+
+## 0.105.1
+
+- Add source-to-Blender characterization baselines for top-level Geometry `output()` syntax, ordered socket names, binding capture, and rejected forms.

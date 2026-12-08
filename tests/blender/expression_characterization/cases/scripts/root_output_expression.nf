@@ -1,0 +1,1 @@
+output(cube(1))

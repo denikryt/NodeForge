@@ -940,5 +940,110 @@
       "negative"
     ],
     "outcome": "compile_error"
+  },
+  {
+    "id": "root_output_expression",
+    "description": "A single Geometry expression creates the default Geometry output",
+    "tags": [
+      "top-level",
+      "root-output"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_output_single_variable",
+    "description": "A single variable with a trailing comma still uses the default Geometry label",
+    "tags": [
+      "top-level",
+      "root-output"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_output_positional",
+    "description": "Multiple bare variables create outputs named and ordered by their arguments",
+    "tags": [
+      "top-level",
+      "root-output"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_output_named",
+    "description": "Named mapping preserves literal labels and order and permits repeated sources",
+    "tags": [
+      "top-level",
+      "root-output"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_output_source_order",
+    "description": "Separate declarations capture the current binding and do not terminate execution",
+    "tags": [
+      "top-level",
+      "root-output"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "failure_root_output_tuple",
+    "description": "A tuple is not a supported output argument",
+    "tags": [
+      "top-level",
+      "root-output",
+      "negative"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "failure_root_output_keyword",
+    "description": "Keyword arguments are not supported by the root directive",
+    "tags": [
+      "top-level",
+      "root-output",
+      "negative"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "failure_root_output_positional_expression",
+    "description": "Multiple positional outputs must be bare variable names",
+    "tags": [
+      "top-level",
+      "root-output",
+      "negative"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "failure_root_output_duplicate",
+    "description": "Duplicate labels across separate declarations are rejected",
+    "tags": [
+      "top-level",
+      "root-output",
+      "negative"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "failure_root_output_non_geometry",
+    "description": "A named output must be a single Geometry value",
+    "tags": [
+      "top-level",
+      "root-output",
+      "negative"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "failure_root_output_nested",
+    "description": "A directive in an unused function body is rejected at source capture",
+    "tags": [
+      "top-level",
+      "root-output",
+      "negative"
+    ],
+    "outcome": "compile_error"
   }
 ]

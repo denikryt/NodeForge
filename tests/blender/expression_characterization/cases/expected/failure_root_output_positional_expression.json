@@ -1,0 +1,5 @@
+{
+  "exception": "CompileError",
+  "kind": "compile_error",
+  "message": "output(): multiple arguments must be variable names; use a named dictionary for expressions at line 2, column 1"
+}
