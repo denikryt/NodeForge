@@ -169,13 +169,11 @@ class NODEFORGE_UL_packages(UIList):
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
         """Draw one installed package or invalid package diagnostic."""
         row = layout.row(align=True)
-        label = item.id or item.package_id or item.name
+        label = (item.id or item.package_id or item.name).removeprefix("nodeforge.")
         if item.version:
             label = f"{label} {item.version}"
         icon_name = 'ERROR' if item.invalid_reason else 'INFO' if item.compatibility_warning else 'PACKAGE'
         row.label(text=label, icon=icon_name)
-        if item.origin:
-            row.label(text=item.origin)
 
 
 
@@ -1119,6 +1117,79 @@ def _draw_library_catalog_panel(layout, context, namespace: str, collection_name
         _draw_local_selected_action(layout, item)
 
 
+def _draw_compile_panel(layout, context):
+    """Draw the current Text, exact target preview and ordinary/runtime actions."""
+    try:
+        text = resolve_editor_text(context)
+        layout.label(text=f"Source: {text.name}", icon='TEXT')
+    except Exception as exc:
+        text = None
+        layout.label(text=str(exc), icon='INFO')
+    try:
+        target = resolve_compile_target(context)
+        if target.owner is not None:
+            layout.label(text=f"Object: {target.owner.name}", icon='OBJECT_DATA')
+            if target.modifier is not None:
+                layout.label(text=f"Modifier: {target.modifier.name}", icon='MODIFIER')
+        if target.tree is not None:
+            layout.label(text=f"Tree: {target.tree.name}", icon='NODETREE')
+        else:
+            action = "Create Geometry Nodes tree" if target.modifier is not None else "Create Geometry Nodes modifier/tree"
+            layout.label(text=action, icon='NODETREE')
+    except Exception as exc:
+        layout.label(text=str(exc), icon='ERROR')
+    layout.label(text="Graph-building statements can replace ordinary nodes", icon='INFO')
+    row = layout.row(align=True)
+    row.enabled = text is not None
+    op = row.operator(GNSCRIPT_MVP_OT_compile_expression.bl_idname, text="Compile Script")
+    op.expression = ""
+    owner = getattr(context, "active_object", None)
+    if owner is not None and getattr(owner, "type", None) == "MESH":
+        row = layout.row()
+        row.enabled = text is not None
+        row.operator(NODEFORGE_OT_install_mesh_compute_modifier.bl_idname,
+                     text="Install Mesh Compute", icon='NODETREE')
+    if owner is not None and getattr(owner, "type", None) == "MESH" and owner.modifiers:
+        from .blender.mesh_compute_runtime import get_modifier_binding
+        try:
+            stage = get_modifier_binding(owner)
+        except ValueError:
+            stage = None
+        if stage is None:
+            from .blender.mesh_compute_runtime import saved_runtime_status
+            saved = saved_runtime_status(owner)
+            if saved:
+                layout.label(text=f"Mesh Compute: {saved}", icon='ERROR')
+                layout.label(text='Python callback requires trusted Reload', icon='INFO')
+                layout.operator(NODEFORGE_OT_reload_mesh_compute_modifier.bl_idname,
+                                text='Reload Compute', icon='FILE_REFRESH')
+        if stage is not None:
+            layout.label(text=f"Mesh Compute: {stage.status}", icon='CHECKMARK' if stage.status == 'READY' else 'ERROR')
+            layout.operator(NODEFORGE_OT_reload_mesh_compute_modifier.bl_idname,
+                            text="Reload Compute", icon='FILE_REFRESH')
+            if stage.last_error:
+                layout.label(text=stage.last_error[:100], icon='ERROR')
+
+
+def _draw_selected_group_tools(layout, context):
+    """Keep source ownership, Reload and recovery actions exclusive to Geometry Nodes."""
+    selected_group = _selected_group_node(context)
+    row = layout.row()
+    row.enabled = selected_group is not None
+    row.operator(NODEFORGE_OT_reload_selected_library_group.bl_idname, text="Reload Function from Source", icon='FILE_REFRESH')
+    embedded_source = _extract_group_source(selected_group.node_tree) if selected_group is not None else ""
+    row = layout.row()
+    row.enabled = bool(embedded_source)
+    row.operator(GNSCRIPT_MVP_OT_load_selected_group_source.bl_idname, text="Load Script From Selected NodeGroup")
+    row = layout.row()
+    row.enabled = selected_group is not None
+    row.operator(NODEFORGE_OT_detach_selected_source_owner.bl_idname, text="Detach Source Ownership")
+    if selected_group is None:
+        layout.label(text="Select a Group node to update/load", icon='INFO')
+    elif not embedded_source:
+        layout.label(text="Selected Group has no embedded NodeForge source", icon='INFO')
+
+
 class GNSCRIPT_MVP_PT_panel(Panel):
     """Class `GNSCRIPT_MVP_PT_panel` used by the NodeForge addon."""
     bl_label = "NodeForge"
@@ -1134,62 +1205,56 @@ class GNSCRIPT_MVP_PT_panel(Panel):
                     and getattr(space, 'tree_type', None) == 'GeometryNodeTree')
 
     def draw(self, context):
-        """Function `draw` used by the NodeForge addon."""
-        layout = self.layout
-        props = context.scene.gn_script_mvp
-        text = current_text_or_none(context)
-        try:
-            source_text = resolve_editor_text(context)
-            layout.label(text=f"Source: {source_text.name}", icon='TEXT')
-        except Exception as exc:
-            layout.label(text=str(exc), icon='INFO')
-        try:
-            target = resolve_compile_target(context)
-            layout.label(text=f"Target: {target.tree.name}", icon='NODETREE')
-        except Exception as exc:
-            layout.label(text=str(exc), icon='ERROR')
-        layout.label(text="Graph-building statements can replace ordinary nodes", icon='INFO')
-        row = layout.row(align=True)
-        op = row.operator(GNSCRIPT_MVP_OT_compile_expression.bl_idname, text="Compile Script")
-        op.expression = ""
-        owner = getattr(context, "active_object", None)
-        if owner is not None and getattr(owner, "type", None) == "MESH":
-            row = layout.row()
-            row.enabled = text is not None
-            row.operator(NODEFORGE_OT_install_mesh_compute_modifier.bl_idname,
-                         text="Install Mesh Compute", icon='NODETREE')
-        if owner is not None and getattr(owner, "type", None) == "MESH" and owner.modifiers:
-            from .blender.mesh_compute_runtime import get_modifier_binding
-            try:
-                stage = get_modifier_binding(owner)
-            except ValueError:
-                stage = None
-            if stage is None:
-                from .blender.mesh_compute_runtime import saved_runtime_status
-                saved = saved_runtime_status(owner)
-                if saved:
-                    layout.label(text=f"Mesh Compute: {saved}", icon='ERROR')
-                    layout.label(text='Python callback requires trusted Reload', icon='INFO')
-                    layout.operator(NODEFORGE_OT_reload_mesh_compute_modifier.bl_idname,
-                                    text='Reload Compute', icon='FILE_REFRESH')
-            if stage is not None:
-                layout.label(text=f"Mesh Compute: {stage.status}", icon='CHECKMARK' if stage.status == 'READY' else 'ERROR')
-                layout.operator(NODEFORGE_OT_reload_mesh_compute_modifier.bl_idname,
-                                text="Reload Compute", icon='FILE_REFRESH')
-                if stage.last_error:
-                    layout.label(text=stage.last_error[:100], icon='ERROR')
-        selected_group = _selected_group_node(context)
-        row = layout.row()
-        row.enabled = selected_group is not None
-        row.operator(NODEFORGE_OT_reload_selected_library_group.bl_idname, text="Reload Function from Source", icon='FILE_REFRESH')
-        embedded_source = _extract_group_source(selected_group.node_tree) if selected_group is not None else ""
-        row = layout.row()
-        row.enabled = bool(embedded_source)
-        row.operator(GNSCRIPT_MVP_OT_load_selected_group_source.bl_idname, text="Load Script From Selected NodeGroup")
-        if selected_group is None:
-            layout.label(text="Select a Group node to update/load", icon='INFO')
-        elif not embedded_source:
-            layout.label(text="Selected Group has no embedded NodeForge source", icon='INFO')
+        """Draw both shared compilation and GN-specific selected-group controls."""
+        _draw_compile_panel(self.layout, context)
+        _draw_selected_group_tools(self.layout, context)
+
+
+def _draw_library_header(layout, context):
+    """Describe the shared script catalog workflow."""
+    layout.label(text="Browse, open, and compile scripts.", icon='ASSET_MANAGER')
+
+
+def _draw_local_panel(layout, context):
+    """Draw Local navigation and its ownership-aware actions."""
+    props = context.scene.gn_script_mvp
+    nav = layout.row(align=True)
+    back = nav.operator(NODEFORGE_OT_local_browser_back.bl_idname, text="", icon='BACK')
+    nav.enabled = bool(props.local_browser_path)
+    current = Path(props.local_browser_path).name if props.local_browser_path else "Local"
+    nav.label(text=current, icon='FILE_FOLDER')
+    row = layout.row(align=True)
+    row.operator(NODEFORGE_OT_create_local_folder.bl_idname, text="New Folder", icon='NEWFOLDER')
+    row.operator(NODEFORGE_OT_save_to_local.bl_idname, text="Save", icon='FILE_TICK')
+    row.operator(NODEFORGE_OT_import_local.bl_idname, text="Add Folder...", icon='NEWFOLDER')
+    _draw_library_catalog_panel(layout, context, "local", "local_items", "local_index", rows=7)
+
+
+def _draw_examples_panel(layout, context):
+    """Draw installed and bundled examples."""
+    _draw_library_catalog_panel(layout, context, "examples", "example_items", "example_index", rows=3)
+
+
+def _draw_packages_panel(layout, context):
+    """Draw package inventory and canonical management actions."""
+    props = getattr(context.scene, "gn_script_mvp", None)
+    if props is None:
+        layout.label(text="NodeForge properties unavailable", icon='ERROR')
+        return
+    row = layout.row(align=True)
+    row.operator(NODEFORGE_OT_refresh_packages.bl_idname, text="Refresh", icon='FILE_REFRESH')
+    row.operator(NODEFORGE_OT_import_package.bl_idname, text="Import", icon='IMPORT')
+    layout.template_list(NODEFORGE_UL_packages.__name__, "", props, "package_items", props, "package_index", rows=3)
+    if _PACKAGE_BOOTSTRAP_ERRORS:
+        layout.label(text="Package initialization failed; see console", icon='ERROR')
+    selected = _selected_package_item(props)
+    if selected is not None and selected.invalid_reason:
+        layout.label(text=selected.invalid_reason, icon='ERROR')
+    if selected is not None and selected.compatibility_warning:
+        layout.label(text=selected.compatibility_warning, icon='INFO')
+    row = layout.row(align=True)
+    op = row.operator(NODEFORGE_OT_uninstall_package.bl_idname, text="Uninstall", icon='TRASH')
+    op.package_id = selected.package_id if selected is not None else ""
 
 
 class NODEFORGE_PT_library(Panel):
@@ -1205,7 +1270,7 @@ class NODEFORGE_PT_library(Panel):
         return GNSCRIPT_MVP_PT_panel.poll(context)
 
     def draw(self, context):
-        self.layout.label(text="Save, browse, and add catalog node groups.", icon='ASSET_MANAGER')
+        _draw_library_header(self.layout, context)
 
 
 
@@ -1225,18 +1290,8 @@ class NODEFORGE_PT_library_local(Panel):
         return GNSCRIPT_MVP_PT_panel.poll(context)
 
     def draw(self, context):
-        layout = self.layout
-        props = context.scene.gn_script_mvp
-        nav = layout.row(align=True)
-        back = nav.operator(NODEFORGE_OT_local_browser_back.bl_idname, text="", icon='BACK')
-        nav.enabled = bool(props.local_browser_path)
-        current = Path(props.local_browser_path).name if props.local_browser_path else "Local"
-        nav.label(text=current, icon='FILE_FOLDER')
-        row = layout.row(align=True)
-        row.operator(NODEFORGE_OT_create_local_folder.bl_idname, text="New Folder", icon='NEWFOLDER')
-        row.operator(NODEFORGE_OT_save_to_local.bl_idname, text="Save", icon='FILE_TICK')
-        row.operator(NODEFORGE_OT_import_local.bl_idname, text="Add Folder...", icon='NEWFOLDER')
-        _draw_library_catalog_panel(layout, context, "local", "local_items", "local_index", rows=7)
+        """Draw the shared Local browser."""
+        _draw_local_panel(self.layout, context)
 
 
 
@@ -1255,7 +1310,7 @@ class NODEFORGE_PT_library_examples(Panel):
         return GNSCRIPT_MVP_PT_panel.poll(context)
 
     def draw(self, context):
-        _draw_library_catalog_panel(self.layout, context, "examples", "example_items", "example_index", rows=3)
+        _draw_examples_panel(self.layout, context)
 
 
 
@@ -1267,7 +1322,7 @@ class NODEFORGE_PT_library_packages(Panel):
     bl_region_type = 'UI'
     bl_category = "NodeForge"
     bl_parent_id = "NODEFORGE_PT_library"
-    bl_order = 3
+    bl_order = 2
     bl_options = {'DEFAULT_CLOSED'}
 
     @classmethod
@@ -1275,23 +1330,114 @@ class NODEFORGE_PT_library_packages(Panel):
         return GNSCRIPT_MVP_PT_panel.poll(context)
 
     def draw(self, context):
-        props = getattr(context.scene, "gn_script_mvp", None)
-        layout = self.layout
-        if props is None:
-            layout.label(text="NodeForge properties unavailable", icon='ERROR')
-            return
-        row = layout.row(align=True)
-        row.operator(NODEFORGE_OT_refresh_packages.bl_idname, text="Refresh", icon='FILE_REFRESH')
-        row.operator(NODEFORGE_OT_import_package.bl_idname, text="Import", icon='IMPORT')
-        layout.template_list(NODEFORGE_UL_packages.__name__, "", props, "package_items", props, "package_index", rows=3)
-        if _PACKAGE_BOOTSTRAP_ERRORS:
-            layout.label(text="Package initialization failed; see console", icon='ERROR')
-        selected = _selected_package_item(props)
-        if selected is not None and selected.compatibility_warning:
-            layout.label(text=selected.compatibility_warning, icon='INFO')
-        row = layout.row(align=True)
-        op = row.operator(NODEFORGE_OT_uninstall_package.bl_idname, text="Uninstall", icon='TRASH')
-        op.package_id = selected.package_id if selected is not None else ""
+        """Draw the shared package manager."""
+        _draw_packages_panel(self.layout, context)
+
+
+class NODEFORGE_PT_text_compile(Panel):
+    """Expose NodeForge in the Text Editor sidebar."""
+
+    bl_label = "NodeForge"
+    bl_space_type = 'TEXT_EDITOR'
+    bl_region_type = 'UI'
+    bl_category = "NodeForge"
+    bl_order = 0
+
+
+    @classmethod
+    def poll(cls, context):
+        """Restrict the shared panel to the Text Editor."""
+        return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
+
+    def draw(self, context):
+        """Reuse the same content as the Geometry Nodes sidebar."""
+        _draw_compile_panel(self.layout, context)
+
+
+class NODEFORGE_PT_text_library(Panel):
+    """Expose Library in the Text Editor sidebar."""
+
+    bl_label = "Library"
+    bl_space_type = 'TEXT_EDITOR'
+    bl_region_type = 'UI'
+    bl_category = "NodeForge"
+    bl_order = 10
+
+
+    @classmethod
+    def poll(cls, context):
+        """Restrict the shared panel to the Text Editor."""
+        return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
+
+    def draw(self, context):
+        """Reuse the same content as the Geometry Nodes sidebar."""
+        _draw_library_header(self.layout, context)
+
+
+class NODEFORGE_PT_text_library_local(Panel):
+    """Expose Local in the Text Editor sidebar."""
+
+    bl_label = "Local"
+    bl_space_type = 'TEXT_EDITOR'
+    bl_region_type = 'UI'
+    bl_category = "NodeForge"
+    bl_order = 0
+    bl_parent_id = "NODEFORGE_PT_text_library"
+    bl_options = {'DEFAULT_CLOSED'}
+
+
+    @classmethod
+    def poll(cls, context):
+        """Restrict the shared panel to the Text Editor."""
+        return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
+
+    def draw(self, context):
+        """Reuse the same content as the Geometry Nodes sidebar."""
+        _draw_local_panel(self.layout, context)
+
+
+class NODEFORGE_PT_text_library_examples(Panel):
+    """Expose Examples in the Text Editor sidebar."""
+
+    bl_label = "Examples"
+    bl_space_type = 'TEXT_EDITOR'
+    bl_region_type = 'UI'
+    bl_category = "NodeForge"
+    bl_order = 1
+    bl_parent_id = "NODEFORGE_PT_text_library"
+    bl_options = {'DEFAULT_CLOSED'}
+
+
+    @classmethod
+    def poll(cls, context):
+        """Restrict the shared panel to the Text Editor."""
+        return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
+
+    def draw(self, context):
+        """Reuse the same content as the Geometry Nodes sidebar."""
+        _draw_examples_panel(self.layout, context)
+
+
+class NODEFORGE_PT_text_library_packages(Panel):
+    """Expose Packages in the Text Editor sidebar."""
+
+    bl_label = "Packages"
+    bl_space_type = 'TEXT_EDITOR'
+    bl_region_type = 'UI'
+    bl_category = "NodeForge"
+    bl_order = 2
+    bl_parent_id = "NODEFORGE_PT_text_library"
+    bl_options = {'DEFAULT_CLOSED'}
+
+
+    @classmethod
+    def poll(cls, context):
+        """Restrict the shared panel to the Text Editor."""
+        return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
+
+    def draw(self, context):
+        """Reuse the same content as the Geometry Nodes sidebar."""
+        _draw_packages_panel(self.layout, context)
 
 
 def menu_func(self, context):
@@ -1338,6 +1484,11 @@ classes = (
     NODEFORGE_PT_library_packages,
     NODEFORGE_PT_library_local,
     NODEFORGE_PT_library_examples,
+    NODEFORGE_PT_text_compile,
+    NODEFORGE_PT_text_library,
+    NODEFORGE_PT_text_library_local,
+    NODEFORGE_PT_text_library_examples,
+    NODEFORGE_PT_text_library_packages,
 )
 
 _PACKAGE_BOOTSTRAP_ERRORS: tuple[str, ...] = ()

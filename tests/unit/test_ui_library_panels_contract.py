@@ -23,6 +23,7 @@ def test_library_uses_nested_blender_panels_in_requested_order():
     for class_name, label, order in (
         ("NODEFORGE_PT_library_local", "Local", "0"),
         ("NODEFORGE_PT_library_examples", "Examples", "1"),
+        ("NODEFORGE_PT_library_packages", "Packages", "2"),
     ):
         start = source.index(f"class {class_name}(Panel):")
         end = source.find("\n\nclass ", start + 1)
@@ -36,8 +37,8 @@ def test_library_uses_nested_blender_panels_in_requested_order():
 def test_local_panel_draws_local_actions_before_catalog_list():
     """Local section should put user-owned local actions at the top of the Library block."""
     source = UI_SOURCE.read_text(encoding="utf-8")
-    start = source.index("class NODEFORGE_PT_library_local")
-    end = source.index("class NODEFORGE_PT_library_examples", start)
+    start = source.index("def _draw_local_panel")
+    end = source.index("def _draw_examples_panel", start)
     block = source[start:end]
     new_folder = block.index("NODEFORGE_OT_create_local_folder")
     save = block.index("NODEFORGE_OT_save_to_local")
@@ -59,14 +60,14 @@ def test_library_catalog_draw_does_not_refresh_scene_state():
 def test_reload_from_source_is_main_panel_action_only():
     """Reload belongs to the selected-group panel, not catalog browsing controls."""
     source = UI_SOURCE.read_text(encoding="utf-8")
-    main_start = source.index("class GNSCRIPT_MVP_PT_panel(Panel):")
-    main_end = source.index("class NODEFORGE_PT_library(Panel):", main_start)
+    main_start = source.index("def _draw_selected_group_tools")
+    main_end = source.index("class GNSCRIPT_MVP_PT_panel", main_start)
     main_block = source[main_start:main_end]
     assert 'text="Reload Function from Source"' in main_block
     assert "NODEFORGE_OT_reload_selected_library_group.poll(context)" not in main_block
 
     catalog_start = source.index("def _draw_library_catalog_panel")
-    catalog_end = source.index("class GNSCRIPT_MVP_PT_panel", catalog_start)
+    catalog_end = source.index("def _draw_compile_panel", catalog_start)
     catalog_block = source[catalog_start:catalog_end]
     assert "NODEFORGE_OT_reload_selected_library_group" not in catalog_block
 
@@ -92,16 +93,16 @@ def test_reload_poll_keeps_catalog_resolution_out_of_ui_hot_path():
 def test_main_panel_extracts_embedded_source_once_per_draw():
     """Selected-group redraw should avoid repeated source extraction work."""
     source = UI_SOURCE.read_text(encoding="utf-8")
-    start = source.index("class GNSCRIPT_MVP_PT_panel(Panel):")
-    end = source.index("class NODEFORGE_PT_library(Panel):", start)
+    start = source.index("def _draw_selected_group_tools")
+    end = source.index("class GNSCRIPT_MVP_PT_panel", start)
     block = source[start:end]
     assert block.count("_extract_group_source(") == 1
 
 def test_local_panel_uses_folder_only_import_and_explicit_selected_actions():
     """Local panel should add external folders and expose ownership-specific actions."""
     source = UI_SOURCE.read_text(encoding="utf-8")
-    start = source.index("class NODEFORGE_PT_library_local")
-    end = source.index("class NODEFORGE_PT_library_examples", start)
+    start = source.index("def _draw_local_panel")
+    end = source.index("def _draw_examples_panel", start)
     block = source[start:end]
     assert 'text="Add Folder..."' in block
     helper_start = source.index("def _draw_local_selected_action")
