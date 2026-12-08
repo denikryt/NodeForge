@@ -22,9 +22,17 @@ def registered_ui():
     owned = not hasattr(bpy.types.Scene, "gn_script_mvp")
     if owned:
         ui.register()
-    yield
-    if owned:
-        ui.unregister()
+    area = next(a for a in bpy.context.screen.areas if a.type == 'VIEW_3D')
+    old_type, old_ui = area.type, area.ui_type
+    area.type = 'TEXT_EDITOR'
+    try:
+        with bpy.context.temp_override(area=area):
+            yield
+    finally:
+        area.type = old_type
+        area.ui_type = old_ui
+        if owned:
+            ui.unregister()
 
 
 def _select(owner):
@@ -40,7 +48,7 @@ def test_unified_compile_operator_evaluates_real_gn(registered_ui, configured_lo
     text = bpy.data.texts.new("MeshComputeUI_positive.nf")
     try:
         text.from_string(SOURCE)
-        bpy.context.scene.gn_script_mvp.text_block = text
+        bpy.context.space_data.text = text
         _select(mesh_object)
         assert bpy.ops.nodeforge.install_mesh_compute_modifier() == {'FINISHED'}
         assert len(mesh_object.modifiers) == 1
@@ -56,7 +64,7 @@ def test_unified_compile_rejects_removed_local_source(registered_ui, configured_
     text = bpy.data.texts.new('MeshComputeUI_unlinked.nf')
     try:
         text.from_string(SOURCE)
-        bpy.context.scene.gn_script_mvp.text_block = text
+        bpy.context.space_data.text = text
         _select(mesh_object)
         (configured_local / 'shift.py').unlink()
         before_groups = {x.as_pointer() for x in bpy.data.node_groups}
@@ -105,7 +113,7 @@ def test_reload_compute_operator_evaluates_changed_local_source(registered_ui, c
     text = bpy.data.texts.new("MeshComputeUI_Reload.nf")
     try:
         text.from_string(SOURCE)
-        bpy.context.scene.gn_script_mvp.text_block = text
+        bpy.context.space_data.text = text
         _select(mesh_object)
         assert bpy.ops.nodeforge.install_mesh_compute_modifier() == {'FINISHED'}
         original_modifier = mesh_object.modifiers[0].as_pointer()
@@ -125,14 +133,14 @@ def test_reload_compute_operator_denies_unsupported_root_and_no_changes(register
     text = bpy.data.texts.new("MeshComputeUI_ReloadDenied.nf")
     try:
         text.from_string(SOURCE)
-        bpy.context.scene.gn_script_mvp.text_block = text
+        bpy.context.space_data.text = text
         _select(mesh_object)
         mesh_object.modifiers.new("User", "BEVEL")
         assert not ui.NODEFORGE_OT_reload_mesh_compute_modifier.poll(bpy.context)
         assert len(mesh_object.modifiers) == 1
         mesh_object.modifiers.clear()
         assert bpy.ops.nodeforge.install_mesh_compute_modifier() == {'FINISHED'}
-        bpy.context.scene.gn_script_mvp.text_block = None
+        bpy.context.space_data.text = None
         assert not ui.NODEFORGE_OT_reload_mesh_compute_modifier.poll(bpy.context)
     finally:
         bpy.data.texts.remove(text)
@@ -143,7 +151,7 @@ def test_reload_operator_recovers_missing_saved_runtime(registered_ui, configure
     text = bpy.data.texts.new('MeshComputeUI_SavedReload.nf')
     try:
         text.from_string(SOURCE)
-        bpy.context.scene.gn_script_mvp.text_block = text
+        bpy.context.space_data.text = text
         _select(mesh_object)
         assert bpy.ops.nodeforge.install_mesh_compute_modifier() == {'FINISHED'}
         previous = runtime.get_modifier_binding(mesh_object)
@@ -199,18 +207,18 @@ def test_local_mesh_compute_compiles_selected_nf_without_text_block(
     script = configured_local / 'mesh_compute_entry.nf'
     script.write_text(SOURCE, encoding='utf-8')
     props = bpy.context.scene.gn_script_mvp
-    old_text = props.text_block
+    old_text = bpy.context.space_data.text
     try:
-        props.text_block = None
+        bpy.context.space_data.text = None
         _select(mesh_object)
         _select_local_script(props, configured_local, script)
         assert bpy.ops.nodeforge.create_function_group(namespace="local") == {'FINISHED'}
-        assert props.text_block is None
+        assert bpy.context.space_data.text is None
         assert len(mesh_object.modifiers) == 1
         assert runtime.get_modifier_binding(mesh_object).status == 'READY'
         assert _evaluated_positions(mesh_object)[0] == (2., 3., 4.)
     finally:
-        props.text_block = old_text
+        bpy.context.space_data.text = old_text
 
 
 def test_local_mesh_compute_rejects_missing_selected_source(registered_ui, configured_local, mesh_object):
@@ -387,9 +395,10 @@ def test_ordinary_text_compile_composes_base_nodes_without_modifier(registered_u
     text = bpy.data.texts.new('OrdinaryCompileText.nf')
     try:
         text.from_string('geometry = cube(1)\n')
-        bpy.context.scene.gn_script_mvp.text_block = text
+        bpy.context.space_data.text = text
         _select(mesh_object)
-        monkeypatch.setattr(ui, '_base_gn_tree', lambda context: editor)
+        from NodeForge.blender.compile_workflow import TargetPlan
+        monkeypatch.setattr(ui, 'resolve_compile_target', lambda context: TargetPlan(tree=editor))
         assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
         editor = bpy.data.node_groups['OrdinaryCompileEditor']
         assert any(node.bl_idname == 'GeometryNodeMeshCube' for node in editor.nodes)
@@ -406,7 +415,7 @@ def test_runtime_text_compile_does_not_insert_editor_node(
     text = bpy.data.texts.new('RuntimeCompileText.nf')
     try:
         text.from_string(SOURCE)
-        bpy.context.scene.gn_script_mvp.text_block = text
+        bpy.context.space_data.text = text
         _select(mesh_object)
         monkeypatch.setattr(ui, '_active_gn_tree', lambda context: editor)
         assert bpy.ops.nodeforge.install_mesh_compute_modifier() == {'FINISHED'}

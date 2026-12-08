@@ -36,11 +36,10 @@ from .environment_resolution import resolve_environment, _make_compilation_envir
 from . import packages
 from .blender import generated_resources
 
-def _source_from_props(props):
-    """Return source code from the selected Blender Text datablock only."""
-    if props and props.text_block:
-        return props.text_block.as_string()
-    return ""
+from .blender.source_workflow import (
+    resolve_editor_text, current_text_or_none, read_editor_source, capture_editor_source, SourceInput,
+)
+from .blender.compile_workflow import compile_to_target, resolve_compile_target
 
 
 def _active_gn_tree(context):
@@ -61,21 +60,6 @@ def _base_gn_tree(context):
     target = getattr(space, "node_tree", None)
     return target if getattr(target, "bl_idname", None) == 'GeometryNodeTree' else None
 
-
-
-def _eligible_base_gn_tree(context):
-    """Validate the currently opened editable base, excluding nested edit mode."""
-    from .blender.root_update import validate_base_target
-    from .errors import CompileError
-
-    target = _base_gn_tree(context)
-    space = getattr(context, 'space_data', None)
-    if target is None:
-        raise CompileError('Open a base Geometry Nodes tree in the Node Editor')
-    edited = getattr(space, 'edit_tree', None)
-    if edited is not None and edited.as_pointer() != target.as_pointer():
-        raise CompileError('Return to the base Geometry Nodes tree before running Compile or Update')
-    return validate_base_target(target)
 
 
 def _selected_group_node(context):
@@ -361,11 +345,6 @@ def _selected_catalog_item(props, namespace: str):
 
 class GNSCRIPT_MVP_Properties(PropertyGroup):
     """Properties stored on the current Scene for NodeForge UI state."""
-    text_block: PointerProperty(
-        name="Text Script",
-        description="Blender Text datablock used as the NodeForge source script.",
-        type=bpy.types.Text,
-    )
     function_items: CollectionProperty(type=NODEFORGE_FunctionItem)
     function_index: IntProperty(name="Function", default=0)
     example_items: CollectionProperty(type=NODEFORGE_FunctionItem)
@@ -380,10 +359,10 @@ class GNSCRIPT_MVP_Properties(PropertyGroup):
     local_overwrite: BoolProperty(name="Overwrite", default=False)
 
 class GNSCRIPT_MVP_OT_compile_expression(Operator):
-    """Compile a selected Text into the current base using one semantic route."""
+    """Compile the current Text into its exact editor or active modifier target."""
     bl_idname = "gn_script_mvp.compile_expression"
     bl_label = "Compile Script"
-    bl_description = "Build the root graph or place and update function groups from the selected script"
+    bl_description = "Compile the current script; graph-building statements can replace ordinary nodes in the target (Undo available)"
     bl_options = {'REGISTER', 'UNDO'}
 
     expression: StringProperty(default="")
@@ -391,59 +370,48 @@ class GNSCRIPT_MVP_OT_compile_expression(Operator):
     @classmethod
     def poll(cls, context):
         """Provide a precise target diagnostic during execute."""
-        return getattr(context, 'scene', None) is not None
+        space = getattr(context, 'space_data', None)
+        return (getattr(space, 'type', None) == 'TEXT_EDITOR'
+                or (getattr(space, 'type', None) == 'NODE_EDITOR'
+                    and getattr(space, 'tree_type', None) == 'GeometryNodeTree'))
 
     def execute(self, context):
-        """Use one Compile route, retaining Undo when cleanup may be incomplete."""
-        from .compiler import ensure_source_text_context, prepare_direct_source, publish_prepared_source
-        from .compiler_identities import TEXT_MODULE_CONTEXT_PROP
-        from .blender.root_update import RootUpdateError
-
-        text = None
-        context_added = False
-        module_context = None
+        """Compile through the one prepare/provision/publish service."""
         try:
-            target = _eligible_base_gn_tree(context)
-            props = getattr(context.scene, 'gn_script_mvp', None)
-            text = None if self.expression else getattr(props, 'text_block', None)
-            source = self.expression or _source_from_props(props)
-            if not isinstance(source, str) or not source.strip():
-                raise ValueError('Compile Script requires a nonblank selected Text source')
-            if text is not None:
-                module_context = ensure_source_text_context(text, persist=False)
-            attempt = prepare_direct_source(source, target, module_context=module_context)
-            if text is not None and TEXT_MODULE_CONTEXT_PROP not in text:
-                context_added = True
-                text[TEXT_MODULE_CONTEXT_PROP] = module_context
-            result = publish_prepared_source(attempt, target)
+            target = resolve_compile_target(context)
+            if self.expression:
+                if getattr(context.space_data, 'type', None) != 'NODE_EDITOR':
+                    raise ValueError('Explicit expression compilation requires a Geometry Nodes editor')
+                source = SourceInput(self.expression)
+            else:
+                source = capture_editor_source(context)
+            outcome = compile_to_target(source, target)
         except Exception as exc:
-            traceback.print_exc()
-            might_have_changed = isinstance(exc, RootUpdateError) and exc.may_have_mutated
-            message = str(exc)
-            if not might_have_changed and context_added and text is not None:
-                try:
-                    if module_context is None or text.get(TEXT_MODULE_CONTEXT_PROP) == module_context:
-                        del text[TEXT_MODULE_CONTEXT_PROP]
-                except Exception as cleanup_error:
-                    might_have_changed = True
-                    message += f'; Text identity cleanup: {cleanup_error}'
-            self.report({'ERROR'}, message)
-            return {'FINISHED'} if might_have_changed else {'CANCELLED'}
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return _report_compile_outcome(self, outcome)
 
-        target = result.published_tree
-        from .blender.editor_history import remember_compiled_root
-        remember_compiled_root(target)
-        if result.skipped_boundary_links:
-            self.report({'WARNING'},
-                        f'Compiled {target.name}; skipped {result.skipped_boundary_links} incompatible or ambiguous boundary link(s)')
-        elif result.placed_function_groups:
-            names = ', '.join(result.placed_function_groups)
-            self.report({'INFO'}, f'Placed in {target.name}: {names}')
-        elif result.outcome == 'GROUPS_ONLY':
-            self.report({'INFO'}, f'Updated function groups in: {target.name}')
-        else:
-            self.report({'INFO'}, f'Compiled root graph in: {target.name}')
-        return {'FINISHED'}
+
+def _report_compile_outcome(operator, outcome):
+    """Report the actual live Core result and retain Undo for durable failure state."""
+    if outcome.error is not None:
+        operator.report({'ERROR'}, outcome.error)
+        return {'FINISHED'} if outcome.may_have_mutated else {'CANCELLED'}
+    result = outcome.result
+    target = result.published_tree
+    from .blender.editor_history import remember_compiled_root
+    remember_compiled_root(target)
+    if result.skipped_boundary_links:
+        operator.report({'WARNING'},
+                    f'Compiled {target.name}; skipped {result.skipped_boundary_links} incompatible or ambiguous boundary link(s)')
+    elif result.placed_function_groups:
+        names = ', '.join(result.placed_function_groups)
+        operator.report({'INFO'}, f'Placed in {target.name}: {names}')
+    elif result.outcome == 'GROUPS_ONLY':
+        operator.report({'INFO'}, f'Updated function groups in: {target.name}')
+    else:
+        operator.report({'INFO'}, f'Compiled root graph in: {target.name}')
+    return {'FINISHED'}
 
 
 def _report_mesh_compute_evaluation(operator, context, group):
@@ -469,16 +437,15 @@ class NODEFORGE_OT_install_mesh_compute_modifier(Operator):
     @classmethod
     def poll(cls, context):
         owner = getattr(context, "active_object", None)
-        props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
         return bool(owner is not None and owner.type == "MESH"
-                    and props is not None and props.text_block is not None)
+                    and current_text_or_none(context) is not None)
 
     def execute(self, context):
         from .compiler import create_mesh_compute_modifier
 
         try:
             group = create_mesh_compute_modifier(
-                _source_from_props(context.scene.gn_script_mvp), context.active_object,
+                read_editor_source(context)[1], context.active_object,
             )
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
@@ -501,8 +468,7 @@ class NODEFORGE_OT_reload_mesh_compute_modifier(Operator):
         from .blender.mesh_compute_runtime import get_modifier_binding, saved_runtime_status
 
         owner = getattr(context, "active_object", None)
-        props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
-        if owner is None or owner.type != 'MESH' or props is None or props.text_block is None:
+        if owner is None or owner.type != 'MESH' or current_text_or_none(context) is None:
             return False
         if saved_runtime_status(owner) == 'MISSING_RUNTIME':
             return True
@@ -517,7 +483,7 @@ class NODEFORGE_OT_reload_mesh_compute_modifier(Operator):
 
         owner = context.active_object
         try:
-            group = update_mesh_compute_modifier(_source_from_props(context.scene.gn_script_mvp), owner)
+            group = update_mesh_compute_modifier(read_editor_source(context)[1], owner)
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
             return {'FINISHED'} if getattr(exc, 'may_have_mutated', False) else {'CANCELLED'}
@@ -1111,20 +1077,21 @@ class NODEFORGE_OT_save_to_local(Operator):
     @classmethod
     def poll(cls, context):
         props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
-        return props is not None and props.text_block is not None and _managed_local_browser_directory(props) is not None
+        return props is not None and current_text_or_none(context) is not None and _managed_local_browser_directory(props) is not None
 
     def invoke(self, context, event):
         props = context.scene.gn_script_mvp
-        if not self.script_name and props.text_block is not None:
-            text_name = Path(props.text_block.name).name
+        text = current_text_or_none(context)
+        if not self.script_name and text is not None:
+            text_name = Path(text.name).name
             self.script_name = Path(text_name).stem if text_name.lower().endswith(".nf") else text_name
         self.overwrite = bool(getattr(props, "local_overwrite", False))
         return context.window_manager.invoke_props_dialog(self)
 
     def execute(self, context):
         props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
-        if props is None or props.text_block is None:
-            self.report({'ERROR'}, "Select a Text Block to save")
+        if props is None:
+            self.report({'ERROR'}, "NodeForge properties are unavailable")
             return {'CANCELLED'}
         current = _managed_local_browser_directory(props)
         if current is None:
@@ -1132,10 +1099,7 @@ class NODEFORGE_OT_save_to_local(Operator):
             return {'CANCELLED'}
         root = ensure_local_catalog_dir().resolve()
         try:
-            source = props.text_block.as_string()
-            if not source.strip():
-                self.report({'ERROR'}, "The selected Text Block is empty")
-                return {'CANCELLED'}
+            _, source = read_editor_source(context)
             rel = current.relative_to(root)
             folder_path = str(rel) if rel.parts else ""
             path = save_local_source(self.script_name, source, folder_path=folder_path, overwrite=self.overwrite)
@@ -1226,23 +1190,32 @@ class GNSCRIPT_MVP_PT_panel(Panel):
     def poll(cls, context):
         """Function `poll` used by the NodeForge addon."""
         space = getattr(context, "space_data", None)
-        return bool(space and getattr(space, "type", None) == 'NODE_EDITOR')
+        return bool(space and getattr(space, "type", None) == 'NODE_EDITOR'
+                    and getattr(space, 'tree_type', None) == 'GeometryNodeTree')
 
     def draw(self, context):
         """Function `draw` used by the NodeForge addon."""
         layout = self.layout
         props = context.scene.gn_script_mvp
-        layout.label(text="Scripts → base Geometry Nodes tree")
-        layout.prop(props, "text_block")
-        if props.text_block is None:
-            layout.label(text="Select a Blender Text datablock", icon='INFO')
+        text = current_text_or_none(context)
+        try:
+            source_text = resolve_editor_text(context)
+            layout.label(text=f"Source: {source_text.name}", icon='TEXT')
+        except Exception as exc:
+            layout.label(text=str(exc), icon='INFO')
+        try:
+            target = resolve_compile_target(context)
+            layout.label(text=f"Target: {target.tree.name}", icon='NODETREE')
+        except Exception as exc:
+            layout.label(text=str(exc), icon='ERROR')
+        layout.label(text="Graph-building statements can replace ordinary nodes", icon='INFO')
         row = layout.row(align=True)
         op = row.operator(GNSCRIPT_MVP_OT_compile_expression.bl_idname, text="Compile Script")
         op.expression = ""
         owner = getattr(context, "active_object", None)
         if owner is not None and getattr(owner, "type", None) == "MESH":
             row = layout.row()
-            row.enabled = props.text_block is not None
+            row.enabled = text is not None
             row.operator(NODEFORGE_OT_install_mesh_compute_modifier.bl_idname,
                          text="Install Mesh Compute", icon='NODETREE')
         if owner is not None and getattr(owner, "type", None) == "MESH" and owner.modifiers:

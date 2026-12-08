@@ -380,6 +380,9 @@ class NODEFORGE_OT_refresh_editor_symbols(bpy.types.Operator):
 def _draw_header(self, context):
     """Expose one window-manager toggle and explicit catalog refresh."""
     layout = self.layout
+    row = layout.row()
+    row.enabled = getattr(context.space_data, 'text', None) is not None
+    row.operator('gn_script_mvp.compile_expression', text='Compile Script').expression = ''
     layout.prop(context.window_manager, 'nodeforge_assist_enabled', text='NodeForge', toggle=True)
     if context.window_manager.nodeforge_assist_enabled:
         layout.operator('nodeforge.refresh_editor_symbols', text='', icon='FILE_REFRESH')
@@ -391,6 +394,7 @@ def _draw_text_menu(self, context):
 
 
 _TEXT_MENU_REGISTERED = False
+_COMPILE_KEYMAP_ITEMS = []
 
 
 def register():
@@ -415,6 +419,11 @@ def register():
         if not _TEXT_MENU_REGISTERED:
             bpy.types.TEXT_MT_text.append(_draw_text_menu)
             _TEXT_MENU_REGISTERED = True
+        keyconfig = bpy.context.window_manager.keyconfigs.addon
+        if keyconfig is not None and not _COMPILE_KEYMAP_ITEMS:
+            keymap = keyconfig.keymaps.new(name='Text', space_type='TEXT_EDITOR', region_type='WINDOW')
+            item = keymap.keymap_items.new('gn_script_mvp.compile_expression', 'RET', 'PRESS', ctrl=True, shift=True)
+            _COMPILE_KEYMAP_ITEMS.append((keymap, item))
         if _DRAW_HANDLE is None:
             _DRAW_HANDLE = bpy.types.SpaceTextEditor.draw_handler_add(
                 _draw_overlay, (), 'WINDOW', 'POST_PIXEL',
@@ -436,6 +445,9 @@ def unregister():
     if _DRAW_HANDLE is not None:
         bpy.types.SpaceTextEditor.draw_handler_remove(_DRAW_HANDLE, 'WINDOW')
         _DRAW_HANDLE = None
+    while _COMPILE_KEYMAP_ITEMS:
+        keymap, item = _COMPILE_KEYMAP_ITEMS.pop()
+        keymap.keymap_items.remove(item)
     if _TEXT_MENU_REGISTERED:
         bpy.types.TEXT_MT_text.remove(_draw_text_menu)
         _TEXT_MENU_REGISTERED = False

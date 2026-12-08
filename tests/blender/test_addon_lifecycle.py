@@ -130,11 +130,16 @@ def test_addon_double_register_is_noop_for_owned_classes_and_handlers():
         NodeForge.register()
         assert tuple(ui._REGISTERED_CLASSES) == original_classes
         assert tuple(blender_ui._REGISTERED_CLASSES) == original_editor
-        assert ui._ADD_MENU_REGISTERED and blender_ui._HEADER_REGISTERED
+        assert ui._ADD_MENU_REGISTERED and blender_ui._HEADER_REGISTERED and blender_ui._TEXT_MENU_REGISTERED
+        if bpy.context.window_manager.keyconfigs.addon is not None:
+            assert len(blender_ui._COMPILE_KEYMAP_ITEMS) == 1
+            keymap, item = blender_ui._COMPILE_KEYMAP_ITEMS[0]
+            assert keymap.space_type == "TEXT_EDITOR" and item.ctrl and item.shift and item.type == "RET"
         NodeForge.unregister()
         NodeForge.unregister()
         assert not ui._REGISTERED_CLASSES and not blender_ui._REGISTERED_CLASSES
         assert not ui._ADD_MENU_REGISTERED and not blender_ui._HEADER_REGISTERED
+        assert not blender_ui._TEXT_MENU_REGISTERED and not blender_ui._COMPILE_KEYMAP_ITEMS
     finally:
         NodeForge.unregister()
         if was_active:

@@ -38,16 +38,30 @@ def resolve_editor_text(context):
         if len(texts) == 1:
             return next(iter(texts.values()))
         if len(texts) > 1:
-            raise CompileError('Multiple Text sources are open; compile from the desired Text Editor')
-    raise CompileError('Open a Text source in the Text Editor')
+            raise CompileError('Compile from the Text Editor or show one Text on this screen (multiple Texts are open)')
+    raise CompileError('Compile from the Text Editor or show one Text on this screen')
 
 
-def capture_editor_source(context) -> SourceInput:
-    """Snapshot unsaved content and reserve, but do not persist, its Text identity."""
+def current_text_or_none(context):
+    """Resolve a current Text for read-only UI eligibility checks."""
+    try:
+        return resolve_editor_text(context)
+    except CompileError:
+        return None
+
+
+def read_editor_source(context):
+    """Read and validate the exact current Text without creating a source identity."""
     text = resolve_editor_text(context)
     source = text.as_string()
     if not source.strip():
         raise CompileError('Compile Script requires a nonblank Text source')
+    return text, source
+
+
+def capture_editor_source(context) -> SourceInput:
+    """Snapshot unsaved content and reserve, but do not persist, its Text identity."""
+    text, source = read_editor_source(context)
     tentative = not bool(text.get(TEXT_MODULE_CONTEXT_PROP))
     identity = ensure_source_text_context(text, persist=False)
     return SourceInput(source, module_context=identity, text=text, tentative_identity=tentative)

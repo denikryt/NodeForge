@@ -32,12 +32,17 @@ def editor_context():
     area.ui_type = 'GeometryNodeTree'
     area.spaces.active.node_tree = group
     text = bpy.data.texts.new('NFUI_source.nf')
-    bpy.context.scene.gn_script_mvp.text_block = text
+    text_area = next(candidate for candidate in bpy.context.screen.areas
+                     if candidate != area and candidate.type not in {'TOPBAR', 'STATUSBAR'})
+    old_text_type, old_text_ui = text_area.type, text_area.ui_type
+    text_area.type = 'TEXT_EDITOR'
+    text_area.spaces.active.text = text
     name = group.name
     try:
         yield area, group, text
     finally:
-        bpy.context.scene.gn_script_mvp.text_block = None
+        text_area.type = old_text_type
+        text_area.ui_type = old_text_ui
         bpy.data.texts.remove(text)
         area.type = previous_type
         bpy.data.objects.remove(obj, do_unlink=True)
