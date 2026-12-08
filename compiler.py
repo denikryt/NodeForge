@@ -1,6 +1,8 @@
 """Public compiler facade and root build orchestration."""
 
-from dataclasses import dataclass
+from __future__ import annotations
+
+from dataclasses import dataclass, field
 
 from .errors import CompileError
 from .blender.library_groups import (
@@ -9,7 +11,10 @@ from .blender.library_groups import (
     update_materialized_library_entry_group_for_record,
 )
 from .semantic.source_callable_session import SourceCallableSession
-from .semantic.group import analyze_group_source
+from .semantic.group import SemanticGroupCompilation, analyze_group_source
+from .semantic.source_modules import SourceModuleSnapshot
+from .blender.direct_composition import PreparedDefinitionEntry
+from .compiler_identities import ModuleId
 from .blender.group_assembly import _populate_group
 from .blender.group_backend import BlenderGroupBackend
 from .blender.group_build_request import BlenderGroupBuildRequest
@@ -142,33 +147,65 @@ def create_expression_group(source: str, name: str = "NodeForge Group"):
     return group
 
 
-def _prepare_direct_source(source: str, target, *, resolved_environment=None,
-                           module_context: str | None = None,
-                           physical_root_id: str | None = None):
-    """Prepare typed root statements once, without materializing Blender nodes."""
-    from .compiler_identities import GroupCompilationIdentity, ModuleId
-    from .function_instances import function_group_owner_scope
-    from .semantic.source_modules import parse_source_module
-    from .blender.direct_composition import validate_prepared_direct
+@dataclass(frozen=True)
+class PreparedDirectSource:
+    """One exact, single-use direct-source compilation attempt."""
 
-    if getattr(target, "bl_idname", None) != "GeometryNodeTree":
-        raise CompileError("Direct composition requires an existing base GeometryNodeTree")
+    prepared: SemanticGroupCompilation
+    backend: BlenderGroupBackend
+    session: SourceCallableSession
+    snapshot: SourceModuleSnapshot
+    entries: tuple[PreparedDefinitionEntry, ...]
+    physical_root_id: str
+    expected_target: object | None
+    original_root_id: str | None
+    mode: str
+    _consumed: bool = field(default=False, init=False, repr=False, compare=False)
+
+
+def prepare_direct_source(source: str, target=None, *, module_context: str | None = None,
+                          source_module_id: ModuleId | None = None, resolved_environment=None) -> PreparedDirectSource:
+    """Validate the root and required entries before any physical graph construction."""
+    from .compiler_identities import GroupCompilationIdentity, ModuleId
+    from .function_instances import (COMPOSITION_ROOT_ID_PROP, function_group_owner_scope,
+                                     new_root_owner_id, validate_root_owner_id)
+    from .semantic.source_modules import parse_source_module
+    from .blender.direct_composition import validate_prepared_direct, prepare_definition_entries
+    from .blender.root_update import validate_base_target
+    from .catalog import _path_key
+
+    if not isinstance(source, str) or not source.strip():
+        raise CompileError('Compile Script requires a nonblank selected Text source')
+    if target is not None:
+        validate_base_target(target)
+    if source_module_id is not None:
+        if module_context is not None:
+            raise CompileError('Text and disk source identities are mutually exclusive')
+        if (not isinstance(source_module_id, ModuleId)
+                or source_module_id.kind not in {'LOCAL', 'EXAMPLES'}
+                or _path_key(source_module_id.origin) != source_module_id.origin):
+            raise CompileError('Direct source requires a canonical LOCAL or EXAMPLES module identity')
+        module_id = source_module_id
+        anchored = True
+    else:
+        anchored = (isinstance(module_context, str) and bool(module_context.strip())
+                    and module_context == module_context.strip())
+        if not anchored and target is None:
+            raise CompileError('Targetless preparation requires a stable module_context')
+        module_id = ModuleId('ROOT_TEXT', module_context if anchored else f'base-tree:{target.name}')
+    snapshot = parse_source_module(source, module_id)
+    if snapshot.definitions and not anchored:
+        raise CompileError('Source definitions require a stable module_context')
+
+    stored_root_id = target.get(COMPOSITION_ROOT_ID_PROP) if target is not None else None
+    original_root_id = validate_root_owner_id(stored_root_id) if stored_root_id else None
+    physical_root_id = original_root_id or new_root_owner_id()
     backend = _new_group_backend(resolved_environment)
     session = backend.new_source_callable_session()
-    module_id = ModuleId("ROOT_TEXT", module_context if isinstance(module_context, str) and module_context.strip() else f"base-tree:{target.name}")
-    snapshot = parse_source_module(source, module_id)
-    if snapshot.definitions and (
-        not isinstance(module_context, str)
-        or not module_context.strip()
-        or module_context != module_context.strip()
-    ):
-        raise CompileError("Source definitions require a stable module_context")
-    owner_scope = function_group_owner_scope("COMPOSITION", module_id.stable_key())
-    physical_scope = (function_group_owner_scope("ROOT", physical_root_id)
-                      if physical_root_id else owner_scope)
+    owner_scope = function_group_owner_scope('COMPOSITION', module_id.stable_key())
     identity = GroupCompilationIdentity(
         None, owner_scope, owner_scope, owner_scope,
-        physical_owner_scope=physical_scope,
+        physical_owner_scope=function_group_owner_scope('ROOT', physical_root_id),
     )
     prepared = analyze_group_source(
         source, compilation_identity=identity,
@@ -176,18 +213,24 @@ def _prepare_direct_source(source: str, target, *, resolved_environment=None,
         source_callable_session=session, source_module=snapshot,
         direct_composition=True,
     )
-    validate_prepared_direct(prepared, target)
-    return prepared, backend, session, snapshot
+    validate_prepared_direct(prepared)
+    entries = prepare_definition_entries(prepared, session, snapshot)
+    mode = 'ROOT_REPLACEMENT' if prepared.body.statements else 'GROUPS_ONLY'
+    if target is not None and mode == 'ROOT_REPLACEMENT':
+        _validate_composition_root_owner_id(target, physical_root_id)
+    return PreparedDirectSource(prepared, backend, session, snapshot, entries,
+                                physical_root_id, target, original_root_id, mode)
 
 
 def _validate_composition_root_owner_id(target, root_id: str) -> None:
     """Reject a copied live composition ID before any root-producing publication."""
     import bpy
     from .function_instances import COMPOSITION_ROOT_ID_PROP, validate_root_owner_id
+    from .blender.group_authority import is_authority_ineligible_group
 
     root_id = validate_root_owner_id(root_id)
     for candidate in bpy.data.node_groups:
-        if candidate.as_pointer() == target.as_pointer():
+        if candidate.as_pointer() == target.as_pointer() or is_authority_ineligible_group(candidate):
             continue
         stored = candidate.get(COMPOSITION_ROOT_ID_PROP)
         if stored and validate_root_owner_id(stored) == root_id:
@@ -211,6 +254,15 @@ def compile_source_in_tree(source: str, target, *, module_context: str | None = 
     The semantic body is the sole mode selector; no source text or historical
     root state decides which physical graph owns this invocation.
     """
+    from .blender.root_update import validate_base_target
+    validate_base_target(target)
+    attempt = prepare_direct_source(source, target, module_context=module_context,
+                                     resolved_environment=resolved_environment)
+    return publish_prepared_source(attempt, target)
+
+
+def publish_prepared_source(attempt: PreparedDirectSource, target) -> RootCompileResult:
+    """Consume the exact prepared attempt against its admitted base tree."""
     from .blender.root_update import (
         RootUpdateError, reject_node_local_animation, replace_prepared_root, validate_base_target,
     )
@@ -218,29 +270,25 @@ def compile_source_in_tree(source: str, target, *, module_context: str | None = 
     from .blender.function_materializer import FunctionMaterializationContext, FunctionMaterializer
     from .blender.group_backend import BlenderGroupBuildTransaction
     from .function_instances import (
-        COMPOSITION_ROOT_ID_PROP, FunctionCompilationTrace,
-        new_root_owner_id, validate_root_owner_id,
+        COMPOSITION_ROOT_ID_PROP, FunctionCompilationTrace, validate_root_owner_id,
     )
 
+    if not isinstance(attempt, PreparedDirectSource) or attempt._consumed:
+        raise CompileError('Prepared direct source must be used exactly once')
+    object.__setattr__(attempt, '_consumed', True)
     validate_base_target(target)
-    if not isinstance(source, str) or not source.strip():
-        raise CompileError('Compile Script requires a nonblank selected Text source')
-    # A tentative physical owner may affect semantic occurrence IDs, but is never
-    # persisted until successful root publication (checkpoint 07).
-    stored_root_id = target.get(COMPOSITION_ROOT_ID_PROP)
-    physical_root_id = (
-        validate_root_owner_id(stored_root_id)
-        if stored_root_id else new_root_owner_id()
-    )
-    prepared, backend, session, snapshot = _prepare_direct_source(
-        source, target, resolved_environment=resolved_environment,
-        module_context=module_context, physical_root_id=physical_root_id,
-    )
-    if prepared.body.statements:
-        _validate_composition_root_owner_id(target, physical_root_id)
+    if attempt.expected_target is not None and attempt.expected_target != target:
+        raise CompileError('Prepared direct source target changed')
+    stored = target.get(COMPOSITION_ROOT_ID_PROP)
+    current_root_id = validate_root_owner_id(stored) if stored else None
+    if current_root_id != attempt.original_root_id:
+        raise CompileError('Prepared direct source root owner changed')
+    prepared, backend, session = attempt.prepared, attempt.backend, attempt.session
+    if attempt.mode == 'ROOT_REPLACEMENT':
+        _validate_composition_root_owner_id(target, attempt.physical_root_id)
         reject_node_local_animation(target)
         updated = replace_prepared_root(prepared, target, backend, session,
-                                       root_owner_uuid=physical_root_id, snapshot=snapshot)
+                                       root_owner_uuid=attempt.physical_root_id, entries=attempt.entries)
         return RootCompileResult(target, 'ROOT_REPLACEMENT', updated.skipped_boundary_links)
 
     transaction = BlenderGroupBuildTransaction()
@@ -252,7 +300,7 @@ def compile_source_in_tree(source: str, target, *, module_context: str | None = 
     created_nodes = []
     try:
         groups = materialize_definition_entries(
-            prepared, FunctionMaterializer(group_backend=backend), context, snapshot,
+            attempt.entries, FunctionMaterializer(group_backend=backend), context,
         )
         place_definition_entries(target, groups, created_nodes)
         placed_groups = tuple(node.node_tree.name for node in created_nodes)

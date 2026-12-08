@@ -482,7 +482,7 @@ def _fail(error, failures, *, possible_change):
     raise RootUpdateError(summary, may_have_mutated=possible_change or bool(failures)) from error
 
 
-def replace_prepared_root(prepared, target, backend, session, *, snapshot, root_owner_uuid=None):
+def replace_prepared_root(prepared, target, backend, session, *, entries, root_owner_uuid=None):
     """Publish one privately lowered root graph with one rollback/commit owner."""
     import warnings
 
@@ -498,7 +498,7 @@ def replace_prepared_root(prepared, target, backend, session, *, snapshot, root_
     from .root_subgraph_transfer import transfer_private_root_subgraph
     validate_base_target(target)
     reject_node_local_animation(target)
-    validate_prepared_direct(prepared, target)
+    validate_prepared_direct(prepared)
     root_owner_uuid = validate_root_owner_id(root_owner_uuid or target.get(COMPOSITION_ROOT_ID_PROP)
                                             or new_root_owner_id())
     root_pointer, root_name = target.as_pointer(), target.name
@@ -541,7 +541,7 @@ def replace_prepared_root(prepared, target, backend, session, *, snapshot, root_
             _rehearse_root_restore(target, backup)
         candidate = build_private_root_candidate(
             prepared, target, backend, session, transaction=transaction,
-            root_owner_uuid=root_owner_uuid, snapshot=snapshot,
+            root_owner_uuid=root_owner_uuid, entries=entries,
         )
         resource_tx = candidate.resource_transaction
 

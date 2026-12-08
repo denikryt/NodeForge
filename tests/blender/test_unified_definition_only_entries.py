@@ -305,7 +305,8 @@ def test_mixed_entry_precommit_failure_preserves_original(failure, monkeypatch):
         else:
             updated = updated.replace('return helper(size)', 'return missing_name', 1)
             error = 'Unknown name: missing_name'
-        with pytest.raises(root_update.RootUpdateError, match=error):
+        expected_error = CompileError if failure == 'invalid-body' else root_update.RootUpdateError
+        with pytest.raises(expected_error, match=error):
             compile_root(updated, tree)
     assert {node.as_pointer() for node in tree.nodes} == pointers
     assert preview.as_pointer() == preview_ptr and instance.node_tree == preview

@@ -404,9 +404,9 @@ def test_direct_lowering_with_caller_transaction_does_not_commit(monkeypatch):
     from NodeForge.blender.direct_composition import compose_prepared_initial
     from NodeForge.blender.ir_lowering import RootInputEndpoint
     target, _, _ = _root('NFR5_owned_lowering')
-    prepared, backend, session, snapshot = compiler._prepare_direct_source('a = cube(4)', target)
+    attempt = compiler.prepare_direct_source('a = cube(4)', target)
     tx = BlenderGroupBuildTransaction()
-    compose_prepared_initial(prepared, target, backend, session, snapshot=snapshot,
+    compose_prepared_initial(attempt.prepared, target, attempt.backend, attempt.session, entries=attempt.entries,
                              transaction=tx, root_input_endpoint=RootInputEndpoint())
     assert not tx._closed
     assert sum(n.bl_idname == 'GeometryNodeMeshCube' for n in target.nodes) == 1
@@ -734,7 +734,7 @@ def test_root_lowerer_propagates_without_owning_node_or_transaction_cleanup(monk
     from NodeForge.blender.ir_lowering import RootInputEndpoint
 
     tree, _, _ = _root('NFR5_lowering_delegates_failures')
-    prepared, backend, session, snapshot = compiler._prepare_direct_source('a = cube(3)', tree)
+    attempt = compiler.prepare_direct_source('a = cube(3)', tree)
     tx = BlenderGroupBuildTransaction()
     old_pointers = {node.as_pointer() for node in tree.nodes}
 
@@ -746,7 +746,7 @@ def test_root_lowerer_propagates_without_owning_node_or_transaction_cleanup(monk
     monkeypatch.setattr(direct_composition, 'lower_body', fail_with_created_node)
     with pytest.raises(RuntimeError, match='caller must clean this node'):
         direct_composition.compose_prepared_initial(
-            prepared, tree, backend, session, snapshot=snapshot,
+            attempt.prepared, tree, attempt.backend, attempt.session, entries=attempt.entries,
             transaction=tx, root_input_endpoint=RootInputEndpoint(),
         )
     assert tx._closed is False

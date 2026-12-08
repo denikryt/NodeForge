@@ -9,10 +9,8 @@ def test_root_physical_scopes_differ_for_one_source_but_group_only_does_not_stam
     a = bpy.data.node_groups.new("NFExt_root_scope_a", "GeometryNodeTree")
     b = bpy.data.node_groups.new("NFExt_root_scope_b", "GeometryNodeTree")
     from NodeForge.function_instances import new_root_owner_id
-    pa, *_ = compiler._prepare_direct_source("x = cube(1)", a, module_context="text:shared",
-                                              physical_root_id=new_root_owner_id())
-    pb, *_ = compiler._prepare_direct_source("x = cube(1)", b, module_context="text:shared",
-                                              physical_root_id=new_root_owner_id())
+    pa = compiler.prepare_direct_source("x = cube(1)", a, module_context="text:shared").prepared
+    pb = compiler.prepare_direct_source("x = cube(1)", b, module_context="text:shared").prepared
     assert pa.identity.owner_scope == pb.identity.owner_scope
     assert pa.identity.physical_owner_scope != pb.identity.physical_owner_scope
     compiler.compile_source_in_tree("FLAG = False", a, module_context="text:shared")

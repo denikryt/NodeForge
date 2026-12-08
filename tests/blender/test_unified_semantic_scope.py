@@ -82,11 +82,9 @@ result = ok()
     tree = bpy.data.node_groups.new('NF-Rev2-false-conditional-cycle', 'GeometryNodeTree')
     original = tree.nodes.new('GeometryNodeMeshCube').as_pointer()
     inventory = {group.as_pointer() for group in bpy.data.node_groups}
-    prepared, *_ = compiler._prepare_direct_source(source, tree, module_context='text:false-cycle')
-    assert not prepared.source_call_graph.edges
-    # The now-demanded function has a separately unsupported runtime list mutation.
+    # Required independent entry analysis now fails during preparation, not publication.
     with pytest.raises(CompileError, match=r'append\(\) cannot promote a compile-time list'):
-        compile_root(source, tree, module_context='text:false-cycle')
+        compiler.prepare_direct_source(source, tree, module_context='text:false-cycle')
     assert [node.as_pointer() for node in tree.nodes] == [original]
     assert {group.as_pointer() for group in bpy.data.node_groups} == inventory
     valid = source.replace('        L.append(2)', '        value = 2.0').replace(

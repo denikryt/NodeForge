@@ -15,17 +15,17 @@ def _base(name):
 
 def _publish(source, root, *, origin):
     """Call the extracted publication mechanism without root node placement."""
-    prepared, backend, session, snapshot = compiler._prepare_direct_source(
+    attempt = compiler.prepare_direct_source(
         source, root, module_context=origin,
     )
     tx = BlenderGroupBuildTransaction()
     context = FunctionMaterializationContext(
         function_group_cache={}, function_group_transaction=tx,
         function_compilation_trace=FunctionCompilationTrace(),
-        source_callable_session=session,
+        source_callable_session=attempt.session,
     )
     try:
-        groups = materialize_definition_entries(prepared, FunctionMaterializer(group_backend=backend), context, snapshot)
+        groups = materialize_definition_entries(attempt.entries, FunctionMaterializer(group_backend=attempt.backend), context)
         tx.commit()
         return groups
     except Exception:
@@ -56,7 +56,7 @@ def test_definition_without_stable_origin_rejected_before_build(origin):
     root = _base('PR1_unanchored')
     before_groups = {item.as_pointer() for item in bpy.data.node_groups}
     with pytest.raises(CompileError, match='stable module_context'):
-        compiler._prepare_direct_source(
+        compiler.prepare_direct_source(
             'def calc(v: Float) -> Float:\n    return v + 1.0\n', root,
             module_context=origin,
         )
@@ -67,7 +67,7 @@ def test_unanchored_definition_free_source_is_allowed():
     """Pure root expressions and compile-time-only sources need no definition owner."""
     root = _base('PR1_definition_free')
     for source in ('FLAG = False', 'x = cube(1)'):
-        prepared, *_ = compiler._prepare_direct_source(source, root)
+        prepared = compiler.prepare_direct_source(source, root).prepared
         assert prepared is not None
 
 
@@ -474,7 +474,7 @@ def test_internal_root_lowering_rejects_definitions_without_mutating_root():
     manual = root.nodes.new('GeometryNodeMeshCube')
     original_ptr = manual.as_pointer()
     source = 'def calc(v: Float) -> Float:\n    return v + 1.0\n'
-    prepared, backend, session, snapshot = compiler._prepare_direct_source(
+    attempt = compiler.prepare_direct_source(
         source, root, module_context='text:pr1-internal-guard',
     )
     from NodeForge.blender.ir_lowering import RootInputEndpoint
@@ -482,7 +482,7 @@ def test_internal_root_lowering_rejects_definitions_without_mutating_root():
     tx = BlenderGroupBuildTransaction()
     with pytest.raises(CompileError, match='physical top-level body'):
         compose_prepared_initial(
-            prepared, root, backend, session, snapshot=snapshot,
+            attempt.prepared, root, attempt.backend, attempt.session, entries=attempt.entries,
             transaction=tx, root_input_endpoint=RootInputEndpoint(),
         )
     tx.rollback()
