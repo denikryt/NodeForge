@@ -540,6 +540,14 @@ def read_selected_nf_script(record: LibraryEntryRecord) -> str:
         raise CompileError(f"Could not read script {path}: {exc}") from exc
 
 
+def structural_examples_records():
+    """Browse structurally installed Examples without executing extension declarations."""
+    manifests = packages.active_package_manifest_snapshot()
+    roots = packages.library_roots_from_manifests("examples", manifests)
+    records = candidate_records_from_inputs("examples", package_roots=roots)
+    return tuple(sorted(set(records), key=lambda record: (record.name.lower(), record.source_origin, record.package_id)))
+
+
 def resolve_structural_catalog_script(namespace: str, source_origin: str, package_id: str = ""):
     """Read the selected script from structural discovery without compiler admission."""
     if namespace == "local":

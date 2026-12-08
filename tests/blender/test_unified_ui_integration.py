@@ -170,7 +170,8 @@ def entry(radius: Float):
         ui._refresh_catalog_items(props, 'local')
         props.local_index = next(i for i, item in enumerate(props.local_items) if item.path == str(script))
         with bpy.context.temp_override(area=area):
-            assert bpy.ops.nodeforge.create_function_group(namespace='local') == {'FINISHED'}
+            assert bpy.ops.nodeforge.compile_catalog_script(namespace='local') == {'FINISHED'}
+        tree = area.spaces.active.node_tree
         assert len(tree.nodes) == 1
         node = tree.nodes[0]
         assert node.bl_idname == 'GeometryNodeGroup'

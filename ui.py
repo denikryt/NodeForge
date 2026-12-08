@@ -8,13 +8,9 @@ from bpy.props import StringProperty, PointerProperty, CollectionProperty, IntPr
 from bpy_extras.io_utils import ImportHelper
 
 from .compiler import (
-    create_selected_library_group_auto,
     update_mesh_compute_modifier,
-    create_library_catalog_group,
-    create_package_function_group,
     update_library_catalog_group,
 )
-from .blender.update import _apply_group_defaults_to_node
 from .blender.storage import (
     _extract_group_source,
 )
@@ -31,13 +27,13 @@ from .local_sources import (
     save_local_source,
     delete_local_source,
 )
-from .blender.library_groups import apply_function_node_display_name
-from .environment_resolution import resolve_environment, _make_compilation_environment
+from .catalog import structural_examples_records
 from . import packages
 from .blender import generated_resources
 
 from .blender.source_workflow import (
-    resolve_editor_text, current_text_or_none, read_editor_source, capture_editor_source, SourceInput,
+    resolve_editor_text, current_text_or_none, read_editor_source, capture_editor_source,
+    capture_catalog_source, SourceInput,
 )
 from .blender.compile_workflow import compile_to_target, resolve_compile_target
 
@@ -115,8 +111,6 @@ class NODEFORGE_FunctionItem(PropertyGroup):
     package_name: StringProperty(name="Package", default="")
     root_path: StringProperty(name="Source Root", default="")
     source_label: StringProperty(name="Source", default="")
-    member_path: StringProperty(name="Canonical Member", default="")
-    materializable: BoolProperty(name="Source-backed Add", default=True)
     managed: BoolProperty(name="Managed", default=False)
 
 
@@ -237,8 +231,6 @@ def _selected_package_item(props):
 
 def _items_for_namespace(props, namespace: str):
     """Return the UI collection/index pair for a library namespace."""
-    if namespace == "functions":
-        return props.function_items, "function_index"
     if namespace == "examples":
         return props.example_items, "example_index"
     if namespace == "local":
@@ -259,38 +251,11 @@ def _refresh_catalog_items(props, namespace: str):
         old_path = getattr(items[old_index], "path", "")
         old_kind = getattr(items[old_index], "kind", "")
         old_package_id = getattr(items[old_index], "package_id", "")
-    old_member_path = ""
-    if 0 <= old_index < len(items):
-        old_member_path = getattr(items[old_index], "member_path", "")
     items.clear()
     if namespace == "local":
         records = local_browser_records(getattr(props, "local_browser_path", ""))
     else:
-        # The Examples UI does not resolve Local sources. Avoid eagerly walking
-        # every Local root (including Python AST parsing) for an unrelated catalog.
-        environment = (_make_compilation_environment() if namespace == "examples"
-                       else resolve_environment())
-        if namespace == "functions":
-            # Library rows use the canonical per-definition index. A single .nf
-            # module can export several named functions and different modules
-            # may legitimately export the same leaf.
-            records = []
-            for package in sorted(environment.package_namespaces.values(),
-                                  key=lambda owner: (owner.import_name.lower(), owner.package_id)):
-                # A broken package retains its import reservation, while other
-                # installed packages remain browsable in Library.
-                if package.failure is not None:
-                    continue
-                for export in package.canonical_records():
-                    if export.record is None:  # Systems are separate from Functions.
-                        continue
-                    record = export.record.as_dict()
-                    record.update(name=export.name, member_path=export.qualified_name,
-                                  source_label=export.qualified_name,
-                                  materializable=export.definition is not None)
-                    records.append(record)
-        else:
-            records = [record.as_dict() for record in environment.catalog(namespace).records()]
+        records = [record.as_dict() for record in structural_examples_records()]
     from collections import Counter
     duplicate_names = Counter(record.get("name", "") for record in records) if namespace == "examples" else {}
     for record in records:
@@ -299,16 +264,13 @@ def _refresh_catalog_items(props, namespace: str):
         item.kind = record.get("kind", "")
         item.path = record.get("path", "")
         item.folder_path = record.get("folder_path", "")
-        if namespace == "functions":
-            item.member_path = record["member_path"]
-            item.materializable = record["materializable"]
         if hasattr(item, "package_id"):
             item.package_id = record.get("package_id", "")
             item.package_name = record.get("package_name", "")
         if hasattr(item, "root_path"):
             item.root_path = str(record.get("root_path", ""))
             # File rows show their own names; qualify duplicate Examples only.
-            label = record.get("source_label", "") if namespace == "functions" else ""
+            label = ""
             if namespace == "examples" and duplicate_names[record.get("name", "")] > 1:
                 label = "/".join(part for part in (record.get("folder_path", ""), record.get("name", "")) if part)
             item.source_label = label
@@ -318,11 +280,6 @@ def _refresh_catalog_items(props, namespace: str):
         for index, item in enumerate(items):
             if namespace == "local":
                 if item.name == old_name and item.path == old_path and item.kind == old_kind:
-                    setattr(props, index_prop, index)
-                    break
-            elif namespace == "functions":
-                if (getattr(item, "package_id", "") == old_package_id
-                        and item.member_path == old_member_path):
                     setattr(props, index_prop, index)
                     break
             elif (item.name == old_name and item.path == old_path
@@ -345,8 +302,6 @@ def _selected_catalog_item(props, namespace: str):
 
 class GNSCRIPT_MVP_Properties(PropertyGroup):
     """Properties stored on the current Scene for NodeForge UI state."""
-    function_items: CollectionProperty(type=NODEFORGE_FunctionItem)
-    function_index: IntProperty(name="Function", default=0)
     example_items: CollectionProperty(type=NODEFORGE_FunctionItem)
     example_index: IntProperty(name="Example", default=0)
     local_items: CollectionProperty(type=NODEFORGE_FunctionItem)
@@ -615,11 +570,7 @@ class NODEFORGE_OT_open_catalog_script(Operator):
         """Read the exact current catalog selection and reveal its Text."""
         from .blender.source_workflow import open_catalog_script
         try:
-            if self.namespace not in {"local", "examples"}:
-                raise ValueError("Select a Local or Examples .nf script")
-            item = _selected_catalog_item(getattr(context.scene, "gn_script_mvp", None), self.namespace)
-            if item is None or item.kind not in {"script", "linked_script"}:
-                raise ValueError("Select a Local or Examples .nf script")
+            item = _selected_script_item(context, self.namespace)
             open_catalog_script(context, self.namespace, item.path, item.package_id)
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
@@ -659,7 +610,7 @@ class NODEFORGE_OT_refresh_function_library(Operator):
     bl_description = "Reload available catalog entries"
     bl_options = {'REGISTER'}
 
-    namespace: StringProperty(default="functions")
+    namespace: StringProperty(default="local")
 
     def execute(self, context):
         """Reload catalog entries into the N-panel list."""
@@ -728,7 +679,6 @@ class NODEFORGE_OT_import_package(Operator):
             if props is not None:
                 props.package_archive_path = self.filepath
                 _refresh_package_items(props)
-                _refresh_catalog_items(props, "functions")
                 _refresh_catalog_items(props, "examples")
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
@@ -759,7 +709,6 @@ class NODEFORGE_OT_uninstall_package(Operator):
             packages.uninstall_package(package_id)
             if props is not None:
                 _refresh_package_items(props)
-                _refresh_catalog_items(props, "functions")
                 _refresh_catalog_items(props, "examples")
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
@@ -768,74 +717,70 @@ class NODEFORGE_OT_uninstall_package(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_create_function_group(Operator):
-    """Insert the selected catalog entry into the active Geometry Nodes editor."""
-    bl_idname = "nodeforge.create_function_group"
-    bl_label = "Add Library Node Group"
-    bl_description = "Add the selected Node Group or install a selected Mesh Compute root modifier"
+def _is_catalog_script(item):
+    """Check row eligibility without reading files or resolving package environments."""
+    return bool(item is not None and item.kind in {"script", "linked_script"}
+                and item.path.endswith(".nf"))
+
+
+def _selected_script_item(context, namespace):
+    """Require an ordinary Local/Examples row before exact disk admission."""
+    if namespace not in {"local", "examples"}:
+        raise ValueError("Select a Local or Examples .nf script")
+    props = getattr(getattr(context, 'scene', None), 'gn_script_mvp', None)
+    item = _selected_catalog_item(props, namespace)
+    if not _is_catalog_script(item):
+        raise ValueError("Select a Local or Examples .nf script")
+    return item
+
+
+class NODEFORGE_OT_compile_catalog_script(Operator):
+    """Compile every statement and eligible definition in an exact selected disk module."""
+
+    bl_idname = "nodeforge.compile_catalog_script"
+    bl_label = "Compile"
+    bl_description = "Compile the selected .nf file; graph-building statements can replace ordinary nodes (Undo available)"
     bl_options = {'REGISTER', 'UNDO'}
-
-    namespace: StringProperty(default="functions")
-
-    @classmethod
-    def poll(cls, context):
-        """Enable whenever NodeForge scene properties exist."""
-        return getattr(context.scene, "gn_script_mvp", None) is not None
+    namespace: StringProperty(default="local")
 
     def execute(self, context):
-        """Materialize the selected catalog entry and insert it as a group node."""
-        props = getattr(context.scene, "gn_script_mvp", None)
-        item = _selected_catalog_item(props, self.namespace)
-        if item is None:
-            self.report({'ERROR'}, f"Select a {self.namespace} entry from the list")
-            return {'CANCELLED'}
-        if self.namespace == "examples" and getattr(item, "kind", "") == "runtime":
-            self.report({'ERROR'}, "Executable Examples Python can only run inside a root modifier")
-            return {'CANCELLED'}
-        if self.namespace == "local" and getattr(item, "kind", "") not in {"script", "linked_script"}:
-            self.report({'ERROR'}, "Select a Local script, not a folder")
-            return {'CANCELLED'}
-        if self.namespace == "functions" and not getattr(item, "materializable", False):
-            self.report({'ERROR'},
-                "Native Extension API v2 callables are used in .nf scripts; "
-                "Library Add requires a source-backed .nf definition")
-            return {'CANCELLED'}
-
-        tree = _active_gn_tree(context)
-        if tree is None and self.namespace not in {"local", "examples"}:
-            self.report({'ERROR'}, "Open a Geometry Nodes editor to add a library node group")
-            return {'CANCELLED'}
-
+        """Use the same ordinary compilation service as Compile Script."""
         try:
-            if self.namespace == "functions":
-                group = create_package_function_group(item.package_id, item.member_path)
-                installed_modifier = False
-            elif self.namespace in {"local", "examples"}:
-                group, installed_modifier = create_selected_library_group_auto(
-                    self.namespace, item.path, context.active_object, item.package_id,
-                    editor_available=tree is not None,
-                )
-            else:
-                group = create_library_catalog_group(self.namespace, item.name)
-                installed_modifier = False
+            item = _selected_script_item(context, self.namespace)
+            source = capture_catalog_source(self.namespace, item.path, item.package_id)
+            target = resolve_compile_target(context)
+            outcome = compile_to_target(source, target)
+        except Exception as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return _report_compile_outcome(self, outcome)
+
+
+class NODEFORGE_OT_install_catalog_mesh_compute(Operator):
+    """Explicitly install the selected disk script through Mesh Compute's runtime contract."""
+
+    bl_idname = "nodeforge.install_catalog_mesh_compute"
+    bl_label = "Install Mesh Compute"
+    bl_description = "Install a trusted selected .nf Mesh Compute entry as a private modifier"
+    bl_options = {'REGISTER', 'UNDO'}
+    namespace: StringProperty(default="local")
+
+    def execute(self, context):
+        """Resolve only the selected script, then use the existing runtime installation."""
+        from .compiler import resolve_catalog_script, create_mesh_compute_modifier
+        try:
+            item = _selected_script_item(context, self.namespace)
+            record, source, environment = resolve_catalog_script(self.namespace, item.path, item.package_id)
+            owner = getattr(context, 'active_object', None)
+            if (owner is None or owner.type != 'MESH'
+                    or not owner.select_get() or owner.mode != 'OBJECT' or not owner.is_editable or owner.library):
+                raise ValueError('Select an editable Mesh Object in Object Mode')
+            group = create_mesh_compute_modifier(source, owner, name=record.name,
+                                                 resolved_environment=environment)
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
             return {'FINISHED'} if getattr(exc, 'may_have_mutated', False) else {'CANCELLED'}
-
-        if installed_modifier:
-            _report_mesh_compute_evaluation(self, context, group)
-            return {'FINISHED'}
-
-        node = tree.nodes.new("GeometryNodeGroup")
-        node.node_tree = group
-        apply_function_node_display_name(node, group)
-        _apply_group_defaults_to_node(node)
-        node.location = (0, 0)
-        tree.nodes.active = node
-        for other in tree.nodes:
-            other.select = False
-        node.select = True
-        self.report({'INFO'}, f"Added library node group: {group.name}")
+        _report_mesh_compute_evaluation(self, context, group)
         return {'FINISHED'}
 
 
@@ -1155,28 +1100,23 @@ def _draw_library_catalog_panel(layout, context, namespace: str, collection_name
         rows=rows,
     )
     item = _selected_catalog_item(props, namespace)
+    selected_script = _is_catalog_script(item)
     row = layout.row(align=True)
-    editor_ready = _active_gn_tree(context) is not None
-    selected_script = (item is not None and namespace in {"local", "examples"}
-                       and item.kind in {"script", "linked_script"}
-                       and item.path.endswith(".nf"))
-    row.enabled = (item is not None and (editor_ready or selected_script)
-                   and not (namespace in {"local", "examples"} and
-                            (item.kind == "runtime" or item.path.endswith(".py")))
-                   and not (namespace == "functions" and not getattr(item, "materializable", False)))
-    if namespace == "functions" and item is not None and not item.materializable:
-        layout.label(text="Native callable: use it from an .nf script", icon='INFO')
-    op = row.operator(NODEFORGE_OT_create_function_group.bl_idname, text="Add Node Group", icon='NODETREE')
+    row.enabled = selected_script
+    op = row.operator(NODEFORGE_OT_compile_catalog_script.bl_idname, text="Compile", icon='NODETREE')
     op.namespace = namespace
-    if namespace in {"local", "examples"}:
-        open_row = layout.row()
-        open_row.enabled = selected_script
-        op = open_row.operator(NODEFORGE_OT_open_catalog_script.bl_idname, text="Open Script", icon='FILE_FOLDER')
-        op.namespace = namespace
+    open_row = layout.row()
+    open_row.enabled = selected_script
+    op = open_row.operator(NODEFORGE_OT_open_catalog_script.bl_idname, text="Open Script", icon='FILE_FOLDER')
+    op.namespace = namespace
+    runtime_row = layout.row()
+    owner = getattr(context, 'active_object', None)
+    runtime_row.enabled = selected_script and getattr(owner, 'type', None) == 'MESH'
+    op = runtime_row.operator(NODEFORGE_OT_install_catalog_mesh_compute.bl_idname,
+                              text="Install Mesh Compute", icon='NODETREE')
+    op.namespace = namespace
     if namespace == "local":
         _draw_local_selected_action(layout, item)
-    if not editor_ready:
-        layout.label(text="Ordinary groups require an open Geometry Nodes editor", icon='INFO')
 
 
 class GNSCRIPT_MVP_PT_panel(Panel):
@@ -1300,24 +1240,6 @@ class NODEFORGE_PT_library_local(Panel):
 
 
 
-class NODEFORGE_PT_library_functions(Panel):
-    """Collapsible Functions catalog panel."""
-    bl_label = "Functions"
-    bl_space_type = 'NODE_EDITOR'
-    bl_region_type = 'UI'
-    bl_category = "NodeForge"
-    bl_parent_id = "NODEFORGE_PT_library"
-    bl_order = 1
-    bl_options = {'DEFAULT_CLOSED'}
-
-    @classmethod
-    def poll(cls, context):
-        return GNSCRIPT_MVP_PT_panel.poll(context)
-
-    def draw(self, context):
-        _draw_library_catalog_panel(self.layout, context, "functions", "function_items", "function_index", rows=4)
-
-
 class NODEFORGE_PT_library_examples(Panel):
     """Collapsible Examples catalog panel."""
     bl_label = "Examples"
@@ -1325,7 +1247,7 @@ class NODEFORGE_PT_library_examples(Panel):
     bl_region_type = 'UI'
     bl_category = "NodeForge"
     bl_parent_id = "NODEFORGE_PT_library"
-    bl_order = 2
+    bl_order = 1
     bl_options = {'DEFAULT_CLOSED'}
 
     @classmethod
@@ -1401,7 +1323,8 @@ classes = (
     NODEFORGE_OT_refresh_packages,
     NODEFORGE_OT_import_package,
     NODEFORGE_OT_uninstall_package,
-    NODEFORGE_OT_create_function_group,
+    NODEFORGE_OT_compile_catalog_script,
+    NODEFORGE_OT_install_catalog_mesh_compute,
     NODEFORGE_OT_open_local_folder,
     NODEFORGE_OT_local_browser_back,
     NODEFORGE_OT_import_local,
@@ -1414,7 +1337,6 @@ classes = (
     NODEFORGE_PT_library,
     NODEFORGE_PT_library_packages,
     NODEFORGE_PT_library_local,
-    NODEFORGE_PT_library_functions,
     NODEFORGE_PT_library_examples,
 )
 
@@ -1427,7 +1349,7 @@ def _refresh_startup_browser_items():
         props = getattr(scene, "gn_script_mvp", None)
         if props is None:
             continue
-        for namespace in ("packages", "functions", "examples"):
+        for namespace in ("packages", "examples"):
             try:
                 if namespace == "packages":
                     _refresh_package_items(props)

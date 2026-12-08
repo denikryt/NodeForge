@@ -180,7 +180,7 @@ def test_catalog_node_group_reports_mesh_compute_modifier_workflow(configured_lo
     before_groups = {group.as_pointer() for group in bpy.data.node_groups}
     before_scenes = {scene.as_pointer() for scene in bpy.data.scenes}
 
-    with pytest.raises(CompileError, match="Compile Script or Local/Examples Add Node Group.*cannot be added as a library node group"):
+    with pytest.raises(CompileError, match="Install Mesh Compute.*cannot be added as a library node group"):
         create_local_source_group(str(source_path))
 
     assert {group.as_pointer() for group in bpy.data.node_groups} == before_groups
@@ -212,7 +212,7 @@ def test_local_mesh_compute_compiles_selected_nf_without_text_block(
         bpy.context.space_data.text = None
         _select(mesh_object)
         _select_local_script(props, configured_local, script)
-        assert bpy.ops.nodeforge.create_function_group(namespace="local") == {'FINISHED'}
+        assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace="local") == {'FINISHED'}
         assert bpy.context.space_data.text is None
         assert len(mesh_object.modifiers) == 1
         assert runtime.get_modifier_binding(mesh_object).status == 'READY'
@@ -231,7 +231,7 @@ def test_local_mesh_compute_rejects_missing_selected_source(registered_ui, confi
     (configured_local / 'shift.py').unlink()
     before = {group.as_pointer() for group in bpy.data.node_groups}
     with pytest.raises(RuntimeError):
-        bpy.ops.nodeforge.create_function_group(namespace='local')
+        bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local')
     assert not mesh_object.modifiers
     assert {group.as_pointer() for group in bpy.data.node_groups} == before
 
@@ -247,15 +247,15 @@ def test_local_action_rejects_python_row_and_occupied_modifier(
     props = bpy.context.scene.gn_script_mvp
     _select(mesh_object)
     _select_local_script(props, configured_local, configured_local / 'shift.py')
-    with pytest.raises(RuntimeError, match='Select a Local script, not a folder'):
-        bpy.ops.nodeforge.create_function_group(namespace='local')
+    with pytest.raises(RuntimeError, match='Select a Local or Examples .nf script'):
+        bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local')
     _select_local_script(props, configured_local, script)
     modifier = mesh_object.modifiers.new('User', 'BEVEL')
     with pytest.raises(CompileError, match='without previous modifiers'):
         create_selected_library_group_auto('local', str(script), mesh_object)
     assert len(mesh_object.modifiers) == 1
     mesh_object.modifiers.remove(modifier)
-    assert bpy.ops.nodeforge.create_function_group(namespace='local') == {'FINISHED'}
+    assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local') == {'FINISHED'}
 
 
 def test_local_normal_nf_keeps_group_route(registered_ui, configured_local, mesh_object):
@@ -299,8 +299,10 @@ def test_local_panel_has_one_compile_action(
     monkeypatch.setattr(ui, '_active_gn_tree', lambda _: object())
     ui._draw_library_catalog_panel(Layout(), bpy.context, 'local', 'local_items',
                                    'local_index', rows=7)
-    assert 'nodeforge.create_function_group' in shown
-    assert shown.count('nodeforge.create_function_group') == 1
+    assert 'nodeforge.compile_catalog_script' in shown
+    assert shown.count('nodeforge.compile_catalog_script') == 1
+    assert shown.count('nodeforge.open_catalog_script') == 1
+    assert shown.count('nodeforge.install_catalog_mesh_compute') == 1
     assert not any('compile_local_mesh_compute_modifier' in entry for entry in shown)
 
 
@@ -314,7 +316,7 @@ def test_local_mesh_compute_compiles_nf_in_nested_browser_folder(
     props = bpy.context.scene.gn_script_mvp
     _select(mesh_object)
     _select_local_script(props, nested, script)
-    assert bpy.ops.nodeforge.create_function_group(namespace="local") == {'FINISHED'}
+    assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace="local") == {'FINISHED'}
     assert runtime.get_modifier_binding(mesh_object).status == 'READY'
     assert _evaluated_positions(mesh_object)[0] == (2., 3., 4.)
 
@@ -330,7 +332,7 @@ def test_local_mesh_compute_rejects_missing_selected_file(
     script.unlink()
     before_groups = {group.as_pointer() for group in bpy.data.node_groups}
     with pytest.raises(RuntimeError, match='unavailable'):
-        bpy.ops.nodeforge.create_function_group(namespace="local")
+        bpy.ops.nodeforge.install_catalog_mesh_compute(namespace="local")
     assert not mesh_object.modifiers
     assert {group.as_pointer() for group in bpy.data.node_groups} == before_groups
 
@@ -349,7 +351,7 @@ def test_local_mesh_compute_compiles_adjacent_python_from_nested_folder(
     props = bpy.context.scene.gn_script_mvp
     _select(mesh_object)
     _select_local_script(props, nested, script)
-    assert bpy.ops.nodeforge.create_function_group(namespace="local") == {'FINISHED'}
+    assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace="local") == {'FINISHED'}
     assert runtime.get_modifier_binding(mesh_object).status == 'READY'
     assert _evaluated_positions(mesh_object)[0] == (2., 3., 4.)
 
@@ -384,7 +386,9 @@ def test_runtime_without_mesh_fails_before_publication(configured_local):
 def test_removed_modifier_operators_are_unregistered(registered_ui):
     """The public UI exposes one Compile and one Add, with explicit Reload."""
     assert ui.GNSCRIPT_MVP_OT_compile_expression in ui.classes
-    assert ui.NODEFORGE_OT_create_function_group in ui.classes
+    assert ui.NODEFORGE_OT_compile_catalog_script in ui.classes
+    assert ui.NODEFORGE_OT_install_catalog_mesh_compute in ui.classes
+    assert not hasattr(ui, "NODEFORGE_OT_create_function_group")
     assert ui.NODEFORGE_OT_reload_mesh_compute_modifier in ui.classes
     assert ui.NODEFORGE_OT_install_mesh_compute_modifier in ui.classes
 
@@ -469,7 +473,7 @@ def test_local_add_node_group_reuses_empty_gn_modifier(
     modifier, original_group = _add_empty_gn_modifier(mesh_object)
     pointer = modifier.as_pointer()
     try:
-        assert bpy.ops.nodeforge.create_function_group(namespace='local') == {'FINISHED'}
+        assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local') == {'FINISHED'}
         assert len(mesh_object.modifiers) == 1
         assert mesh_object.modifiers[0].as_pointer() == pointer
         assert modifier.node_group is not original_group
@@ -502,7 +506,7 @@ def test_local_empty_modifier_binding_failure_restores_original(
     monkeypatch.setattr(runtime, 'prepare_modifier_binding', fail)
     try:
         with pytest.raises(RuntimeError, match='simulated binding failure'):
-            bpy.ops.nodeforge.create_function_group(namespace='local')
+            bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local')
         assert len(mesh_object.modifiers) == 1
         assert modifier.as_pointer() == pointer
         assert modifier.node_group is original_group
@@ -543,7 +547,7 @@ def test_local_existing_modifier_without_group_is_reused(
     pointer = modifier.as_pointer()
     _select(mesh_object)
     _select_local_script(bpy.context.scene.gn_script_mvp, configured_local, script)
-    assert bpy.ops.nodeforge.create_function_group(namespace='local') == {'FINISHED'}
+    assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local') == {'FINISHED'}
     assert len(mesh_object.modifiers) == 1
     assert modifier.as_pointer() == pointer
     assert runtime.get_modifier_binding(mesh_object, modifier).status == 'READY'
@@ -594,8 +598,22 @@ def test_local_script_add_action_enabled_without_node_tree(
             pass
 
     ui._draw_library_catalog_panel(Layout(), bpy.context, 'local', 'local_items', 'local_index', rows=7)
-    assert ('nodeforge.create_function_group', True) in actions
+    assert ('nodeforge.compile_catalog_script', True) in actions
     _select_local_script(props, configured_local, configured_local / 'shift.py')
     actions.clear()
     ui._draw_library_catalog_panel(Layout(), bpy.context, 'local', 'local_items', 'local_index', rows=7)
-    assert ('nodeforge.create_function_group', False) in actions
+    assert ('nodeforge.compile_catalog_script', False) in actions
+
+
+def test_ordinary_catalog_compile_does_not_install_runtime(
+        registered_ui, configured_local, mesh_object):
+    """A root callback requires the explicit trusted Install Mesh Compute action."""
+    path = configured_local / 'explicit_runtime.nf'
+    path.write_text(SOURCE, encoding='utf-8')
+    _select(mesh_object)
+    _select_local_script(bpy.context.scene.gn_script_mvp, configured_local, path)
+    with pytest.raises(RuntimeError, match='Install Mesh Compute'):
+        bpy.ops.nodeforge.compile_catalog_script(namespace='local')
+    assert not mesh_object.modifiers
+    assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local') == {'FINISHED'}
+    assert runtime.get_modifier_binding(mesh_object).status == 'READY'

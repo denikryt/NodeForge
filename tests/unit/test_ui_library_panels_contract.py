@@ -7,7 +7,7 @@ UI_SOURCE = Path(__file__).resolve().parents[2] / "ui.py"
 
 
 def test_library_uses_nested_blender_panels_in_requested_order():
-    """Library must be a top-level parent with collapsed Local, Functions, Examples child panels."""
+    """Library must be a top-level parent with collapsed Local and Examples child panels."""
     source = UI_SOURCE.read_text(encoding="utf-8")
     start = source.index("class NODEFORGE_PT_library(Panel):")
     end = source.index("class NODEFORGE_PT_library_local", start)
@@ -16,14 +16,13 @@ def test_library_uses_nested_blender_panels_in_requested_order():
     assert "bl_parent_id" not in library_block
 
     local = source.index("class NODEFORGE_PT_library_local")
-    functions = source.index("class NODEFORGE_PT_library_functions")
     examples = source.index("class NODEFORGE_PT_library_examples")
-    assert local < functions < examples
+    assert local < examples
+    assert "class NODEFORGE_PT_library_functions" not in source
 
     for class_name, label, order in (
         ("NODEFORGE_PT_library_local", "Local", "0"),
-        ("NODEFORGE_PT_library_functions", "Functions", "1"),
-        ("NODEFORGE_PT_library_examples", "Examples", "2"),
+        ("NODEFORGE_PT_library_examples", "Examples", "1"),
     ):
         start = source.index(f"class {class_name}(Panel):")
         end = source.find("\n\nclass ", start + 1)
@@ -38,7 +37,7 @@ def test_local_panel_draws_local_actions_before_catalog_list():
     """Local section should put user-owned local actions at the top of the Library block."""
     source = UI_SOURCE.read_text(encoding="utf-8")
     start = source.index("class NODEFORGE_PT_library_local")
-    end = source.index("class NODEFORGE_PT_library_functions", start)
+    end = source.index("class NODEFORGE_PT_library_examples", start)
     block = source[start:end]
     new_folder = block.index("NODEFORGE_OT_create_local_folder")
     save = block.index("NODEFORGE_OT_save_to_local")
@@ -102,7 +101,7 @@ def test_local_panel_uses_folder_only_import_and_explicit_selected_actions():
     """Local panel should add external folders and expose ownership-specific actions."""
     source = UI_SOURCE.read_text(encoding="utf-8")
     start = source.index("class NODEFORGE_PT_library_local")
-    end = source.index("class NODEFORGE_PT_library_functions", start)
+    end = source.index("class NODEFORGE_PT_library_examples", start)
     block = source[start:end]
     assert 'text="Add Folder..."' in block
     helper_start = source.index("def _draw_local_selected_action")
@@ -128,17 +127,10 @@ def test_local_folder_rows_remain_selectable_and_use_separate_open_action():
     assert "text=item.name" not in open_call
 
 
-def test_functions_ui_preserves_and_forwards_package_owner_identity():
-    """Functions rows persist package ownership and materialize the exact selected owner."""
+def test_examples_ui_preserves_and_forwards_package_owner_identity():
+    """Both catalog actions forward exact source path and owner to their resolver."""
     source = UI_SOURCE.read_text(encoding="utf-8")
-    refresh_start = source.index("def _refresh_catalog_items")
-    refresh_end = source.index("def _selected_catalog_item", refresh_start)
-    refresh_block = source[refresh_start:refresh_end]
-    assert 'item.package_id = record.get("package_id", "")' in refresh_block
-    assert 'item.member_path == old_member_path' in refresh_block
-
-    operator_start = source.index("class NODEFORGE_OT_create_function_group")
-    operator_end = source.index("class ", operator_start + 1)
-    operator_block = source[operator_start:operator_end]
-    assert "create_package_function_group(item.package_id, item.member_path)" in operator_block
-    assert 'create_library_catalog_group("functions", item.name)' not in operator_block
+    assert 'item.package_id = record.get("package_id", "")' in source
+    assert 'capture_catalog_source(self.namespace, item.path, item.package_id)' in source
+    assert 'resolve_catalog_script(self.namespace, item.path, item.package_id)' in source
+    assert 'class NODEFORGE_OT_create_function_group' not in source
