@@ -147,10 +147,12 @@ def _result_types_foo(arguments):
     wrapper = bpy.data.node_groups.new('NamedExtensionExternal', 'GeometryNodeTree')
     instance = wrapper.nodes.new('GeometryNodeGroup')
     instance.node_tree = child
+    child_name = child.name
     target = wrapper.nodes.new('ShaderNodeMath')
     wrapper.links.new(instance.outputs['old'], target.inputs[0])
     group = compiler.update_expression_group(group, source(True))
-    assert instance.node_tree == child
+    child = next(n.node_tree for n in group.nodes if n.bl_idname == "GeometryNodeGroup")
+    assert child.name == child_name and instance.node_tree == child
     assert list(instance.outputs.keys()) == ['new']
     assert not wrapper.links
     assert child[NAMED_RESULTS_PROP]
@@ -199,6 +201,7 @@ def foo(value: Annotated[Float, EvaluationMode.RUNTIME_ONLY]) -> {annotation}: .
     wrapper = bpy.data.node_groups.new('NamedExtensionExternal', 'GeometryNodeTree')
     instance = wrapper.nodes.new('GeometryNodeGroup')
     instance.node_tree = child
+    child_name = child.name
     instance.inputs[0].default_value = 7.0
     for output in instance.outputs:
         target = wrapper.nodes.new('ShaderNodeMath')
@@ -207,17 +210,21 @@ def foo(value: Annotated[Float, EvaluationMode.RUNTIME_ONLY]) -> {annotation}: .
         from NodeForge.blender import group_backend
         before_groups = {g.as_pointer() for g in bpy.data.node_groups}
         old_links = sorted(link.from_socket.name for link in wrapper.links)
-        group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = True
+        original_complete_working = group_backend.BlenderGroupBuildTransaction.complete_working
+        def fail_complete_working(*args, **kwargs):
+            raise RuntimeError("Injected NodeForge cutover failure")
+        group_backend.BlenderGroupBuildTransaction.complete_working = fail_complete_working
         try:
             with pytest.raises(Exception, match='cutover'):
                 group = compiler.update_expression_group(group, source(after))
         finally:
-            group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = False
+            group_backend.BlenderGroupBuildTransaction.complete_working = original_complete_working
         expected, after = old_links, before
         assert {g.as_pointer() for g in bpy.data.node_groups} == before_groups
     else:
         group = compiler.update_expression_group(group, source(after))
-    assert instance.node_tree == child
+    child = next(n.node_tree for n in group.nodes if n.bl_idname == "GeometryNodeGroup")
+    assert child.name == child_name and instance.node_tree == child
     assert sorted(link.from_socket.name for link in wrapper.links) == expected
     assert (NAMED_RESULTS_PROP in child) == (after != 'positional')
     assert instance.inputs[0].default_value == 7.0
@@ -449,6 +456,7 @@ def _result_types_choose(args):
     wrapper = bpy.data.node_groups.new('ShapeExternal', 'GeometryNodeTree')
     instance = wrapper.nodes.new('GeometryNodeGroup')
     instance.node_tree = child
+    child_name = child.name
     instance.inputs[0].default_value = 7.0
     for output in instance.outputs:
         wrapper.links.new(output, wrapper.nodes.new('ShaderNodeMath').inputs[0])
@@ -456,12 +464,15 @@ def _result_types_choose(args):
         from NodeForge.blender import group_backend
         pointers = {g.as_pointer() for g in bpy.data.node_groups}
         links = sorted(link.from_socket.name for link in wrapper.links)
-        group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = True
+        original_complete_working = group_backend.BlenderGroupBuildTransaction.complete_working
+        def fail_complete_working(*args, **kwargs):
+            raise RuntimeError("Injected NodeForge cutover failure")
+        group_backend.BlenderGroupBuildTransaction.complete_working = fail_complete_working
         try:
             with pytest.raises(Exception, match='cutover'):
                 group = compiler.update_expression_group(group, source(after))
         finally:
-            group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = False
+            group_backend.BlenderGroupBuildTransaction.complete_working = original_complete_working
         assert {g.as_pointer() for g in bpy.data.node_groups} == pointers
         assert instance.node_tree == child
         assert sorted(link.from_socket.name for link in wrapper.links) == links
@@ -469,7 +480,8 @@ def _result_types_choose(args):
         assert (NAMED_RESULTS_PROP in child) == (before != 'direct')
         expected = []
     group = compiler.update_expression_group(group, source(after))
-    assert instance.node_tree == child
+    child = next(n.node_tree for n in group.nodes if n.bl_idname == "GeometryNodeGroup")
+    assert child.name == child_name and instance.node_tree == child
     assert sorted(link.from_socket.name for link in wrapper.links) == expected
     assert instance.inputs[0].default_value == 7.0
     assert (NAMED_RESULTS_PROP in child) == (after != 'direct')

@@ -43,10 +43,10 @@ def test_reload_tracks_used_module_constant_without_replacing_shared_datablock()
     before = stored_fingerprint(group)
     assert round(_evaluate_float_output(base, call.outputs[0]), 5) == 3
 
-    assert compiler.update_library_catalog_group(
+    group = compiler.update_library_catalog_group(
         group, source=source.replace("K=2", "K=8"), module_context=context,
-    ) is group
-    assert group.as_pointer() == pointer
+    )
+    assert group.as_pointer() != pointer
     assert stored_fingerprint(group) != before
     assert round(_evaluate_float_output(base, call.outputs[0]), 5) == 9
 
@@ -87,6 +87,6 @@ def test_new_compilation_updates_reusable_group_when_constant_changes():
     second = bpy.data.node_groups.new("NF-fingerprint-automatic-second", "GeometryNodeTree")
     second = compile_root(source.replace("K=2", "K=8"), second, module_context=context).published_tree
     new, = (node for node in second.nodes if node.bl_idname == "GeometryNodeGroup")
-    assert new.node_tree.as_pointer() == original.node_tree.as_pointer() == pointer
+    assert new.node_tree.as_pointer() == original.node_tree.as_pointer() != pointer
     assert stored_fingerprint(original.node_tree) != old_fingerprint
     assert round(_evaluate_float_output(first, original.outputs[0]), 5) == 9

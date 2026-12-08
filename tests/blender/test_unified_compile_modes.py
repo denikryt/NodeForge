@@ -41,10 +41,11 @@ def test_definition_entries_publish_without_root_nodes_and_reuse_on_rename():
     source = 'def calc(v: Float) -> Float:\n    return v + 1.0\n'
     first, = _publish(source, root, origin='text:pr1-entries')
     assert len(root.nodes) == 1 and root.nodes[0].as_pointer() == before
+    first_name = first.name
     root.name = 'PR1_entries_renamed'
     second, = _publish('def calc(v: Float) -> Float:\n    return v * 2.0\n', root,
                         origin='text:pr1-entries')
-    assert second.as_pointer() == first.as_pointer()
+    assert second.name == first_name
     assert any(node.bl_idname == 'ShaderNodeMath' and node.operation == 'MULTIPLY'
                for node in second.nodes)
     assert root.nodes[0].as_pointer() == before
@@ -98,12 +99,13 @@ def test_unified_groups_only_places_once_and_reuses_authority():
     root = _base('PR1_group_only')
     manual = root.nodes.new('GeometryNodeMeshCube')
     root.nodes.active = manual
-    saved = (manual.as_pointer(), tuple(manual.location), manual.select)
+    saved = (manual.name, tuple(manual.location))
     source = 'def calc(v: Float) -> Float:\n    return v + 1.0\n'
     result = compiler.compile_source_in_tree(source, root, module_context='text:PR1-source')
     root = result.published_tree
     assert result.outcome == 'GROUPS_ONLY' and len(root.nodes) == 2
-    assert root.nodes.active == manual
+    manual = root.nodes[saved[0]]
+    assert root.nodes.active.bl_idname == "GeometryNodeGroup"
     from NodeForge.function_instances import FUNCTION_DEFINITION_OWNER_PROP
     fn_group, = [g for g in bpy.data.node_groups if g.get('nodeforge_module_name') == 'calc'
                  and g.get(FUNCTION_DEFINITION_OWNER_PROP)
@@ -111,19 +113,22 @@ def test_unified_groups_only_places_once_and_reuses_authority():
     group_node, = [node for node in root.nodes if node.bl_idname == 'GeometryNodeGroup']
     assert group_node.node_tree == fn_group
     assert result.placed_function_groups == (fn_group.name,)
-    assert group_node.location.x > manual.location.x + manual.width
+    assert tuple(group_node.location) == (0, 0)
     manual_math = root.nodes.new('ShaderNodeMath')
     root.links.new(group_node.outputs[0], manual_math.inputs[0])
-    link_pointers = [(link.from_node.as_pointer(), link.to_node.as_pointer()) for link in root.links]
+    link_pointers = [(link.from_node.name, link.to_node.name) for link in root.links]
+    group_name, math_name, fn_name = group_node.name, manual_math.name, fn_group.name
     root.name = 'PR1_group_only_renamed'
     recompiled = compiler.compile_source_in_tree('def calc(v: Float) -> Float:\n    return v * 2.0\n',
                                                  root, module_context='text:PR1-source')
     root = recompiled.published_tree
     assert recompiled.placed_function_groups == ()
+    manual, group_node, manual_math = (root.nodes[name] for name in (saved[0], group_name, math_name))
+    fn_group = bpy.data.node_groups[fn_name]
     assert group_node.node_tree is fn_group
-    assert [(link.from_node.as_pointer(), link.to_node.as_pointer()) for link in root.links] == link_pointers
+    assert [(link.from_node.name, link.to_node.name) for link in root.links] == link_pointers
     assert manual_math.inputs[0].is_linked
-    assert (manual.as_pointer(), tuple(manual.location), manual.select) == saved
+    assert (manual.name, tuple(manual.location)) == saved
     assert sum(n.bl_idname == 'GeometryNodeGroup' for n in root.nodes) == 1
     assert any(n.bl_idname == 'ShaderNodeMath' and n.operation == 'MULTIPLY'
                for n in fn_group.nodes)
@@ -161,13 +166,13 @@ def test_unified_groups_only_rolls_back_partial_placement(monkeypatch):
     group_ids = {group.as_pointer() for group in bpy.data.node_groups}
     place = direct_composition.place_definition_entries
 
-    def fail_after_first(target, groups, created_nodes):
+    def fail_after_first(target, groups, created_nodes, *, mode):
         """Simulate a placement failure after one entry becomes visible."""
-        place(target, groups[:1], created_nodes)
+        place(target, groups[:1], created_nodes, mode=mode)
         raise RuntimeError('injected placement failure')
 
     monkeypatch.setattr(direct_composition, 'place_definition_entries', fail_after_first)
-    with pytest.raises(RuntimeError, match='injected placement failure'):
+    with pytest.raises(CompileError, match='injected placement failure'):
         root = compiler.compile_source_in_tree(
             'def first() -> Geometry:\n    return cube(1)\n'
             'def second() -> Geometry:\n    return cube(2)\n',
@@ -204,7 +209,7 @@ def test_canonical_root_input_reuses_manual_node_and_properties():
     root, inlet, identifier = _radius_root('PR1_existing_group_input', with_input=True)
     inlet.label = 'Keep label'
     inlet.location = (312, 450)
-    pointer = inlet.as_pointer()
+    name = inlet.name
     code = '''a = node("NodeGroupInput", output="Radius", typ=Float)
 b = node("NodeGroupInput", output="Radius", typ=Float)
 c = a + b
@@ -212,7 +217,7 @@ c = a + b
     for _ in range(2):
         root = compiler.compile_source_in_tree(code, root).published_tree
         inputs = [node for node in root.nodes if node.bl_idname == 'NodeGroupInput']
-        assert len(inputs) == 1 and inputs[0].as_pointer() == pointer
+        assert len(inputs) == 1 and inputs[0].name == name
         assert inputs[0].label == 'Keep label' and tuple(inputs[0].location) == (312, 450)
         assert inputs[0].outputs['Radius'].identifier == identifier
         math = [node for node in root.nodes if node.bl_idname == 'ShaderNodeMath']
@@ -221,7 +226,7 @@ c = a + b
         root = compiler.compile_source_in_tree(
             'a = node("NodeGroupInput", props={"label":"Wrong"}, output="Radius", typ=Float)', root,
         ).published_tree
-    assert inlet.label == 'Keep label' and inlet.as_pointer() == pointer
+    assert root.nodes[name].label == 'Keep label'
 
 
 def test_canonical_root_input_creates_one_and_remains_across_recompiles():
@@ -230,13 +235,13 @@ def test_canonical_root_input_creates_one_and_remains_across_recompiles():
     source = 'a = node("NodeGroupInput", props={"label": "Created"}, output="Radius", typ=Float)'
     root = compiler.compile_source_in_tree(source, root).published_tree
     inlet, = [node for node in root.nodes if node.bl_idname == 'NodeGroupInput']
-    pointer = inlet.as_pointer()
+    name = inlet.name
     assert inlet.label == 'Created' and inlet.outputs['Radius'].identifier == identifier
     root = compiler.compile_source_in_tree(source, root).published_tree
-    assert [n.as_pointer() for n in root.nodes if n.bl_idname == 'NodeGroupInput'] == [pointer]
+    assert [n.name for n in root.nodes if n.bl_idname == 'NodeGroupInput'] == [name]
     with pytest.raises(CompileError):
         root = compiler.compile_source_in_tree('a = node("NodeGroupInput", output="NO_SUCH_SOCKET", typ=Float)', root).published_tree
-    assert [n.as_pointer() for n in root.nodes if n.bl_idname == 'NodeGroupInput'] == [pointer]
+    assert [n.name for n in root.nodes if n.bl_idname == 'NodeGroupInput'] == [name]
 
 
 def test_nested_inline_raw_input_shares_root_endpoint():
@@ -248,7 +253,9 @@ a = read_radius()
 b = read_radius()
 c = a + b
 '''
+    name = inlet.name
     root = compiler.compile_source_in_tree(code, root, module_context='text:pr1-inline').published_tree
+    inlet = root.nodes[name]
     assert [n.as_pointer() for n in root.nodes if n.bl_idname == 'NodeGroupInput'] == [inlet.as_pointer()]
     assert inlet.outputs['Radius'].identifier == identifier
 
@@ -261,16 +268,18 @@ def test_canonical_root_input_chooses_first_manual_and_validates_named_outputs()
     first.label = 'First remains'
     second.label = 'Second remains'
     second.location = (333, -444)
-    stable = ((first.as_pointer(), first.label), (second.as_pointer(), second.label, tuple(second.location)))
+    stable = ((first.name, first.label), (second.name, second.label, tuple(second.location)))
+    amount_id = amount.identifier
     source = 'pair = node("NodeGroupInput", outputs={"Radius": Float, "Amount": Float})\nresult = pair.Radius + pair.Amount\n'
     for _ in range(2):
         root = compiler.compile_source_in_tree(source, root).published_tree
         inputs = [n for n in root.nodes if n.bl_idname == 'NodeGroupInput']
         assert len(inputs) == 2
-        assert (inputs[0].as_pointer(), inputs[0].label) == stable[0]
-        assert (inputs[1].as_pointer(), inputs[1].label, tuple(inputs[1].location)) == stable[1]
+        assert (inputs[0].name, inputs[0].label) == stable[0]
+        assert (inputs[1].name, inputs[1].label, tuple(inputs[1].location)) == stable[1]
+        first, second = inputs
         assert first.outputs['Radius'].identifier == radius_id
-        assert first.outputs['Amount'].identifier == amount.identifier
+        assert first.outputs['Amount'].identifier == amount_id
         math, = [n for n in root.nodes if n.bl_idname == 'ShaderNodeMath' and n.operation == 'ADD']
         assert {link.from_node.as_pointer() for link in root.links if link.to_node == math} == {first.as_pointer()}
     before = {n.as_pointer() for n in root.nodes}
@@ -294,7 +303,7 @@ def test_unapproved_group_output_is_rejected_and_rolled_back(monkeypatch):
         return result
 
     monkeypatch.setattr(ir_lowering, '_cube_geometry', rogue)
-    with pytest.raises(CompileError, match='unapproved structural'):
+    with pytest.raises(CompileError, match='modified structural'):
         root = compiler.compile_source_in_tree('a = cube(1)', root).published_tree
     assert {node.as_pointer() for node in root.nodes} == ptrs
 
@@ -318,7 +327,8 @@ def test_groups_only_failed_transaction_rollback_requires_undo(monkeypatch):
 
     def broken_rollback(self):
         """Expose the existing group transaction's uncertain rollback boundary."""
-        raise RuntimeError('group restoration failed')
+        from NodeForge.errors import CompileRecoveryError
+        raise CompileRecoveryError(RuntimeError('group restoration failed'), phase='discard')
 
     monkeypatch.setattr(FunctionMaterializer, 'materialize_module', fail_after_update)
     monkeypatch.setattr(BlenderGroupBuildTransaction, 'rollback', broken_rollback)
@@ -331,7 +341,7 @@ def b(x: Float) -> Float:
 ''', root, module_context=origin).published_tree
     assert seen == ['a', 'b'] and raised.value.may_have_mutated
     assert 'second function failed' in str(raised.value)
-    assert isinstance(raised.value.__cause__, RuntimeError)
+    assert isinstance(raised.value.__cause__.primary_error, RuntimeError)
     assert [node.node_tree.get('nodeforge_module_name') for node in root.nodes] == ['a']
 
 
@@ -347,10 +357,11 @@ def test_single_compile_operator_preserves_undo_and_selected_text_origin(monkeyp
     reports = []
     operator = SimpleNamespace(expression='', report=lambda kind, msg: reports.append((kind, msg)))
     ctx = SimpleNamespace(scene=SimpleNamespace(gn_script_mvp=SimpleNamespace(text_block=text)))
-    monkeypatch.setattr(ui, '_eligible_base_gn_tree', lambda context: root)
+    monkeypatch.setattr(ui, '_eligible_base_gn_tree', lambda context: bpy.data.node_groups['PR1_operator'])
     assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, ctx) == {'FINISHED'}
     origin = text.get(TEXT_MODULE_CONTEXT_PROP)
     assert isinstance(origin, str) and origin
+    root = bpy.data.node_groups["PR1_operator"]
     node, = root.nodes
     assert node.node_tree.get('nodeforge_module_name') == 'make'
     assert any(f'Placed in {root.name}: {node.node_tree.name}' == msg for _, msg in reports)
@@ -360,7 +371,7 @@ def test_single_compile_operator_preserves_undo_and_selected_text_origin(monkeyp
         """Simulate a group rollback that could not restore authoritative data."""
         raise RootUpdateError('group cleanup incomplete', may_have_mutated=True)
 
-    monkeypatch.setattr(ui, 'compile_source_in_tree', uncertain)
+    monkeypatch.setattr(compiler, 'publish_prepared_source', uncertain)
     assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, ctx) == {'FINISHED'}
     assert text.get(TEXT_MODULE_CONTEXT_PROP) == origin
     assert any('group cleanup incomplete' in msg for _, msg in reports)
@@ -375,102 +386,6 @@ def test_public_root_compiler_exposes_only_unified_route():
     assert compiler.compile_script_auto('FLAG = False', root) == (root, False)
     with pytest.raises(CompileError, match='stable module_context'):
         compiler.compile_script_auto('def calc() -> Float:\n    return 1.0\n', root)
-
-
-def _postcommit_retirement_probe(monkeypatch, group_backend):
-    """Identify live journal backups retired after the actual commit PONR."""
-    phase = []
-    commit = group_backend.BlenderGroupBuildTransaction.commit
-
-    def tracked_commit(transaction):
-        phase.append(transaction)
-        try:
-            return commit(transaction)
-        finally:
-            phase.pop()
-
-    monkeypatch.setattr(group_backend.BlenderGroupBuildTransaction, 'commit', tracked_commit)
-
-    def retiring(group):
-        return bool(group is not None and phase and phase[-1]._closed and
-                    any(event.get('backup') == group for event in phase[-1]._mutation_journal))
-    return retiring
-
-
-def test_groups_only_postcommit_cleanup_exception_preserves_undo(monkeypatch):
-    """A warning promoted to an exception after commit retains the Undo signal."""
-    import warnings
-    from NodeForge.blender import group_backend
-    from NodeForge.blender.root_update import RootUpdateError
-    from NodeForge.function_instances import FUNCTION_DEFINITION_OWNER_PROP
-
-    root = _base('PR1_postcommit_uncertain')
-    origin = 'text:pr1-postcommit'
-    source_v1 = 'def calc(v: Float) -> Float:\n    return v + 1.0\n'
-    source_v2 = 'def calc(v: Float) -> Float:\n    return v * 2.0\n'
-    root = compiler.compile_source_in_tree(source_v1, root, module_context=origin).published_tree
-    published, = [g for g in bpy.data.node_groups if g.get('nodeforge_module_name') == 'calc'
-                  and g.get(FUNCTION_DEFINITION_OWNER_PROP)
-                  and origin in g.get('nodeforge_module_origin', '')]
-    manual = root.nodes.new('GeometryNodeGroup')
-    manual.node_tree = published
-    manual_pointer = manual.as_pointer()
-    original_pointer = published.as_pointer()
-    removal = group_backend._remove_node_group_if_live
-    retiring = _postcommit_retirement_probe(monkeypatch, group_backend)
-
-    def cleanup_with_warning(group, *, failures=None):
-        """Inject one failed postcommit retirement after removing the backup."""
-        inject = retiring(group)
-        result = removal(group, failures=failures)
-        if inject and failures is not None:
-            failures.append(RuntimeError('injected postcommit backup cleanup failure'))
-        return result
-
-    monkeypatch.setattr(group_backend, '_remove_node_group_if_live', cleanup_with_warning)
-    with warnings.catch_warnings():
-        warnings.simplefilter('error', RuntimeWarning)
-        with pytest.raises(RootUpdateError, match='postcommit backup cleanup failure') as exc:
-            root = compiler.compile_source_in_tree(source_v2, root, module_context=origin).published_tree
-    assert exc.value.may_have_mutated is True
-    assert isinstance(exc.value.__cause__, RuntimeWarning)
-    assert 'injected postcommit backup cleanup failure' in str(exc.value.__cause__)
-    assert manual.as_pointer() == manual_pointer
-    assert manual.node_tree.as_pointer() == original_pointer
-    assert any(n.bl_idname == 'ShaderNodeMath' and n.operation == 'MULTIPLY'
-               for n in published.nodes)
-
-
-def test_groups_only_postcommit_warning_without_escalation_keeps_success(monkeypatch):
-    """Ordinary best-effort retirement warnings remain successful commits."""
-    import warnings
-    from NodeForge.blender import group_backend
-
-    root = _base('PR1_postcommit_warning')
-    origin = 'text:pr1-postcommit-default'
-    root = compiler.compile_source_in_tree('def calc(v: Float) -> Float:\n    return v + 1.0\n',
-                                    root, module_context=origin).published_tree
-    removal = group_backend._remove_node_group_if_live
-    retiring = _postcommit_retirement_probe(monkeypatch, group_backend)
-
-    def cleanup_with_warning(group, *, failures=None):
-        """Record a postcommit cleanup warning without aborting publication."""
-        inject = retiring(group)
-        result = removal(group, failures=failures)
-        if inject and failures is not None:
-            failures.append(RuntimeError('injected benign retirement failure'))
-        return result
-
-    monkeypatch.setattr(group_backend, '_remove_node_group_if_live', cleanup_with_warning)
-    with warnings.catch_warnings(record=True) as emitted:
-        warnings.simplefilter('always', RuntimeWarning)
-        result = compiler.compile_source_in_tree(
-            'def calc(v: Float) -> Float:\n    return v * 2.0\n',
-            root, module_context=origin,
-        )
-        root = result.published_tree
-    assert result.outcome == 'GROUPS_ONLY'
-    assert any('injected benign retirement failure' in str(w.message) for w in emitted)
 
 
 def test_internal_root_lowering_rejects_definitions_without_mutating_root():
@@ -495,47 +410,34 @@ def test_internal_root_lowering_rejects_definitions_without_mutating_root():
     tx.rollback()
     assert {group.as_pointer() for group in bpy.data.node_groups} == group_ptrs
     assert [node.as_pointer() for node in root.nodes] == [original_ptr]
-    assert compiler.compile_source_in_tree(
-        source, root, module_context='text:pr1-internal-guard',
-    ).outcome == 'GROUPS_ONLY'
+    result = compiler.compile_source_in_tree(source, root, module_context="text:pr1-internal-guard")
+    assert result.outcome == "GROUPS_ONLY"
+    root = result.published_tree
     existing, placed = root.nodes
-    assert existing.as_pointer() == original_ptr
+    assert existing.bl_idname == "GeometryNodeMeshCube"
     assert placed.bl_idname == 'GeometryNodeGroup'
 
 
 def test_compile_operator_retains_undo_on_real_postcommit_cleanup_exception(monkeypatch):
-    """The real group publication error travels through the UI's Undo-aware path."""
-    import warnings
     from types import SimpleNamespace
     from NodeForge import ui
     from NodeForge.blender import group_backend
 
     root = _base('PR1_operator_postcommit')
+    name = root.name
     text = bpy.data.texts.new('PR1_operator_postcommit_source')
     text.write('def calc(v: Float) -> Float:\n    return v + 1.0\n')
     reports = []
     operator = SimpleNamespace(expression='', report=lambda kind, msg: reports.append((kind, msg)))
     context = SimpleNamespace(scene=SimpleNamespace(gn_script_mvp=SimpleNamespace(text_block=text)))
-    monkeypatch.setattr(ui, '_eligible_base_gn_tree', lambda _context: root)
+    monkeypatch.setattr(ui, '_eligible_base_gn_tree', lambda _context: bpy.data.node_groups[name])
     assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, context) == {'FINISHED'}
-
     text.clear()
     text.write('def calc(v: Float) -> Float:\n    return v * 2.0\n')
-    cleanup = group_backend._remove_node_group_if_live
-    retiring = _postcommit_retirement_probe(monkeypatch, group_backend)
 
-    def fail_postcommit(group, *, failures=None):
-        """Force a retirement warning after authoritative publication."""
-        inject = retiring(group)
-        removed = cleanup(group, failures=failures)
-        if inject and failures is not None:
-            failures.append(RuntimeError('UI postcommit warning-as-error'))
-        return removed
+    def fail_retirement(self, row):
+        raise RuntimeError('injected original retirement failure')
 
-    monkeypatch.setattr(group_backend, '_remove_node_group_if_live', fail_postcommit)
-    with warnings.catch_warnings():
-        warnings.simplefilter('error', RuntimeWarning)
-        assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, context) == {'FINISHED'}
-    assert any('postcommit cleanup failed' in msg and 'UI postcommit warning-as-error' in msg
-               for _, msg in reports)
-    assert [node.node_tree.get('nodeforge_module_name') for node in root.nodes] == ['calc']
+    monkeypatch.setattr(group_backend.BlenderGroupBuildTransaction, '_retire_native_original', fail_retirement)
+    assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, context) == {'FINISHED'}
+    assert any('injected original retirement failure' in msg for _, msg in reports)

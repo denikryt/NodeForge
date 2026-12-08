@@ -55,18 +55,19 @@ def test_root_grouped_extension_has_per_root_authority_and_preserves_manual_inpu
             inlet.label = 'Keep input'
         code = 'from packages import dynamic\nr = foo(1.0, __inline__=False)\na = r.double\nb = r.original\n'
         first = []
-        for root in roots:
+        for index, root in enumerate(roots):
             root = compiler.compile_source_in_tree(code, root, module_context='text:same').published_tree
             groups = [n for n in root.nodes if n.bl_idname == 'GeometryNodeGroup']
             assert len(groups) == 1
             assert [n.label for n in root.nodes if n.bl_idname == 'NodeGroupInput'] == ['Keep input']
             first.append(groups[0].node_tree)
+            roots[index] = root
         assert first[0].as_pointer() != first[1].as_pointer()
         assert first[0][EXTENSION_AUTHORITY_PROP] != first[1][EXTENSION_AUTHORITY_PROP]
-        for root, prior in zip(roots, first):
+        for root, prior_name in zip(roots, [g.name for g in first]):
             root = compiler.compile_source_in_tree(code, root, module_context='text:same').published_tree
             group, = [n.node_tree for n in root.nodes if n.bl_idname == 'GeometryNodeGroup']
-            assert group.as_pointer() == prior.as_pointer()
+            assert group.name == prior_name
 
 
 def test_failed_root_backend_keeps_old_root_and_no_owner_stamp():
@@ -100,22 +101,22 @@ def test_groups_only_after_root_extension_keeps_root_and_manifest_unchanged():
 
 
 def test_transfer_failure_leaves_manual_graph_and_discards_attempt_nodes(monkeypatch):
-    from NodeForge.blender import root_subgraph_transfer, root_update
+    from NodeForge.blender import root_update, ir_lowering
     root = bpy.data.node_groups.new('NFExt_root_transfer_failure', 'GeometryNodeTree')
     old = root.nodes.new('GeometryNodeMeshCube')
     old_pointer = old.as_pointer()
     before = {group.as_pointer() for group in bpy.data.node_groups}
-    original = root_subgraph_transfer._copy_node_properties
+    original = ir_lowering._cube_geometry
     calls = 0
 
-    def fail_second(src, dst, **kwargs):
+    def fail_second(*args, **kwargs):
         nonlocal calls
         calls += 1
         if calls == 2:
             raise RuntimeError('Extension copier failed after one node')
-        return original(src, dst, **kwargs)
+        return original(*args, **kwargs)
 
-    monkeypatch.setattr(root_subgraph_transfer, '_copy_node_properties', fail_second)
+    monkeypatch.setattr(ir_lowering, '_cube_geometry', fail_second)
     with pytest.raises(root_update.RootUpdateError, match='Extension copier failed') as info:
         root = compiler.compile_source_in_tree('a = cube(1)\nb = cube(2)', root).published_tree
     assert not info.value.may_have_mutated
@@ -124,22 +125,18 @@ def test_transfer_failure_leaves_manual_graph_and_discards_attempt_nodes(monkeyp
     assert {group.as_pointer() for group in bpy.data.node_groups} == before
 
 
-def test_root_backend_can_clear_private_candidate_without_touching_manual_input(tmp_path):
-    """An absent, unrequested Group Input is not a backend-visible root copy."""
+def test_root_backend_cannot_remove_preserved_structural_nodes(tmp_path):
+    """An extension cannot silently delete the copied structural endpoints."""
     from test_unified_runtime_capability_preflight import _install_capability_fixture
     _install_capability_fixture(tmp_path)
-    root = bpy.data.node_groups.new('NFExt_root_manual_input_not_cloned', 'GeometryNodeTree')
+    root = bpy.data.node_groups.new('NFExt_root_structural_guard', 'GeometryNodeTree')
     root.interface.new_socket(name='Value', in_out='INPUT', socket_type='NodeSocketFloat')
     inlet = root.nodes.new('NodeGroupInput')
     old = root.nodes.new('GeometryNodeMeshCube')
-    before = inlet.as_pointer()
-    result = compiler.compile_source_in_tree('from packages import danger\nx = unsafe_wipe(1.0)', root)
-    root = result.published_tree
-    assert result.outcome == 'ROOT_REPLACEMENT'
-    assert inlet.as_pointer() == before
-    assert inlet in root.nodes[:]
-    assert old not in root.nodes[:]
-    assert sum(node.bl_idname == 'NodeGroupInput' for node in root.nodes) == 1
+    before = tuple(node.as_pointer() for node in root.nodes)
+    with pytest.raises(CompileError, match='modified structural'):
+        compiler.compile_source_in_tree('from packages import danger\nx = unsafe_wipe(1.0)', root)
+    assert tuple(node.as_pointer() for node in root.nodes) == before
 
 
 def test_postcommit_root_resource_cleanup_exception_keeps_undo_signal(monkeypatch):
@@ -149,6 +146,7 @@ def test_postcommit_root_resource_cleanup_exception_keeps_undo_signal(monkeypatc
         _package(tmp)
         root = bpy.data.node_groups.new('NFExt_postcommit_root_resource', 'GeometryNodeTree')
         root = compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0)\na = r.double\nb = r.original', root).published_tree
+        root_name = root.name
         uuid_before = root[COMPOSITION_ROOT_ID_PROP]
         old_manifest = read_group_manifest(root)
         assert old_manifest and old_manifest['resources']
@@ -161,9 +159,10 @@ def test_postcommit_root_resource_cleanup_exception_keeps_undo_signal(monkeypatc
         monkeypatch.setattr(generated_resources, 'cleanup_previous_after_commit', fail_retirement)
         with warnings.catch_warnings():
             warnings.simplefilter('error', RuntimeWarning)
-            with pytest.raises(root_update.RootUpdateError, match='postcommit cleanup') as info:
+            with pytest.raises(root_update.RootUpdateError, match='resource retirement') as info:
                 root = compiler.compile_source_in_tree('a = cube(1)', root).published_tree
         assert info.value.may_have_mutated
+        root = bpy.data.node_groups[root_name]
         assert root[COMPOSITION_ROOT_ID_PROP] == uuid_before
         assert len([n for n in root.nodes if n.bl_idname == 'GeometryNodeMeshCube']) == 1
         assert not read_group_manifest(root)['resources']
@@ -214,12 +213,12 @@ def test_standalone_collection_root_and_group_recompilation(inline, kind, expr, 
         else:
             assert [(item.name, item.data_type) for item in native.capture_items] == [('Geometry','FLOAT'), ('Selection','BOOLEAN')]
             assert native.inputs[1].default_value is True
-        return native.id_data.as_pointer()
+        return native.id_data.name
 
     root = compiler.compile_source_in_tree(root_code, root).published_tree
     root_owner = inspect(root)
     root = compiler.compile_source_in_tree(root_code, root).published_tree
-    assert inspect(root) == root_owner
+    inspect(root)
     group = compiler.create_expression_group(function_code, 'NF_collection_group')
     owner = inspect(group)
     vertices = evaluate(group, 'nf_collection_before')
@@ -250,8 +249,8 @@ def main():
     changed = source.replace('2.0, 3.0','2.0, 4.0')
     tx = BlenderGroupBuildTransaction()
     checkpoint = tx.savepoint()
-    group = prepared_create_or_update(changed,group.name,existing_group=group,build_options={'local_helper_transaction':tx})
-    assert evaluate(group,'collection_tx_changed') == [(4.,4.,0.)]
+    working = prepared_create_or_update(changed,group.name,existing_group=group,build_options={'local_helper_transaction':tx})
+    assert evaluate(working,'collection_tx_changed') == [(4.,4.,0.)]
     if savepoint:
         tx.rollback_to_savepoint(checkpoint)
         tx.commit()

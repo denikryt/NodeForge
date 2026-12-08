@@ -49,7 +49,9 @@ def test_selected_module_unique_reload_preserves_all_instances():
     assert compiler.update_library_catalog_group(first, source=_SOURCE, module_context=_CONTEXT) is first
     assert _identity(first) == original[1]
     updated = _SOURCE.replace('x + 1', 'x + 4')
-    assert compiler.update_library_catalog_group(first, source=updated, module_context=_CONTEXT) is first
+    first = compiler.update_library_catalog_group(first, source=updated, module_context=_CONTEXT)
+    assert first.as_pointer() != original[1][-1]
+    original[1] = (*original[1][:-1], first.as_pointer())
     assert [_identity(group) for group in (shared, first, second)] == original
 
 
@@ -111,13 +113,16 @@ def test_selected_module_reload_rolls_back_before_backend_commit():
     nodes_before = [(node.bl_idname, node.name) for node in first.nodes]
     source_before = str(first['nodeforge_library_source'])
     try:
-        group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = True
+        original_complete_working = group_backend.BlenderGroupBuildTransaction.complete_working
+        def fail_complete_working(*args, **kwargs):
+            raise RuntimeError("Injected NodeForge cutover failure")
+        group_backend.BlenderGroupBuildTransaction.complete_working = fail_complete_working
         with pytest.raises(Exception, match='[Ff]ault|[Ii]njected|[Cc]utover|[Ff]ail'):
             first = compiler.update_library_catalog_group(
                 first, source=_SOURCE.replace('x + 1', 'x + 15'), module_context=_CONTEXT,
             )
     finally:
-        group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = False
+        group_backend.BlenderGroupBuildTransaction.complete_working = original_complete_working
     assert _identity(first) == previous
     assert [(node.bl_idname, node.name) for node in first.nodes] == nodes_before
     assert str(first['nodeforge_library_source']) == source_before
@@ -138,8 +143,9 @@ def test_selected_module_reload_resolves_exact_local_source(tmp_path, monkeypatc
     pointer = group.as_pointer()
     assert compiler.update_library_catalog_group(group) is group
     path.write_text(original.replace('+ 1', '+ 8'), encoding='utf-8')
-    assert compiler.update_library_catalog_group(group) is group
-    assert group.as_pointer() == pointer
+    group = compiler.update_library_catalog_group(group)
+    assert group.as_pointer() != pointer
+    pointer = group.as_pointer()
     assert 'x + 8' in str(group.get('nodeforge_library_source') or '')
     path.unlink()
     with pytest.raises(CompileError, match='unavailable|no longer'):

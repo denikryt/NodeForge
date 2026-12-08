@@ -64,7 +64,7 @@ def test_late_second_definition_entry_failure_cleans_nodes_and_nested_groups(mon
         return original(self, prepared, materialization, context, **kwargs)
 
     monkeypatch.setattr(FunctionMaterializer, 'materialize_module', fail_after_first_entry)
-    with pytest.raises(RuntimeError, match='second entry failure'):
+    with pytest.raises(CompileError, match='second entry failure'):
         tree = compile_root('''def root_a(x: Float) -> Float:
     return child(x)
 
@@ -101,7 +101,7 @@ def test_failed_initial_composition_restores_previously_existing_nested_group(mo
         return original(self, prepared, materialization, context, **kwargs)
 
     monkeypatch.setattr(FunctionMaterializer, 'materialize_module', fail_after_first)
-    with pytest.raises(RuntimeError, match='second entry failed'):
+    with pytest.raises(CompileError, match='second entry failed'):
         tree = compile_root('''def ref(x: Float) -> Float:
     return x * 4
 

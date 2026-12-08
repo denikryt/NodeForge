@@ -127,7 +127,7 @@ Edit the function in its original source, select its Group Node, and click **Rel
 
 The original Text must still exist and have a unique source binding. Selecting another Text under **Text Script** does not change the source used by this action. **Load Script From Selected NodeGroup** copies the stored module source into the selected Text, replacing its contents; this alone does not change the function's source binding.
 
-Reload rebuilds the selected function group in place. All Group Nodes using that shared group receive the change; a `__unique__` group retains its separate instance. Compatible links and user-edited input values are preserved.
+Reload publishes the rebuilt function group for all Group Nodes using that shared group. A `__unique__` group retains its separate instance. Compatible sockets retain their native identifiers, so Blender can preserve existing links and input values. Existing instances in other trees keep their compatible input values rather than receiving new defaults.
 
 Reload also updates inline bodies embedded in the selected grouped function. Inline calls in a base tree are refreshed by **Compile Script** on their calling script. Explicit standalone creation and Library **Add Node Group** produce editable groups from definitions with `__inline__=True`.
 

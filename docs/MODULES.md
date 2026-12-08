@@ -59,11 +59,13 @@ In either case, each function the module never calls appears as a separate Group
 
 ### Recompile the base tree
 
-Edit the same Text and click **Compile Script** again. When the top-level code builds no nodes, groups with the same function name and parameter signature update in place. Check their connections if you change their sockets.
+Edit the same Text and click **Compile Script** again. When the top-level code builds no nodes, existing groups with the same function name and parameter signature are updated for all their users. Missing groups appear in a row starting at (0, 0). Compatible interface sockets keep their native identifiers. Check connections if you remove sockets or change their types.
 
 After rebuilding the main tree, check the links to **Group Input** and **Group Output**. NodeForge restores those links when it can match the sockets. For reading existing inputs in your script, see [Base-tree Group Input](BUILTINS.md#base-tree-group-input).
 
-Use an editable base tree. Rebuilding it requires the ordinary nodes to be free of animation and drivers.
+In the current base tree, compatible manually edited and unlinked Group Node inputs keep their values unless the script supplies a new argument. Untouched inputs follow the new function defaults. Other trees retain their compatible socket values and connections through Blender.
+
+Use an editable base tree. Compilation builds a working graph and publishes it only after successful construction. Animation and drivers are not supported by compilation.
 
 ## Import functions
 

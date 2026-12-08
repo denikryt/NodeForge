@@ -61,7 +61,7 @@ first = cube(1)
 result = unsafe_wipe(1.0)
 ''', group).published_tree
     assert builtins._nodeforge_direct_danger_hits == 1
-    assert builtins._nodeforge_direct_danger_root_pointer != group.as_pointer()
+    assert builtins._nodeforge_direct_danger_root_pointer == group.as_pointer()
     assert not before.intersection(n.as_pointer() for n in group.nodes)
     assert len(group.nodes) == 1 and group.nodes[0].bl_idname == 'ShaderNodeValue'
     assert not group.links
@@ -101,6 +101,6 @@ def inline_unsafe(value: Float, __inline__=True) -> Float:
 result = inline_unsafe(1.0)
 ''', root).published_tree
     assert builtins._nodeforge_direct_danger_hits == 1
-    assert builtins._nodeforge_direct_danger_root_pointer != root.as_pointer()
+    assert builtins._nodeforge_direct_danger_root_pointer == root.as_pointer()
     assert not before.intersection(n.as_pointer() for n in root.nodes)
     assert any(n.bl_idname == 'ShaderNodeValue' for n in root.nodes)

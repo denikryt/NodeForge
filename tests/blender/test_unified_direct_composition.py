@@ -6,7 +6,7 @@ from helpers import *
 def test_direct_compose_mixed_forward_decl_into_existing_base_group():
     """Functions and ordinary level-zero geometry nodes coexist without root I/O."""
     target = bpy.data.node_groups.new('NFTest_direct_mixed', 'GeometryNodeTree')
-    user = target.nodes.new('GeometryNodeMeshCube')
+    user = target.nodes.new('GeometryNodeMeshCube').as_pointer()
     before_groups = {group.as_pointer() for group in bpy.data.node_groups}
     result = compile_root('''a = cube(1)
 b = raise_level(a)
@@ -16,13 +16,13 @@ extra = cube(2)
 ''', target)
     target = result.published_tree
     assert result.outcome == 'ROOT_REPLACEMENT' and result.target is target
-    assert all(node.as_pointer() != user.as_pointer() for node in target.nodes)
+    assert all(node.as_pointer() != user for node in target.nodes)
     assert not any(node.bl_idname in {'NodeGroupInput', 'NodeGroupOutput'} for node in target.nodes)
     groups = [node for node in target.nodes if node.bl_idname == 'GeometryNodeGroup']
     assert len(groups) == 1
     assert groups[0].node_tree.get('nodeforge_module_name') == 'raise_level'
     assert len([node for node in target.nodes if node.bl_idname == 'GeometryNodeMeshCube']) == 2
-    assert {group.as_pointer() for group in bpy.data.node_groups} - before_groups == {groups[0].node_tree.as_pointer()}
+    assert {group.as_pointer() for group in bpy.data.node_groups} - before_groups == {target.as_pointer(), groups[0].node_tree.as_pointer()}
 
 
 def test_direct_compose_preserves_preexisting_base_links_and_interface():

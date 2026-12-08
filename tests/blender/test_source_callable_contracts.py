@@ -43,7 +43,7 @@ def test_selected_local_catalog_reload_reuses_direct_library_owner_policy():
 
         group = compiler.update_library_catalog_group(group)
 
-        check(group.as_pointer() == pointer, "selected Local reload replaced the root datablock")
+        check(group.as_pointer() != pointer, "selected Local reload did not publish a replacement")
         check(
             "x + 2.0" in str(group.get("nodeforge_library_source") or ""),
             "selected Local reload did not publish the prepared source snapshot",

@@ -126,68 +126,10 @@ def test_malformed_or_unknown_declaration_metadata_is_rejected():
         interface._get_group_input_declarations(group)
 
 
-def test_replacement_resolution_uses_declaration_id_not_duplicate_label_occurrence():
-    """An inserted duplicate label does not retarget live state from an existing declaration."""
-    inserted = _Item()
-    first = _Item()
-    second = _Item()
-    replacement = _group_with_items(inserted, first, second)
-    _record(replacement, inserted, InputDeclarationId("owner", "inserted", 0))
-    _record(replacement, first, InputDeclarationId("owner", "first", 0))
-    second_id = InputDeclarationId("owner", "second", 0)
-    _record(replacement, second, second_id)
-
-    reference = {
-        "old_socket_key": ("INPUT", "Scale", "NodeSocketFloat", 1),
-        "new_socket_key": None,
-        "declaration_key": second_id.stable_key(),
-        "display_name": "Scale",
-        "socket_type": "NodeSocketFloat",
-    }
-    update._validate_group_external_state_for_replacement(replacement, _state_for(reference))
-    assert reference["new_socket_key"] == ("INPUT", "Scale", "NodeSocketFloat", 2)
 
 
-def test_same_declaration_id_with_incompatible_type_drops_state_by_existing_update_contract():
-    """Logical identity never bypasses physical compatibility or reuses the state positionally."""
-    item = _Item(socket_type="NodeSocketVector")
-    replacement = _group_with_items(item)
-    declaration_id = InputDeclarationId("owner", "x", 0)
-    _record(replacement, item, declaration_id, typ=NFType.VECTOR)
-    reference = {
-        "old_socket_key": ("INPUT", "Scale", "NodeSocketFloat", 0),
-        "new_socket_key": None,
-        "declaration_key": declaration_id.stable_key(),
-        "display_name": "Scale",
-        "socket_type": "NodeSocketFloat",
-    }
-    update._validate_group_external_state_for_replacement(replacement, _state_for(reference))
-    assert reference["new_socket_key"] is None
 
 
-def test_legacy_live_state_migrates_only_when_replacement_correspondence_is_unambiguous():
-    """Occurrence is never guessed across versions for legacy live state."""
-    only = _Item()
-    replacement = _group_with_items(only)
-    _record(replacement, only, InputDeclarationId("owner", "x", 0))
-    reference = {
-        "old_socket_key": ("INPUT", "Scale", "NodeSocketFloat", 0),
-        "new_socket_key": None,
-        "declaration_key": None,
-        "display_name": "Scale",
-        "socket_type": "NodeSocketFloat",
-    }
-    update._validate_group_external_state_for_replacement(replacement, _state_for(reference))
-    assert reference["new_socket_key"] == ("INPUT", "Scale", "NodeSocketFloat", 0)
-
-    first = _Item()
-    second = _Item()
-    ambiguous = _group_with_items(first, second)
-    _record(ambiguous, first, InputDeclarationId("owner", "first", 0))
-    _record(ambiguous, second, InputDeclarationId("owner", "second", 0))
-    reference["new_socket_key"] = None
-    with pytest.raises(CompileError, match="correspondence is ambiguous"):
-        update._validate_group_external_state_for_replacement(ambiguous, _state_for(reference))
 
 
 

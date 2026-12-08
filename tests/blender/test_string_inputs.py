@@ -167,7 +167,7 @@ def nf_fixture(name: String['Name'] = 'B'):
     wrapper.links.new(group_node.outputs[0], group_output.inputs["Name"])
 
     group = compiler.update_expression_group(group, after)
-    check(group_node.inputs["Name"].default_value == "B", "new String script default did not reach non-overridden instance")
+    check(group_node.inputs["Name"].default_value == "A", "external String value changed")
 
     group_node.inputs["Name"].default_value = "User"
     group = compiler.update_expression_group(group, before)

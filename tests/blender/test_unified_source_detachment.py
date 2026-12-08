@@ -39,7 +39,7 @@ v = v
         assert copy.get(TRANSACTION_PRIVATE_PROP) is None
         pointer = original.as_pointer()
         original = compiler.update_library_catalog_group(original, source=initial.replace('x + 1', 'x + 2'), module_context=module_context)
-        assert original.as_pointer() == pointer
+        assert original.as_pointer() != pointer
         assert copy.as_pointer() != pointer
         assert tuple((node.bl_idname, node.name) for node in copy.nodes) == before_nodes
     finally:
@@ -115,7 +115,7 @@ v = v
     assert original.get(FUNCTION_DEFINITION_OWNER_PROP)
     pointer = original.as_pointer()
     original = compiler.update_library_catalog_group(original, source=original_source.replace('x + 1', 'x + 3'), module_context=parse_module_definition_function_id(original['nodeforge_module_definition']).module.origin)
-    assert original.as_pointer() == pointer
+    assert original.as_pointer() != pointer
     assert current_copy.get(FUNCTION_DEFINITION_OWNER_PROP) is None
 
 

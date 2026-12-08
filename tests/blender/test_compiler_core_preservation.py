@@ -98,3 +98,29 @@ def test_discard_after_final_reconciliation_leaves_prior_state(monkeypatch):
     assert not caught.value.may_have_mutated
     assert tuple(socket.default_value for socket in old.inputs) == before
     assert root.links[0].is_muted and root.nodes.active is None
+
+
+def test_local_overrides_compare_script_default_not_edited_interface():
+    """Changing the physical interface default cannot redefine the previous source declaration."""
+    root = setup_root("Core declared default", SOURCE, "text:core-declared-default")
+    call = next(node for node in root.nodes if node.bl_idname == "GeometryNodeGroup")
+    item = next(item for item in call.node_tree.interface.items_tree
+                if item.item_type == "SOCKET" and item.in_out == "INPUT" and item.identifier == call.inputs[0].identifier)
+    item.default_value = 9.0
+    assert call.inputs[0].default_value == 9.0
+    root = compiler.compile_source_in_tree(SOURCE.replace("2.0", "5.0"), root,
+                                           module_context="text:core-declared-default").published_tree
+    call = next(node for node in root.nodes if node.bl_idname == "GeometryNodeGroup")
+    assert [socket.default_value for socket in call.inputs] == [9.0, 5.0, 10.0]
+
+
+def test_ordinary_animated_node_does_not_reject_compilation():
+    """Animation has no special compiler contract and cannot block root replacement."""
+    root = bpy.data.node_groups.new('Core animated ordinary node', 'GeometryNodeTree')
+    manual = root.nodes.new('ShaderNodeMath')
+    assert manual.inputs[0].keyframe_insert(data_path='default_value', frame=1)
+    assert root.animation_data is not None
+    result = compiler.compile_source_in_tree('a = cube(2)', root)
+    assert result.outcome == 'ROOT_REPLACEMENT'
+    assert len(result.published_tree.nodes) == 1
+    assert result.published_tree.nodes[0].bl_idname == 'GeometryNodeMeshCube'

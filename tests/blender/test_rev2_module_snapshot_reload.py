@@ -42,14 +42,16 @@ unique = values.grow(__unique__=True)
     )
     assert identity[2] and shared_group.as_pointer() != identity[0]
     path.write_text(code.replace('K = 9.0', 'K = 8.0'), encoding='utf-8')
-    assert compiler.update_library_catalog_group(unique_group) is unique_group
+    unique_group = compiler.update_library_catalog_group(unique_group)
+    assert unique_group.as_pointer() != identity[0]
+    identity = (unique_group.as_pointer(), *identity[1:])
     assert (
         unique_group.as_pointer(), unique_group['nodeforge_module_definition'],
         unique_group[FUNCTION_INSTANCE_KEY_PROP],
     ) == identity
-    assert unique.inputs[0].default_value == 8.0
+    assert unique.inputs[0].default_value == 9.0
     assert shared.inputs[0].default_value == 9.0
-    assert round(_evaluate_float_output(base, unique.outputs[0]), 5) == 16.0
+    assert round(_evaluate_float_output(base, unique.outputs[0]), 5) == 17.0
 
 
 def test_invalid_unused_imported_declaration_stops_before_physical_publication(tmp_path, monkeypatch):

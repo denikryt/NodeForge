@@ -85,7 +85,7 @@ value = value
     group = compiler.update_library_catalog_group(group, source=after, module_context=origin)
     updated = _module_groups('update_module_leaf')
     assert len(updated) == 1
-    assert updated[0].as_pointer() == pointer
+    assert updated[0].as_pointer() != pointer
     assert any(node.bl_idname == 'ShaderNodeMath' for node in updated[0].nodes)
 
 

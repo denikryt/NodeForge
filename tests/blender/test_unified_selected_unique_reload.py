@@ -93,7 +93,9 @@ def test_selected_unique_reload_preserves_owner_scope_and_unrelated_instances(
         assert compiler.update_library_catalog_group(first) is first
         assert [_identity(group) for group in (shared, first, second)] == expected
         path.write_text(SOURCE.replace('x + 1', 'x + 2'), encoding='utf-8')
-        assert compiler.update_library_catalog_group(first) is first
+        first = compiler.update_library_catalog_group(first)
+        assert first.as_pointer() != expected[1][-1]
+        expected[1] = (*expected[1][:-1], first.as_pointer())
         assert [_identity(group) for group in (shared, first, second)] == expected
         assert 'x + 2' in first['nodeforge_library_source']
         copied = first.copy()

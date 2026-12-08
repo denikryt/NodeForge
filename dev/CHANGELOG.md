@@ -908,3 +908,9 @@ lifecycle.
 ## 0.104.0
 
 - Version bump
+
+## 0.104.1
+
+- Separate source preparation and native Geometry Nodes publication; build in attempt-owned working copies and remap original datablocks only after successful validation.
+- Preserve compatible local manually edited values and structural I/O links using the unchanged original graph; remove custom graph transfer, external-user reconstruction and animation recovery.
+- Return published datablocks to callers, retain logical root identity, and make partial publication errors Undo-aware.

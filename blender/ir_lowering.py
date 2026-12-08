@@ -134,7 +134,6 @@ class RootInputEndpoint:
 
     node: object | None = None
     created_by_attempt: bool = False
-    existing_input: object | None = None  # Read-only original; never exposed as a stage node.
 
 
 @dataclass(frozen=True)
@@ -547,21 +546,15 @@ def _lower_builtin_call(context, operation, operands, x, y):
                 # backend without source authorization. Do not adopt them.
                 if any(item.bl_idname == 'NodeGroupInput' for item in group.nodes):
                     raise CompileError('Root stage contains an unauthorized Group Input')
-                if endpoint.existing_input is None:
-                    result = build_materialized_raw_node(
-                        group, bl_idname='NodeGroupInput', props=dict(options['props']),
-                        inputs=raw_inputs, output=options['output'], typ=options['typ'],
-                        outputs=list(outputs) if outputs is not None else None,
-                        x=x, y=y, context='node()',
-                    )
-                    endpoint.node = result[0].socket.node if isinstance(result, tuple) else result.socket.node
-                    endpoint.created_by_attempt = True
-                    return result
-                from .group_backend import _copy_node_properties
-                node = group.nodes.new('NodeGroupInput')
-                _copy_node_properties(endpoint.existing_input, node)
-                endpoint.node = node
-                endpoint.created_by_attempt = False
+                result = build_materialized_raw_node(
+                    group, bl_idname='NodeGroupInput', props=dict(options['props']),
+                    inputs=raw_inputs, output=options['output'], typ=options['typ'],
+                    outputs=list(outputs) if outputs is not None else None,
+                    x=x, y=y, context='node()',
+                )
+                endpoint.node = result[0].socket.node if isinstance(result, tuple) else result.socket.node
+                endpoint.created_by_attempt = True
+                return result
             return read_existing_raw_group_input(
                 endpoint.node, props=dict(options['props']), inputs=raw_inputs,
                 output=options['output'], typ=options['typ'],

@@ -52,37 +52,37 @@ def _child(root):
     return groups[0]
 
 
-def test_backend_cannot_see_ambient_manual_root_input_without_raw_request():
-    """Root with and without a manual Input produces identical backend access."""
+def test_backend_can_use_ambient_manual_root_input_in_working_copy():
+    """An inline extension sees only the actual working tree, including copied inputs."""
     with tempfile.TemporaryDirectory() as tmp:
         _install_fixture(tmp, backend_mode='ambient')
         for existing in (False, True):
             root = bpy.data.node_groups.new('NFExt_ambient_input_' + str(existing), 'GeometryNodeTree')
             root.interface.new_socket(name='Radius', in_out='INPUT', socket_type='NodeSocketFloat')
             manual = root.nodes.new('NodeGroupInput') if existing else None
-            prior = manual.as_pointer() if manual else None
+            prior = manual.name if manual else None
             root = compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0)\na = r.double\nb = r.original', root).published_tree
-            assert not any(link.from_node.bl_idname == 'NodeGroupInput' for link in root.links)
+            assert any(link.from_node.bl_idname == 'NodeGroupInput' for link in root.links) == existing
             assert sum(node.bl_idname == 'NodeGroupInput' for node in root.nodes) == int(existing)
             if manual:
-                assert next(node for node in root.nodes if node.bl_idname == 'NodeGroupInput').as_pointer() == prior
+                assert next(node for node in root.nodes if node.bl_idname == 'NodeGroupInput').name == prior
 
 
-def test_backend_sees_input_only_after_explicit_raw_dsl_call():
-    """An explicit NodeGroupInput read grants candidate-local structural access."""
+def test_backend_can_use_explicit_raw_dsl_input():
+    """An explicit NodeGroupInput read refers to the preserved working endpoint."""
     with tempfile.TemporaryDirectory() as tmp:
         _install_fixture(tmp, backend_mode='ambient')
         root = bpy.data.node_groups.new('NFExt_explicit_input', 'GeometryNodeTree')
         root.interface.new_socket(name='Radius', in_out='INPUT', socket_type='NodeSocketFloat')
         manual = root.nodes.new('NodeGroupInput')
-        before = manual.as_pointer()
+        before = manual.name
         root = compiler.compile_source_in_tree('''from packages import dynamic
 radius = node('NodeGroupInput', output='Radius', typ=Float)
 r = foo(radius)
 a = r.double
 b = r.original
 ''', root).published_tree
-        assert next(node for node in root.nodes if node.bl_idname == 'NodeGroupInput').as_pointer() == before
+        assert next(node for node in root.nodes if node.bl_idname == 'NodeGroupInput').name == before
         assert any(link.from_node.bl_idname == 'NodeGroupInput'
                    and link.to_node.bl_idname == 'ShaderNodeMath' for link in root.links)
 
@@ -95,7 +95,7 @@ def test_backend_inserted_group_input_is_not_adopted():
         root.interface.new_socket(name='Radius', in_out='INPUT', socket_type='NodeSocketFloat')
         manual = root.nodes.new('NodeGroupInput')
         before = manual.as_pointer()
-        with pytest.raises(CompileError, match='unauthorized Group Input'):
+        with pytest.raises(CompileError, match='modified structural'):
             root = compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0)\na = r.double\nb = r.original', root).published_tree
         assert len(root.nodes) == 1 and root.nodes[0].as_pointer() == before
 

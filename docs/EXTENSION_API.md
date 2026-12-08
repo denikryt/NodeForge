@@ -533,7 +533,7 @@ Do not construct compiler values or depend on compiler internals. Use the suppli
 
 ### `ExtensionBackendContext`
 
-`context.group` is the candidate Geometry Nodes group for this compilation.
+`context.group` is the attempt-owned working Geometry Nodes group for this compilation. Direct root compilation exposes the copied existing interface and structural Group Input/Output nodes, not the original graph. Backends may read these nodes and create links in the working graph; they must not add, remove or replace structural I/O nodes or change the existing root interface. Invalid structural mutations reject the attempt before publication.
 
 `context.location` is the `(x, y)` placement anchor for the extension call.
 

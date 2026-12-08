@@ -358,7 +358,8 @@ result = grouped_parent(3.0)
     changed = source.replace('offset: Float = 2.0', 'offset: Float = 4.0')
     parent = compiler.update_library_catalog_group(parent, source=changed, module_context=origin)
     new_fingerprint = stored_fingerprint(parent)
-    assert parent.as_pointer() == saved_pointer
+    assert parent.as_pointer() != saved_pointer
+    saved_pointer = parent.as_pointer()
     assert new_fingerprint != saved_fingerprint
     assert len(_nodes(parent, 'ShaderNodeMath')) == 1
     assert not _nodes(parent, 'GeometryNodeGroup')
@@ -453,8 +454,9 @@ def test_selected_reload_pref_only_edit_retains_group_and_external_links(marker)
     assert '__inline__' not in signature
 
     changed = initial.replace('True', 'False')
-    assert compiler.update_library_catalog_group(group, source=changed, module_context=origin) is group
-    assert group.as_pointer() == group_ptr
+    group = compiler.update_library_catalog_group(group, source=changed, module_context=origin)
+    assert group.as_pointer() != group_ptr
+    group_ptr = group.as_pointer()
     assert group[FUNCTION_DEFINITION_OWNER_PROP] == identity
     assert group.get(FUNCTION_INSTANCE_KEY_PROP) == instance
     assert reference.node_tree is group and len(reference.inputs) == 1
@@ -636,10 +638,11 @@ result = outer(cube(1.0))
     assert initial.rotation_euler.z == pytest.approx(0.25)
 
     updated_source = source.replace('0.25', '0.75')
-    assert compiler.update_library_catalog_group(
+    parent = compiler.update_library_catalog_group(
         parent, source=updated_source, module_context=origin,
-    ) is parent
-    assert parent.as_pointer() == pointer
+    )
+    assert parent.as_pointer() != pointer
+    pointer = parent.as_pointer()
     updated, = _nodes(parent, 'FunctionNodeInputRotation')
     assert updated.rotation_euler.z == pytest.approx(0.75)
     before_nodes = {node.as_pointer() for node in parent.nodes}

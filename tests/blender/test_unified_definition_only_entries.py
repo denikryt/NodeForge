@@ -11,7 +11,7 @@ def _group_nodes(tree):
 def test_definition_only_entries_have_correct_nested_levels_and_required_inputs():
     """A→B→C with D places only A and D on the base node tree."""
     group = bpy.data.node_groups.new('NFTest_definition_only_entries', 'GeometryNodeTree')
-    original = group.nodes.new('GeometryNodeMeshCube')
+    original = group.nodes.new('GeometryNodeMeshCube').name
     group = compile_root('''def leaf(x: Float) -> Float:
     return x + 1
 
@@ -33,7 +33,7 @@ def entry_d(x: Float) -> Float:
     assert len(child) == 1 and child[0].node_tree.get('nodeforge_module_name') == 'middle'
     grandchild = _group_nodes(child[0].node_tree)
     assert len(grandchild) == 1 and grandchild[0].node_tree.get('nodeforge_module_name') == 'leaf'
-    assert any(node.as_pointer() == original.as_pointer() for node in group.nodes)
+    assert any(node.name == original for node in group.nodes)
     assert len(group.interface.items_tree) == 0
 
 
@@ -179,11 +179,14 @@ def test_mixed_entries_recompile_and_share_nested_owner():
     from test_unified_root_update import _root, _interface
     tree, inlet, outlet = _root('NFTest_mixed_recompile')
     interface = _interface(tree)
-    structural = inlet.as_pointer(), outlet.as_pointer()
+    structural = inlet.name, outlet.name
     source = _MIXED + '\nresult = a()\n'
-    first = compile_root(source, tree)
+    origin = 'test:mixed-recompile-stable-source'
+    first = compile_root(source, tree, module_context=origin)
     tree = first.published_tree
-    assert first.outcome == 'ROOT_REPLACEMENT' and not first.placed_function_groups
+    assert first.outcome == 'ROOT_REPLACEMENT'
+    assert len(first.placed_function_groups) == 2
+    outlet = tree.nodes[structural[1]]
     entries = _entries_by_name(tree)
     assert list(entries) == ['a', 'preview', 'alternate']
     assert len(_group_nodes(tree)) == 3
@@ -192,21 +195,24 @@ def test_mixed_entries_recompile_and_share_nested_owner():
     assert not entries['alternate'].inputs[0].is_linked
     helper, = _group_nodes(entries['preview'].node_tree)
     assert helper.node_tree == _group_nodes(entries['alternate'].node_tree)[0].node_tree
-    ptrs = {name: node.node_tree.as_pointer() for name, node in entries.items()}
+    ptrs = {name: node.node_tree.name for name, node in entries.items()}
     entries['preview'].location = (123, 456)
     tree.links.new(entries['a'].outputs[0], outlet.inputs['Geometry'])
     tree.name = 'NFTest_mixed_recompile_renamed'
     for text in (source, source.replace('return helper(size)', 'return helper(size * 2.0)', 1),
                  source + 'p = preview()\n', source):
-        tree = compile_root(text, tree).published_tree
+        tree = compile_root(text, tree, module_context=origin).published_tree
         current = _entries_by_name(tree)
         assert len(_group_nodes(tree)) == 3
-        assert {name: node.node_tree.as_pointer() for name, node in current.items()} == ptrs
+        assert {name: node.node_tree.name for name, node in current.items()} == ptrs
         assert _interface(tree) == interface
-        assert (inlet.as_pointer(), outlet.as_pointer()) == structural
+        inlet, outlet = (tree.nodes[name] for name in structural)
+        assert inlet.bl_idname == "NodeGroupInput" and outlet.bl_idname == "NodeGroupOutput"
         assert outlet.inputs['Geometry'].links[0].from_node == current['a']
-    assert tuple(_entries_by_name(tree)['preview'].location) == (123, 456)
-    tree = compile_root(source.split('def alternate')[0] + '\nresult = a()\n', tree).published_tree
+    entries = _entries_by_name(tree)
+    assert entries['preview'].location.x >= entries['a'].location.x + entries['a'].width + 80
+    assert entries['alternate'].location.x >= entries['preview'].location.x + entries['preview'].width + 80
+    tree = compile_root(source.split('def alternate')[0] + '\nresult = a()\n', tree, module_context=origin).published_tree
     assert list(_entries_by_name(tree)) == ['a', 'preview']
 
 
@@ -287,22 +293,18 @@ def test_mixed_entry_precommit_failure_preserves_original(failure, monkeypatch):
             error = 'injected mixed entry materialization'
         elif failure == 'placement':
             original = direct_composition.place_definition_entries
-            def fail_placement(target, groups, created_nodes):
+            def fail_placement(target, groups, created_nodes, *, mode):
                 assert target != tree
-                original(target, groups[:1], created_nodes)
+                original(target, groups[:1], created_nodes, mode=mode)
                 assert len(created_nodes) == 1
                 raise RuntimeError('injected mixed entry placement')
             patch.setattr(direct_composition, 'place_definition_entries', fail_placement)
             error = 'injected mixed entry placement'
         elif failure == 'transfer':
-            from NodeForge.blender import root_subgraph_transfer
-            original = root_subgraph_transfer.transfer_private_root_subgraph
-            def fail_transfer(candidate, target, **kwargs):
-                transferred = original(candidate, target, **kwargs)
-                assert transferred.created_nodes
-                raise RuntimeError('injected mixed entry transfer')
-            patch.setattr(root_subgraph_transfer, 'transfer_private_root_subgraph', fail_transfer)
-            error = 'injected mixed entry transfer'
+            def fail_reconcile(*args, **kwargs):
+                raise RuntimeError('injected mixed entry reconciliation')
+            patch.setattr(root_update, 'reconcile_working_root', fail_reconcile)
+            error = 'injected mixed entry reconciliation'
         else:
             updated = updated.replace('return helper(size)', 'return missing_name', 1)
             error = 'Unknown name: missing_name'
@@ -323,6 +325,7 @@ def test_mixed_entries_preserve_evaluated_explicit_geometry():
     tree, _, outlet = _root('NFTest_mixed_eval')
     source = _MIXED + '\nresult = a()\n'
     tree = compile_root(source, tree).published_tree
+    outlet = next(n for n in tree.nodes if n.bl_idname == 'NodeGroupOutput')
     tree.links.new(_entries_by_name(tree)['a'].outputs[0], outlet.inputs['Geometry'])
     mesh = bpy.data.meshes.new('NFTest_mixed_eval_mesh')
     obj = bpy.data.objects.new('NFTest_mixed_eval_obj', mesh)

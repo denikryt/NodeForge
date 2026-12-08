@@ -166,8 +166,8 @@ def test_nested_source_owner_survives_blend_save_reopen_and_exact_reload(tmp_pat
     mesh_source = installed.root / 'functions/mesh/primitives.nf'
     mesh_source.write_text('def shared(x: Float) -> Float:\n    return x + 11.0\n', encoding='utf8')
     saved_ptr = reloaded_mesh.as_pointer()
-    assert compiler.update_library_catalog_group(reloaded_mesh) is reloaded_mesh
-    assert reloaded_mesh.as_pointer() == saved_ptr
+    reloaded_mesh = compiler.update_library_catalog_group(reloaded_mesh)
+    assert reloaded_mesh.as_pointer() != saved_ptr
     assert reloaded_mesh['nodeforge_module_definition'] == identities['mesh'][1]
     assert reloaded_curve['nodeforge_module_definition'] == identities['curve'][1]
     assert [(n.bl_idname, n.name) for n in reloaded_curve.nodes] == curve_before
