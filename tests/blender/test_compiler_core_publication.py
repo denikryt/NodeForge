@@ -71,6 +71,31 @@ def test_projected_order_includes_unchanged_intermediate_group(monkeypatch):
     assert not group_authority.is_authority_ineligible_group(bw)
 
 
+def test_projected_order_handles_deep_dependencies():
+    """A long dependency chain is sorted without Python recursion."""
+    from types import SimpleNamespace
+
+    class Tree:
+        """Minimal native-reference shape for the projected sorter."""
+
+        def __init__(self, index):
+            self.name = f"tree {index}"
+            self.nodes = []
+
+        def as_pointer(self):
+            """Expose a unique physical identity."""
+            return id(self)
+
+    trees = [Tree(index) for index in range(1200)]
+    for parent, child in zip(trees, trees[1:]):
+        parent.nodes.append(SimpleNamespace(node_tree=child))
+    records = [SimpleNamespace(original=None, tree=item) for item in trees]
+    assert group_backend._projected_dependency_order(records) == tuple(reversed(records))
+    trees[-1].nodes.append(SimpleNamespace(node_tree=trees[0]))
+    with pytest.raises(CompileError, match="Projected native.*cycle"):
+        group_backend._projected_dependency_order(records)
+
+
 def test_working_authority_and_savepoint():
     """Native copies are private and only rejected savepoint allocations disappear."""
     a = tree("Core private A")
@@ -127,6 +152,38 @@ def test_setup_and_cleanup_failure_keep_both_errors(monkeypatch):
     assert caught.value.primary_error is original
     assert caught.value.cleanup_errors == (cleanup,)
     bpy.data.node_groups.remove(leaked[0])
+
+
+def test_savepoint_and_full_rollback_share_cleanup_order(monkeypatch):
+    """A failed partial discard preserves earlier operations for the outer rollback."""
+    tx = group_backend.BlenderGroupBuildTransaction()
+    calls = []
+    first = RuntimeError("external cleanup failed")
+    second = RuntimeError("native cleanup failed")
+    tx.register_external_cutover(rollback=lambda: calls.append("outer"), commit=lambda: None)
+    save = tx.savepoint()
+    tx.register_external_cutover(rollback=lambda: calls.append("inner first"), commit=lambda: None)
+
+    def fail_external():
+        calls.append("inner last")
+        raise first
+
+    def discard(cursor):
+        calls.append(("native", cursor))
+        return [second] if not tx._closed and "outer" not in calls else []
+
+    tx.register_external_cutover(rollback=fail_external, commit=lambda: None)
+    monkeypatch.setattr(tx, "_discard_native_from", discard)
+    with pytest.raises(CompileRecoveryError) as caught:
+        tx.rollback_to_savepoint(save)
+    assert caught.value.primary_error is first
+    assert caught.value.cleanup_errors == (second,)
+    assert calls == ["inner last", "inner first", ("native", 0)]
+    assert not tx._closed
+    tx.rollback()
+    assert calls[-2:] == ["outer", ("native", 0)]
+    assert tx._closed
+    assert not tx._external_rollback and not tx._binding_commit
 
 
 def test_partial_remap_keeps_referenced_copy_and_resource(monkeypatch):
@@ -295,19 +352,43 @@ def test_reconcile_interface_removed_type_and_default():
     """Retained compatible declared inputs keep IDs, obsolete types do not."""
     from NodeForge.blender.interface import reconcile_group_interface
     from NodeForge.nf_types import NFType
+    from NodeForge.semantic.callable_contracts import GroupInputContract, GroupOutputContract
     group = tree("Core socket reconciliation")
     (a, b), _ = reconcile_group_interface(
-        group, [("a", "A", NFType.FLOAT, 2.0, None), ("b", "B", NFType.FLOAT, 3.0, None)],
-        [("Result", NFType.GEOMETRY)],
+        group, [GroupInputContract("a", "A", NFType.FLOAT, 2.0, True, None),
+                GroupInputContract("b", "B", NFType.FLOAT, 3.0, True, None)],
+        [GroupOutputContract(0, "Result", NFType.GEOMETRY)],
     )
     ids = a.identifier, b.identifier
     (a, b), _ = reconcile_group_interface(
-        group, [("a", "A", NFType.FLOAT, None, None), ("b", "B", NFType.INT, 4, None)],
-        [("Result", NFType.GEOMETRY)],
+        group, [GroupInputContract("a", "A", NFType.FLOAT, None, False, None),
+                GroupInputContract("b", "B", NFType.INT, 4, True, None)],
+        [GroupOutputContract(0, "Result", NFType.GEOMETRY)],
     )
     assert a.identifier == ids[0] and a.default_value == 0.0
     assert b.identifier != ids[1] and b.default_value == 4
     assert not any(item.identifier == ids[1] for item in group.interface.items_tree)
+
+
+def test_typed_interface_reconciliation_retains_renamed_declaration():
+    """A typed declaration retains its native socket ID across display-label edits."""
+    from NodeForge.blender.interface import reconcile_group_interface, _get_group_input_declarations
+    from NodeForge.compiler_identities import InputDeclarationId
+    from NodeForge.nf_types import NFType
+    from NodeForge.semantic.callable_contracts import GroupInputContract
+
+    group = tree("Core typed declared input")
+    origin = InputDeclarationId("test:typed-interface", "size", 0)
+    (item,), _ = reconcile_group_interface(
+        group, (GroupInputContract("size", "Size", NFType.FLOAT, 2.0, True, origin),), (),
+    )
+    identifier = item.identifier
+    (item,), _ = reconcile_group_interface(
+        group, (GroupInputContract("size", "Width", NFType.FLOAT, 5.0, True, origin),), (),
+    )
+    assert item.identifier == identifier and item.name == "Width" and item.default_value == 5.0
+    record = _get_group_input_declarations(group)[origin.stable_key()]
+    assert record["display_name"] == "Width" and record["default"] == 5.0
 
 
 def test_native_root_modes_shared_users_and_recompile():
@@ -350,14 +431,14 @@ def test_native_root_failure_after_working_children_preserves_originals(monkeypa
     preview = next(n.node_tree for n in root.nodes if n.bl_idname == "GeometryNodeGroup")
     before = inventory()
     old_nodes = tuple(n.as_pointer() for n in root.nodes)
-    old = direct_composition.place_definition_entries
+    old = direct_composition.create_definition_entries
     def fail(*args, **kwargs):
         assert args[0] != root
         assert args[1][0] != preview
         assert tuple(n.as_pointer() for n in root.nodes) == old_nodes
         old(*args, **kwargs)
         raise RuntimeError("late placement failure")
-    monkeypatch.setattr(direct_composition, "place_definition_entries", fail)
+    monkeypatch.setattr(direct_composition, "create_definition_entries", fail)
     with pytest.raises(RootUpdateError, match="late placement failure") as caught:
         compiler.compile_source_in_tree(source.replace("cube(size)", "cube(size * 2.0)"), root, module_context=origin)
     assert not caught.value.may_have_mutated
@@ -424,11 +505,11 @@ a = r.double
     assert len(read_group_manifest(root)["resources"]) == 1
     assert len(read_group_manifest(child)["resources"]) == 1
     before = inventory(), {m.as_pointer() for m in bpy.data.meshes}
-    old_place = direct_composition.place_definition_entries
+    old_place = direct_composition.create_definition_entries
     def fail(*args, **kwargs):
         old_place(*args, **kwargs)
         raise RuntimeError("failure after physical extension builds")
-    monkeypatch.setattr(direct_composition, "place_definition_entries", fail)
+    monkeypatch.setattr(direct_composition, "create_definition_entries", fail)
     with pytest.raises(RootUpdateError, match="failure after physical extension builds") as caught:
         compiler.compile_source_in_tree(source.replace("foo(v)", "foo(v * 2.0)"), root, module_context=origin)
     assert not caught.value.may_have_mutated

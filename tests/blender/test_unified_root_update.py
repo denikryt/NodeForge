@@ -330,12 +330,12 @@ def test_private_root_staging_preserves_manual_group_chain(monkeypatch):
 def test_direct_lowering_with_caller_transaction_does_not_commit(monkeypatch):
     """An externally owned transaction remains open after successful direct lowering."""
     from NodeForge.blender.group_backend import BlenderGroupBuildTransaction
-    from NodeForge.blender.direct_composition import compose_prepared_initial
+    from NodeForge.blender.direct_composition import lower_prepared_root_body
     from NodeForge.blender.ir_lowering import RootInputEndpoint
     target, _, _ = _root('NFR5_owned_lowering')
     attempt = compiler.prepare_direct_source('a = cube(4)', target)
     tx = BlenderGroupBuildTransaction()
-    compose_prepared_initial(attempt.prepared, target, attempt.backend, attempt.session, entries=attempt.entries,
+    lower_prepared_root_body(attempt.prepared, target, attempt.backend, attempt.session,
                              transaction=tx, root_input_endpoint=RootInputEndpoint())
     assert not tx._closed
     assert sum(n.bl_idname == 'GeometryNodeMeshCube' for n in target.nodes) == 1
@@ -463,8 +463,8 @@ def test_root_lowerer_propagates_without_owning_node_or_transaction_cleanup(monk
 
     monkeypatch.setattr(direct_composition, 'lower_body', fail_with_created_node)
     with pytest.raises(RuntimeError, match='caller must clean this node'):
-        direct_composition.compose_prepared_initial(
-            attempt.prepared, tree, attempt.backend, attempt.session, entries=attempt.entries,
+        direct_composition.lower_prepared_root_body(
+            attempt.prepared, tree, attempt.backend, attempt.session,
             transaction=tx, root_input_endpoint=RootInputEndpoint(),
         )
     assert tx._closed is False

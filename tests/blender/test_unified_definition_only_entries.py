@@ -292,13 +292,13 @@ def test_mixed_entry_precommit_failure_preserves_original(failure, monkeypatch):
             patch.setattr(FunctionMaterializer, 'materialize_module', fail_second)
             error = 'injected mixed entry materialization'
         elif failure == 'placement':
-            original = direct_composition.place_definition_entries
-            def fail_placement(target, groups, created_nodes, *, mode):
+            original = direct_composition.create_definition_entries
+            def fail_placement(target, groups, created_nodes):
                 assert target != tree
-                original(target, groups[:1], created_nodes, mode=mode)
+                original(target, groups[:1], created_nodes)
                 assert len(created_nodes) == 1
                 raise RuntimeError('injected mixed entry placement')
-            patch.setattr(direct_composition, 'place_definition_entries', fail_placement)
+            patch.setattr(direct_composition, 'create_definition_entries', fail_placement)
             error = 'injected mixed entry placement'
         elif failure == 'transfer':
             def fail_reconcile(*args, **kwargs):

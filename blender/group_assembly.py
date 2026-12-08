@@ -89,17 +89,10 @@ def _populate_group(
     group.nodes.clear()
     declarations = {statement.declaration_id: statement for statement in prepared.body.statements
                     if isinstance(statement, IRInputDeclaration)}
-    input_specs = [
-        (contract.interface_origin, contract.display_name, contract.typ,
-         contract.default if contract.has_default else None,
-         contract.interface_origin if contract.interface_origin in declarations else None)
-        for contract in prepared.interface.inputs
-    ]
     panels = tuple(statement for statement in prepared.body.statements
                    if isinstance(statement, IRPanelDeclaration))
     inputs, outputs = reconcile_group_interface(
-        group, input_specs,
-        [(contract.display_name, contract.typ) for contract in prepared.interface.outputs],
+        group, prepared.interface.inputs, prepared.interface.outputs,
         panels=panels,
     )
     group_input = _new_node(group, "NodeGroupInput", -1100, 0)

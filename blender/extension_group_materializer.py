@@ -14,7 +14,8 @@ from .extension_backend import _selected_spec, lower_extension_call, _validate_a
 from .group_authority import find_unique_authoritative_group
 from .socket_types import socket_type_for_nf_type, validate_runtime_value_socket
 from .values import make_value
-from .interface import set_named_results, _record_group_input_declaration
+from .interface import set_named_results, reconcile_group_interface
+from ..semantic.callable_contracts import GroupInputContract, GroupOutputContract
 from ..compiler_identities import InputDeclarationId
 
 
@@ -116,18 +117,19 @@ def materialize_extension_call(context, operation, operands, x, y):
         def populate(candidate, resources):
             set_named_results(candidate, operation.result_names is not None)
             layout = dict(operation.structured_arguments)
-            from .interface import reconcile_group_interface
             candidate.nodes.clear()
-            specs = []
+            inputs = []
             for name, argument in zip(input_names, operation.arguments):
                 declaration = None
                 if argument.parameter_index in layout:
                     key = layout[argument.parameter_index][argument.variadic_index]
                     parameter = spec.parameters[argument.parameter_index].name
                     declaration = InputDeclarationId(identity, json.dumps((parameter, key), ensure_ascii=False, separators=(',', ':')), 0)
-                specs.append((declaration, name, argument.value.typ, None, declaration))
-            reconcile_group_interface(candidate, specs, [(name, result.typ)
-                                               for name, result in zip(output_names, operation.results)])
+                inputs.append(GroupInputContract(None, name, argument.value.typ, None, False, declaration))
+            outputs = [GroupOutputContract(index, name, result.typ,
+                                           name if operation.result_names is not None else None)
+                       for index, (name, result) in enumerate(zip(output_names, operation.results))]
+            reconcile_group_interface(candidate, inputs, outputs)
             entry = candidate.nodes.new('NodeGroupInput')
             outlet = candidate.nodes.new('NodeGroupOutput')
             outlet.is_active_output = True

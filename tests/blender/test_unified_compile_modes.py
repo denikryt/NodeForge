@@ -164,14 +164,14 @@ def test_unified_groups_only_rolls_back_partial_placement(monkeypatch):
     root = _base('placement_rollback')
     manual = root.nodes.new('GeometryNodeMeshCube')
     group_ids = {group.as_pointer() for group in bpy.data.node_groups}
-    place = direct_composition.place_definition_entries
+    place = direct_composition.create_definition_entries
 
-    def fail_after_first(target, groups, created_nodes, *, mode):
+    def fail_after_first(target, groups, created_nodes):
         """Simulate a placement failure after one entry becomes visible."""
-        place(target, groups[:1], created_nodes, mode=mode)
+        place(target, groups[:1], created_nodes)
         raise RuntimeError('injected placement failure')
 
-    monkeypatch.setattr(direct_composition, 'place_definition_entries', fail_after_first)
+    monkeypatch.setattr(direct_composition, 'create_definition_entries', fail_after_first)
     with pytest.raises(CompileError, match='injected placement failure'):
         root = compiler.compile_source_in_tree(
             'def first() -> Geometry:\n    return cube(1)\n'
@@ -390,7 +390,7 @@ def test_public_root_compiler_exposes_only_unified_route():
 
 def test_internal_root_lowering_rejects_definitions_without_mutating_root():
     """Only the unified route can place groups for definition-only scripts."""
-    from NodeForge.blender.direct_composition import compose_prepared_initial
+    from NodeForge.blender.direct_composition import lower_prepared_root_body
 
     root = _base('PR1_internal_definition_only_rejected')
     manual = root.nodes.new('GeometryNodeMeshCube')
@@ -403,8 +403,8 @@ def test_internal_root_lowering_rejects_definitions_without_mutating_root():
     group_ptrs = {group.as_pointer() for group in bpy.data.node_groups}
     tx = BlenderGroupBuildTransaction()
     with pytest.raises(CompileError, match='physical top-level body'):
-        compose_prepared_initial(
-            attempt.prepared, root, attempt.backend, attempt.session, entries=attempt.entries,
+        lower_prepared_root_body(
+            attempt.prepared, root, attempt.backend, attempt.session,
             transaction=tx, root_input_endpoint=RootInputEndpoint(),
         )
     tx.rollback()

@@ -348,10 +348,12 @@ def reconcile_working_root(original, working, mode, explicit_inputs, created_ent
             if wanted != ordered[index]:
                 wanted.swap_multi_input_sort_id(ordered[index])
 
-    if mode == "ROOT_REPLACEMENT" and created_entries:
-        right = max((_point(node)[0] + max(node.width, node.dimensions.x)
-                     for node in working.nodes if node.as_pointer() not in created_entry_ids), default=-80)
-        x = right + 80
+    if created_entries:
+        x = 0
+        if mode == "ROOT_REPLACEMENT":
+            right = max((_point(node)[0] + max(node.width, node.dimensions.x)
+                         for node in working.nodes if node.as_pointer() not in created_entry_ids), default=-80)
+            x = right + 80
         for node in created_entries:
             node.location = (x, 0)
             x += node.width + 80
@@ -365,7 +367,7 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
     """Build root and all child groups in one attempt, then publish native IDs."""
     from ..function_instances import FunctionCompilationTrace
     from .direct_composition import (
-        validate_prepared_direct, materialize_definition_entries, place_definition_entries,
+        validate_prepared_direct, materialize_definition_entries, create_definition_entries,
     )
     from .function_materializer import FunctionMaterializationContext, FunctionMaterializer
     from .root_candidate import build_working_root
@@ -422,7 +424,7 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
                     child = transaction.working_for(node.node_tree)
                     if child is not node.node_tree:
                         node.node_tree = child
-            place_definition_entries(working, groups, created_nodes=created, mode=mode)
+            create_definition_entries(working, groups, created_nodes=created)
             if _interface_signature(working) != _interface_signature(target):
                 raise CompileError("Native working root changed the existing interface")
             skipped = reconcile_working_root(target, working, mode, explicit_inputs, created)

@@ -54,22 +54,6 @@ def lower_prepared_root_body(prepared, target, backend, session, *,
     return lower_body(context, prepared.body, {}, base_depth=1), context
 
 
-def compose_prepared_initial(prepared, target, backend, session, *,
-                             transaction, root_input_endpoint, entries,
-                             generated_resource_transaction=None):
-    """Lower root body and place the already prepared entries in the private stage."""
-    _, context = lower_prepared_root_body(
-        prepared, target, backend, session, transaction=transaction,
-        root_input_endpoint=root_input_endpoint,
-        generated_resource_transaction=generated_resource_transaction,
-    )
-    groups = materialize_definition_entries(
-        entries, context.function_materializer, context.function_materialization_context,
-    )
-    place_definition_entries(target, groups, created_nodes=[])
-    return target
-
-
 @dataclass(frozen=True)
 class PreparedDefinitionEntry:
     """One semantically resolved independent definition in source order."""
@@ -127,8 +111,8 @@ def materialize_definition_entries(entries, materializer, materialization_contex
     ).group for entry in entries)
 
 
-def place_definition_entries(target, groups, created_nodes, *, mode="ROOT_REPLACEMENT"):
-    """Place missing independent entries under the prepared root graph mode."""
+def create_definition_entries(target, groups, created_nodes):
+    """Create missing independent entries; root reconciliation owns placement."""
     from .library_groups import apply_function_node_display_name
 
     existing = {
@@ -139,17 +123,9 @@ def place_definition_entries(target, groups, created_nodes, *, mode="ROOT_REPLAC
     if not missing:
         return
 
-    spacing = 80
-    right_edge = max(
-        (node.location_absolute.x + max(node.width, node.dimensions.x) for node in target.nodes),
-        default=-spacing,
-    )
-    x = 0 if mode == "GROUPS_ONLY" else right_edge + spacing
     for group in missing:
         node = target.nodes.new('GeometryNodeGroup')
         created_nodes.append(node)
         node.node_tree = group
         apply_function_node_display_name(node, group)
-        node.location = (x, 0)
         node.select = False
-        x += node.width + spacing

@@ -915,3 +915,7 @@ lifecycle.
 - Preserve compatible local manually edited values and structural I/O links using the unchanged original graph; remove custom graph transfer, external-user reconstruction and animation recovery.
 - Return published datablocks to callers, retain logical root identity, and make partial publication errors Undo-aware.
 - Finalize the remapped groups and their canonical names before retiring superseded IDs, so a retirement error leaves the newly used graphs authoritative.
+
+## 0.104.2
+
+- Simplify Compiler Core by placing independent root entries once, sharing rollback cleanup, reusing typed interface contracts and sorting projected native dependencies with Python graphlib.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, replace
+from graphlib import CycleError, TopologicalSorter
 from typing import Callable
 
 import bpy
@@ -129,36 +130,29 @@ def _projected_dependency_order(records):
     """Return dependency-first native working records, rejecting projected cycles."""
     by_working = {row.tree.as_pointer(): row for row in records}
     replacements = {row.original.as_pointer(): row.tree for row in records if row.original is not None}
-    active = {}
-    visited = set()
-    stack = []
-    ordered = []
-
-    def visit(tree):
-        """Visit native references with all scheduled replacements projected."""
-        tree = replacements.get(tree.as_pointer(), tree)
+    sorter = TopologicalSorter()
+    trees = {}
+    pending = [row.tree for row in reversed(records)]
+    while pending:
+        tree = pending.pop()
         key = tree.as_pointer()
-        if key in active:
-            path = stack[active[key]:] + [tree]
-            raise CompileError("Projected native node group dependency cycle: "
-                               + " -> ".join(item.name for item in path))
-        if key in visited:
-            return
-        active[key] = len(stack)
-        stack.append(tree)
+        if key in trees:
+            continue
+        trees[key] = tree
+        children = []
         for node in tree.nodes:
             child = getattr(node, "node_tree", None)
             if child is not None:
-                visit(child)
-        stack.pop()
-        del active[key]
-        visited.add(key)
-        if key in by_working:
-            ordered.append(by_working[key])
+                children.append(replacements.get(child.as_pointer(), child))
+        sorter.add(key, *(child.as_pointer() for child in children))
+        pending.extend(reversed(children))
 
-    for row in records:
-        visit(row.tree)
-    return tuple(ordered)
+    try:
+        ordered = tuple(sorter.static_order())
+    except CycleError as error:
+        raise CompileError("Projected native node group dependency cycle: "
+                           + " -> ".join(trees[key].name for key in error.args[1])) from error
+    return tuple(by_working[key] for key in ordered if key in by_working)
 
 
 class BlenderGroupBuildTransaction:
@@ -208,7 +202,9 @@ class BlenderGroupBuildTransaction:
                 )
             return tree
         except Exception as error:
-            self._discard_native_from(len(self._working) - 1, primary=error)
+            failures = self._discard_native_from(len(self._working) - 1)
+            if failures:
+                raise CompileRecoveryError(error, failures, phase="discard") from error
             raise
 
     def resources_for(self, tree):
@@ -226,11 +222,9 @@ class BlenderGroupBuildTransaction:
         row.new_manifest = new_manifest
         row.ready = True
 
-    def _discard_native_from(self, cursor, *, primary=None, failures=None):
-        """Dispose attempt allocations and resources in reverse order, aggregating errors."""
-        owns_failures = failures is None
-        if failures is None:
-            failures = []
+    def _discard_native_from(self, cursor):
+        """Dispose attempt allocations and resources in reverse order; return cleanup errors."""
+        failures = []
         rows = self._working[cursor:]
         for row in reversed(rows):
             if row.original is not None:
@@ -239,9 +233,7 @@ class BlenderGroupBuildTransaction:
             if _remove_node_group_if_live(row.tree, failures=failures):
                 self._rollback_resource_transaction(row.resource_transaction, failures)
         del self._working[cursor:]
-        if failures and owns_failures:
-            raise CompileRecoveryError(primary or CompileError("Working tree discard"), failures,
-                                       phase="discard") from (primary or failures[0])
+        return failures
 
     def _native_readiness(self):
         """Validate final native IDs, names, authority and projected dependency order."""
@@ -408,12 +400,9 @@ class BlenderGroupBuildTransaction:
         except Exception as exc:
             failures.append(exc)
 
-    def rollback_to_savepoint(self, savepoint):
-        """Undo work after *savepoint* while preserving earlier accepted mutations."""
-        if self._closed:
-            return
+    def _rollback_from(self, external_cursor, working_cursor):
+        """Undo the requested attempt suffix and return all cleanup errors."""
         failures = []
-        external_cursor = int(savepoint["external"])
         for action in reversed(self._external_rollback[external_cursor:]):
             try:
                 action()
@@ -421,7 +410,14 @@ class BlenderGroupBuildTransaction:
                 failures.append(exc)
         del self._external_rollback[external_cursor:]
         del self._binding_commit[external_cursor:]
-        self._discard_native_from(savepoint["working"], failures=failures)
+        failures.extend(self._discard_native_from(working_cursor))
+        return failures
+
+    def rollback_to_savepoint(self, savepoint):
+        """Undo work after *savepoint* while preserving earlier accepted mutations."""
+        if self._closed:
+            return
+        failures = self._rollback_from(int(savepoint["external"]), savepoint["working"])
         for cache, snapshot in savepoint.get("cache_snapshots", []):
             try:
                 cache.clear()
@@ -435,15 +431,7 @@ class BlenderGroupBuildTransaction:
         """Restore all groups/resources to the outer-attempt state."""
         if self._closed:
             return
-        failures = []
-        for action in reversed(self._external_rollback):
-            try:
-                action()
-            except Exception as exc:
-                failures.append(exc)
-        self._external_rollback.clear()
-        self._binding_commit.clear()
-        self._discard_native_from(0, failures=failures)
+        failures = self._rollback_from(0, 0)
         self._closed = True
         if failures:
             raise CompileRecoveryError(failures[0], failures[1:], phase="discard") from failures[0]
