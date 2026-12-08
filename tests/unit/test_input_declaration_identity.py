@@ -21,7 +21,7 @@ from NodeForge.semantic.builtin_calls import (
     analyze_input_declaration_call,
 )
 from NodeForge.semantic.call_resolution import CallableEnvironment
-from NodeForge.semantic.body import lower_basic_body
+from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
 from NodeForge.semantic.ir import IRIf, IRInputDeclaration
 
 pytestmark = pytest.mark.unit
@@ -189,9 +189,7 @@ def _control_flow_declaration_keys(source):
 def test_control_flow_input_declaration_ordinals_are_monotonic_and_rebuild_stable():
     """Opposite branches share one non-rewinding declaration allocator per root analysis."""
     source = (
-        'flag = input_bool("Flag")\n'
-        'if flag:\n    x = input_float("A")\nelse:\n    x = input_float("B")\n'
-        'output(x)'
+        'flag = input_bool("Flag")\nif flag:\n    x = input_float("A")\nelse:\n    x = input_float("B")\nreturn {\'out\': x}'
     )
     first = _control_flow_declaration_keys(source)
     second = _control_flow_declaration_keys(source)
@@ -205,8 +203,7 @@ def test_control_flow_input_declaration_ordinals_are_monotonic_and_rebuild_stabl
 def test_literal_condition_input_declaration_ordinals_visit_both_runtime_branches():
     """Literal conditions allocate declarations exactly like dynamic runtime branches."""
     source = (
-        'if True:\n    x = input_float("A")\nelse:\n    x = input_float("B")\n'
-        'output(x)'
+        'if True:\n    x = input_float("A")\nelse:\n    x = input_float("B")\nx'
     )
     assert _control_flow_declaration_keys(source) == [
         InputDeclarationId("owner", "x", 0).stable_key(),

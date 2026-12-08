@@ -19,7 +19,7 @@ from NodeForge.compiler_identities import BindingId
 from NodeForge.errors import CompileError
 from NodeForge.nf_types import NFType
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
-from NodeForge.semantic.body import lower_basic_body
+from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
 from NodeForge.semantic.ir import IRIf, IRRepeat
 from NodeForge.blender.values import ObjectValue, Value
 
@@ -176,7 +176,7 @@ def test_i4_negative_legacy_structural_backend_containers_are_absent():
 # I5 — the permanent semantic boundary is total: result or controlled error.
 def test_i5_positive_supported_body_returns_typed_permanent_ir_without_retry_signal():
     """A supported body returns typed Semantic Body IR directly."""
-    result = _lower("x = 1\noutput(x)")
+    result = _lower("x = 1\nreturn {'out': x}")
     assert result.body.statements
     assert result.body.__class__.__name__ == "IRBody"
 
@@ -184,7 +184,7 @@ def test_i5_positive_supported_body_returns_typed_permanent_ir_without_retry_sig
 def test_i5_negative_invalid_body_raises_instead_of_returning_legacy_retry_sentinel():
     """Unsupported source is rejected at the semantic boundary rather than delegated elsewhere."""
     with pytest.raises(CompileError):
-        _lower("x = definitely_not_a_callable(1)\noutput(x)")
+        _lower("x = definitely_not_a_callable(1)\nreturn {'out': x}")
     for relative in ("semantic/analysis.py", "semantic/body.py", "semantic/control_flow.py", "semantic/group.py"):
         source = (ROOT / relative).read_text(encoding="utf-8")
         for token in ("BODY_UNSUPPORTED", "legacy_binding_names", "unsupported_sentinel", "_BuiltinOperandUnsupported"):
@@ -195,20 +195,13 @@ def test_i5_negative_invalid_body_raises_instead_of_returning_legacy_retry_senti
 def test_i6_positive_runtime_if_and_repeat_still_lower_to_structured_ir():
     """Runtime branch and Repeat constructs remain permanent structured IR operations."""
     if_result = _lower(
-        "x = 1\n"
-        "if index() > 0:\n"
-        "    x = 2\n"
-        "else:\n"
-        "    x = 3\n"
-        "output(x)\n"
+        "x = 1\nif index() > 0:\n    x = 2\nelse:\n    x = 3\nreturn {'out': x}\n"
     )
     assert any(isinstance(statement, IRIf) for statement in if_result.body.statements)
 
     bindings = {"x": RuntimeBindingSymbol(BindingId("legacy-free-core-test", 0), NFType.INT)}
     repeat_result = _lower(
-        "for i in repeat_range(2):\n"
-        "    x = x + 1\n"
-        "output(x)\n",
+        "for i in repeat_range(2):\n    x = x + 1\nreturn {'out': x}\n",
         bindings=bindings,
     )
     assert any(isinstance(statement, IRRepeat) for statement in repeat_result.body.statements)
@@ -219,9 +212,7 @@ def test_i6_negative_repeat_still_rejects_type_changing_carried_state():
     bindings = {"x": RuntimeBindingSymbol(BindingId("legacy-free-core-test", 0), NFType.INT)}
     with pytest.raises(CompileError, match="changed type from INT to FLOAT"):
         _lower(
-            "for i in repeat_range(2):\n"
-            "    x = x + 1.0\n"
-            "output(x)\n",
+            "for i in repeat_range(2):\n    x = x + 1.0\nreturn {'out': x}\n",
             bindings=bindings,
         )
 

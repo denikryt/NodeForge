@@ -595,7 +595,7 @@ def analyze_group_source(
     if direct_composition:
         # The existing user-owned base tree has no implicit root interface.
         # A source function has its own independent signature/return interface.
-        obsolete = set(INPUT_DECLARATION_BUILTIN_NAMES) | {"output", "panel"}
+        obsolete = set(INPUT_DECLARATION_BUILTIN_NAMES) | {"panel"}
         for statement in source_module.statements:
             for node in ast.walk(statement):
                 if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
@@ -652,6 +652,7 @@ def analyze_group_source(
         extension_registry=resolved_environment.extension_registry,
         extension_dependency_sink=extension_dependencies,
         runtime_role=role,
+        allow_root_output=direct_composition,
     )
     interface = GroupInterfaceContract((), ())
     return SemanticGroupCompilation(

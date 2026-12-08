@@ -14,7 +14,8 @@ from NodeForge.errors import CompileError
 from NodeForge.nf_types import NFType
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
 from NodeForge.semantic.values import StructuralArrayRef, StructuralRuntimeLeaf
-from NodeForge.semantic.body import _runtime_if_invalidated_incoming_runtime_bindings, lower_basic_body
+from NodeForge.semantic.body import _runtime_if_invalidated_incoming_runtime_bindings
+from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
 from NodeForge.semantic.ir import (
     IRAssign, IRArray, IRBindLeaves, IRBody, IRFinalExpression, IRIf,
     IRContextRead, IRContextWrite, IRDiscardExpression, IRInputDeclaration, IROutput, IRPanelDeclaration,
@@ -95,7 +96,7 @@ def test_body_records_are_frozen_and_require_runtime_program_results():
 
 
 def test_straight_line_rebinding_reuses_binding_id_and_later_reads_it():
-    result = _lower("x = a\nx = x + 1\noutput(x)", bindings=dict([_binding("a", 0)]))
+    result = _lower("x = a\nx = x + 1\nreturn {'out': x}", bindings=dict([_binding("a", 0)]))
     first, second, output = result.body.statements
     assert isinstance(first, IRAssign)
     assert isinstance(second, IRAssign)
@@ -107,13 +108,13 @@ def test_straight_line_rebinding_reuses_binding_id_and_later_reads_it():
 
 def test_new_binding_ids_follow_active_seed_ids_deterministically():
     bindings = dict([_binding("a", 2), _binding("b", 5)])
-    result = _lower("x = a\ny = b\noutput(y)", bindings=bindings)
+    result = _lower("x = a\ny = b\nreturn {'out': y}", bindings=bindings)
     assigns = [statement for statement in result.body.statements if isinstance(statement, IRAssign)]
     assert [statement.binding_id.local_id for statement in assigns] == [6, 7]
 
 
 def test_augassign_desugars_to_assign_and_keeps_existing_binding_identity():
-    result = _lower("x = a\nx += 2\noutput(x)", bindings=dict([_binding("a", 0)]))
+    result = _lower("x = a\nx += 2\nreturn {'out': x}", bindings=dict([_binding("a", 0)]))
     assigns = [statement for statement in result.body.statements if isinstance(statement, IRAssign)]
     assert len(assigns) == 2
     assert assigns[0].binding_id == assigns[1].binding_id
@@ -125,16 +126,17 @@ def test_unknown_augassign_keeps_existing_public_diagnostic():
         _lower("x += 1")
 
 
-def test_explicit_outputs_are_uniqued_and_final_expression_is_explicit_ir():
-    outputs = _lower("output(a)\noutput(a)", bindings=dict([_binding("a", 0)])).body.statements
-    assert [statement.name for statement in outputs] == ["out", "out_2"]
+def test_duplicate_root_labels_are_rejected_and_final_expression_is_explicit_ir():
+    from NodeForge.semantic.root_outputs import validate_root_outputs
+    with pytest.raises(CompileError, match="duplicate output label"):
+        validate_root_outputs(_stmts("output(a)\noutput(a)"), allowed=True)
     final = _lower("a", bindings=dict([_binding("a", 0)])).body.statements
     assert len(final) == 1 and isinstance(final[0], IRFinalExpression)
 
 
 def test_const_state_is_detached_and_updated_without_mutating_input_mapping():
     initial = {"seed": 4}
-    result = _lower("x = 2 + 3\noutput(x)", constants=initial)
+    result = _lower("x = 2 + 3\nreturn {'out': x}", constants=initial)
     assert dict(result.final_compile_time.values)["x"] == 5
     assert initial == {"seed": 4}
     with pytest.raises(TypeError):
@@ -156,7 +158,7 @@ def test_const_state_is_detached_and_updated_without_mutating_input_mapping():
     ],
 )
 def test_direct_input_declarations_are_target_owned_body_effects(call, typ):
-    statement = _lower(f"x = {call}\noutput(x)").body.statements[0]
+    statement = _lower(f"x = {call}\nreturn {{'out': x}}").body.statements[0]
     assert isinstance(statement, IRInputDeclaration)
     assert statement.target_name == "x"
     assert statement.target_binding_id == BindingId("scope", 0)
@@ -166,9 +168,7 @@ def test_direct_input_declarations_are_target_owned_body_effects(call, typ):
 
 def test_input_default_can_consume_compile_time_fact_without_making_input_value_compile_time():
     result = _lower(
-        'd = 1 / 2\n'
-        'x = input_float("X", default=d)\n'
-        'output(x)'
+        'd = 1 / 2\nx = input_float("X", default=d)\nreturn {\'out\': x}'
     )
     declaration = next(
         statement for statement in result.body.statements
@@ -181,9 +181,7 @@ def test_input_default_can_consume_compile_time_fact_without_making_input_value_
 
 def test_duplicate_input_labels_create_distinct_target_bindings_and_preserve_defaults():
     result = _lower(
-        'x = input_float("Scale", default=1.0)\n'
-        'y = input_float("Scale", default=7.0)\n'
-        'output("X", x)\noutput("Y", y)'
+        'x = input_float("Scale", default=1.0)\ny = input_float("Scale", default=7.0)\nreturn {\'X\': x, \'Y\': y}'
     )
     first, second = result.body.statements[:2]
     assert isinstance(first, IRInputDeclaration) and isinstance(second, IRInputDeclaration)
@@ -209,7 +207,7 @@ def test_input_declaration_ids_survive_unrelated_insertion_reorder_and_display_r
 
 def test_repeated_input_declarations_for_one_target_get_per_target_ordinals():
     """Rebinding one source target creates distinct durable interface declarations."""
-    statements = _lower('x = input_float("A")\nx = input_float("B")\noutput(x)').body.statements
+    statements = _lower('x = input_float("A")\nx = input_float("B")\nreturn {\'out\': x}').body.statements
     declarations = [statement for statement in statements if isinstance(statement, IRInputDeclaration)]
     assert [statement.declaration_id for statement in declarations] == [
         InputDeclarationId("scope", "x", 0),
@@ -218,7 +216,7 @@ def test_repeated_input_declarations_for_one_target_get_per_target_ordinals():
 
 
 def test_display_label_never_aliases_existing_runtime_binding():
-    result = _lower('a = 1.0\nx = input_float("a", default=7.0)\noutput(x)')
+    result = _lower('a = 1.0\nx = input_float("a", default=7.0)\nreturn {\'out\': x}')
     first, second = result.body.statements[:2]
     assert isinstance(first, IRAssign)
     assert isinstance(second, IRInputDeclaration)
@@ -315,7 +313,7 @@ def test_migrated_arrays_and_loops_are_accepted_without_legacy_fallback():
     assert array_result.body.statements
     with pytest.raises(CompileError, match="Cannot unpack scalar result into 2 names"):
         _lower("a, b = pair", bindings=dict([_binding("pair", 0)]))
-    _lower('builder = geometry_builder()\noutput("Geometry", builder.geometry)')
+    _lower("builder = geometry_builder()\nreturn {'Geometry': builder.geometry}")
     with pytest.raises(CompileError, match="geometry_builder cannot escape script scope"):
         _lower("builder = geometry_builder()\nbuilder")
     _lower("x = grid(2, 2)\nx")
@@ -334,7 +332,7 @@ def test_migrated_arrays_and_loops_are_accepted_without_legacy_fallback():
         'input_float("X")',
         'x = input_float("X") + 1.0',
         'x = abs(input_float("X"))',
-        'output(input_float("X"))',
+        "return {'out': input_float('X')}",
         'x = [input_float("X")]',
         'x = (input_float("X"),)',
     ],
@@ -484,8 +482,7 @@ def test_fixed_tuple_assignment_projection_and_unpack_use_one_leaf_binding_ir():
     """IRBody stores fixed tuple leaves by BindingId instead of TupleValue."""
     bindings = dict([_binding("geo", 0, NFType.GEOMETRY), _binding("value", 1, NFType.FLOAT)])
     stored = _lower(
-        "pair = capture_attribute(geo, value)\n"
-        "output('Captured', pair[1])",
+        "pair = capture_attribute(geo, value)\nreturn {'Captured': pair[1]}",
         bindings=bindings,
     )
     from NodeForge.semantic.ir import IRBindLeaves, IROutput, IRBinding
@@ -495,8 +492,7 @@ def test_fixed_tuple_assignment_projection_and_unpack_use_one_leaf_binding_ir():
     assert isinstance(stored.body.statements[1].value.operations[-1], IRBinding)
 
     unpacked = _lower(
-        "a, b = capture_attribute(geo, value)\n"
-        "output('Captured', b)",
+        "a, b = capture_attribute(geo, value)\nreturn {'Captured': b}",
         bindings=bindings,
     )
     assert isinstance(unpacked.body.statements[0], IRBindLeaves)
@@ -506,8 +502,7 @@ def test_fixed_tuple_assignment_projection_and_unpack_use_one_leaf_binding_ir():
     ]
 
     list_unpacked = _lower(
-        "[a, b] = capture_attribute(geo, value)\n"
-        "output('Captured', b)",
+        "[a, b] = capture_attribute(geo, value)\nreturn {'Captured': b}",
         bindings=bindings,
     )
     assert isinstance(list_unpacked.body.statements[0], IRBindLeaves)
@@ -518,9 +513,7 @@ def test_fixed_named_outputs_are_stored_and_selected_without_legacy_structural_s
     from NodeForge.semantic.ir import IRBindLeaves, IROutput, IRBinding
 
     result = _lower(
-        'parts = node("ShaderNodeSeparateXYZ", outputs={"X": Float, "Y": Float})\n'
-        'output("X", parts.X)\n'
-        'output("Y", parts["Y"])'
+        'parts = node("ShaderNodeSeparateXYZ", outputs={"X": Float, "Y": Float})\nreturn {\'X\': parts.X, \'Y\': parts[\'Y\']}'
     )
     assert isinstance(result.body.statements[0], IRBindLeaves)
     assert all(isinstance(statement, IROutput) for statement in result.body.statements[1:])
@@ -537,10 +530,7 @@ def test_object_info_alias_configuration_is_frontend_owned_in_basic_body():
     from NodeForge.semantic.ir import IRAssign, IRDiscardExpression, IRObjectProperty, IROutput
 
     result = _lower(
-        'obj = input_object("Source")\n'
-        'alias = obj\n'
-        'obj.info(as_instance=False)\n'
-        'output("Geometry", alias.geometry)'
+        'obj = input_object("Source")\nalias = obj\nobj.info(as_instance=False)\nreturn {\'Geometry\': alias.geometry}'
     )
     assert isinstance(result.body.statements[1], IRAssign)
     assert isinstance(result.body.statements[2], IRDiscardExpression)
@@ -561,15 +551,13 @@ def test_object_identity_survives_unary_plus_and_array_projection_and_locks_info
                 f'alias = {alias_expr}\n'
                 'geometry = alias.geometry\n'
                 'obj.info(as_instance=False)\n'
-                'output("Geometry", geometry)'
+                'return {"Geometry": geometry}'
             )
 
 
 def test_object_reassignment_to_scalar_does_not_fail_on_stale_semantic_state():
     result = _lower(
-        'obj = input_object("Source")\n'
-        'obj = 1.0\n'
-        'output("Value", obj)'
+        'obj = input_object("Source")\nobj = 1.0\nreturn {\'Value\': obj}'
     )
     assert isinstance(result.body.statements[-1], IROutput)
     assert result.body.statements[-1].value.result.typ is NFType.FLOAT
@@ -587,8 +575,7 @@ def test_temporary_object_info_statement_is_accepted_before_later_output():
     from NodeForge.semantic.ir import IRDiscardExpression, IROutput
 
     result = _lower(
-        'node("GeometryNodeObjectInfo", output="Object", typ=Object).info(as_instance=False)\n'
-        'output("Value", 1.0)'
+        'node("GeometryNodeObjectInfo", output="Object", typ=Object).info(as_instance=False)\nreturn {\'Value\': 1.0}'
     )
     assert isinstance(result.body.statements[0], IRDiscardExpression)
     assert isinstance(result.body.statements[1], IROutput)
@@ -600,10 +587,7 @@ def test_structural_projection_binding_ids_are_stable_by_key_and_never_recycled(
 
     bindings = dict([_binding("geo", 0, NFType.GEOMETRY), _binding("value", 1, NFType.FLOAT)])
     result = _lower(
-        'parts = node("ShaderNodeSeparateXYZ", outputs={"X": Float, "Y": Float})\n'
-        'parts = node("ShaderNodeSeparateXYZ", outputs={"X": Float, "Z": Float})\n'
-        'parts = node("ShaderNodeSeparateXYZ", outputs={"X": Float, "Y": Float})\n'
-        'output("Y", parts.Y)',
+        'parts = node("ShaderNodeSeparateXYZ", outputs={"X": Float, "Y": Float})\nparts = node("ShaderNodeSeparateXYZ", outputs={"X": Float, "Z": Float})\nparts = node("ShaderNodeSeparateXYZ", outputs={"X": Float, "Y": Float})\nreturn {\'Y\': parts.Y}',
         bindings=bindings,
     )
     bind_records = [statement for statement in result.body.statements if isinstance(statement, IRBindLeaves)]
@@ -621,10 +605,7 @@ def test_ordinary_and_structural_ownership_are_mutually_exclusive_with_historica
     from NodeForge.semantic.ir import IRAssign, IRBindLeaves
 
     result = _lower(
-        'x = 1.0\n'
-        'x = node("ShaderNodeSeparateXYZ", outputs={"X": Float, "Y": Float})\n'
-        'x = 2.0\n'
-        'output("Value", x)'
+        'x = 1.0\nx = node("ShaderNodeSeparateXYZ", outputs={"X": Float, "Y": Float})\nx = 2.0\nreturn {\'Value\': x}'
     )
     first_assign = result.body.statements[0]
     structural = result.body.statements[1]
@@ -639,7 +620,7 @@ def test_ordinary_and_structural_ownership_are_mutually_exclusive_with_historica
 def test_tuple_unpack_clears_stale_compile_time_constants():
     bindings = dict([_binding("geo", 0, NFType.GEOMETRY), _binding("value", 1, NFType.FLOAT)])
     result = _lower(
-        'a, b = capture_attribute(geo, value)\noutput("Value", b)',
+        "a, b = capture_attribute(geo, value)\nreturn {'Value': b}",
         bindings=bindings,
         constants={"a": 10.0, "b": 20.0},
     )
@@ -652,10 +633,7 @@ def test_partial_object_info_configuration_merges_before_resolution():
     from NodeForge.semantic.ir import IRObjectProperty
 
     result = _lower(
-        'obj = input_object("Source")\n'
-        'obj.info(transform_space="RELATIVE")\n'
-        'obj.info(as_instance=False)\n'
-        'output("Location", obj.location)'
+        'obj = input_object("Source")\nobj.info(transform_space="RELATIVE")\nobj.info(as_instance=False)\nreturn {\'Location\': obj.location}'
     )
     prop = result.body.statements[-1].value.operations[-1]
     assert isinstance(prop, IRObjectProperty)
@@ -665,10 +643,7 @@ def test_partial_object_info_configuration_merges_before_resolution():
 
 def test_rebinding_one_alias_does_not_change_surviving_object_alias_identity():
     result = _lower(
-        'obj = input_object("Source")\n'
-        'alias = obj\n'
-        'obj = 1.0\n'
-        'output("Geometry", alias.geometry)'
+        'obj = input_object("Source")\nalias = obj\nobj = 1.0\nreturn {\'Geometry\': alias.geometry}'
     )
     assert result.body.statements[-1].value.result.typ is NFType.GEOMETRY
 
@@ -676,12 +651,7 @@ def test_rebinding_one_alias_does_not_change_surviving_object_alias_identity():
 def test_structural_object_leaves_preserve_independent_provenance():
     """Each Object leaf keeps its own semantic identity through stored named outputs."""
     result = _lower(
-        'parts = node("GeometryNodeObjectInfo", outputs={"A": Object, "B": Object})\n'
-        'a = parts.A\n'
-        'b = parts.B\n'
-        'ga = a.geometry\n'
-        'b.info(as_instance=False)\n'
-        'output("Geometry", ga)'
+        'parts = node("GeometryNodeObjectInfo", outputs={"A": Object, "B": Object})\na = parts.A\nb = parts.B\nga = a.geometry\nb.info(as_instance=False)\nreturn {\'Geometry\': ga}'
     )
     from NodeForge.semantic.ir import IRDiscardExpression
     assert any(isinstance(statement, IRDiscardExpression) for statement in result.body.statements)
@@ -692,7 +662,7 @@ def test_stored_tuple_negative_index_selects_existing_leaf_binding():
 
     bindings = dict([_binding("geo", 0, NFType.GEOMETRY), _binding("value", 1, NFType.FLOAT)])
     result = _lower(
-        'pair = capture_attribute(geo, value)\noutput("Value", pair[-1])',
+        "pair = capture_attribute(geo, value)\nreturn {'Value': pair[-1]}",
         bindings=bindings,
     )
     stored = result.body.statements[0]
@@ -707,14 +677,7 @@ def test_structural_array_alias_append_reassignment_and_nested_identity_are_fron
     """Array names share identity on alias, observe append, and detach on reassignment."""
     bindings = dict([_binding("x", 0), _binding("y", 1), _binding("z", 2)])
     result = _lower(
-        "a = [x]\n"
-        "b = a\n"
-        "b.append(y)\n"
-        "c = [a]\n"
-        "a = [z]\n"
-        "old = c[0][1]\n"
-        "new = a[0]\n"
-        "output(old + new)",
+        "a = [x]\nb = a\nb.append(y)\nc = [a]\na = [z]\nold = c[0][1]\nnew = a[0]\nreturn {'out': old + new}",
         bindings=bindings,
     )
     arrays = result.final_structural_arrays
@@ -729,12 +692,7 @@ def test_nested_projection_alias_keeps_array_identity_for_later_append():
     """Assigning outer[0] preserves StructuralArrayId provenance through the expression result."""
     bindings = dict([_binding("x", 0), _binding("y", 1)])
     result = _lower(
-        "inner = [x]\n"
-        "outer = [inner]\n"
-        "alias = outer[0]\n"
-        "alias.append(y)\n"
-        "picked = inner[1]\n"
-        "output(picked)",
+        "inner = [x]\nouter = [inner]\nalias = outer[0]\nalias.append(y)\npicked = inner[1]\nreturn {'out': picked}",
         bindings=bindings,
     )
     arrays = result.final_structural_arrays
@@ -744,7 +702,7 @@ def test_nested_projection_alias_keeps_array_identity_for_later_append():
 
 def test_array_assignment_emits_one_recursive_bind_leaves_and_empty_array_emits_none():
     """Persistent runtime leaves are published once while empty arrays remain pure frontend state."""
-    result = _lower("empty = []\nitems = [x, [y]]\noutput(items[1][0])", bindings=dict([_binding("x", 0), _binding("y", 1)]))
+    result = _lower("empty = []\nitems = [x, [y]]\nreturn {'out': items[1][0]}", bindings=dict([_binding("x", 0), _binding("y", 1)]))
     bind_records = [statement for statement in result.body.statements if isinstance(statement, IRBindLeaves)]
     assert len(bind_records) == 1
     assert [binding.source.typ for binding in bind_records[0].bindings] == [NFType.FLOAT, NFType.FLOAT]
@@ -772,9 +730,9 @@ def test_structural_array_final_expression_and_malformed_append_keep_controlled_
 def test_ordinary_for_unrolls_source_compile_time_iterables_without_irrepeat():
     """List, tuple, and range loops become repeated body IR and never runtime Repeat IR."""
     cases = (
-        "total = x\nfor i in [1, 2]:\n    total = total + i\noutput(total)",
-        "total = x\nfor i in (1, 2):\n    total = total + i\noutput(total)",
-        "total = x\nfor i in range(2):\n    total = total + i\noutput(total)",
+        "total = x\nfor i in [1, 2]:\n    total = total + i\nreturn {'out': total}",
+        "total = x\nfor i in (1, 2):\n    total = total + i\nreturn {'out': total}",
+        "total = x\nfor i in range(2):\n    total = total + i\nreturn {'out': total}",
     )
     for source in cases:
         result = _lower(source, bindings=dict([_binding("x", 0)]))
@@ -786,10 +744,7 @@ def test_ordinary_for_unrolls_named_structural_array_and_restores_runtime_target
     """Array iteration uses fresh lexical slots and restores the pre-loop runtime binding."""
     bindings = dict([_binding("x", 0), _binding("a", 1), _binding("b", 2)])
     result = _lower(
-        "items = [a, b]\n"
-        "for x in items:\n"
-        "    y = x\n"
-        "output(x)",
+        "items = [a, b]\nfor x in items:\n    y = x\nreturn {'out': x}",
         bindings=bindings,
     )
     assert result.body is not None
@@ -801,12 +756,7 @@ def test_ordinary_for_restores_outer_array_alias_after_loop_target_shadowing():
     """Loop-target shadowing of an array name does not replace the outer source binding."""
     bindings = dict([_binding("a", 0), _binding("b", 1)])
     result = _lower(
-        "items = [a]\n"
-        "loops = [[b]]\n"
-        "for items in loops:\n"
-        "    inside = items[0]\n"
-        "after = items[0]\n"
-        "output(after)",
+        "items = [a]\nloops = [[b]]\nfor items in loops:\n    inside = items[0]\nafter = items[0]\nreturn {'out': after}",
         bindings=bindings,
     )
     arrays = result.final_structural_arrays
@@ -816,10 +766,7 @@ def test_ordinary_for_restores_outer_array_alias_after_loop_target_shadowing():
 def test_structural_array_loop_unpacks_runtime_items():
     """Runtime structural items support flat targets and restore shadowed bindings."""
     result = _lower(
-        "pairs = [[a, b], [b, a]]\n"
-        "for a, y in pairs:\n"
-        "    total = a + y\n"
-        "output(a)\n",
+        "pairs = [[a, b], [b, a]]\nfor a, y in pairs:\n    total = a + y\nreturn {'out': a}\n",
         bindings=dict([_binding("a", 0), _binding("b", 1)]),
     )
     assert result.body is not None
@@ -832,10 +779,7 @@ def test_structural_array_loop_unpacks_runtime_items():
 def test_flat_loop_target_with_array_append_preserves_runtime_arithmetic():
     """Array mutation loops lower literal operands rather than folding the graph away."""
     result = _lower(
-        "items = []\n"
-        "for x, y in [[1.0, 2.0]]:\n"
-        "    items.append(x + y)\n"
-        "output(items[0])"
+        "items = []\nfor x, y in [[1.0, 2.0]]:\n    items.append(x + y)\nreturn {'out': items[0]}"
     )
     assert result.body is not None
     assert result.body.statements[-1].value.result.typ is NFType.FLOAT
@@ -862,13 +806,7 @@ def test_runtime_range_keeps_repeat_range_guidance():
 def test_read_only_array_and_nonmutating_unrolled_loop_are_allowed_inside_runtime_if():
     """Runtime branches may read structural arrays and unroll ordinary loops without merging arrays."""
     source = (
-        'items = [x]\nflag = input_bool("Flag")\ny = x\n'
-        'if flag:\n'
-        '    for item in items:\n'
-        '        y = item + 1\n'
-        'else:\n'
-        '    y = items[0] + 2\n'
-        'output(y)'
+        'items = [x]\nflag = input_bool("Flag")\ny = x\nif flag:\n    for item in items:\n        y = item + 1\nelse:\n    y = items[0] + 2\nreturn {\'out\': y}'
     )
     result = _lower(source, bindings=dict([_binding("x", 0)]))
     branch = next(statement for statement in result.body.statements if isinstance(statement, IRIf))
@@ -919,22 +857,18 @@ def test_array_items_preserve_bundle_object_and_fixed_structural_shapes():
     assert bundle_state.items[0].typ is NFType.BUNDLE
 
     object_result = _lower(
-        'obj = input_object("Object")\nitems = [obj]\nalias = items[0]\nalias.info(as_instance=False)\noutput("Geometry", alias.geometry)'
+        'obj = input_object("Object")\nitems = [obj]\nalias = items[0]\nalias.info(as_instance=False)\nreturn {\'Geometry\': alias.geometry}'
     )
     assert object_result.body.statements[-1].value.result.typ is NFType.GEOMETRY
 
     fixed = _lower(
-        "pair = capture_attribute(geo, value)\n"
-        "items = [pair]\n"
-        "output('Captured', items[0][1])",
+        "pair = capture_attribute(geo, value)\nitems = [pair]\nreturn {'Captured': items[0][1]}",
         bindings=dict([_binding("geo", 0, NFType.GEOMETRY), _binding("value", 1, NFType.FLOAT)]),
     )
     assert fixed.body is not None
 
     named = _lower(
-        'parts = node("ShaderNodeSeparateXYZ", outputs={"X": Float, "Y": Float})\n'
-        'items = [parts]\n'
-        'output("Y", items[0].Y)'
+        'parts = node("ShaderNodeSeparateXYZ", outputs={"X": Float, "Y": Float})\nitems = [parts]\nreturn {\'Y\': items[0].Y}'
     )
     assert named.body is not None
 
@@ -942,10 +876,7 @@ def test_array_items_preserve_bundle_object_and_fixed_structural_shapes():
 def test_loop_target_restoration_preserves_object_provenance():
     """Shadowing an Object source name during unrolling restores its ObjectSemanticId mapping."""
     result = _lower(
-        'obj = input_object("Object")\n'
-        'for obj in [1, 2]:\n'
-        '    temp = obj\n'
-        'output("Geometry", obj.geometry)'
+        'obj = input_object("Object")\nfor obj in [1, 2]:\n    temp = obj\nreturn {\'Geometry\': obj.geometry}'
     )
     assert result.body.statements[-1].value.result.typ is NFType.GEOMETRY
 
@@ -953,7 +884,7 @@ def test_loop_target_restoration_preserves_object_provenance():
 def test_semantic_structural_append_preserves_legacy_ignored_keyword_compatibility():
     """Body-owned array append ignores keywords just as the v0.51.3 legacy append branch did."""
     result = _lower(
-        "items = [x]\nitems.append(y, ignored=missing)\noutput(items[1])",
+        "items = [x]\nitems.append(y, ignored=missing)\nreturn {'out': items[1]}",
         bindings=dict([_binding("x", 0), _binding("y", 1)]),
     )
     assert result.body is not None
@@ -1010,36 +941,26 @@ def test_contextual_store_and_statement_set_position_lower_to_context_call_write
 def test_grid_context_is_available_in_traversal_order_across_runtime_if():
     """The one attempt-owned availability cursor advances true -> false -> post-if."""
     true_to_false = _lower(
-        'flag = input_bool("Flag")\n'
-        'if flag:\n    geo = grid(2, 2)\n    result = 1\n'
-        'else:\n    uv = grid_uv()\n    result = 2\n'
-        'output(result)'
+        'flag = input_bool("Flag")\nif flag:\n    geo = grid(2, 2)\n    result = 1\nelse:\n    uv = grid_uv()\n    result = 2\nreturn {\'out\': result}'
     )
     assert any(isinstance(stmt, IRIf) for stmt in true_to_false.body.statements)
 
     false_to_after = _lower(
-        'flag = input_bool("Flag")\n'
-        'if flag:\n    result = 1\n'
-        'else:\n    geo = grid(2, 2)\n    result = 2\n'
-        'uv = grid_uv()\noutput(uv)'
+        'flag = input_bool("Flag")\nif flag:\n    result = 1\nelse:\n    geo = grid(2, 2)\n    result = 2\nuv = grid_uv()\nreturn {\'out\': uv}'
     )
     assert false_to_after.body is not None
 
 
 def test_grid_in_runtime_if_condition_makes_uv_available_in_true_branch():
     result = _lower(
-        'flag = input_bool("Flag")\n'
-        'if (grid(2, 2), flag)[1]:\n    uv = grid_uv()\n    result = 1\n'
-        'else:\n    result = 2\n'
-        'output(result)'
+        'flag = input_bool("Flag")\nif (grid(2, 2), flag)[1]:\n    uv = grid_uv()\n    result = 1\nelse:\n    result = 2\nreturn {\'out\': result}'
     )
     assert any(isinstance(stmt, IRIf) for stmt in result.body.statements)
 
 
 def test_grid_context_from_repeat_body_is_available_after_repeat_without_repeat_state():
     result = _lower(
-        'x = 0\nfor i in repeat_range(1):\n    x = x + 1\n    geo = grid(2, 2)\n'
-        'uv = grid_uv()\noutput(uv)'
+        "x = 0\nfor i in repeat_range(1):\n    x = x + 1\n    geo = grid(2, 2)\nuv = grid_uv()\nreturn {'out': uv}"
     )
     repeat = next(stmt for stmt in result.body.statements if isinstance(stmt, IRRepeat))
     assert all(getattr(state, "source_name", None) != "GRID_UV" for state in repeat.states)
@@ -1133,7 +1054,7 @@ def test_panel_repeat_publication_clears_input_origin_even_for_identity_assignme
 
 
 def test_same_expression_grid_then_grid_uv_uses_ordered_context_availability():
-    result = _lower('uv = (grid(2, 2), grid_uv())[1]\noutput(uv)')
+    result = _lower("uv = (grid(2, 2), grid_uv())[1]\nreturn {'out': uv}")
     assign = result.body.statements[0]
     operations = assign.value.operations
     write_index = next(i for i, op in enumerate(operations) if isinstance(op, IRContextWrite))
@@ -1146,12 +1067,7 @@ def test_literal_false_still_analyzes_true_branch_semantic_error():
     """Both ordinary-if branches are authoritative even when the condition is a literal."""
     with pytest.raises(CompileError, match="not expects Bool"):
         _lower(
-            'x = 0.0\n'
-            'if False:\n'
-            '    x = not 1\n'
-            'else:\n'
-            '    x = 2.0\n'
-            'output(x)'
+            "x = 0.0\nif False:\n    x = not 1\nelse:\n    x = 2.0\nx"
         )
 
 
@@ -1159,12 +1075,7 @@ def test_literal_true_still_analyzes_false_branch_semantic_error():
     """A valid true branch does not suppress semantic validation of the false runtime branch."""
     with pytest.raises(CompileError, match="not expects Bool"):
         _lower(
-            'x = 0.0\n'
-            'if True:\n'
-            '    x = 2.0\n'
-            'else:\n'
-            '    x = not 1\n'
-            'output(x)'
+            "x = 0.0\nif True:\n    x = 2.0\nelse:\n    x = not 1\nx"
         )
 
 
@@ -1198,7 +1109,7 @@ def test_grid_type_diagnostics_preserve_width_height_legacy_wording():
 def test_compile_time_loop_restores_physical_input_origin_after_shadowing():
     """A loop target shadowing a physical input restores its original panel provenance."""
     result = _lower(
-        'x = input_float("X")\nitems = [x]\nfor x in items:\n    y = x\npanel([x], name="P")\noutput("X", x)'
+        'x = input_float("X")\nitems = [x]\nfor x in items:\n    y = x\npanel([x], name="P")\nreturn {\'X\': x}'
     )
     panels = [statement for statement in result.body.statements if isinstance(statement, IRPanelDeclaration)]
     assert len(panels) == 1
@@ -1226,16 +1137,7 @@ def test_late_compile_time_owned_assignment_uses_runtime_if_joined_fact_without_
     from NodeForge.semantic.residualization import _preprocess_compile_time
 
     source = (
-        'n = 2\n'
-        'flag = input_bool("Flag")\n'
-        'if flag:\n'
-        '    n = 2\n'
-        'else:\n'
-        '    n = 2\n'
-        'xs = range(n)\n'
-        'for i in xs:\n'
-        '    y = i\n'
-        'output(y)\n'
+        'n = 2\nflag = input_bool("Flag")\nif flag:\n    n = 2\nelse:\n    n = 2\nxs = range(n)\nfor i in xs:\n    y = i\nreturn {\'out\': y}\n'
     )
     preprocessed = _preprocess_compile_time(_stmts(source))
     retained = list(preprocessed.statements)
@@ -1326,13 +1228,10 @@ def test_late_compile_time_owned_root_family_consumes_after_runtime_if_join(
 def test_ordered_preprocessing_handoff_does_not_leak_future_fact_backwards():
     """A later erased assignment cannot change an earlier residual RHS."""
     preprocessed, result = _preprocessed_lower(
-        "a = 1.0\n"
-        "b = a + 1.0\n"
-        "a = 10.0\n"
-        "output(b)\n"
+        "a = 1.0\nb = a + 1.0\na = 10.0\nreturn {'out': b}\n"
     )
 
-    assert [ast.unparse(stmt) for stmt in preprocessed.statements] == ["b = a + 1.0", "output(b)"]
+    assert [ast.unparse(stmt) for stmt in preprocessed.statements] == ["b = a + 1.0", "return {'out': b}"]
     assign = next(stmt for stmt in result.body.statements if isinstance(stmt, IRAssign) and stmt.source_name == "b")
     literal_values = [op.value for op in assign.value.operations if isinstance(op, IRLiteral)]
     assert literal_values == [1.0, 1.0]
@@ -1344,7 +1243,7 @@ def test_ordered_preprocessing_handoff_does_not_publish_future_only_name_earlier
     """A future erased binding remains unavailable at an earlier residual source position."""
     from NodeForge.semantic.residualization import _preprocess_compile_time
 
-    preprocessed = _preprocess_compile_time(_stmts("y = x + 1.0\nx = 2.0\noutput(y)\n"))
+    preprocessed = _preprocess_compile_time(_stmts("y = x + 1.0\nx = 2.0\nreturn {'out': y}\n"))
     with pytest.raises(CompileError, match="Unknown name: x"):
         lower_basic_body(
             list(preprocessed.statements),
@@ -1360,7 +1259,7 @@ def test_ordered_preprocessing_handoff_does_not_publish_future_only_name_earlier
 
 def test_ordinary_assignment_runtime_rhs_reads_pre_assignment_compile_time_value():
     """Self-reference analyzes against the old target fact before publishing the new one."""
-    _preprocessed, result = _preprocessed_lower("x = 1.0\nx = x + 1.0\noutput(x)\n")
+    _preprocessed, result = _preprocessed_lower("x = 1.0\nx = x + 1.0\nreturn {'out': x}\n")
 
     assign = next(stmt for stmt in result.body.statements if isinstance(stmt, IRAssign) and stmt.source_name == "x")
     literal_values = [op.value for op in assign.value.operations if isinstance(op, IRLiteral)]
@@ -1371,13 +1270,7 @@ def test_ordinary_assignment_runtime_rhs_reads_pre_assignment_compile_time_value
 def test_runtime_if_uses_erased_compile_time_seed_without_residual_seed_assignment():
     """Runtime branches materialize the source-ordered CT seed after seed-prescan removal."""
     preprocessed, result = _preprocessed_lower(
-        'x = 0.0\n'
-        'flag = input_bool("Flag")\n'
-        'if flag:\n'
-        '    x = x + 1.0\n'
-        'else:\n'
-        '    x = x + 2.0\n'
-        'output(x)\n'
+        'x = 0.0\nflag = input_bool("Flag")\nif flag:\n    x = x + 1.0\nelse:\n    x = x + 2.0\nreturn {\'out\': x}\n'
     )
 
     assert not any(
@@ -1397,13 +1290,7 @@ def test_runtime_if_uses_erased_compile_time_seed_without_residual_seed_assignme
 def test_compile_time_owned_seed_is_visible_to_runtime_if_branches_in_source_order():
     """An erased len() seed reaches both runtime branches without prepublishing branch targets."""
     _preprocessed, result = _preprocessed_lower(
-        'x = len([1, 2, 3])\n'
-        'flag = input_bool("Flag")\n'
-        'if flag:\n'
-        '    x = x + 1.0\n'
-        'else:\n'
-        '    x = x + 2.0\n'
-        'output(x)\n'
+        'x = len([1, 2, 3])\nflag = input_bool("Flag")\nif flag:\n    x = x + 1.0\nelse:\n    x = x + 2.0\nreturn {\'out\': x}\n'
     )
 
     runtime_if = next(stmt for stmt in result.body.statements if isinstance(stmt, IRIf))
@@ -1416,10 +1303,7 @@ def test_compile_time_owned_seed_is_visible_to_runtime_if_branches_in_source_ord
 def test_mutable_compile_time_effects_do_not_mutate_earlier_input_default():
     """A later erased append cannot change an earlier input declaration default."""
     _preprocessed, result = _preprocessed_lower(
-        'items = [1]\n'
-        'x = input_float("X", default=len(items))\n'
-        'items.append(2)\n'
-        'output(x)\n'
+        'items = [1]\nx = input_float("X", default=len(items))\nitems.append(2)\nreturn {\'out\': x}\n'
     )
 
     declaration = next(stmt for stmt in result.body.statements if isinstance(stmt, IRInputDeclaration))
@@ -1430,12 +1314,7 @@ def test_mutable_compile_time_effects_do_not_mutate_earlier_input_default():
 def test_literal_ordinary_if_is_retained_and_uses_conservative_runtime_join():
     """Literal conditions remain residual and do not publish branch-specific compile-time facts."""
     preprocessed, result = _preprocessed_lower(
-        'x = 1.0\n'
-        'if True:\n'
-        '    x = 2.0\n'
-        'else:\n'
-        '    x = 3.0\n'
-        'output(x)\n'
+        "x = 1.0\nif True:\n    x = 2.0\nelse:\n    x = 3.0\nx\n"
     )
 
     assert any(isinstance(stmt, ast.If) for stmt in preprocessed.statements)
@@ -1446,11 +1325,7 @@ def test_literal_ordinary_if_is_retained_and_uses_conservative_runtime_join():
 def test_erased_compile_time_for_replay_preserves_mutable_iteration_item_alias():
     """Loop-body mutation targets the exact object yielded by the replay-time iterable."""
     _preprocessed, result = _preprocessed_lower(
-        'items = [[1]]\n'
-        'for item in items:\n'
-        '    item.append(2)\n'
-        'x = input_int("X", default=len(items[0]))\n'
-        'output(x)\n'
+        'items = [[1]]\nfor item in items:\n    item.append(2)\nx = input_int("X", default=len(items[0]))\nreturn {\'out\': x}\n'
     )
 
     declaration = next(stmt for stmt in result.body.statements if isinstance(stmt, IRInputDeclaration))
@@ -1461,13 +1336,7 @@ def test_erased_compile_time_for_replay_preserves_mutable_iteration_item_alias()
 def test_erased_compile_time_for_replay_restores_exact_old_mutable_target_alias():
     """Loop target restoration keeps the exact pre-loop object rather than a copied value."""
     _preprocessed, result = _preprocessed_lower(
-        'item = [1]\n'
-        'holder = [item]\n'
-        'for item in range(1):\n'
-        '    scratch = 0\n'
-        'item.append(2)\n'
-        'x = input_int("X", default=len(holder[0]))\n'
-        'output(x)\n'
+        'item = [1]\nholder = [item]\nfor item in range(1):\n    scratch = 0\nitem.append(2)\nx = input_int("X", default=len(holder[0]))\nreturn {\'out\': x}\n'
     )
 
     declaration = next(stmt for stmt in result.body.statements if isinstance(stmt, IRInputDeclaration))
@@ -1478,12 +1347,7 @@ def test_erased_compile_time_for_replay_restores_exact_old_mutable_target_alias(
 def test_erased_compile_time_for_replay_preserves_duplicate_aliases_in_iterable():
     """Repeated references in the iterable replay as repeated references to the same object."""
     _preprocessed, result = _preprocessed_lower(
-        'a = [1]\n'
-        'items = [a, a]\n'
-        'for item in items:\n'
-        '    item.append(2)\n'
-        'x = input_int("X", default=len(a))\n'
-        'output(x)\n'
+        'a = [1]\nitems = [a, a]\nfor item in items:\n    item.append(2)\nx = input_int("X", default=len(a))\nreturn {\'out\': x}\n'
     )
 
     declaration = next(stmt for stmt in result.body.statements if isinstance(stmt, IRInputDeclaration))
@@ -1494,13 +1358,7 @@ def test_erased_compile_time_for_replay_preserves_duplicate_aliases_in_iterable(
 def test_nested_erased_compile_time_for_replay_preserves_alias_identity():
     """Nested scoped loop effects preserve aliases without a separate replay stack."""
     _preprocessed, result = _preprocessed_lower(
-        'items = [[1]]\n'
-        'groups = [items]\n'
-        'for group in groups:\n'
-        '    for item in group:\n'
-        '        item.append(2)\n'
-        'x = input_int("X", default=len(items[0]))\n'
-        'output(x)\n'
+        'items = [[1]]\ngroups = [items]\nfor group in groups:\n    for item in group:\n        item.append(2)\nx = input_int("X", default=len(items[0]))\nreturn {\'out\': x}\n'
     )
 
     declaration = next(stmt for stmt in result.body.statements if isinstance(stmt, IRInputDeclaration))
@@ -1511,13 +1369,7 @@ def test_nested_erased_compile_time_for_replay_preserves_alias_identity():
 def test_zero_iteration_erased_compile_time_for_restores_old_target_identity():
     """A zero-iteration loop still restores the exact pre-loop mutable target object."""
     _preprocessed, result = _preprocessed_lower(
-        'item = [1]\n'
-        'holder = [item]\n'
-        'for item in range(0):\n'
-        '    scratch = 0\n'
-        'item.append(2)\n'
-        'x = input_int("X", default=len(holder[0]))\n'
-        'output(x)\n'
+        'item = [1]\nholder = [item]\nfor item in range(0):\n    scratch = 0\nitem.append(2)\nx = input_int("X", default=len(holder[0]))\nreturn {\'out\': x}\n'
     )
 
     declaration = next(stmt for stmt in result.body.statements if isinstance(stmt, IRInputDeclaration))
@@ -1528,13 +1380,7 @@ def test_zero_iteration_erased_compile_time_for_restores_old_target_identity():
 def test_compile_time_unrolled_for_keeps_nested_literal_ordinary_if_runtime():
     """Unrolling a structural for does not restore implicit static branching for nested ordinary if."""
     _preprocessed, result = _preprocessed_lower(
-        'x = input_float("X")\n'
-        'for i in [1, 2]:\n'
-        '    if True:\n'
-        '        x = x + 1\n'
-        '    else:\n'
-        '        x = x + 2\n'
-        'output(x)\n'
+        'x = input_float("X")\nfor i in [1, 2]:\n    if True:\n        x = x + 1\n    else:\n        x = x + 2\nx\n'
     )
 
     branches = [stmt for stmt in result.body.statements if isinstance(stmt, IRIf)]
@@ -1597,11 +1443,9 @@ def test_runtime_control_flow_compile_time_owned_rebind_replaces_prior_runtime_o
 
 def test_runtime_control_flow_compile_time_owned_rebind_cannot_fall_back_to_prior_runtime_owner():
     """A runtime consumer after a compile-time-owned rebind cannot read the stale pre-rebind socket."""
-    with pytest.raises(CompileError, match=r"output\(\) cannot output an array directly"):
+    with pytest.raises(CompileError, match=r"return element 1 must produce one runtime value"):
         _lower(
-            'x = input_int("X", default=1)\n'
-            'x = [1, 2]\n'
-            'output(x)\n'
+            'x = input_int("X", default=1)\nx = [1, 2]\nreturn {\'out\': x}\n'
         )
 
 def test_runtime_if_survival_uses_exact_binding_identity_positive():
