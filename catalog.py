@@ -514,6 +514,54 @@ def load_library_entry_source_for_record(record: LibraryEntryRecord) -> str:
     return record.source_path.read_text(encoding="utf-8")
 
 
+def exact_catalog_record(records, namespace: str, source_origin: str, package_id: str = ""):
+    """Select one canonical physical origin and, for Examples, its exact package owner."""
+    if namespace not in {"local", "examples"} or not source_origin:
+        raise CompileError("Expected a selected Local or Examples source")
+    if _path_key(source_origin) != source_origin:
+        raise CompileError(f"Selected {namespace} source changed identity: {source_origin}")
+    matches = {record for record in records
+               if record.namespace == namespace and record.source_origin == source_origin
+               and (namespace != "examples" or record.package_id == package_id)}
+    if len(matches) != 1:
+        raise CompileError(f"Current {namespace} source is unavailable or ambiguous: {source_origin}")
+    return next(iter(matches))
+
+
+def read_selected_nf_script(record: LibraryEntryRecord) -> str:
+    """Read an eligible live .nf script, checking that its frozen origin still agrees."""
+    path = record.source_path
+    if (record.kind != "script" or path is None or path.suffix != ".nf"
+            or _path_key(path) != record.source_origin or not path.is_file()):
+        raise CompileError(f"Current {record.namespace} .nf script is unavailable: {record.source_origin}")
+    try:
+        return load_library_entry_source_for_record(record)
+    except (OSError, UnicodeError) as exc:
+        raise CompileError(f"Could not read script {path}: {exc}") from exc
+
+
+def resolve_structural_catalog_script(namespace: str, source_origin: str, package_id: str = ""):
+    """Read the selected script from structural discovery without compiler admission."""
+    if namespace == "local":
+        from .local_sources import _catalog_input_paths
+        roots, files = _catalog_input_paths()
+        records, _, _ = discover_local_sources(roots, files)
+    elif namespace == "examples":
+        manifests = packages.active_package_manifest_snapshot()
+        roots = tuple(root for root in packages.library_roots_from_manifests(namespace, manifests)
+                      if root.package_id == package_id)
+        records = candidate_records_from_inputs(namespace, package_roots=roots,
+                                                include_builtin_catalog=not package_id)
+    else:
+        raise CompileError("Expected a selected Local or Examples source")
+    # Multiple traversal positions may describe the same physical source.
+    from .local_index import LocalSourceIndex
+    if namespace == "local":
+        records = LocalSourceIndex.from_discovery(records, (), ()).all_records()
+    record = exact_catalog_record(records, namespace, source_origin, package_id)
+    return record, read_selected_nf_script(record)
+
+
 __all__ = [
     "CATALOGS",
     "LibraryCatalog",
