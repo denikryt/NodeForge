@@ -10,12 +10,12 @@ from __future__ import annotations
 import uuid
 import warnings
 from collections import Counter
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Callable
 
 import bpy
 
-from ..errors import CompileError
+from ..errors import CompileError, CompileRecoveryError
 from ..compiler_identities import GroupCompilationIdentity
 from .group_build_request import BlenderGroupBuildRequest
 from .storage import _reset_node_group
@@ -28,7 +28,7 @@ from .update import (
 )
 from . import generated_resources
 from .group_authority import (
-    BACKEND_PRIVATE_GROUP_PROPERTIES,
+    BACKEND_PRIVATE_GROUP_PROPERTIES, TRANSACTION_PRIVATE_PROP,
     forget as forget_provisional,
     is_authority_ineligible_group,
     mark_provisional,
@@ -958,6 +958,56 @@ def resolve_root_group_compilation_identity(existing_group=None, transaction=Non
 
 
 
+@dataclass
+class _WorkingTree:
+    """One native allocation and its final authority/resource obligations."""
+
+    original: object | None
+    tree: object
+    final_name: str
+    resource_transaction: object | None
+    old_manifest: dict | None = None
+    new_manifest: dict | None = None
+    captured_resources: tuple = ()
+    ready: bool = False
+
+
+def _projected_dependency_order(records):
+    """Return dependency-first native working records, rejecting projected cycles."""
+    by_working = {row.tree.as_pointer(): row for row in records}
+    replacements = {row.original.as_pointer(): row.tree for row in records if row.original is not None}
+    active = {}
+    visited = set()
+    stack = []
+    ordered = []
+
+    def visit(tree):
+        """Visit native references with all scheduled replacements projected."""
+        tree = replacements.get(tree.as_pointer(), tree)
+        key = tree.as_pointer()
+        if key in active:
+            path = stack[active[key]:] + [tree]
+            raise CompileError("Projected native node group dependency cycle: "
+                               + " -> ".join(item.name for item in path))
+        if key in visited:
+            return
+        active[key] = len(stack)
+        stack.append(tree)
+        for node in tree.nodes:
+            child = getattr(node, "node_tree", None)
+            if child is not None:
+                visit(child)
+        stack.pop()
+        del active[key]
+        visited.add(key)
+        if key in by_working:
+            ordered.append(by_working[key])
+
+    for row in records:
+        visit(row.tree)
+    return tuple(ordered)
+
+
 class BlenderGroupBuildTransaction:
     """Own nested GeometryNodeTree mutations for one outer build attempt."""
 
@@ -972,6 +1022,160 @@ class BlenderGroupBuildTransaction:
         # Exact modifier/runtime side effects must share the group PONR.
         self._external_rollback = []
         self._binding_commit = []
+        self._working = []
+        self._working_by_original = {}
+        self._publication_started = False
+
+    def working_for(self, original):
+        """Resolve an original to its existing attempt-owned working replacement."""
+        row = self._working_by_original.get(self._group_key(original))
+        return row.tree if row is not None else original
+
+    def allocate_working(self, *, original=None, name=None, resource_transaction=None):
+        """Register native copy/fresh allocation immediately, before fallible setup."""
+        if self._closed or self._publication_started or self._mutation_journal or self.created_groups:
+            raise CompileError("Native working trees require an open unmixed build attempt")
+        if original is not None:
+            if not _node_group_is_live(original) or is_authority_ineligible_group(original):
+                raise CompileError("Working copy requires an existing authoritative node group")
+            if self.working_for(original) is not original:
+                raise CompileError("A native replacement is already allocated for this group")
+            final_name = original.name
+            tree = original.copy()
+        else:
+            tree = bpy.data.node_groups.new(name, "GeometryNodeTree")
+            final_name = tree.name
+        row = _WorkingTree(original, tree, final_name, resource_transaction)
+        self._working.append(row)
+        if original is not None:
+            self._working_by_original[self._group_key(original)] = row
+        try:
+            mark_transaction_private(tree)
+            mark_provisional(tree)
+            if original is not None:
+                tree.use_fake_user = original.use_fake_user
+                row.old_manifest = generated_resources.read_group_manifest(original)
+                row.captured_resources = generated_resources.capture_owned_resource_ids(
+                    original, row.old_manifest,
+                )
+            return tree
+        except Exception as error:
+            self._discard_native_from(len(self._working) - 1, primary=error)
+            raise
+
+    def complete_working(self, tree, *, new_manifest=None):
+        """Record final readiness only after the owning builder finishes all edits."""
+        row = next((row for row in self._working if row.tree is tree), None)
+        if row is None or self._publication_started or self._closed:
+            raise CompileError("Cannot complete a tree outside its working attempt")
+        row.new_manifest = new_manifest
+        row.ready = True
+
+    def _discard_native_from(self, cursor, *, primary=None, failures=None):
+        """Dispose attempt allocations and resources in reverse order, aggregating errors."""
+        owns_failures = failures is None
+        if failures is None:
+            failures = []
+        rows = self._working[cursor:]
+        for row in reversed(rows):
+            if row.original is not None:
+                self._working_by_original.pop(self._group_key(row.original), None)
+            forget_provisional(row.tree)
+            if _remove_node_group_if_live(row.tree, failures=failures):
+                self._rollback_resource_transaction(row.resource_transaction, failures)
+        del self._working[cursor:]
+        if failures and owns_failures:
+            raise CompileRecoveryError(primary or CompileError("Working tree discard"), failures,
+                                       phase="discard") from (primary or failures[0])
+
+    def _native_readiness(self):
+        """Validate final native IDs, names, authority and projected dependency order."""
+        names = set()
+        for row in self._working:
+            if (not row.ready or not _node_group_is_live(row.tree)
+                    or not is_authority_ineligible_group(row.tree)):
+                raise CompileError("Native working tree is not ready for publication")
+            if row.new_manifest is not None and generated_resources.read_group_manifest(row.tree) != row.new_manifest:
+                raise CompileError("Working tree resource manifest changed before publication")
+            if row.final_name in names:
+                raise CompileError("Multiple working trees claim the same final name")
+            names.add(row.final_name)
+            if row.original is not None:
+                if (not _node_group_is_live(row.original)
+                        or is_authority_ineligible_group(row.original)
+                        or row.original.bl_idname != row.tree.bl_idname
+                        or row.original.name != row.final_name):
+                    raise CompileError("Original native authority changed before publication")
+            elif row.tree.name != row.final_name:
+                raise CompileError("Fresh native authority name changed before publication")
+        return _projected_dependency_order(self._working)
+
+    def _remap_native(self, original, working):
+        """Publish a single unchanged original through Blender's native user remap."""
+        original.user_remap(working)
+
+    def _retire_native_original(self, row):
+        """Remove only an original with no remaining real native users."""
+        row.original.use_fake_user = False
+        if row.original.users:
+            raise CompileError(f"Retired original {row.final_name!r} still has native users")
+        bpy.data.node_groups.remove(row.original, do_unlink=False)
+        row.tree.name = row.final_name
+        if row.tree.name != row.final_name:
+            raise CompileError(f"Cannot finalize native authority name {row.final_name!r}")
+
+    def _publish_native(self):
+        """Publish fully built native IDs; never reverse a started remap."""
+        try:
+            ordered = self._native_readiness()
+        except Exception as error:
+            self._closed = True
+            self._discard_native_from(0, primary=error)
+            raise
+        pairs = tuple(row for row in ordered if row.original is not None)
+        completed = []
+        phase = "remap"
+        try:
+            self._publication_started = True
+            for row in pairs:
+                self._remap_native(row.original, row.tree)
+                completed.append(row.final_name)
+            phase = "authority finalization"
+            for row in pairs:
+                self._retire_native_original(row)
+            for row in ordered:
+                del row.tree[TRANSACTION_PRIVATE_PROP]
+            publish_provisional([row.tree for row in ordered])
+            phase = "resource retirement"
+            for row in ordered:
+                if row.resource_transaction is not None:
+                    row.resource_transaction.mark_committed()
+            for row in ordered:
+                if row.old_manifest is not None:
+                    new = row.new_manifest or generated_resources.build_manifest(
+                        row.old_manifest["owner_group_uuid"], [],
+                    )
+                    generated_resources.cleanup_previous_after_commit(
+                        row.old_manifest, new, captured_ids=row.captured_resources,
+                    )
+        except Exception as error:
+            failures = []
+            # Even an attempted remap can have made copies/resources live. Preserve
+            # these allocations and never claim the attempt was cleanly discarded.
+            for row in ordered:
+                tx = row.resource_transaction
+                if tx is not None and not tx.committed:
+                    try:
+                        tx.mark_committed()
+                    except Exception as exc:
+                        failures.append(exc)
+            raise CompileRecoveryError(error, failures, phase=phase, completed=completed,
+                                       pending=[row.final_name for row in pairs
+                                                if row.final_name not in completed]) from error
+        finally:
+            self._closed = True
+            self._working.clear()
+            self._working_by_original.clear()
 
     def register_external_cutover(self, *, rollback, commit):
         """Journal a prepared runtime installation in the existing group transaction.
@@ -998,6 +1202,8 @@ class BlenderGroupBuildTransaction:
         if group is None:
             return False
         key = self._group_key(group)
+        if any(self._group_key(row.tree) == key for row in self._working):
+            return True
         if any(item[0] is not None and self._group_key(item[0]) == key for item in self.created_groups):
             return True
         return any(
@@ -1083,6 +1289,7 @@ class BlenderGroupBuildTransaction:
             if hasattr(cache, "keys") and hasattr(cache, "clear") and hasattr(cache, "update")
         ]
         return {
+            "working": len(self._working),
             "created": len(self.created_groups),
             "mutations": len(self._mutation_journal),
             "external": len(self._external_rollback),
@@ -1138,6 +1345,8 @@ class BlenderGroupBuildTransaction:
         if self._closed:
             return
         failures = []
+        native = bool(self._working)
+        self._discard_native_from(savepoint["working"], failures=failures)
         external_cursor = int(savepoint["external"])
         for action in reversed(self._external_rollback[external_cursor:]):
             try:
@@ -1166,6 +1375,8 @@ class BlenderGroupBuildTransaction:
             except Exception as exc:
                 failures.append(exc)
         if failures:
+            if native:
+                raise CompileRecoveryError(failures[0], failures[1:], phase="savepoint discard") from failures[0]
             raise RuntimeError(f"Function-group savepoint rollback failed in {len(failures)} operation(s)") from failures[0]
 
     def rollback(self):
@@ -1173,6 +1384,8 @@ class BlenderGroupBuildTransaction:
         if self._closed:
             return
         failures = []
+        native = bool(self._working)
+        self._discard_native_from(0, failures=failures)
         for action in reversed(self._external_rollback):
             try:
                 action()
@@ -1192,11 +1405,17 @@ class BlenderGroupBuildTransaction:
         self.created_groups.clear()
         self._closed = True
         if failures:
+            if native:
+                raise CompileRecoveryError(failures[0], failures[1:], phase="discard") from failures[0]
             raise RuntimeError(f"Function-group rollback failed in {len(failures)} operation(s)") from failures[0]
 
     def commit(self):
         """Commit ownership at one PONR, then retire old state best-effort."""
         if self._closed:
+            return
+
+        if self._working:
+            self._publish_native()
             return
 
         # GeneratedResourceTransaction.mark_committed() is intentionally an
