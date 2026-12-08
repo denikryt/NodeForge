@@ -158,3 +158,44 @@ def test_reveal_failure_removes_only_new_text(editor, monkeypatch):
             wf.open_internal_script(bpy.context, 'new.nf', 'source')
     assert {text.as_pointer() for text in bpy.data.texts} == before
     assert area.spaces.active.text == previous and previous.as_string() == 'original'
+
+
+def test_selected_group_source_recovery_opens_new_text_without_rebinding(editor):
+    """Load Script creates an independent Text and leaves the original source identity intact."""
+    from NodeForge.blender.storage import SOURCE_PROP
+    from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+    area, previous = editor
+    gn = next(a for a in bpy.context.screen.areas if a != area and a.type not in {'TOPBAR', 'STATUSBAR'})
+    old_type, old_ui = gn.type, gn.ui_type
+    root = bpy.data.node_groups.new('Recovered root', 'GeometryNodeTree')
+    group = bpy.data.node_groups.new('Recovered function', 'GeometryNodeTree')
+    source = 'def recovered() -> Geometry:\n    return cube(1)'
+    group[SOURCE_PROP] = source
+    node = root.nodes.new('GeometryNodeGroup')
+    node.node_tree = group
+    node.select = True
+    root.nodes.active = node
+    owns = not hasattr(bpy.types.Scene, 'gn_script_mvp')
+    if owns:
+        ui.register()
+    gn.type = 'NODE_EDITOR'
+    gn.ui_type = 'GeometryNodeTree'
+    gn.spaces.active.node_tree = root
+    gn.spaces.active.pin = True
+    try:
+        with bpy.context.temp_override(area=gn):
+            assert bpy.ops.gn_script_mvp.load_selected_group_source() == {'FINISHED'}
+        recovered = area.spaces.active.text
+        assert recovered != previous and recovered.is_in_memory
+        assert recovered.as_string() == source
+        assert TEXT_MODULE_CONTEXT_PROP not in recovered
+        assert group[SOURCE_PROP] == source
+        assert previous.as_string() == 'original'
+    finally:
+        gn.spaces.active.pin = False
+        gn.type = old_type
+        gn.ui_type = old_ui
+        bpy.data.node_groups.remove(root)
+        bpy.data.node_groups.remove(group)
+        if owns:
+            ui.unregister()

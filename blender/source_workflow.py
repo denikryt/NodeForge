@@ -174,10 +174,30 @@ def open_file_script(context, path):
     return _reveal_created_text(context, text)
 
 
+def resolve_structural_catalog_script(namespace: str, source_origin: str, package_id: str = ""):
+    """Coordinate physical source discovery without compiler or extension admission."""
+    from .. import catalog, packages
+    if namespace == "local":
+        from ..local_sources import _catalog_input_paths
+        from ..local_index import LocalSourceIndex
+        roots, files = _catalog_input_paths()
+        records, _, _ = catalog.discover_local_sources(roots, files)
+        records = LocalSourceIndex.from_discovery(records, (), ()).all_records()
+    elif namespace == "examples":
+        manifests = packages.active_package_manifest_snapshot()
+        roots = tuple(root for root in packages.library_roots_from_manifests(namespace, manifests)
+                      if root.package_id == package_id)
+        records = catalog.candidate_records_from_inputs(namespace, package_roots=roots,
+                                                        include_builtin_catalog=not package_id)
+    else:
+        raise CompileError("Expected a selected Local or Examples source")
+    record = catalog.exact_catalog_record(records, namespace, source_origin, package_id)
+    return record, catalog.read_selected_nf_script(record)
+
+
 def open_catalog_script(context, namespace, source_origin, package_id=''):
     """Open live managed Local as a file-backed Text, or a detached working copy."""
     from pathlib import Path
-    from ..catalog import resolve_structural_catalog_script
     from ..local_sources import ensure_local_catalog_dir
     record, source = resolve_structural_catalog_script(namespace, source_origin, package_id)
     path = Path(record.source_origin)

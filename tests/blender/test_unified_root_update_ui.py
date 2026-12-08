@@ -160,15 +160,21 @@ def test_wrong_node_editor_type_is_not_eligible(root_editor):
         ui.resolve_compile_target(fake).tree
 
 
-def test_panel_does_not_show_detach_but_recovery_and_reload_are_registered():
-    """Only the Detach panel row disappears; the recovery operator remains callable."""
+def test_gn_panel_exposes_selected_group_actions_exclusively():
+    """Shared Compile is in both editors; selected-group actions stay in GN."""
     import inspect
 
-    draw = inspect.getsource(ui.GNSCRIPT_MVP_PT_panel.draw)
-    assert 'NODEFORGE_OT_detach_selected_source_owner.bl_idname' not in draw
-    assert 'GNSCRIPT_MVP_OT_update_expression.bl_idname' not in draw
-    assert 'GNSCRIPT_MVP_OT_compile_expression.bl_idname' in draw
-    assert 'NODEFORGE_OT_reload_selected_library_group.bl_idname' in draw
+    gn = inspect.getsource(ui.GNSCRIPT_MVP_PT_panel.draw)
+    text = inspect.getsource(ui.NODEFORGE_PT_text_compile.draw)
+    shared = inspect.getsource(ui._draw_compile_panel)
+    selected = inspect.getsource(ui._draw_selected_group_tools)
+    assert '_draw_compile_panel' in gn and '_draw_compile_panel' in text
+    assert '_draw_selected_group_tools' in gn and '_draw_selected_group_tools' not in text
+    assert 'GNSCRIPT_MVP_OT_compile_expression.bl_idname' in shared
+    assert 'GNSCRIPT_MVP_OT_update_expression.bl_idname' not in shared
+    for action in ('NODEFORGE_OT_detach_selected_source_owner', 'NODEFORGE_OT_reload_selected_library_group',
+                   'GNSCRIPT_MVP_OT_load_selected_group_source'):
+        assert action + '.bl_idname' in selected
     assert ui.NODEFORGE_OT_detach_selected_source_owner in ui.classes
 
 

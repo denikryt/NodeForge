@@ -1,6 +1,6 @@
 # Get Started with NodeForge
 
-NodeForge turns `.nf` scripts into Blender Geometry Nodes. Executable statements add nodes to an open base tree; typed functions create reusable groups or, with [inline compilation](SYNTAX.md#inline-compilation), native caller-tree nodes. See [Core Concepts](CORE_CONCEPTS.md) and [`.nf` Modules](MODULES.md) for the language model.
+NodeForge turns `.nf` scripts into Blender Geometry Nodes. Executable statements build nodes in a base tree; typed functions create reusable groups or, with [inline compilation](SYNTAX.md#inline-compilation), native caller-tree nodes. See [Core Concepts](CORE_CONCEPTS.md) and [`.nf` Modules](MODULES.md) for the language model.
 
 ## Install NodeForge
 
@@ -14,7 +14,7 @@ To install from a file, download the latest Extension ZIP from [GitHub Releases]
 
 When switching from the earlier ZIP add-on, disable the old NodeForge add-on before enabling the Extension. Your Local files and installed packages remain in Blender's user-data directories.
 
-The add-on adds a **NodeForge** tab to the Geometry Node Editor sidebar. See [Bundled Libraries](LIBRARIES.md) for the libraries available after installation.
+The add-on adds a **NodeForge** tab to the Text Editor and Geometry Nodes editor sidebars. See [Bundled Libraries](LIBRARIES.md) for the libraries available after installation.
 
 ## Update NodeForge
 
@@ -24,19 +24,17 @@ For a ZIP installation, download a newer Extension ZIP and install it from disk 
 
 ## Compile your first script
 
-1. Select a mesh object and open the **Geometry Node Editor**.
-2. Click **New** to create a Geometry Nodes modifier and base node tree.
-3. Press `N` and open the **NodeForge** tab.
-4. In a **Text Editor**, create a Text datablock with this script:
+1. Select a mesh object in Object Mode.
+2. Open a **Text Editor** and create a Text datablock with this script:
 
 ```python
 def make_cube(size: Float["Size"] = 2.0) -> Geometry:
     return cube(size)
 ```
 
-5. Select that Text in **Text Script** and click **Compile Script**.
+3. Click **Compile Script** in the Text Editor header or press `Ctrl+Shift+Enter` with the cursor in the Text Editor.
 
-**Compile Script** adds a Group Node for `make_cube` to the open tree. Connect its output to the base tree's **Group Output** Geometry input to display the cube. Change **Size** on the Group Node to see Blender reevaluate it.
+**Compile Script** creates a Geometry Nodes modifier and base tree if needed, then adds a Group Node for `make_cube`. Open the Geometry Nodes editor and connect its output to the base tree's **Group Output** Geometry input to display the cube. Change **Size** on the Group Node to see Blender reevaluate it.
 
 A script can also build ordinary nodes directly:
 
@@ -44,13 +42,17 @@ A script can also build ordinary nodes directly:
 geometry = cube(2.0)
 ```
 
-**Compile Script** replaces all ordinary nodes in the open base tree with this script's nodes, including the Group Node from the previous example. Connect the Cube output to **Group Output** to display it.
+**Compile Script** replaces all ordinary nodes in the target base tree with this script's nodes, including the Group Node from the previous example. Connect the Cube output to **Group Output** to display it.
 
 ## Update a script
 
 1. Edit the same Text in Blender's **Text Editor**.
-2. In the **Geometry Node Editor**, return to the main tree if you are inside a group.
-3. Select the Text under **Text Script** and click **Compile Script** again.
+2. Select the intended object and, if it has several modifiers, activate the intended Geometry Nodes modifier.
+3. Click **Compile Script** again.
+
+NodeForge uses the active Geometry Nodes modifier's tree. If it has no tree, NodeForge creates one. If the object has no Geometry Nodes modifier, NodeForge creates one. If it has Geometry Nodes modifiers but a different modifier is active, activate a Geometry Nodes modifier first. Compiling a shared tree updates that tree for all its users.
+
+To compile directly from the Geometry Nodes editor, open its base tree and show one distinct Text in the same screen. The open base tree, including a pinned tree, is the target. Return from nested group editing before compiling.
 
 If you changed the main graph, check its [connections after recompiling](MODULES.md#recompile-the-base-tree).
 
@@ -58,9 +60,9 @@ If you changed the main graph, check its [connections after recompiling](MODULES
 
 | Button | What it does |
 | --- | --- |
-| **Compile Script** | Compiles the selected Text in the open tree. |
+| **Compile Script** | Compiles the current Text into the active modifier or the explicit Geometry Nodes editor base tree. |
 | **Reload Function from Source** | Rebuilds a selected source-backed Function Group from its current source. |
-| **Load Script From Selected NodeGroup** | Copies the selected function's stored module source into the selected Text, replacing its contents. |
+| **Load Script From Selected NodeGroup** | Opens the selected function's stored module source as a new internal Text. |
 | **Install Mesh Compute** / **Reload Compute** | Install or reload an experimental [Mesh Compute](MESH_COMPUTE.md) modifier on a Mesh object. |
 
 For function source selection, shared groups, and Reload requirements, see [Refresh a compiled function](WRITING_FUNCTIONS.md#refresh-a-compiled-function).
@@ -72,11 +74,18 @@ The **Library** panel contains reusable scripts and package tools. Install other
 | Catalog | Purpose |
 | --- | --- |
 | **Local** | NodeForge-managed `.nf` files and read-only external source folders. |
-| **Functions** | Reusable functions provided by installed packages. |
 | **Examples** | Bundled and package-provided example scripts. |
 | **Packages** | Install and remove NodeForge packages. |
 
-Select a Local file or Example, then click **Add Node Group** to place its entry function in the open base tree. This action requires a single entry function in the selected file; for a file with several entries, import and call the function you need from another script. For a [Mesh Compute](MESH_COMPUTE.md) entry, **Add Node Group** installs a modifier on the selected Mesh.
+Select a Local or Examples `.nf` file and choose an action:
+
+- **Compile** reads the complete module from disk and compiles it into the same target as **Compile Script**.
+- **Open Script** displays the source in the Text Editor. Managed Local files open as file-backed Texts; if that file is already open, its current buffer is preserved. Linked Local files and Examples open as independent internal copies.
+- **Install Mesh Compute** installs a trusted [Mesh Compute](MESH_COMPUTE.md) entry as a modifier on the selected Mesh.
+
+Use the Text menu's **Open NodeForge Script...** to open any `.nf` file. Use Blender's native **Save** to write an edited file-backed Text, or **Save As** to choose a new `.nf` file for an internal copy. Compiling a Text uses its current buffer, including unsaved edits; compiling a catalog script reads the disk file.
+
+Open Script in the Geometry Nodes editor uses the sole Text Editor on the same screen, or changes the invoking area to a Text Editor if there is no unique destination.
 
 ### Save a module to Local
 
@@ -84,7 +93,7 @@ Select a Local file or Example, then click **Add Node Group** to place its entry
 2. Open **Library → Local** and browse to a NodeForge-managed folder.
 3. Click **Save**, enter a file name, and confirm. Enable **Overwrite** to replace an existing file.
 
-Use **Add Folder...** to register an existing directory of `.nf` files without copying it. External Local folders are read-only in NodeForge: edit their files with your normal editor. **Remove from Local** removes the registration but keeps the external files. In managed Local storage, **Delete File** removes a selected file and **Delete Folder** removes an empty folder.
+Use **Add Folder...** to register an existing directory of `.nf` files without copying it. Linked Local catalog files open as internal working copies; use Save As to save a copy to a destination you choose. The catalog does not write back to linked folders. **Remove from Local** removes the registration but keeps the external files. In managed Local storage, **Delete File** removes a selected file and **Delete Folder** removes an empty folder.
 
 To call functions saved in Local from another script, see [Import functions](MODULES.md#import-functions).
 

@@ -304,3 +304,47 @@ def test_identity_cleanup_failure_retains_undo(invocation, monkeypatch):
     assert outcome.may_have_mutated
     assert 'injected cleanup failure' in outcome.error
     assert text[TEXT_MODULE_CONTEXT_PROP] == source.module_context
+
+
+@pytest.mark.parametrize('root_body', ['', '\nx = cube(2)\n'])
+def test_actual_native_discard_failure_requires_undo(invocation, monkeypatch, root_body):
+    """A failed real working-ID discard crosses Core and workflow in both modes."""
+    from NodeForge.blender import group_backend
+
+    obj, text, context = invocation
+    text.from_string('def workflow_discard(x: Float) -> Float:\n    return x + 1\n')
+    first = wf.compile_to_target(capture_editor_source(context), wf.resolve_compile_target(context))
+    assert first.error is None
+    root = first.result.published_tree
+    original_group = next(n.node_tree for n in root.nodes if n.bl_idname == 'GeometryNodeGroup')
+    original_nodes = {n.as_pointer() for n in original_group.nodes}
+    leaked = []
+    remove = group_backend._remove_node_group_if_live
+
+    def fail_preflight(self):
+        """Reject the fully prepared publication before the first native remap."""
+        raise RuntimeError('injected native preflight')
+
+    def fail_one_discard(group, *, failures=None):
+        """Make the first actual candidate removal fail while other cleanup continues."""
+        if not leaked:
+            leaked.append(group)
+            failures.append(RuntimeError('injected native discard failure'))
+            return False
+        return remove(group, failures=failures)
+
+    text.from_string('def workflow_discard(x: Float) -> Float:\n    return x + 2\n' + root_body)
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(group_backend.BlenderGroupBuildTransaction, '_native_readiness', fail_preflight)
+            patch.setattr(group_backend, '_remove_node_group_if_live', fail_one_discard)
+            outcome = wf.compile_to_target(capture_editor_source(context), wf.resolve_compile_target(context))
+        assert leaked and outcome.may_have_mutated
+        assert 'injected native preflight' in outcome.error
+        assert 'injected native discard failure' in outcome.error
+        assert obj.modifiers.active.node_group == root
+        assert {n.as_pointer() for n in original_group.nodes} == original_nodes
+        assert TEXT_MODULE_CONTEXT_PROP in text
+    finally:
+        for group in leaked:
+            bpy.data.node_groups.remove(group, do_unlink=True)

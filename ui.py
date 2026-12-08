@@ -252,6 +252,7 @@ def _refresh_catalog_items(props, namespace: str):
     items.clear()
     if namespace == "local":
         records = local_browser_records(getattr(props, "local_browser_path", ""))
+        props.local_browser_managed = _managed_local_browser_directory(props) is not None
     else:
         records = [record.as_dict() for record in structural_examples_records()]
     from collections import Counter
@@ -308,6 +309,8 @@ class GNSCRIPT_MVP_Properties(PropertyGroup):
     package_index: IntProperty(name="Package", default=0)
     package_archive_path: StringProperty(name="Package Archive", default="", subtype="FILE_PATH")
     local_browser_path: StringProperty(name="Local Browser Path", default="", options={'HIDDEN'})
+    local_browser_managed: BoolProperty(name="Managed browser directory", default=False,
+                                        options={'HIDDEN', 'SKIP_SAVE'})
     local_script_name: StringProperty(name="Script Name", default="")
     local_overwrite: BoolProperty(name="Overwrite", default=False)
 
@@ -782,6 +785,12 @@ class NODEFORGE_OT_install_catalog_mesh_compute(Operator):
         return {'FINISHED'}
 
 
+def _managed_local_browser_poll(props):
+    """Use the refreshed browser state for UI eligibility; execute revalidates ownership."""
+    return props is not None and (not getattr(props, "local_browser_path", "")
+                                  or getattr(props, "local_browser_managed", False))
+
+
 def _managed_local_browser_directory(props) -> Path | None:
     """Return the current managed Local directory, or None inside an external source."""
     root = ensure_local_catalog_dir().resolve()
@@ -981,7 +990,7 @@ class NODEFORGE_OT_create_local_folder(Operator):
     @classmethod
     def poll(cls, context):
         props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
-        return _managed_local_browser_directory(props) is not None
+        return _managed_local_browser_poll(props)
 
     def invoke(self, context, event):
         return context.window_manager.invoke_props_dialog(self)
@@ -1020,7 +1029,7 @@ class NODEFORGE_OT_save_to_local(Operator):
     @classmethod
     def poll(cls, context):
         props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
-        return props is not None and current_text_or_none(context) is not None and _managed_local_browser_directory(props) is not None
+        return current_text_or_none(context) is not None and _managed_local_browser_poll(props)
 
     def invoke(self, context, event):
         props = context.scene.gn_script_mvp

@@ -76,3 +76,27 @@ def test_stale_catalog_selection_fails_before_provision(text_editor, tmp_path, m
     with bpy.context.temp_override(area=area), pytest.raises(RuntimeError, match='unavailable'):
         bpy.ops.nodeforge.compile_catalog_script(namespace='local')
     assert not obj.modifiers
+
+
+def test_file_backed_text_and_disk_module_have_distinct_reload_origins(text_editor, tmp_path, monkeypatch):
+    """Compiling a file in Text is an independent authoring source from disk Compile."""
+    area, owner, old_text = text_editor
+    path = tmp_path / 'distinct.nf'
+    source = 'def shape() -> Geometry:\n    return cube(1)\n'
+    path.write_text(source)
+    monkeypatch.setattr(local_sources, '_catalog_input_paths', lambda: ((tmp_path,), ()))
+    select_script('local', path)
+    with bpy.context.temp_override(area=area):
+        text = open_file_script(bpy.context, path)
+        try:
+            assert bpy.ops.nodeforge.compile_catalog_script(namespace='local') == {'FINISHED'}
+            assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+            root = owner.modifiers.active.node_group
+            nodes = [node for node in root.nodes if node.bl_idname == 'GeometryNodeGroup']
+            assert len(nodes) == 2
+            origins = {str(node.node_tree.get('nodeforge_module_origin')) for node in nodes}
+            assert len(origins) == 2
+            assert any(str(path) in origin for origin in origins)
+            assert any(text[TEXT_MODULE_CONTEXT_PROP] in origin for origin in origins)
+        finally:
+            bpy.data.texts.remove(text)

@@ -102,3 +102,26 @@ def test_package_rows_are_compact_without_changing_identity(identifier, version,
     ui.NODEFORGE_UL_packages.draw_item(None, None, layout, None, item, None, None, None, 0)
     assert layout.calls == [('label', display)]
     assert item.package_id == identifier and item.origin == 'user'
+
+
+def test_local_action_polls_use_only_refreshed_browser_state(text_editor, monkeypatch):
+    """Panel eligibility never resolves filesystem paths; execution still validates them."""
+    area, owner, text = text_editor
+    props = bpy.context.scene.gn_script_mvp
+    old_path = props.local_browser_path
+    old_managed = props.local_browser_managed
+    def forbidden(*_args, **_kwargs):
+        """Any disk ownership probe in poll is a regression."""
+        pytest.fail('poll touched managed storage')
+    monkeypatch.setattr(ui, '_managed_local_browser_directory', forbidden)
+    try:
+        with bpy.context.temp_override(area=area):
+            for path, managed, expected in (('', False, True), ('/managed/subfolder', True, True),
+                                             ('/linked/subfolder', False, False)):
+                props.local_browser_path = path
+                props.local_browser_managed = managed
+                assert ui.NODEFORGE_OT_create_local_folder.poll(bpy.context) == expected
+                assert ui.NODEFORGE_OT_save_to_local.poll(bpy.context) == expected
+    finally:
+        props.local_browser_path = old_path
+        props.local_browser_managed = old_managed

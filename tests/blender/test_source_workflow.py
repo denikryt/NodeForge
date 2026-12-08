@@ -6,7 +6,7 @@ import bpy
 import pytest
 
 from NodeForge import catalog, compiler, local_sources
-from NodeForge.blender.source_workflow import capture_catalog_source, capture_editor_source, resolve_editor_text
+from NodeForge.blender.source_workflow import capture_catalog_source, capture_editor_source, resolve_editor_text, resolve_structural_catalog_script
 from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 from NodeForge.errors import CompileError
 
@@ -99,11 +99,11 @@ def test_exact_catalog_capture_and_structural_lookup(tmp_path, monkeypatch):
         """Structural opening must not use declaration admission."""
         pytest.fail('Open resolved compilation environment')
     monkeypatch.setattr(compiler, '_make_compilation_environment', fail_environment)
-    record, raw = catalog.resolve_structural_catalog_script('local', catalog._path_key(second))
+    record, raw = resolve_structural_catalog_script('local', catalog._path_key(second))
     assert raw == 'invalid DSL !!!' and record.source_path == second
     second.unlink()
     with pytest.raises(CompileError, match='unavailable'):
-        catalog.resolve_structural_catalog_script('local', str(second))
+        resolve_structural_catalog_script('local', str(second))
 
 
 def test_selected_script_rejects_bad_path_and_owner(tmp_path):
@@ -146,13 +146,13 @@ def test_bundled_and_package_examples_open_structurally(tmp_path, monkeypatch):
                            package_name='Example', package_version='1.0.0')
     monkeypatch.setattr(packages, 'library_roots_from_manifests', lambda namespace, manifests: (root,))
     for path, owner in ((bundled / 'demo.nf', ''), (installed / 'demo.nf', root.package_id)):
-        record, raw = catalog.resolve_structural_catalog_script('examples', str(path), owner)
+        record, raw = resolve_structural_catalog_script('examples', str(path), owner)
         assert record.package_id == owner and raw == str(path.parent)
         with pytest.raises(CompileError, match='unavailable'):
-            catalog.resolve_structural_catalog_script('examples', str(path), 'wrong')
+            resolve_structural_catalog_script('examples', str(path), 'wrong')
     monkeypatch.setattr(packages, 'library_roots_from_manifests', lambda *_args: ())
     with pytest.raises(CompileError, match='unavailable'):
-        catalog.resolve_structural_catalog_script('examples', str(installed / 'demo.nf'), root.package_id)
+        resolve_structural_catalog_script('examples', str(installed / 'demo.nf'), root.package_id)
 
 
 @pytest.mark.parametrize('kind,suffix', [('runtime', '.py'), ('script', '.nodeforge'), ('native', '.nf')])

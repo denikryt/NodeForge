@@ -4,7 +4,7 @@
 
 > **Disclaimer:** NodeForge is a vibe-coded project.
 
-NodeForge is a Blender add-on for describing Geometry Nodes logic in a Python-like language. Executable statements create ordinary nodes directly in the current base Geometry Nodhttps://denikryt.github.io/NodeForge/es tree. User-defined functions compile to reusable nested Geometry Nodes groups with typed inputs and outputs.
+NodeForge is a Blender add-on for describing Geometry Nodes logic in a Python-like language. Executable statements create ordinary nodes directly in the current base Geometry Nodes tree. User-defined functions compile to reusable nested Geometry Nodes groups with typed inputs and outputs.
 
 ## Installation
 
@@ -22,19 +22,16 @@ If you used the earlier ZIP add-on, disable it before enabling the Extension. Yo
 
 ## Quick start
 
-1. Select a mesh object and open the **Geometry Node Editor**.
-2. Click **New** to create a Geometry Nodes modifier and node tree for the object.
-3. Press `N` and open the **NodeForge** tab in the sidebar.
-4. Open a **Text Editor**, click **New**, and enter this `.nf` script:
+1. Select a mesh object in Object Mode.
+2. Open a **Text Editor**, click **New**, and enter this `.nf` script:
 
 ```python
 def make_cube(size: Float["Size"] = 2.0) -> Geometry:
     return cube(size)
 ```
 
-5. Return to the NodeForge sidebar and select the new text in **Text Script**.
-6. Click **Compile Script**. NodeForge adds a Group Node for `make_cube` to the open tree.
-7. Connect the Group Node's **Value** output to the existing **Group Output** geometry input.
+3. Click **Compile Script** in the Text Editor header or press `Ctrl+Shift+Enter`. NodeForge creates a Geometry Nodes modifier and tree if needed and places a Group Node for `make_cube`.
+4. To display the cube, open the Geometry Nodes editor and connect the Group Node's **Value** output to **Group Output**.
 
 See the [Get Started guide](https://denikryt.github.io/NodeForge/docs/latest/GET_STARTED/) for the complete beginner workflow.
 

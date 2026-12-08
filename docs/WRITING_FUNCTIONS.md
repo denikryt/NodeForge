@@ -121,26 +121,18 @@ The first call builds a Math node in the current tree; the second creates a Grou
 
 Edit the function in its original source, select its Group Node, and click **Reload Function from Source**. Reload reads:
 
-- the original Blender Text datablock for a function compiled from **Text Script**;
+- the original Blender Text datablock for a function compiled from the Text Editor;
 - the current file at its registered path for a Local or Examples function;
 - the current installed package source for a package function.
 
-The original Text must still exist and have a unique source binding. Selecting another Text under **Text Script** does not change the source used by this action. **Load Script From Selected NodeGroup** copies the stored module source into the selected Text, replacing its contents; this alone does not change the function's source binding.
+The original Text must still exist and have a unique source binding. Opening another Text does not change the source used by this action. **Load Script From Selected NodeGroup** opens the stored module source as a new internal Text without changing the function's source binding.
 
 Reload publishes the rebuilt function group for all Group Nodes using that shared group. A `__unique__` group retains its separate instance. Compatible sockets retain their native identifiers, so Blender can preserve existing links and input values. Existing instances in other trees keep their compatible input values rather than receiving new defaults.
 
-Reload also updates inline bodies embedded in the selected grouped function. Inline calls in a base tree are refreshed by **Compile Script** on their calling script. Explicit standalone creation and Library **Add Node Group** produce editable groups from definitions with `__inline__=True`.
+Reload also updates inline bodies embedded in the selected grouped function. Inline calls in a base tree are refreshed by **Compile Script** on their calling script. Explicit standalone compiler APIs and compilation of uncalled independent declarations produce editable groups from definitions with `__inline__=True`.
 
 The function name, parameter names, order, and types must match the compiled definition. Removing or renaming the definition, changing those parameters, or losing its source prevents Reload. To compile a changed signature, update the calling script and use **Compile Script**. For replacement of the base graph, see [Update a script](GET_STARTED.md#update-a-script).
 
-Blender's **Make Single User** copies the group's source binding along with its nodes. Duplicate bindings prevent NodeForge from choosing an owner when compiling or reloading that function. To keep a manually created copy independent, select that copy in a Geometry Nodes editor. In a Python Console in the same window, run the operator with that editor as its context:
-
-```python
-editor = next(area for area in bpy.context.screen.areas
-              if area.type == 'NODE_EDITOR'
-              and area.spaces.active.tree_type == 'GeometryNodeTree')
-with bpy.context.temp_override(area=editor):
-    bpy.ops.nodeforge.detach_selected_source_owner()
-```
+Blender's **Make Single User** copies the group's source binding along with its nodes. Duplicate bindings prevent NodeForge from choosing an owner when compiling or reloading that function. To keep a manually created copy independent, select that copy in a Geometry Nodes editor. Click **Detach Source Ownership** in the NodeForge sidebar.
 
 This retains the copy's graph and removes its source ownership. The original group can then be reloaded; the detached copy is edited manually and is no longer a source Reload target. For separate groups that retain source Reload, use [`__unique__=True`](SYNTAX.md#shared-and-unique-groups) when writing the calls.
