@@ -391,3 +391,83 @@ def test_late_mixed_output_failure_preserves_child_consumers_and_resources(tmp_p
     assert call.node_tree == old_child and consumer.node_tree == old_child
     assert {group.as_pointer() for group in bpy.data.node_groups} == before_groups
     assert {mesh.as_pointer() for mesh in bpy.data.meshes} == before_meshes
+
+
+def test_unicode_positional_labels_and_exact_id_reuse():
+    """Labels preserve spelling while NFKC-equivalent names resolve one binding."""
+    root = bpy.data.node_groups.new("Output Unicode labels", "GeometryNodeTree")
+    root = _compile(root, "K=cube(1)\na=cube(2)\noutput(K,a)").published_tree
+    old = dict(_schema(root))
+    assert list(old) == ["K", "a"]
+    root = _compile(root, "a=cube(2)\noutput(a,ａ)").published_tree
+    new = dict(_schema(root))
+    assert list(new) == ["a", "ａ"]
+    assert new["a"] == old["a"] and new["ａ"] not in old.values()
+    assert len(root.links) == 2
+    assert root.links[0].from_socket == root.links[1].from_socket
+    root = _compile(root, 'a=cube(2)\noutput({"ａ":a,"a":a})').published_tree
+    assert _schema(root) == (("ａ", new["ａ"]), ("a", new["a"]))
+
+
+@pytest.mark.parametrize("flags", [(False,), (False, False), (True, True)])
+def test_malformed_endpoint_activation_rejected_before_mutation(tree, monkeypatch, flags):
+    """Inject invalid activation readback that regular Blender RNA repairs automatically."""
+    from NodeForge.blender import root_outputs
+
+    original = _socket(tree, "Original").identifier
+    actual = tree.nodes.new("NodeGroupOutput")
+    nodes = tuple(tree.nodes)
+    monkeypatch.setattr(root_outputs, "_endpoints",
+                        lambda _: tuple(SimpleNamespace(is_active_output=flag) for flag in flags))
+    with pytest.raises(CompileError, match="exactly one active Group Output"):
+        reconcile_root_outputs(tree, _body("Replacement"))
+    assert _schema(tree) == (("Original", original),)
+    assert tuple(tree.nodes) == nodes and actual.is_active_output
+
+
+def test_partial_interface_allocation_discards_private_tree(tree, monkeypatch):
+    """Raise after native socket creation, before its identifier reaches the planner."""
+    from NodeForge.blender import root_outputs
+    from NodeForge.blender.root_update import RootUpdateError
+
+    input_id = _socket(tree, "Input", "INPUT").identifier
+    output_id = _socket(tree, "Original").identifier
+    inlet = tree.nodes.new("NodeGroupInput")
+    outlet = tree.nodes.new("NodeGroupOutput")
+    tree.links.new(inlet.outputs[input_id], outlet.inputs[output_id]).is_muted = True
+    before = {group.as_pointer() for group in bpy.data.node_groups}
+    original = root_outputs.reconcile_root_outputs
+    created = []
+
+    class FailingInterface:
+        """Delegate to RNA but raise before returning the newly created socket."""
+
+        def __init__(self, interface):
+            """Keep the actual working tree's interface as the delegate."""
+            self.interface = interface
+
+        def __getattr__(self, name):
+            """Preserve all other native interface operations."""
+            return getattr(self.interface, name)
+
+        def new_socket(self, **kwargs):
+            """Create the physical element, then simulate a failed return."""
+            item = self.interface.new_socket(**kwargs)
+            created.append(item.identifier)
+            assert item in tuple(self.interface.items_tree)
+            raise RuntimeError("partial output socket allocation")
+
+    def fail(working, body):
+        """Inject only at the private interface boundary."""
+        assert working != tree
+        proxy = SimpleNamespace(interface=FailingInterface(working.interface),
+                                nodes=working.nodes, links=working.links)
+        return original(proxy, body)
+
+    monkeypatch.setattr(root_outputs, "reconcile_root_outputs", fail)
+    with pytest.raises(RootUpdateError, match="partial output socket allocation") as caught:
+        _compile(tree, 'output({"Replacement":cube(1)})')
+    assert created and not caught.value.may_have_mutated
+    assert _schema(tree) == (("Original", output_id),)
+    assert len(tree.links) == 1 and tree.links[0].is_muted
+    assert {group.as_pointer() for group in bpy.data.node_groups} == before

@@ -24,13 +24,17 @@ def _prepare(source, kind="ROOT_TEXT"):
                             callable_environment=CallableEnvironment(
                                 callable_builtins=IR_CAPABLE_BUILTIN_NAMES,
                                 local_functions={}, imported_functions={}),
-                            allow_root_output=True).body
+                            allow_root_output=True, root_source=snapshot.source).body
 
 
 @pytest.mark.parametrize("source, names", [
     ("output(cube(1))", ["Geometry"]),
     ("a=cube(1)\noutput(a,)", ["Geometry"]),
     ("a=cube(1)\nb=cube(2)\noutput(a,b)", ["a","b"]),
+    ("K=cube(1)\na=cube(2)\noutput(K,a)", ["K", "a"]),
+    ("a=cube(1)\noutput(a,ａ)", ["a", "ａ"]),
+    ("a=cube(1)\noutput((ａ),\n    a)", ["ａ", "a"]),
+    ('a=cube(1)\nb=cube(2)\noutput({"ａ":a})\noutput(a, ｂ)', ["ａ", "a", "ｂ"]),
     ('a=cube(1)\noutput({"Body": a, "Wheels": cube(2)})', ["Body","Wheels"]),
     ('a=cube(1)\noutput({"Before": a})\na=cube(2)\noutput({"After": a})', ["Before","After"]),
 ])
@@ -74,3 +78,18 @@ def test_structural_selector_preserves_ordinary_nodes():
     body = _prepare('a=node("NodeGroupInput", output="Geometry", typ=Geometry)\nb=a\noutput(b)')
     assert root_compile_mode(body) == "GROUPS_ONLY"
     assert root_compile_mode(_prepare('a=node("NodeGroupInput", output="Geometry", typ=Geometry)')) == "ROOT_REPLACEMENT"
+
+
+def test_exact_unicode_labels_reject_only_exact_duplicates():
+    """Dictionary and positional labels share one exact-spelling namespace."""
+    with pytest.raises(CompileError, match="duplicate output label 'ａ'"):
+        _prepare('a=cube(1)\noutput(a, ａ)\noutput({"ａ":a})')
+
+
+def test_positional_unicode_label_limit_uses_authored_utf8():
+    """NFKC must not hide labels that exceed Blender's byte limit."""
+    accepted, rejected = "ａ" * 21, "ａ" * 22
+    body = _prepare(f"{accepted}=cube(1)\nb=cube(2)\noutput({accepted},b)")
+    assert [s.name for s in body.statements if isinstance(s, IROutput)] == [accepted, "b"]
+    with pytest.raises(CompileError, match="63-byte UTF-8 limit"):
+        _prepare(f"{rejected}=cube(1)\nb=cube(2)\noutput({rejected},b)")

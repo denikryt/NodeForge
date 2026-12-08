@@ -1045,5 +1045,25 @@
       "negative"
     ],
     "outcome": "compile_error"
+  },
+  {
+    "id": "root_output_unicode_spelling",
+    "description": "Positional labels retain original spelling despite normalized binding identifiers",
+    "tags": [
+      "top-level",
+      "root-output",
+      "root-output-unicode"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_output_unicode_equivalent",
+    "description": "NFKC-equivalent variable spellings produce distinct labels for the same binding",
+    "tags": [
+      "top-level",
+      "root-output",
+      "root-output-unicode"
+    ],
+    "outcome": "graph"
   }
 ]

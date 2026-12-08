@@ -554,7 +554,8 @@ def parse_source_module(source: str, module_id: ModuleId) -> SourceModuleSnapsho
                     f"at line {node.lineno}, column {node.col_offset + 1}"
                 )
     from .root_outputs import validate_root_outputs
-    validate_root_outputs(tree.body, allowed=module_id.kind in {'ROOT_TEXT', 'LOCAL', 'EXAMPLES'})
+    validate_root_outputs(tree.body, allowed=module_id.kind in {'ROOT_TEXT', 'LOCAL', 'EXAMPLES'},
+                          source=source)
     imports = []
     functions = {}
     assignments = []

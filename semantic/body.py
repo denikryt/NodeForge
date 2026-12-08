@@ -517,6 +517,7 @@ def lower_basic_body(
     lexical_owned_names=frozenset(),
     lexical_callable_aliases=frozenset(),
     allow_root_output=False,
+    root_source: str | None = None,
 ):
     """Lower one whole eligible source body to compiler-owned structured Semantic IR."""
     validate_input_declaration_placement(stmts)
@@ -1987,7 +1988,7 @@ def lower_basic_body(
                     from .root_outputs import output_items
                     if not root or not allow_root_output:
                         raise CompileError("output() is only supported as a top-level call in a root script")
-                    for out_name, value_expr in output_items(call):
+                    for out_name, value_expr in output_items(call, source=root_source):
                         if out_name in output_names:
                             raise CompileError(f"output(): duplicate output label {out_name!r}")
                         output_names.add(out_name)

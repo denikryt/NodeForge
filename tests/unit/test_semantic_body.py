@@ -128,8 +128,9 @@ def test_unknown_augassign_keeps_existing_public_diagnostic():
 
 def test_duplicate_root_labels_are_rejected_and_final_expression_is_explicit_ir():
     from NodeForge.semantic.root_outputs import validate_root_outputs
+    source = "output(a)\noutput(a)"
     with pytest.raises(CompileError, match="duplicate output label"):
-        validate_root_outputs(_stmts("output(a)\noutput(a)"), allowed=True)
+        validate_root_outputs(_stmts(source), allowed=True, source=source)
     final = _lower("a", bindings=dict([_binding("a", 0)])).body.statements
     assert len(final) == 1 and isinstance(final[0], IRFinalExpression)
 

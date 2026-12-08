@@ -931,3 +931,7 @@ lifecycle.
 ## 0.105.1
 
 - Add source-to-Blender characterization baselines for top-level Geometry `output()` syntax, ordered socket names, binding capture, and rejected forms.
+
+## 0.105.2
+
+- Preserve authored Unicode spelling for positional root `output()` labels independently of Python identifier normalization, with exact-label and allocation-failure regression coverage.

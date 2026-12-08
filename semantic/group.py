@@ -653,6 +653,7 @@ def analyze_group_source(
         extension_dependency_sink=extension_dependencies,
         runtime_role=role,
         allow_root_output=direct_composition,
+        root_source=source_module.source,
     )
     interface = GroupInterfaceContract((), ())
     return SemanticGroupCompilation(
