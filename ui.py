@@ -5,6 +5,7 @@ import traceback
 from pathlib import Path
 from bpy.types import Operator, Panel, PropertyGroup, UIList, AddonPreferences
 from bpy.props import StringProperty, PointerProperty, CollectionProperty, IntProperty, BoolProperty
+from bpy_extras.io_utils import ImportHelper
 
 from .compiler import (
     create_selected_library_group_auto,
@@ -16,8 +17,6 @@ from .compiler import (
 from .blender.update import _apply_group_defaults_to_node
 from .blender.storage import (
     _extract_group_source,
-    _get_or_create_scratch_text,
-    _replace_text_contents,
 )
 from .local_sources import (
     local_browser_records,
@@ -608,7 +607,7 @@ class GNSCRIPT_MVP_OT_load_selected_group_source(Operator):
     """Class `GNSCRIPT_MVP_OT_load_selected_group_source` used by the NodeForge addon."""
     bl_idname = "gn_script_mvp.load_selected_group_source"
     bl_label = "Load Script From Selected NodeGroup"
-    bl_description = "Load the embedded NodeForge source from the selected Geometry Node Group into the selected Text datablock"
+    bl_description = "Open the embedded NodeForge source from the selected Geometry Node Group as a new Text"
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
@@ -619,7 +618,7 @@ class GNSCRIPT_MVP_OT_load_selected_group_source(Operator):
 
     def execute(self, context):
         """Function `execute` used by the NodeForge addon."""
-        props = getattr(context.scene, "gn_script_mvp", None)
+        from .blender.source_workflow import open_internal_script
         node = _selected_group_node(context)
         if node is None:
             self.report({'ERROR'}, "Select exactly one Geometry Node Group node")
@@ -628,13 +627,62 @@ class GNSCRIPT_MVP_OT_load_selected_group_source(Operator):
         if not source:
             self.report({'ERROR'}, "Selected node group has no embedded NodeForge source")
             return {'CANCELLED'}
-        if props is None:
-            self.report({'ERROR'}, "NodeForge properties are not available")
+        name = node.node_tree.name
+        try:
+            open_internal_script(context, name + ".nf", source)
+        except Exception as exc:
+            self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
-        text = props.text_block or _get_or_create_scratch_text()
-        _replace_text_contents(text, source)
-        props.text_block = text
-        self.report({'INFO'}, f"Loaded script from: {node.node_tree.name}")
+        self.report({'INFO'}, f"Loaded script from: {name}")
+        return {'FINISHED'}
+
+
+class NODEFORGE_OT_open_catalog_script(Operator):
+    """Open the selected ordinary script without compiling it."""
+
+    bl_idname = "nodeforge.open_catalog_script"
+    bl_label = "Open Script"
+    bl_options = {'REGISTER', 'UNDO'}
+    namespace: StringProperty(default="local")
+
+    def execute(self, context):
+        """Read the exact current catalog selection and reveal its Text."""
+        from .blender.source_workflow import open_catalog_script
+        try:
+            if self.namespace not in {"local", "examples"}:
+                raise ValueError("Select a Local or Examples .nf script")
+            item = _selected_catalog_item(getattr(context.scene, "gn_script_mvp", None), self.namespace)
+            if item is None or item.kind not in {"script", "linked_script"}:
+                raise ValueError("Select a Local or Examples .nf script")
+            open_catalog_script(context, self.namespace, item.path, item.package_id)
+        except Exception as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class NODEFORGE_OT_open_nf_file(Operator, ImportHelper):
+    """Open a NodeForge .nf file through its dedicated file filter."""
+
+    bl_idname = "nodeforge.open_nf_file"
+    bl_label = "Open NodeForge Script..."
+    bl_options = {'REGISTER', 'UNDO'}
+    filename_ext = ".nf"
+    filter_glob: StringProperty(default="*.nf", options={'HIDDEN'})
+
+    @classmethod
+    def poll(cls, context):
+        """Limit the file-browser action to the Text Editor."""
+        return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
+
+    def execute(self, context):
+        """Validate and open the selected file without executing it."""
+        from .blender.source_workflow import open_file_script
+        try:
+            open_file_script(context, self.filepath)
+        except Exception as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
         return {'FINISHED'}
 
 
@@ -1156,6 +1204,11 @@ def _draw_library_catalog_panel(layout, context, namespace: str, collection_name
         layout.label(text="Native callable: use it from an .nf script", icon='INFO')
     op = row.operator(NODEFORGE_OT_create_function_group.bl_idname, text="Add Node Group", icon='NODETREE')
     op.namespace = namespace
+    if namespace in {"local", "examples"}:
+        open_row = layout.row()
+        open_row.enabled = selected_script
+        op = open_row.operator(NODEFORGE_OT_open_catalog_script.bl_idname, text="Open Script", icon='FILE_FOLDER')
+        op.namespace = namespace
     if namespace == "local":
         _draw_local_selected_action(layout, item)
     if not editor_ready:
@@ -1369,6 +1422,8 @@ classes = (
     NODEFORGE_OT_detach_selected_source_owner,
     NODEFORGE_OT_reload_selected_library_group,
     GNSCRIPT_MVP_OT_load_selected_group_source,
+    NODEFORGE_OT_open_catalog_script,
+    NODEFORGE_OT_open_nf_file,
     NODEFORGE_OT_refresh_function_library,
     NODEFORGE_OT_refresh_packages,
     NODEFORGE_OT_import_package,

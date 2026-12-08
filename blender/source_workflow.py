@@ -58,3 +58,115 @@ def capture_catalog_source(namespace, source_origin, package_id='') -> SourceInp
     record, source, environment = resolve_catalog_script(namespace, source_origin, package_id)
     return SourceInput(source, source_module_id=ModuleId(namespace.upper(), record.source_origin),
                        resolved_environment=environment)
+
+
+def _text_reveal_area(context):
+    """Choose the invoking Text area, the sole visible Text area, or the invoking GN area."""
+    area = getattr(context, 'area', None)
+    screen = getattr(context, 'screen', None)
+    if area is None or screen is None or not any(candidate == area for candidate in screen.areas):
+        raise CompileError('Open Script requires a live Text or Geometry Nodes editor')
+    if area.type == 'TEXT_EDITOR':
+        return area
+    if area.type == 'NODE_EDITOR' and area.spaces.active.tree_type == 'GeometryNodeTree':
+        text_areas = [candidate for candidate in screen.areas if candidate.type == 'TEXT_EDITOR']
+        return text_areas[0] if len(text_areas) == 1 else area
+    raise CompileError('Open Script requires a Text or Geometry Nodes editor')
+
+
+def reveal_text(context, text):
+    """Reveal a Text, restoring the old editor and its display if assignment fails."""
+    area = _text_reveal_area(context)
+    old_type, old_ui_type = area.type, area.ui_type
+    old_text_space = next((space for space in area.spaces if space.type == 'TEXT_EDITOR'), None)
+    old_text = old_text_space.text if old_text_space is not None else None
+    old_live_edit = old_text_space.use_live_edit if old_text_space is not None else False
+    try:
+        if area.type != 'TEXT_EDITOR':
+            area.type = 'TEXT_EDITOR'
+        space = area.spaces.active
+        space.use_live_edit = False
+        space.text = text
+    except Exception:
+        try:
+            if area.type == 'TEXT_EDITOR':
+                area.spaces.active.text = old_text
+                area.spaces.active.use_live_edit = old_live_edit
+            if area.type != old_type:
+                area.type = old_type
+                area.ui_type = old_ui_type
+        finally:
+            raise
+    return text
+
+
+def _reveal_created_text(context, text):
+    """Keep an imported Text on success and remove only that new ID on failure."""
+    import bpy
+    try:
+        text.use_fake_user = True
+        return reveal_text(context, text)
+    except Exception:
+        bpy.data.texts.remove(text)
+        raise
+
+
+def open_internal_script(context, name, source):
+    """Create an independent internal working copy without modifying other Texts."""
+    import bpy
+    _text_reveal_area(context)
+    text = bpy.data.texts.new(name)
+    try:
+        text.write(source)
+    except Exception:
+        bpy.data.texts.remove(text)
+        raise
+    return _reveal_created_text(context, text)
+
+
+def _canonical_file_text(path):
+    """Find a unique local editable Text bound to the exact physical file."""
+    import bpy
+    from ..catalog import _path_key
+    matches = [text for text in bpy.data.texts
+               if text.filepath and _path_key(bpy.path.abspath(text.filepath, library=text.library)) == _path_key(path)]
+    if len(matches) > 1:
+        raise CompileError(f'Multiple Text datablocks reference {path}')
+    if matches:
+        text = matches[0]
+        if text.library or text.is_library_indirect or not text.is_editable or text.is_in_memory:
+            raise CompileError(f'Existing Text for {path} is read-only or internal')
+        return text
+    return None
+
+
+def open_file_script(context, path):
+    """Open a validated UTF-8 .nf file, preserving any unique existing dirty buffer."""
+    import bpy
+    from pathlib import Path
+    _text_reveal_area(context)
+    try:
+        requested = Path(bpy.path.abspath(str(path))).expanduser()
+        path = requested.resolve(strict=True)
+        if requested.suffix != '.nf' or path.suffix != '.nf' or not path.is_file():
+            raise CompileError(f'Select an existing .nf script file: {requested}')
+        existing = _canonical_file_text(path)
+        if existing is not None:
+            return reveal_text(context, existing)
+        path.read_text(encoding='utf-8')
+        text = bpy.data.texts.load(str(path), internal=False)
+    except (OSError, UnicodeError) as exc:
+        raise CompileError(f'Could not open script {path}: {exc}') from exc
+    return _reveal_created_text(context, text)
+
+
+def open_catalog_script(context, namespace, source_origin, package_id=''):
+    """Open live managed Local as a file-backed Text, or a detached working copy."""
+    from pathlib import Path
+    from ..catalog import resolve_structural_catalog_script
+    from ..local_sources import ensure_local_catalog_dir
+    record, source = resolve_structural_catalog_script(namespace, source_origin, package_id)
+    path = Path(record.source_origin)
+    if namespace == 'local' and path.is_relative_to(ensure_local_catalog_dir().resolve()):
+        return open_file_script(context, path)
+    return open_internal_script(context, path.name, source)
