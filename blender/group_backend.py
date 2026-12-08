@@ -1646,6 +1646,8 @@ class BlenderGroupBackend:
                 if outermost:
                     build_tx.commit()
                 return existing_group
+            from .node_selection import select_new_nodes
+            select_new_nodes(group, tuple(group.nodes))
             build_tx.complete_working(group, new_manifest=manifest)
             if outermost:
                 build_tx.commit()

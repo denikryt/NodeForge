@@ -483,6 +483,228 @@ def _fail(error, failures, *, possible_change):
     raise RootUpdateError(summary, may_have_mutated=possible_change or bool(failures)) from error
 
 
+def _definition_shape(node):
+    """Identify a canonical function independently of its current specialization."""
+    import json
+    if node.bl_idname != "GeometryNodeGroup" or node.node_tree is None:
+        return _shape(node)
+    group = node.node_tree
+    key = group.get("nodeforge_function_definition_owner")
+    if key:
+        try:
+            identity = json.loads(key)
+            identity.pop("signature", None)
+            key = json.dumps(identity, sort_keys=True)
+        except (ValueError, TypeError, AttributeError):
+            pass
+        return (node.bl_idname, key, bool(group.get("nodeforge_function_instance_key")))
+    extension_key = group.get("nodeforge_extension_call_authority_v1")
+    if extension_key:
+        return (node.bl_idname, extension_key)
+    return _shape(node)
+
+
+def _root_correspondence(original, working, mode):
+    """Match native copies by node identity and rebuilt ordinary nodes conservatively."""
+    matched = {}
+    for old in original.nodes:
+        if mode == "GROUPS_ONLY" or old.bl_idname in _IO_TYPES:
+            new = working.nodes.get(old.name)
+            if new is not None and new.bl_idname == old.bl_idname:
+                matched[old.as_pointer()] = new
+    if mode == "ROOT_REPLACEMENT":
+        old_nodes = _ordinary(original)
+        new_nodes = _ordinary(working)
+        # UNIQUE instance keys distinguish repeated calls with unchanged occurrence
+        # identity. SHARED calls still require an unambiguous canonical match.
+        def occurrence(node):
+            group = node.node_tree if node.bl_idname == "GeometryNodeGroup" else None
+            return group.get("nodeforge_function_instance_key") if group else None
+        old_occ = Counter(occurrence(node) for node in old_nodes)
+        new_occ = Counter(occurrence(node) for node in new_nodes)
+        by_occ = {occurrence(node): node for node in new_nodes if occurrence(node)
+                  and new_occ[occurrence(node)] == 1}
+        for old in old_nodes:
+            key = occurrence(old)
+            if key and old_occ[key] == 1 and key in by_occ:
+                matched[old.as_pointer()] = by_occ[key]
+        used = {node.as_pointer() for node in matched.values()}
+        old_nodes = tuple(node for node in old_nodes if node.as_pointer() not in matched)
+        new_nodes = tuple(node for node in new_nodes if node.as_pointer() not in used)
+        old_shapes = [_definition_shape(node) for node in old_nodes]
+        new_shapes = [_definition_shape(node) for node in new_nodes]
+        old_counts, new_counts = Counter(old_shapes), Counter(new_shapes)
+        by_shape = {shape: node for shape, node in zip(new_shapes, new_nodes) if new_counts[shape] == 1}
+        for node, shape in zip(old_nodes, old_shapes):
+            if old_counts[shape] == 1 and shape in by_shape:
+                matched[node.as_pointer()] = by_shape[shape]
+    return matched
+
+
+def _interface_item(group, socket, direction):
+    """Locate a group instance's native interface item by actual identifier."""
+    return next((item for item in group.interface.items_tree
+                 if item.item_type == "SOCKET" and item.in_out == direction
+                 and item.identifier == socket.identifier), None)
+
+
+def _matching_instance_socket(old_node, old_socket, new_node, *, output):
+    """Resolve a compatible instance endpoint without retargeting an obsolete ID."""
+    sockets = new_node.outputs if output else new_node.inputs
+    direction = "OUTPUT" if output else "INPUT"
+    if old_node.bl_idname in _IO_TYPES:
+        matches = [socket for socket in sockets if socket.identifier == old_socket.identifier
+                   and socket.bl_idname == old_socket.bl_idname]
+        return matches[0] if len(matches) == 1 else None
+    if old_node.bl_idname != "GeometryNodeGroup" or not old_node.node_tree or not new_node.node_tree:
+        return _resolve_socket(new_node, _socket_ref(old_node, old_socket, output=output), output=output)
+    old_group, new_group = old_node.node_tree, new_node.node_tree
+    old_key = old_group.get("nodeforge_function_definition_owner")
+    new_key = new_group.get("nodeforge_function_definition_owner")
+    if old_key == new_key and (old_key or old_group.name == new_group.name or old_group == new_group):
+        matches = [socket for socket in sockets if socket.identifier == old_socket.identifier
+                   and socket.bl_idname == old_socket.bl_idname]
+        return matches[0] if len(matches) == 1 else None
+    if not output:
+        from .interface import _get_group_input_declarations, _interface_socket_key
+        item = _interface_item(old_group, old_socket, direction)
+        loc = _interface_socket_key(old_group, item) if item is not None else None
+        previous = [record for record in _get_group_input_declarations(old_group).values()
+                    if (record["display_name"], record["socket_type"], record["occurrence"]) == loc]
+        if len(previous) == 1:
+            decl = previous[0]["declaration_id"]
+            matches = [record for record in _get_group_input_declarations(new_group).values()
+                       if record["declaration_id"].target_name == decl.target_name
+                       and record["declaration_id"].declaration_ordinal == decl.declaration_ordinal
+                       and record["socket_type"] == previous[0]["socket_type"]]
+            if len(matches) != 1:
+                return None
+            record = matches[0]
+            items = [item for item in new_group.interface.items_tree if item.item_type == "SOCKET"
+                     and item.in_out == direction and _interface_socket_key(new_group, item) ==
+                     (record["display_name"], record["socket_type"], record["occurrence"])]
+            if len(items) != 1:
+                return None
+            return next((socket for socket in sockets if socket.identifier == items[0].identifier
+                         and socket.bl_idname == old_socket.bl_idname), None)
+    matches = [socket for socket in sockets if socket.name == old_socket.name
+               and socket.bl_idname == old_socket.bl_idname]
+    old_matches = [socket for socket in (old_node.outputs if output else old_node.inputs)
+                   if socket.name == old_socket.name and socket.bl_idname == old_socket.bl_idname]
+    return matches[0] if len(matches) == len(old_matches) == 1 else None
+
+
+def _reconcile_local_defaults(old, new, explicit):
+    """Compare the old caller directly with its original child interface."""
+    from .update import (_copy_socket_default_value, _defaults_equal,
+                         _rotation_defaults_equal, _set_captured_socket_default)
+    if old.bl_idname != "GeometryNodeGroup" or not old.node_tree or not new.node_tree:
+        return
+    for previous in old.inputs:
+        if previous.is_linked or not hasattr(previous, "default_value"):
+            continue
+        current = _matching_instance_socket(old, previous, new, output=False)
+        if current is None or current.is_linked or current.identifier in explicit:
+            continue
+        original_item = _interface_item(old.node_tree, previous, "INPUT")
+        current_item = _interface_item(new.node_tree, current, "INPUT")
+        if original_item is None or current_item is None or not hasattr(original_item, "default_value"):
+            continue
+        old_value = _copy_socket_default_value(previous)
+        old_default = _copy_socket_default_value(original_item)
+        new_default = _copy_socket_default_value(current_item)
+        equal = (old_value is None and old_default is None)
+        if not equal:
+            equal = (_rotation_defaults_equal(old_value, old_default)
+                     if previous.bl_idname == "NodeSocketRotation"
+                     else _defaults_equal(old_value, old_default))
+        if not _set_captured_socket_default(current, new_default if equal else old_value):
+            raise CompileError("Could not reconcile compatible local function input")
+
+
+def reconcile_working_root(original, working, mode, explicit_inputs, created_entries):
+    """Reconcile only eligible local state from the intact original before remap."""
+    from .node_selection import select_new_nodes
+
+    matched = _root_correspondence(original, working, mode)
+    created_entry_ids = {node.as_pointer() for node in created_entries}
+    surviving = set()
+    for previous in original.nodes:
+        current = matched.get(previous.as_pointer())
+        if current is None:
+            continue
+        copied = mode == "GROUPS_ONLY" or previous.bl_idname in _IO_TYPES
+        if copied:
+            surviving.add(current.as_pointer())
+        if mode == "ROOT_REPLACEMENT" and current.as_pointer() not in created_entry_ids:
+            _place_absolute(current, _point(previous))
+        if mode == "ROOT_REPLACEMENT" or (previous.bl_idname == "GeometryNodeGroup"
+                                          and previous.node_tree != current.node_tree):
+            _reconcile_local_defaults(previous, current, explicit_inputs.get(current.as_pointer(), ()))
+
+    # Only destinations already wired by the new executable body suppress replay.
+    supplied = {link.to_socket.as_pointer() for link in working.links} if mode == "ROOT_REPLACEMENT" else set()
+    skipped = 0
+    restored_multi = {}
+    for link in original.links:
+        old_src, old_dst = link.from_node, link.to_node
+        src, dst = matched.get(old_src.as_pointer()), matched.get(old_dst.as_pointer())
+        if mode == "ROOT_REPLACEMENT":
+            if old_src.bl_idname not in _IO_TYPES and old_dst.bl_idname not in _IO_TYPES:
+                continue
+        elif not any(old.bl_idname == "GeometryNodeGroup" and new is not None
+                     and old.node_tree != new.node_tree
+                     for old, new in ((old_src, src), (old_dst, dst))):
+            continue
+        if src is None or dst is None:
+            skipped += 1
+            continue
+        output = _matching_instance_socket(old_src, link.from_socket, src, output=True)
+        input_ = _matching_instance_socket(old_dst, link.to_socket, dst, output=False)
+        if output is None or input_ is None:
+            skipped += 1
+            continue
+        existing = next((edge for edge in input_.links if edge.from_socket == output), None)
+        if existing is not None:
+            continue
+        if input_.as_pointer() in supplied or (input_.is_linked and not input_.is_multi_input):
+            skipped += 1
+            continue
+        restored = working.links.new(output, input_)
+        restored.is_muted = link.is_muted
+        if input_.is_multi_input:
+            restored_multi[input_.as_pointer()] = (link.to_socket, input_)
+    # Native copies already preserve order. If rebinding required missing
+    # multi-input edges to be restored, reorder only an exact eligible set.
+    for old_input, new_input in restored_multi.values():
+        desired = []
+        for edge in sorted(old_input.links, key=lambda link: link.multi_input_sort_id):
+            src = matched.get(edge.from_node.as_pointer())
+            if src is None:
+                continue
+            socket = _matching_instance_socket(edge.from_node, edge.from_socket, src, output=True)
+            candidate = next((link for link in new_input.links if link.from_socket == socket), None)
+            if candidate is not None:
+                desired.append(candidate)
+        if len(desired) != len(new_input.links):
+            continue
+        for index, wanted in enumerate(desired):
+            ordered = sorted(new_input.links, key=lambda link: link.multi_input_sort_id)
+            if wanted != ordered[index]:
+                wanted.swap_multi_input_sort_id(ordered[index])
+
+    if mode == "ROOT_REPLACEMENT" and created_entries:
+        right = max((_point(node)[0] + max(node.width, node.dimensions.x)
+                     for node in working.nodes if node.as_pointer() not in created_entry_ids), default=-80)
+        x = right + 80
+        for node in created_entries:
+            node.location = (x, 0)
+            x += node.width + 80
+
+    select_new_nodes(working, [node for node in working.nodes if node.as_pointer() not in surviving])
+    return skipped
+
+
 def publish_prepared_root(prepared, target, backend, session, *, entries,
                           root_owner_uuid, mode):
     """Build root and all child groups in one attempt, then publish native IDs."""
@@ -503,6 +725,8 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
     transaction = BlenderGroupBuildTransaction()
     created = []
     working = target
+    explicit_inputs = {}
+    skipped = 0
     manifest = read_group_manifest(target)
     try:
         if mode == "ROOT_REPLACEMENT":
@@ -511,6 +735,7 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
                 prepared, target, backend, session, transaction=transaction,
                 root_owner_uuid=root_owner_uuid, resource_transaction=resources,
             )
+            explicit_inputs = context.explicit_group_inputs
             groups = materialize_definition_entries(
                 entries, context.function_materializer, context.function_materialization_context,
             )
@@ -545,9 +770,10 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
             place_definition_entries(working, groups, created_nodes=created, mode=mode)
             if _interface_signature(working) != _interface_signature(target):
                 raise CompileError("Native working root changed the existing interface")
+            skipped = reconcile_working_root(target, working, mode, explicit_inputs, created)
             transaction.complete_working(working, new_manifest=manifest)
         transaction.commit()
-        return RootUpdateResult(working, 0, tuple(node.node_tree.name for node in created))
+        return RootUpdateResult(working, skipped, tuple(node.node_tree.name for node in created))
     except Exception as error:
         if isinstance(error, CompileRecoveryError):
             if not transaction._closed:

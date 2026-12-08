@@ -158,6 +158,7 @@ class BlenderIRLoweringContext:
     generated_resource_transaction: object | None = None
     layout_origin: tuple[float, float] = (0.0, 0.0)
     root_input_endpoint: RootInputEndpoint | None = None
+    explicit_group_inputs: dict | None = None
 
     def __post_init__(self):
         """Freeze value bindings while retaining explicit mutable backend-owned maps."""
@@ -170,6 +171,8 @@ class BlenderIRLoweringContext:
         if not isinstance(interface_items, dict):
             raise TypeError("interface_input_items must be a mutable dict")
         object.__setattr__(self, "interface_input_items", interface_items)
+        if self.explicit_group_inputs is None:
+            object.__setattr__(self, "explicit_group_inputs", {})
         if len(self.layout_origin) != 2:
             raise ValueError("layout_origin must be a two-coordinate tuple")
 
@@ -863,6 +866,12 @@ def _lower_source_call(context, operation, operands, x, y):
     node.node_tree = materialized_group.group
     apply_function_node_display_name(node, materialized_group.group)
     physical_inputs = _group_node_inputs(node)
+    # Only current authored operands suppress manual override reconciliation.
+    supplied = {argument.parameter_index for argument in (*operation.static_arguments, *operation.arguments)}
+    context.explicit_group_inputs[node.as_pointer()] = frozenset(
+        physical_inputs[position].identifier for position in supplied
+        if position is not None and position < len(physical_inputs)
+    )
     for static in operation.static_arguments:
         if static.parameter_index >= len(physical_inputs):
             raise CompileError("Internal error: source-call static input position is out of range")
