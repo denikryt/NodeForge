@@ -164,9 +164,9 @@ x = calc(3)
     context = backend.BlenderIRLoweringContext(object(), {})
     declaration, = [item for item in prepared.group.body.statements
                     if isinstance(item, IRInputDeclaration)]
-    with pytest.raises(CompileError, match='prebound inline input'):
+    with pytest.raises(CompileError, match='prebound input'):
         backend.lower_body(context, prepared.group.body, {})
-    with pytest.raises(CompileError, match='prebound inline input'):
+    with pytest.raises(CompileError, match='prebound input'):
         backend.lower_body(context, prepared.group.body, {
             declaration.target_binding_id: Value(StubSocket(), NFType.INT),
         })

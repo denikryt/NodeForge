@@ -8,6 +8,7 @@ import bpy
 import pytest
 
 from NodeForge import packages
+from NodeForge.tests.raw_metadata_assertions import validate_raw_node_after_cutover
 from NodeForge.blender import group_backend as backend
 from NodeForge.blender.group_authority import is_authority_ineligible_group
 from NodeForge.errors import CompileError
@@ -258,7 +259,7 @@ def test_raw_capture_dynamic_output_and_manual_edges(trees):
     outputs = json.loads(node[raw.RAW_OUTPUTS_JSON_PROP])
     outputs[0]['user_field'] = 42
     node[raw.RAW_OUTPUTS_JSON_PROP] = json.dumps(outputs)
-    raw.validate_raw_node_after_cutover(node, src)
+    validate_raw_node_after_cutover(node, src)
     dst = src.copy()
     copied = dst.nodes[node.name]
     assert _socket_rows(copied, physical=False) == _socket_rows(node, physical=False)
@@ -270,7 +271,7 @@ def test_raw_capture_dynamic_output_and_manual_edges(trees):
     assert spec['outputs'][0].identifier == target_out.identifier
     assert json.loads(copied[raw.RAW_INPUTS_JSON_PROP])[0]['socket']['user_field'] == 'preserve'
     assert json.loads(copied[raw.RAW_OUTPUTS_JSON_PROP])[0]['user_field'] == 42
-    raw.validate_raw_node_after_cutover(copied, dst)
+    validate_raw_node_after_cutover(copied, dst)
 
 
 

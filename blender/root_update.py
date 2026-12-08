@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 
-import bpy
 
 from ..errors import CompileError, CompileRecoveryError
 from ..function_instances import FUNCTION_ROOT_OWNER_ID_PROP
@@ -43,7 +42,7 @@ def validate_base_target(target):
             or not getattr(target, 'is_editable', True)):
         raise CompileError('The base Geometry Nodes tree is linked or read-only')
     if is_authority_ineligible_group(target):
-        raise CompileError('Transaction-private or provisional node groups cannot be used as a base tree')
+        raise CompileError('Transaction-private node groups cannot be used as a base tree')
     if target.get(FUNCTION_ROOT_OWNER_ID_PROP) or target.get('nodeforge_function_definition_owner'):
         raise CompileError('An authoritative NodeForge function group cannot be used as a base tree')
     if target.get('nodeforge_mesh_compute_stage_v1'):

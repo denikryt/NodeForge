@@ -16,11 +16,9 @@ from .interface import has_named_results
 from . import generated_resources
 from .group_authority import (
     TRANSACTION_PRIVATE_PROP,
-    forget as forget_provisional,
     is_authority_ineligible_group,
-    mark_provisional,
     mark_transaction_private,
-    publish as publish_provisional,
+    record_session_published_groups,
 )
 from ..function_instances import (
     FUNCTION_ROOT_OWNER_ID_PROP,
@@ -193,7 +191,6 @@ class BlenderGroupBuildTransaction:
             self._working_by_original[self._group_key(original)] = row
         try:
             mark_transaction_private(tree)
-            mark_provisional(tree)
             if original is not None:
                 tree.use_fake_user = original.use_fake_user
                 row.old_manifest = generated_resources.read_group_manifest(original)
@@ -229,7 +226,6 @@ class BlenderGroupBuildTransaction:
         for row in reversed(rows):
             if row.original is not None:
                 self._working_by_original.pop(self._group_key(row.original), None)
-            forget_provisional(row.tree)
             if _remove_node_group_if_live(row.tree, failures=failures):
                 self._rollback_resource_transaction(row.resource_transaction, failures)
         del self._working[cursor:]
@@ -302,7 +298,7 @@ class BlenderGroupBuildTransaction:
                 self._finalize_native_authority(row)
             for row in ordered:
                 del row.tree[TRANSACTION_PRIVATE_PROP]
-            publish_provisional([row.tree for row in ordered])
+            record_session_published_groups(row.tree for row in ordered)
             phase = "runtime binding publication"
             for action in self._binding_commit:
                 action()
@@ -466,46 +462,11 @@ class BlenderGroupBackend:
         return self._prepare_compilation(source, compilation_identity=compilation_identity, **kwargs)
 
     def compile_group_callback(self, source: str, name: str = "NodeForge Group", **kwargs):
-        """Preserve the public raw-source API as prepare-then-publish orchestration."""
-        existing_group = kwargs.pop("existing_group", None)
-        preserve_if_equivalent = bool(kwargs.pop("preserve_if_equivalent", False))
-        local_functions = kwargs.pop("local_functions", None)
-        imported_library_functions = kwargs.pop("imported_library_functions", None)
-        helper_namespace = kwargs.pop("helper_namespace", None) or name
-        source_callable_session = kwargs.pop("source_callable_session", None)
-        function_group_cache = kwargs.pop("function_group_cache", None)
-        function_tx = kwargs.pop("function_group_transaction", None)
-        local_tx = kwargs.pop("local_helper_transaction", None)
-        function_tx = function_tx or local_tx
-        function_compilation_trace = kwargs.pop("function_compilation_trace", None)
-        function_compilation_inputs = kwargs.pop("function_compilation_inputs", None)
-        function_instance_key = kwargs.pop("function_instance_key", None)
-        if kwargs:
-            unknown = ", ".join(sorted(kwargs))
-            raise TypeError(f"Unsupported Blender group build option(s): {unknown}")
-        identity = self.resolve_root_compilation_identity(existing_group, function_tx)
-        prepared = self.prepare_source_compilation(
-            source,
-            compilation_identity=identity,
-            helper_namespace=helper_namespace,
-            inherited_local_functions=local_functions,
-            inherited_imported_library_functions=imported_library_functions,
-            source_callable_session=source_callable_session,
+        """Reject the removed raw-source backend entry point."""
+        raise CompileError(
+            'Raw-source backend compilation is unsupported; '
+            'supply prepared typed IR via BlenderGroupBuildRequest'
         )
-        request = BlenderGroupBuildRequest(
-            prepared_compilation=prepared,
-            name=name,
-            existing_group=existing_group,
-            helper_namespace=helper_namespace,
-            function_group_cache=function_group_cache,
-            function_group_transaction=function_tx,
-            function_compilation_trace=function_compilation_trace,
-            function_compilation_inputs=function_compilation_inputs,
-            function_instance_key=function_instance_key,
-            source_callable_session=source_callable_session,
-            preserve_if_equivalent=preserve_if_equivalent,
-        )
-        return self.create_or_update(request)
 
     def create_or_update(
         self,

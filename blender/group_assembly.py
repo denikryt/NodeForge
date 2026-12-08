@@ -99,7 +99,6 @@ def _populate_group(
     group_output = _new_node(group, "NodeGroupOutput", 1100, 0)
     group_output.is_active_output = True
     runtime_values = {}
-    interface_items = {}
     geometry_value = None
     for contract, item in zip(prepared.interface.inputs, inputs):
         origin = contract.interface_origin
@@ -108,7 +107,6 @@ def _populate_group(
             if prepared.geometry_mode and contract.typ is TYPE_GEOMETRY:
                 geometry_value = value
             continue
-        interface_items[origin] = item
         if origin in declarations:
             runtime_values[declarations[origin].target_binding_id] = value
         elif isinstance(origin, BindingId):
@@ -131,7 +129,6 @@ def _populate_group(
             {GroupContextSlot.CURRENT_GEOMETRY: geometry_value}
             if geometry_value is not None else {}
         ),
-        interface_input_items=interface_items,
         source_callable_session=session,
         function_materializer=materializer,
         function_materialization_context=materialization_context,
@@ -169,7 +166,6 @@ def _populate_group(
             prepared.body,
             runtime_values,
             base_depth=1,
-            group_input=None,
         )
 
         if prepared.geometry_mode:

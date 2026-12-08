@@ -1,9 +1,8 @@
 """Shared authority eligibility for NodeForge GeometryNodeTree artifacts.
 
-Transaction-private replacement/rollback groups carry a persistent Blender
-custom property so they remain non-authoritative even if cleanup fails. Fresh
-canonical groups use reload-stable process-local provisional state until the
-outer build transaction commits.
+Working trees carry a persistent Blender custom property so they remain
+non-authoritative even if cleanup fails. A separate session registry tracks
+exact published extension groups for automatic retirement.
 """
 
 from __future__ import annotations
@@ -11,19 +10,7 @@ from __future__ import annotations
 import bpy
 
 TRANSACTION_PRIVATE_PROP = "nodeforge_transaction_private_v1"
-PROVISIONAL_REGISTRY_KEY = "nodeforge.blender_group_backend.provisional_groups.v1"
 SESSION_PUBLISHED_GROUPS_KEY = "nodeforge.blender_group_backend.session_published_groups.v1"
-BACKEND_PRIVATE_GROUP_PROPERTIES = frozenset({TRANSACTION_PRIVATE_PROP})
-
-
-def _registry() -> dict[int, object]:
-    """Return the reload-stable process-local provisional-group registry."""
-    namespace = bpy.app.driver_namespace
-    registry = namespace.get(PROVISIONAL_REGISTRY_KEY)
-    if not isinstance(registry, dict):
-        registry = {}
-        namespace[PROVISIONAL_REGISTRY_KEY] = registry
-    return registry
 
 
 def _pointer(group) -> int:
@@ -76,52 +63,25 @@ def session_published_groups() -> tuple:
     return tuple(registry.values())
 
 
-def mark_provisional(group) -> None:
-    """Mark a fresh canonical group provisional until outer publication."""
-    _registry()[_pointer(group)] = group
-
-
-def is_provisional(group) -> bool:
-    """Return whether the exact live group is still process-local provisional."""
-    registry = _registry()
-    stale = []
-    for key, stored in list(registry.items()):
-        if not _is_live_exact(stored):
-            stale.append(key)
-    for key in stale:
-        registry.pop(key, None)
-    key = _pointer(group)
-    stored = registry.get(key)
-    return stored is group and _is_live_exact(group)
-
-
-def publish(groups) -> None:
-    """Publish fresh groups through infallible process-local bookkeeping only."""
-    registry = _registry()
+def record_session_published_groups(groups) -> None:
+    """Record exact committed extension groups eligible for session-local retirement."""
     for group in groups:
-        key = _pointer(group)
-        if registry.get(key) is group:
-            registry.pop(key, None)
-            # Only extension occurrence groups are eligible for automatic
-            # retirement; ordinary source groups have a different lifecycle.
-            if group.get('nodeforge_extension_call_authority_v1'):
-                _session_published_registry()[key] = group
+        # Ordinary source groups have a separate lifecycle.
+        if group.get('nodeforge_extension_call_authority_v1'):
+            _session_published_registry()[_pointer(group)] = group
 
 
 def forget(group) -> None:
-    """Forget one provisional group after confirmed physical removal."""
-    registry = _registry()
-    key = _pointer(group)
-    if registry.get(key) is group:
-        registry.pop(key, None)
+    """Forget one exact session-published group after physical removal."""
     published = _session_published_registry()
+    key = _pointer(group)
     if published.get(key) is group:
         published.pop(key, None)
 
 
 def is_authority_ineligible_group(group) -> bool:
     """Return whether group metadata must not be accepted as ownership authority."""
-    return is_transaction_private(group) or is_provisional(group)
+    return is_transaction_private(group)
 
 
 def find_unique_authoritative_group(
@@ -231,16 +191,13 @@ def detach_selected_source_owner(group) -> None:
 
 
 __all__ = [
-    "BACKEND_PRIVATE_GROUP_PROPERTIES",
-    "PROVISIONAL_REGISTRY_KEY",
     "TRANSACTION_PRIVATE_PROP",
     "forget",
     "find_unique_authoritative_group",
     "detach_selected_source_owner",
     "is_authority_ineligible_group",
-    "is_provisional", "session_published_groups",
+    "session_published_groups",
     "is_transaction_private",
-    "mark_provisional",
     "mark_transaction_private",
-    "publish",
+    "record_session_published_groups",
 ]

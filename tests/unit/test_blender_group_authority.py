@@ -49,39 +49,49 @@ def test_transaction_private_marker_is_persistent_authority_filter(monkeypatch):
     assert group[authority.TRANSACTION_PRIVATE_PROP] is True
 
 
-def test_provisional_registry_survives_module_reload_and_publishes_infallibly(monkeypatch):
-    """Fresh provisional state survives module reload via Blender-owned process storage."""
+def test_private_marker_survives_reload_and_publication_records_exact_extension(monkeypatch):
+    """Private state persists on the ID; only committed extensions gain deletion proof."""
     groups = FakeNodeGroups()
     driver_namespace = {}
     authority = _load_authority(monkeypatch, groups, driver_namespace)
-    group = FakeGroup("fresh")
-    groups.append(group)
-    authority.mark_provisional(group)
-
-    assert authority.is_authority_ineligible_group(group) is True
-    assert authority.PROVISIONAL_REGISTRY_KEY in driver_namespace
+    ordinary = FakeGroup("ordinary")
+    extension = FakeGroup("extension")
+    extension["nodeforge_extension_call_authority_v1"] = "occurrence"
+    groups.extend([ordinary, extension])
+    for group in groups:
+        authority.mark_transaction_private(group)
+        assert authority.is_authority_ineligible_group(group)
+    assert driver_namespace == {}
 
     sys.modules.pop("NodeForge.blender.group_authority", None)
     authority = importlib.import_module("NodeForge.blender.group_authority")
-    assert authority.is_provisional(group) is True
+    assert all(authority.is_authority_ineligible_group(group) for group in groups)
 
-    authority.publish([group])
-    assert authority.is_authority_ineligible_group(group) is False
+    for group in groups:
+        del group[authority.TRANSACTION_PRIVATE_PROP]
+    authority.record_session_published_groups(groups)
+    assert all(not authority.is_authority_ineligible_group(group) for group in groups)
+
+    sys.modules.pop("NodeForge.blender.group_authority", None)
+    authority = importlib.import_module("NodeForge.blender.group_authority")
+    published, = authority.session_published_groups()
+    assert published is extension
 
 
-def test_removed_group_lazily_drops_stale_provisional_entry(monkeypatch):
-    """Registry cleanup never lets a removed object's stale pointer claim another group."""
+def test_removed_group_lazily_drops_stale_session_publication_entry(monkeypatch):
+    """A reused address must not give another physical group deletion proof."""
     groups = FakeNodeGroups()
     authority = _load_authority(monkeypatch, groups, {})
     old = FakeGroup("old")
+    old["nodeforge_extension_call_authority_v1"] = "occurrence"
     groups.append(old)
-    authority.mark_provisional(old)
+    authority.record_session_published_groups([old])
     groups.remove(old)
 
     replacement = FakeGroup("replacement")
+    replacement.update(old)
     replacement._pointer = old._pointer
     groups.append(replacement)
 
-    assert authority.is_provisional(replacement) is False
-    registry = authority._registry()
-    assert old._pointer not in registry
+    assert not authority.session_published_groups()
+    assert not authority._session_published_registry()

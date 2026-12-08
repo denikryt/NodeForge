@@ -919,3 +919,7 @@ lifecycle.
 ## 0.104.2
 
 - Simplify Compiler Core by placing independent root entries once, sharing rollback cleanup, reusing typed interface contracts and sorting projected native dependencies with Python graphlib.
+
+## 0.104.3
+
+- Remove obsolete lowering-time interface creation, redundant provisional group tracking, raw-source backend orchestration, and production-only remnants of legacy graph cutover. Keep native interface reconciliation, session extension retirement proof and raw metadata regression assertions.

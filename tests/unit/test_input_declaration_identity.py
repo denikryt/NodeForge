@@ -133,8 +133,8 @@ def test_malformed_or_unknown_declaration_metadata_is_rejected():
 
 
 
-def test_input_frontend_owns_existing_public_defaults_and_interface_helper_requires_explicit_default():
-    """Input omission is normalized before the physical interface helper is called."""
+def test_input_frontend_owns_existing_public_defaults_and_contract_requires_explicit_default():
+    """Input omission is normalized before the typed physical interface contract is created."""
     cases = {
         'input_float("X")': 0.0,
         'input_int("X")': 0,
@@ -150,8 +150,9 @@ def test_input_frontend_owns_existing_public_defaults_and_interface_helper_requi
         expr = ast.parse(source, mode="eval").body
         assert analyze_input_declaration_call(expr, {}).default == expected
 
+    from NodeForge.semantic.callable_contracts import GroupInputContract
     with pytest.raises(TypeError, match="default"):
-        interface._create_group_input_socket(object(), object(), "X", NFType.FLOAT)
+        GroupInputContract("x", "X", NFType.FLOAT)
 
 
 def test_panel_interface_helper_requires_explicit_collapsed_state():

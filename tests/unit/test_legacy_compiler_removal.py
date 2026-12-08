@@ -283,6 +283,7 @@ def test_i11_positive_audited_physical_helpers_require_normalized_source_state_e
     """Physical helpers expose no duplicate source-language defaults for audited arguments."""
     import inspect
     from NodeForge.blender import geometry, interface, raw_nodes
+    from NodeForge.semantic.callable_contracts import GroupInputContract
 
     required = {
         geometry._store_named_attribute: ("selection", "domain", "data_type_override"),
@@ -292,7 +293,7 @@ def test_i11_positive_audited_physical_helpers_require_normalized_source_state_e
         geometry._set_position_geometry: ("selection",),
         geometry._transform_geometry: ("translation", "scale", "rotation"),
         interface._create_interface_panel: ("collapsed",),
-        interface._create_group_input_socket: ("default",),
+        GroupInputContract: ("default", "has_default"),
         raw_nodes.build_materialized_raw_node: ("props", "inputs", "output", "typ", "outputs"),
     }
     for function, parameter_names in required.items():

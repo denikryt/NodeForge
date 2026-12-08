@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from NodeForge.tests.raw_metadata_assertions import validate_raw_node_after_cutover
 from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES, analyze_builtin_call
 from NodeForge.blender import raw_nodes
 from NodeForge.semantic.call_resolution import NamedOutputsCallResult, RuntimeCallResult
@@ -528,11 +529,11 @@ def test_validate_raw_node_after_cutover_uses_schema_specific_locator_and_fails_
         outputs=[{"identifier": "OutputID", "socket_type": "NodeSocketFloat"}],
     )
     group = _FakeGroup()
-    raw_nodes.validate_raw_node_after_cutover(node, group)
+    validate_raw_node_after_cutover(node, group)
 
     output.identifier = "Corrupted"
     with pytest.raises(CompileError, match="identifier 'OutputID' is missing"):
-        raw_nodes.validate_raw_node_after_cutover(node, group)
+        validate_raw_node_after_cutover(node, group)
 
 
 def test_raw_input_precedence_preserves_runtime_bound_name():

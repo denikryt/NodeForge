@@ -140,7 +140,6 @@ class FunctionMaterializer:
         specialization. Its physical owner additionally includes the optional
         unique occurrence key; no module-specific backing generation is made.
         """
-        import bpy
         from .group_authority import find_unique_authoritative_group
 
         function_id = materialization.callee

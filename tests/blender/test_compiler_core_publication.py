@@ -118,6 +118,26 @@ def test_working_authority_and_savepoint():
     assert inventory() == before
 
 
+def test_lost_private_marker_cannot_publish_working_tree(monkeypatch):
+    """A working ID stays excluded by transaction ownership and fails readiness."""
+    original = tree("Core missing private marker")
+    original["core_test_identity"] = "owner"
+    before = inventory()
+    tx = group_backend.BlenderGroupBuildTransaction()
+    working = tx.allocate_working(original=original)
+    tx.complete_working(working)
+    del working[group_authority.TRANSACTION_PRIVATE_PROP]
+    assert group_authority.find_unique_authoritative_group(
+        lambda group: group.get("core_test_identity") == "owner",
+        description="test owner", transaction=tx,
+    ) == original
+    monkeypatch.setattr(tx, "_remap_native", lambda *args: pytest.fail("unexpected remap"))
+    with pytest.raises(CompileError, match="not ready"):
+        tx.commit()
+    assert inventory() == before and tx._closed
+
+
+
 def test_setup_failure_discards_allocation(monkeypatch):
     """Immediate ownership covers exceptions during setup."""
     before = inventory()

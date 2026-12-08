@@ -34,14 +34,6 @@ class _ResolvedEnvironmentBoundBackend(BlenderGroupBackend):
         """Create one root-attempt source/preparation session over the bound environment."""
         return SourceCallableSession(resolved_environment=self._resolved_environment_for_session())
 
-    def compile_group_callback(self, source: str, name: str = "NodeForge Group", **kwargs):
-        """Reject the removed raw-source backend entry point."""
-        raise CompileError(
-            'Raw-source backend compilation is unsupported; '
-            'supply prepared typed IR via BlenderGroupBuildRequest'
-        )
-
-
 def _new_group_backend(resolved_environment: ResolvedEnvironment | None = None):
     """Build a root environment per session, or reuse a supplied eager snapshot."""
     def environment_for_session():

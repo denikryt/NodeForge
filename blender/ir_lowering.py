@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
-from ..semantic.constants import TYPE_BOOL, TYPE_COLOR, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT, TYPE_ROTATION, TYPE_STRING, TYPE_VECTOR
+from ..semantic.constants import TYPE_BOOL, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT, TYPE_STRING, TYPE_VECTOR
 from ..nf_types import NFType
 from ..type_capabilities import REPEAT_ITEM_TYPES
 from ..errors import CompileError
@@ -69,7 +69,6 @@ from .values import ObjectValue, Value, DeferredConstant, make_value
 from .input_delivery import deliver_input, require_output
 from ..semantic.callable_contracts import source_argument_type_matches
 from ..semantic.ir import IRFunctionMaterializationMode
-from .interface import _create_group_input_socket, _create_interface_panel, _set_socket_default
 from ..function_instances import (
     FUNCTION_INSTANCE_KEY_PROP,
     direct_library_owner_scope_for_id,
@@ -148,7 +147,6 @@ class BlenderIRLoweringContext:
     group: object
     runtime_bindings: Mapping[BindingId, Value | DeferredConstant]
     group_context_values: Mapping[GroupContextSlot, Value] = None
-    interface_input_items: dict | None = None
     source_callable_session: object | None = None
     function_materializer: FunctionMaterializer | None = None
     function_materialization_context: FunctionMaterializationContext | None = None
@@ -166,10 +164,6 @@ class BlenderIRLoweringContext:
         if not all(isinstance(slot, GroupContextSlot) and isinstance(value, Value) for slot, value in initial.items()):
             raise TypeError("group_context_values must map GroupContextSlot to Value")
         object.__setattr__(self, "group_context_values", initial)
-        interface_items = {} if self.interface_input_items is None else self.interface_input_items
-        if not isinstance(interface_items, dict):
-            raise TypeError("interface_input_items must be a mutable dict")
-        object.__setattr__(self, "interface_input_items", interface_items)
         if self.explicit_group_inputs is None:
             object.__setattr__(self, "explicit_group_inputs", {})
         if len(self.layout_origin) != 2:
@@ -747,7 +741,6 @@ def _lower_inline_source_call(context, operation, operands, prepared, x, y):
         runtime_bindings={},
         group_context_values={slot: make_value(value.socket, value.typ)
                               for slot, value in context.group_context_values.items()},
-        interface_input_items={},
         source_callable_session=context.source_callable_session,
         function_materializer=context.function_materializer,
         function_materialization_context=context.function_materialization_context,
@@ -1010,7 +1003,6 @@ def _lower_body_internal(
     runtime_bindings,
     base_depth,
     *,
-    group_input=None,
     repeat_origin=None,
     control_depth=0,
     legacy_index_override=None,
@@ -1022,23 +1014,9 @@ def _lower_body_internal(
     for index, statement in enumerate(body.statements):
         layout_index = index if legacy_index_override is None else legacy_index_override
         if isinstance(statement, IRInputDeclaration):
-            if group_input is None:
-                # Inline parameters are already validated and keyed by BindingId.
-                value = runtime_bindings.get(statement.target_binding_id)
-                if not isinstance(value, (Value, DeferredConstant)) or value.typ is not statement.typ:
-                    raise CompileError("Internal error: missing or incompatible prebound inline input")
-                auto_output = (statement.target_name, value)
-                continue
-            value, _iface = _create_group_input_socket(
-                context.group,
-                group_input,
-                statement.display_name,
-                statement.typ,
-                statement.default,
-                declaration_id=statement.declaration_id,
-            )
-            runtime_bindings[statement.target_binding_id] = value
-            context.interface_input_items[statement.declaration_id] = _iface
+            value = runtime_bindings.get(statement.target_binding_id)
+            if not isinstance(value, (Value, DeferredConstant)) or value.typ is not statement.typ:
+                raise CompileError("Internal error: missing or incompatible prebound input")
             auto_output = (statement.target_name, value)
             continue
         if isinstance(statement, IRAssign):
@@ -1082,16 +1060,7 @@ def _lower_body_internal(
             auto_output = ("out", value)
             continue
         if isinstance(statement, IRPanelDeclaration):
-            if group_input is None:
-                auto_output = None
-                continue
-            sockets = []
-            for origin in statement.member_origins:
-                iface_item = context.interface_input_items.get(origin)
-                if iface_item is None:
-                    raise CompileError("Internal error: semantic panel origin has no physical Group Input item")
-                sockets.append(iface_item)
-            _create_interface_panel(context.group, sockets, statement.name, collapsed=statement.collapsed)
+            # The physical interface was reconciled before body lowering.
             auto_output = None
             continue
         if isinstance(statement, IRIf):
@@ -1100,7 +1069,6 @@ def _lower_body_internal(
                 TYPE_BOOL,
             )
             branch_kwargs = {
-                "group_input": group_input,
                 "repeat_origin": repeat_origin,
                 "control_depth": control_depth + 1 if repeat_origin is not None else control_depth,
                 "legacy_index_override": layout_index if repeat_origin is None else None,
@@ -1180,7 +1148,6 @@ def _lower_body_internal(
                 statement.body,
                 body_bindings,
                 base_depth + 1,
-                group_input=group_input,
                 repeat_origin=(repeat_x, repeat_y),
                 control_depth=0,
             )
@@ -1207,12 +1174,11 @@ def _lower_body_internal(
     )
 
 
-def lower_body(context, body, initial_runtime_bindings, base_depth=1, *, group_input=None,
-               physical_outputs=True):
+def lower_body(context, body, initial_runtime_bindings, base_depth=1, *, physical_outputs=True):
     """Lower one body; expose physical outputs for group assembly boundaries."""
     if not isinstance(body, IRBody):
         raise TypeError("body must be an IRBody")
-    result = _lower_body_internal(context, body, initial_runtime_bindings, base_depth, group_input=group_input)
+    result = _lower_body_internal(context, body, initial_runtime_bindings, base_depth)
     if not physical_outputs:
         return result
     outputs = tuple((name, require_output(context.group, v, context="Group Output", allow_native_conversion=True))

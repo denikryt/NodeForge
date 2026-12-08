@@ -696,7 +696,6 @@ def test_blender_lowering_context_is_minimal_immutable_and_compiler_independent(
         "group",
         "runtime_bindings",
         "group_context_values",
-        "interface_input_items",
         "source_callable_session",
         "function_materializer",
         "function_materialization_context",

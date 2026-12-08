@@ -79,11 +79,11 @@ def test_semantic_ir_route_materializes_representative_runtime_expressions(monke
     calls = []
     original = blender_group_assembly.lower_body
 
-    def wrapped(context, body, initial_runtime_bindings, base_depth=1, *, group_input=None):
+    def wrapped(context, body, initial_runtime_bindings, base_depth=1, *, physical_outputs=True):
         for program in _body_programs(body):
             calls.append((base_depth, tuple(type(operation).__name__ for operation in program.operations)))
         return original(
-            context, body, initial_runtime_bindings, base_depth, group_input=group_input
+            context, body, initial_runtime_bindings, base_depth, physical_outputs=physical_outputs
         )
 
     monkeypatch.setattr(blender_group_assembly, "lower_body", wrapped)
@@ -233,11 +233,11 @@ def test_structural_array_parent_uses_semantic_body_and_preserves_nested_express
     calls = []
     original = blender_group_assembly.lower_body
 
-    def wrapped(context, body, initial_runtime_bindings, base_depth=1, *, group_input=None):
+    def wrapped(context, body, initial_runtime_bindings, base_depth=1, *, physical_outputs=True):
         for program in _body_programs(body):
             calls.append((base_depth, tuple(type(operation).__name__ for operation in program.operations)))
         return original(
-            context, body, initial_runtime_bindings, base_depth, group_input=group_input
+            context, body, initial_runtime_bindings, base_depth, physical_outputs=physical_outputs
         )
 
     monkeypatch.setattr(blender_group_assembly, "lower_body", wrapped)
@@ -380,7 +380,7 @@ def test_semantic_backend_failure_propagates_and_cleans_fresh_group(monkeypatch)
     backend_error = CompileError("controlled Semantic IR backend failure")
     backend_calls = []
 
-    def fail_backend(context, body, initial_runtime_bindings, base_depth=1, *, group_input=None):
+    def fail_backend(context, body, initial_runtime_bindings, base_depth=1, *, physical_outputs=True):
         backend_calls.extend(_body_programs(body))
         context.group.nodes.new("ShaderNodeValue")
         raise backend_error
@@ -956,10 +956,10 @@ def test_permanent_expression_routing_keeps_structures_frontend_owned_and_runtim
     programs = []
     original_body = blender_group_assembly.lower_body
 
-    def wrapped_body(context, body, initial_runtime_bindings, base_depth=1, *, group_input=None):
+    def wrapped_body(context, body, initial_runtime_bindings, base_depth=1, *, physical_outputs=True):
         programs.extend(_body_programs(body))
         return original_body(
-            context, body, initial_runtime_bindings, base_depth, group_input=group_input
+            context, body, initial_runtime_bindings, base_depth, physical_outputs=physical_outputs
         )
 
     monkeypatch.setattr(blender_group_assembly, "lower_body", wrapped_body)
@@ -1130,13 +1130,13 @@ def test_semantic_call_ir_materializes_core_calls_with_existing_layout(monkeypat
     calls = []
     original = blender_group_assembly.lower_body
 
-    def wrapped(context, body, initial_runtime_bindings, base_depth=1, *, group_input=None):
+    def wrapped(context, body, initial_runtime_bindings, base_depth=1, *, physical_outputs=True):
         for program in _body_programs(body):
             calls.extend(
                 operation for operation in program.operations if type(operation).__name__ == "IRCall"
             )
         return original(
-            context, body, initial_runtime_bindings, base_depth, group_input=group_input
+            context, body, initial_runtime_bindings, base_depth, physical_outputs=physical_outputs
         )
 
     monkeypatch.setattr(blender_group_assembly, "lower_body", wrapped)

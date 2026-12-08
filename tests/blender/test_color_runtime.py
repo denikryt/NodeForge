@@ -94,7 +94,8 @@ def test_raw_color_output_input_and_named_outputs_preserve_physical_types():
 def test_raw_color_literal_metadata_copy_and_validation():
     """Four-component Color literals keep alpha and their durable physical identity."""
     import bpy
-    from NodeForge.blender.raw_nodes import raw_node_spec, validate_raw_node_after_cutover
+    from NodeForge.blender.raw_nodes import raw_node_spec
+    from NodeForge.tests.raw_metadata_assertions import validate_raw_node_after_cutover
 
     group = _group('''def color_red() -> Float:
     return node('FunctionNodeSeparateColor', inputs={'Color':(2.0,0.2,0.3,0.4)}, output='Red', typ=Float)

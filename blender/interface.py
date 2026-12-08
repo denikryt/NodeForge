@@ -10,7 +10,6 @@ from ..errors import CompileError
 from .socket_types import socket_type_for_nf_type
 from ..compiler_identities import InputDeclarationId
 from ..nf_types import NFType, serialize_nf_type
-from .values import make_value
 from ..semantic.callable_contracts import GroupInputContract, GroupOutputContract, canonicalize_color_components
 
 
@@ -419,41 +418,6 @@ def _runtime_output_for_interface_item(group_input, group, interface_item):
     raise CompileError("Internal error: newly created input socket has no Group Input output")
 
 
-def _create_group_input_socket(
-    group,
-    group_input,
-    display_name: str,
-    typ: NFType,
-    default,
-    *,
-    declaration_id: InputDeclarationId | None = None,
-):
-    """Create one physical input socket and return its interface item and runtime output."""
-    if not isinstance(display_name, str) or not display_name:
-        raise CompileError("Input display name must be a non-empty string")
-    if not isinstance(typ, NFType):
-        raise TypeError("typ must be an NFType")
-    socket_type = socket_type_for_nf_type(typ)
-    iface = group.interface.new_socket(name=display_name, in_out="INPUT", socket_type=socket_type)
-    if default is not None:
-        success = _set_socket_default(iface, default)
-        if not success:
-            raise CompileError(f"Failed to assign {typ.value} group input default")
-    if declaration_id is not None:
-        _record_group_input_declaration(
-            group,
-            declaration_id,
-            display_name,
-            typ,
-            default,
-            interface_item=iface,
-        )
-    elif default is not None:
-        _record_group_input_default(group, display_name, typ, default, interface_item=iface)
-    socket = _runtime_output_for_interface_item(group_input, group, iface)
-    return make_value(socket, typ), iface
-
-
 def reconcile_group_interface(group, inputs: Sequence[GroupInputContract],
                               outputs: Sequence[GroupOutputContract], *, panels=()):
     """Reconcile a function's declared interface in its native working tree.
@@ -586,7 +550,6 @@ __all__ = [
     "_idprop_to_plain",
     "_get_group_input_defaults",
     "_get_group_input_declarations",
-    "_create_group_input_socket",
     "_interface_socket_key",
     "_create_interface_panel",
 ]
