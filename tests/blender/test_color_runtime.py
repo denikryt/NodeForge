@@ -306,7 +306,7 @@ def test_color_compile_update_lifecycle_and_failure_restore_capture_and_external
 
     assert snapshot()['items']==[(('Value','FLOAT_COLOR'),),(('Value','FLOAT_VECTOR'),)]
     assert snapshot()['valid']
-    compiler.update_expression_group(group,after)
+    group = compiler.update_expression_group(group,after)
     assert group.as_pointer()==pointer
     current=snapshot()
     assert current['declared'][0][2]==pytest.approx((0.4,0.3,0.2,0.9))
@@ -316,14 +316,14 @@ def test_color_compile_update_lifecycle_and_failure_restore_capture_and_external
 
     # A malformed Color default fails during semantic preparation, preserving the compiled tree.
     with pytest.raises(CompileError):
-        compiler.update_expression_group(group,after.replace('(0.4,0.3,0.2,0.9)', '(0.4,-0.3,0.2,0.9)'))
+        group = compiler.update_expression_group(group,after.replace('(0.4,0.3,0.2,0.9)', '(0.4,-0.3,0.2,0.9)'))
     assert snapshot()==current and group.as_pointer()==pointer
 
     # A cutover failure restores the previous authoritative graph, including both Capture items.
     group_backend._TEST_CUTOVER_FAIL_AFTER_RESET=True
     try:
         with pytest.raises(RuntimeError,match='Injected NodeForge cutover failure'):
-            compiler.update_expression_group(group,before)
+            group = compiler.update_expression_group(group,before)
     finally:
         group_backend._TEST_CUTOVER_FAIL_AFTER_RESET=False
     assert snapshot()==current and group.as_pointer()==pointer

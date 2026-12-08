@@ -12,7 +12,7 @@ pytestmark = pytest.mark.blender
 def _compose(source, title):
     """Compile a source module into a fresh Geometry Nodes base tree."""
     tree = bpy.data.node_groups.new(title, 'GeometryNodeTree')
-    compile_root(source, tree)
+    tree = compile_root(source, tree).published_tree
     return tree
 
 
@@ -183,16 +183,16 @@ def test_inline_rotation_default_invalid_or_vector_runtime_rejected():
     for bad in ('(0, 1)', '(0, True, 1)', '(0, 1e50, 1)'):
         tree = bpy.data.node_groups.new('NFTest_Inline_Bad_Rotation', 'GeometryNodeTree')
         with pytest.raises(CompileError):
-            compile_root(
+            tree = compile_root(
                 'def identity(rotation: Rotation = ' + bad + ', __inline__=True) -> Rotation:\n'
                 '    return rotation\nresult = identity()\n', tree,
-            )
+            ).published_tree
     wrong = bpy.data.node_groups.new('NFTest_Inline_Bad_Runtime', 'GeometryNodeTree')
     with pytest.raises(CompileError):
-        compile_root('''def identity(rotation: Rotation, __inline__=True) -> Rotation:
+        wrong = compile_root('''def identity(rotation: Rotation, __inline__=True) -> Rotation:
     return rotation
 result = identity(vector(0, 0, 0))
-''', wrong)
+''', wrong).published_tree
 
 
 def test_inline_rotation_evaluates_like_grouped_function():
@@ -356,14 +356,14 @@ result = grouped_parent(3.0)
 
     # Changing only the inline callee's default invalidates this grouped body.
     changed = source.replace('offset: Float = 2.0', 'offset: Float = 4.0')
-    compiler.update_library_catalog_group(parent, source=changed, module_context=origin)
+    parent = compiler.update_library_catalog_group(parent, source=changed, module_context=origin)
     new_fingerprint = stored_fingerprint(parent)
     assert parent.as_pointer() == saved_pointer
     assert new_fingerprint != saved_fingerprint
     assert len(_nodes(parent, 'ShaderNodeMath')) == 1
     assert not _nodes(parent, 'GeometryNodeGroup')
 
-    compiler.update_library_catalog_group(parent, source=changed, module_context=origin)
+    parent = compiler.update_library_catalog_group(parent, source=changed, module_context=origin)
     assert stored_fingerprint(parent) == new_fingerprint
     assert parent.as_pointer() == saved_pointer
 
@@ -371,7 +371,7 @@ result = grouped_parent(3.0)
     broken = changed.replace('value + offset', 'value + missing_variable')
     previous_nodes = tuple((node.bl_idname, node.name) for node in parent.nodes)
     with pytest.raises(CompileError):
-        compiler.update_library_catalog_group(parent, source=broken, module_context=origin)
+        parent = compiler.update_library_catalog_group(parent, source=broken, module_context=origin)
     assert stored_fingerprint(parent) == new_fingerprint
     assert parent.as_pointer() == saved_pointer
     assert tuple((node.bl_idname, node.name) for node in parent.nodes) == previous_nodes
@@ -382,13 +382,13 @@ def test_direct_root_update_replaces_inline_expansion_and_staging_failure_rolls_
     from NodeForge.blender import ir_lowering
 
     tree = bpy.data.node_groups.new('NFTest_Inline_Root_Update', 'GeometryNodeTree')
-    compile_root('a = cube(1.0)\n', tree)
+    tree = compile_root('a = cube(1.0)\n', tree).published_tree
     before = {node.as_pointer() for node in tree.nodes}
     source = '''def inline_leaf(value: Float, __inline__=True) -> Float:
     return value + 1.0
 result = inline_leaf(index())
 '''
-    compile_root(source, tree)
+    tree = compile_root(source, tree).published_tree
     assert len(_nodes(tree, 'ShaderNodeMath')) == 2  # Int-to-Float adapter and inline addition.
     assert not _nodes(tree, 'GeometryNodeGroup')
     assert not before.intersection(node.as_pointer() for node in tree.nodes)
@@ -404,7 +404,7 @@ result = inline_leaf(index())
     monkeypatch.setattr(ir_lowering, '_math', injected)
     from NodeForge.blender.root_update import RootUpdateError
     with pytest.raises(RootUpdateError, match='injected inline lowering failure'):
-        compile_root(source.replace('1.0', '2.0'), tree)
+        tree = compile_root(source.replace('1.0', '2.0'), tree).published_tree
     assert pointers == {node.as_pointer() for node in tree.nodes}
     assert group_pointers == {g.as_pointer() for g in bpy.data.node_groups}
 
@@ -463,7 +463,7 @@ def test_selected_reload_pref_only_edit_retains_group_and_external_links(marker)
     incompatible = changed.replace('value: Float', 'different: Float').replace(
         'return value', 'return different')
     with pytest.raises(CompileError, match='signature is incompatible|types are incompatible'):
-        compiler.update_library_catalog_group(group, source=incompatible, module_context=origin)
+        group = compiler.update_library_catalog_group(group, source=incompatible, module_context=origin)
     assert reference.node_tree is group
     assert group.as_pointer() == group_ptr
     assert group[FUNCTION_DEFINITION_OWNER_PROP] == identity
@@ -653,7 +653,7 @@ result = outer(cube(1.0))
 
     monkeypatch.setattr(blender_nodes, '_rotation_value', fail_after_native_rotation)
     with pytest.raises(RuntimeError, match='injected inline Rotation failure'):
-        compiler.update_library_catalog_group(
+        parent = compiler.update_library_catalog_group(
             parent, source=source.replace('0.25', '1.25'), module_context=origin,
         )
     assert parent.as_pointer() == pointer
@@ -692,7 +692,7 @@ result = outer(2.0)
 
     monkeypatch.setattr(ir_lowering, '_math', injected)
     with pytest.raises(RuntimeError, match='injected grouped inline failure'):
-        compiler.update_library_catalog_group(
+        target = compiler.update_library_catalog_group(
             target, source=source.replace('1.0', '4.0'), module_context=origin,
         )
     assert target.as_pointer() == ptr

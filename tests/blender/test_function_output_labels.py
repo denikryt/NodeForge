@@ -39,7 +39,7 @@ def unnamed(geo: Geometry) -> Geometry:
 
 def test_nested_function_calls_preserve_both_output_naming_styles():
     root = bpy.data.node_groups.new('NFTest_ReturnNamesRoot', 'GeometryNodeTree')
-    compile_root('''
+    root = compile_root('''
 def move_x(geometry: Geometry, x_shift: Float["X Shift"] = 0.0) -> Geometry["Geometry"]:
     return transform(geometry, translation=vector(x_shift, 0, 0))
 
@@ -48,7 +48,7 @@ def move():
     right = move_x(cube(1.0), 2.0)
     combined = join([left, right])
     return combined
-''', root)
+''', root).published_tree
     move = published_entry(root, 'move')
     placed, = root.nodes
     check(placed.node_tree == move, 'Compile should place the outer function group')

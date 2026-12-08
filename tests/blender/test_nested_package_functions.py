@@ -40,14 +40,14 @@ def test_exact_source_add_reload_and_missing_source(tmp_path):
         other_before = [(node.bl_idname, node.name) for node in b.nodes]
         source = installed.root/'functions/mesh/primitives.nf'
         source.write_text('def shared(x: Float) -> Float:\n    return x + 7.0\n')
-        compiler.update_library_catalog_group(a)
+        a = compiler.update_library_catalog_group(a)
         assert a.get('nodeforge_module_definition') == first
         assert b.get('nodeforge_module_definition') == second
         assert other_before == [(node.bl_idname, node.name) for node in b.nodes]
         assert all(link.is_valid for link in a.links) and all(link.is_valid for link in b.links)
         source.unlink()
         with pytest.raises(CompileError, match='no longer exported'):
-            compiler.update_library_catalog_group(a)
+            a = compiler.update_library_catalog_group(a)
         assert a.get('nodeforge_module_definition') == first
     finally:
         bpy.data.node_groups.remove(a)

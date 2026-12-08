@@ -6,7 +6,7 @@ from test_module_compile_time_fingerprints import _evaluate_float_output
 
 def _compose(source, suffix):
     tree = bpy.data.node_groups.new('NF-Rev2-sem-' + suffix, 'GeometryNodeTree')
-    compile_root(source, tree, module_context='test:rev2-' + suffix)
+    tree = compile_root(source, tree, module_context='test:rev2-' + suffix).published_tree
     return tree, [node for node in tree.nodes if node.bl_idname == 'GeometryNodeGroup']
 
 
@@ -39,7 +39,7 @@ result = reuse()
     user_node = tree.nodes.new('GeometryNodeMeshCube')
     groups_before = {group.as_pointer() for group in bpy.data.node_groups}
     with pytest.raises(CompileError, match='Unknown name: root_geo'):
-        compile_root(source, tree, module_context='test:no-implicit-capture')
+        tree = compile_root(source, tree, module_context='test:no-implicit-capture').published_tree
     assert [node.as_pointer() for node in tree.nodes] == [user_node.as_pointer()]
     assert {group.as_pointer() for group in bpy.data.node_groups} == groups_before
 
@@ -152,7 +152,7 @@ def unused(value):
     connections = {(link.from_node.as_pointer(), link.to_node.as_pointer()) for link in tree.links}
     groups = {group.as_pointer() for group in bpy.data.node_groups}
     with pytest.raises(CompileError, match='explicit type annotation'):
-        compile_root(source, tree, module_context='test:rev2-preflight-error')
+        tree = compile_root(source, tree, module_context='test:rev2-preflight-error').published_tree
     assert {node.as_pointer() for node in tree.nodes} == initial
     assert {(link.from_node.as_pointer(), link.to_node.as_pointer()) for link in tree.links} == connections
     assert {group.as_pointer() for group in bpy.data.node_groups} == groups
@@ -172,7 +172,7 @@ result = f(1.0)
     tree = bpy.data.node_groups.new('NF-Rev2-before-assignment', 'GeometryNodeTree')
     user = tree.nodes.new('GeometryNodeMeshCube')
     with pytest.raises(CompileError, match='used before assignment'):
-        compile_root(source, tree, module_context='test:rev2-before-assignment')
+        tree = compile_root(source, tree, module_context='test:rev2-before-assignment').published_tree
     assert len(tree.nodes) == 1
     assert tree.nodes[0].as_pointer() == user.as_pointer()
 
@@ -236,7 +236,7 @@ result = outer(5.0)'''
     initial_links = {(link.from_node.as_pointer(), link.to_node.as_pointer()) for link in tree.links}
     original_groups = {group.as_pointer() for group in bpy.data.node_groups}
     with pytest.raises(CompileError, match="Cannot call 'copied'"):
-        compile_root(source, tree, module_context='test:rev2-invalid-copied-numeric')
+        tree = compile_root(source, tree, module_context='test:rev2-invalid-copied-numeric').published_tree
     assert {node.as_pointer() for node in tree.nodes} == initial_nodes
     assert {(link.from_node.as_pointer(), link.to_node.as_pointer()) for link in tree.links} == initial_links
     assert {group.as_pointer() for group in bpy.data.node_groups} == original_groups

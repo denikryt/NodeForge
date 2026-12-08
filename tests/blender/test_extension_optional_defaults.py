@@ -168,12 +168,12 @@ def test_group_runtime_inputs_only_and_fingerprint_tracks_static_none(optional_p
     old_authority = node.node_tree.get(EXTENSION_AUTHORITY_PROP)
     old_fingerprint = node.node_tree.get(EXTENSION_FINGERPRINT_PROP)
     old_pointer = node.node_tree.as_pointer()
-    compiler.update_expression_group(group, initial)
+    group = compiler.update_expression_group(group, initial)
     same, = [node for node in group.nodes if node.bl_idname == 'GeometryNodeGroup']
     assert same.node_tree.as_pointer() == old_pointer
     assert same.node_tree.get(EXTENSION_FINGERPRINT_PROP) == old_fingerprint
     modified = _source('resample_curve(curve, count=20, __inline__=False)')
-    compiler.update_expression_group(group, modified)
+    group = compiler.update_expression_group(group, modified)
     refreshed, = [node for node in group.nodes if node.bl_idname == 'GeometryNodeGroup']
     assert refreshed.node_tree.get(EXTENSION_AUTHORITY_PROP) == old_authority
     assert refreshed.node_tree.get(EXTENSION_FINGERPRINT_PROP) != old_fingerprint
@@ -219,6 +219,7 @@ curve = node("GeometryNodeCurvePrimitiveLine", output="Curve", typ=Geometry)
 result = resample_curve(curve)
 '''
     outcome = compiler.compile_source_in_tree(source, root)
+    root = outcome.published_tree
     assert outcome.outcome == 'ROOT_REPLACEMENT'
     _assert_native_defaults(root)
 

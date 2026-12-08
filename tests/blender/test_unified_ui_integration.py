@@ -33,6 +33,7 @@ def editor_context():
     area.spaces.active.node_tree = group
     text = bpy.data.texts.new('NFUI_source.nf')
     bpy.context.scene.gn_script_mvp.text_block = text
+    name = group.name
     try:
         yield area, group, text
     finally:
@@ -40,8 +41,8 @@ def editor_context():
         bpy.data.texts.remove(text)
         area.type = previous_type
         bpy.data.objects.remove(obj, do_unlink=True)
-        if group.name in bpy.data.node_groups:
-            bpy.data.node_groups.remove(group, do_unlink=True)
+        if name in bpy.data.node_groups:
+            bpy.data.node_groups.remove(bpy.data.node_groups[name], do_unlink=True)
         if registered_here:
             ui.unregister()
 
@@ -59,10 +60,12 @@ def shift(g: Geometry) -> Geometry:
 after = cube(2)
 ''')
     group_pointer = group.as_pointer()
+    old_nodes = (a.as_pointer(), b.as_pointer())
     with bpy.context.temp_override(area=area):
         assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
-    assert group.as_pointer() == group_pointer
-    assert all(node.as_pointer() not in (a.as_pointer(), b.as_pointer()) for node in group.nodes)
+    group = area.spaces.active.node_tree
+    assert group.as_pointer() != group_pointer
+    assert all(node.as_pointer() not in old_nodes for node in group.nodes)
     assert sum(node.bl_idname == 'GeometryNodeGroup' for node in group.nodes) == 1
     assert sum(node.bl_idname == 'GeometryNodeMeshCube' for node in group.nodes) == 2
 
@@ -83,9 +86,9 @@ def test_compile_operator_rejects_invalid_target_without_publication(editor_cont
 def test_detach_selected_copy_operator_preserves_canonical_group(editor_context):
     """Detachment is explicit, copy-directed and does not touch the original."""
     area, tree, text = editor_context
-    compile_root('''def shape(size: Float = 1.0) -> Geometry:
+    tree = compile_root('''def shape(size: Float = 1.0) -> Geometry:
     return cube(size)
-''', tree)
+''', tree).published_tree
     canonical = published_entry(tree, 'shape')
     original_node, = [node for node in tree.nodes if node.bl_idname == 'GeometryNodeGroup']
     assert original_node.node_tree == canonical
@@ -112,6 +115,7 @@ def test_selected_module_reload_operator_from_bound_text(editor_context):
 ''')
     with bpy.context.temp_override(area=area):
         assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+    group = area.spaces.active.node_tree
     node, = [candidate for candidate in group.nodes if candidate.bl_idname == 'GeometryNodeGroup']
     assert node.node_tree.get('nodeforge_module_name') == 'bump'
     for candidate in group.nodes:
@@ -127,7 +131,7 @@ def test_selected_module_reload_operator_from_bound_text(editor_context):
     with bpy.context.temp_override(area=area):
         assert bpy.ops.nodeforge.reload_selected_library_group.poll()
         assert bpy.ops.nodeforge.reload_selected_library_group() == {'FINISHED'}
-    assert node.node_tree.as_pointer() == pointer
+    assert node.node_tree.as_pointer() != pointer
     assert 'x + 6' in str(node.node_tree['nodeforge_library_source'])
 
 
@@ -194,6 +198,7 @@ result = a()
     for _ in range(2):
         with bpy.context.temp_override(area=area):
             assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+        tree = area.spaces.active.node_tree
         groups = [node for node in tree.nodes if node.bl_idname == 'GeometryNodeGroup']
         assert [node.node_tree.get('nodeforge_module_name') for node in groups] == ['a', 'preview']
         child, = [node for node in groups[1].node_tree.nodes if node.bl_idname == 'GeometryNodeGroup']

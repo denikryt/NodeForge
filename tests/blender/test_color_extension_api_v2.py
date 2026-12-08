@@ -254,12 +254,12 @@ def test_package_source_color_roundtrips_through_python_and_raw_nodes(tmp_path):
         _write_color_extension(root, source_functions=True)
         packages.install_package_directory(root)
         wrapper=bpy.data.node_groups.new('NFTest_ColorExt_Root','GeometryNodeTree')
-        compile_root('''from packages import color_runtime
+        wrapper = compile_root('''from packages import color_runtime
 
 first = color_runtime.extension_to_raw(0.2)
 second = color_runtime.extension_to_raw(0.3, __unique__=True)
 third = color_runtime.raw_to_extension(0.5)
-''', wrapper)
+''', wrapper).published_tree
         groups=[n.node_tree for n in wrapper.nodes if n.bl_idname=='GeometryNodeGroup']
         assert len(groups)==3
         assert groups[0] is not groups[1]
@@ -277,8 +277,8 @@ third = color_runtime.raw_to_extension(0.5)
         old=path.read_text(encoding='utf8')
         path.write_text(old.replace("output='Red'", "output='Green'"),encoding='utf8')
         try:
-            assert compiler.update_library_catalog_group(target) is target
-            assert target.as_pointer()==pointer
+            target = compiler.update_library_catalog_group(target)
+            assert target.as_pointer()!=pointer
             assert all(link.is_valid for link in target.links)
             assert any(n.bl_idname=='FunctionNodeSeparateColor' for n in target.nodes)
             assert [(l.from_socket.bl_idname,l.to_socket.bl_idname) for l in wrapper.links]==external_links

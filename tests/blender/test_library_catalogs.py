@@ -151,7 +151,7 @@ def test_reload_local_catalog_group_fails_before_mutation_when_source_disappears
         node_count = len(group.nodes)
         source.unlink()
         try:
-            compiler.update_library_catalog_group(group)
+            group = compiler.update_library_catalog_group(group)
         except CompileError:
             pass
         else:
@@ -178,7 +178,7 @@ def test_reload_local_catalog_group_rolls_back_invalid_current_source_without_le
         node_names = [node.name for node in group.nodes]
         _write(source, 'def reload_value(x: Float["X"] = 1.0) -> Float:\n    return missing_reload_function(x)\n')
         try:
-            compiler.update_library_catalog_group(group)
+            group = compiler.update_library_catalog_group(group)
         except Exception:
             pass
         else:

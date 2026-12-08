@@ -60,6 +60,7 @@ def _create():
     external.node_tree = group
     before = _interface(group)
     result = compile_source_in_tree('a = cube(4)\n', group)
+    group = result.published_tree
     assert result.skipped_boundary_links == 0
     assert _interface(group) == before
     assert mod.node_group.as_pointer() == group.as_pointer()

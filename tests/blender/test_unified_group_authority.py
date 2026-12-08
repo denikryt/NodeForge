@@ -15,7 +15,7 @@ v = authority_module_leaf(3)
 v = v
 '''
     root = bpy.data.node_groups.new('NFTest_module_authority', 'GeometryNodeTree')
-    compile_root(original, root)
+    root = compile_root(original, root).published_tree
     owned = next(g for g in bpy.data.node_groups if g.get('nodeforge_module_name') == 'authority_module_leaf')
     copy = owned.copy()
     root_pointer = root.as_pointer()
@@ -23,7 +23,7 @@ v = v
     original_nodes = tuple((node.bl_idname, node.name) for node in owned.nodes)
     try:
         with pytest.raises(CompileError, match='Duplicate authoritative source owners'):
-            compiler.update_library_catalog_group(owned, source=original.replace('x + 1', 'x + 2'), module_context='base-tree:' + root.name)
+            owned = compiler.update_library_catalog_group(owned, source=original.replace('x + 1', 'x + 2'), module_context='base-tree:' + root.name)
         assert root.as_pointer() == root_pointer
         assert owned.as_pointer() == owned_pointer
         assert tuple((n.bl_idname, n.name) for n in owned.nodes) == original_nodes
@@ -85,7 +85,7 @@ v = persistent_authority_leaf(1)
 v = v
 '''
     root = bpy.data.node_groups.new('NFTest_authority_reopen', 'GeometryNodeTree')
-    compile_root(source, root)
+    root = compile_root(source, root).published_tree
     owned = next(g for g in bpy.data.node_groups if g.get('nodeforge_module_name') == 'persistent_authority_leaf')
     copy = owned.copy()
     root.use_fake_user = True

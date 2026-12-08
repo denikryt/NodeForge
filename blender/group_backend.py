@@ -1063,6 +1063,13 @@ class BlenderGroupBuildTransaction:
             self._discard_native_from(len(self._working) - 1, primary=error)
             raise
 
+    def resources_for(self, tree):
+        """Return the one registered generation for an attempt-owned tree."""
+        row = next((row for row in self._working if row.tree is tree), None)
+        if row is None:
+            raise CompileError("Tree has no attempt-owned resource generation")
+        return row.resource_transaction
+
     def complete_working(self, tree, *, new_manifest=None):
         """Record final readiness only after the owning builder finishes all edits."""
         row = next((row for row in self._working if row.tree is tree), None)
@@ -1129,8 +1136,11 @@ class BlenderGroupBuildTransaction:
         try:
             ordered = self._native_readiness()
         except Exception as error:
-            self._closed = True
-            self._discard_native_from(0, primary=error)
+            try:
+                self.rollback()
+            except CompileRecoveryError as cleanup:
+                raise CompileRecoveryError(error, (cleanup.primary_error, *cleanup.cleanup_errors),
+                                           phase="discard") from error
             raise
         pairs = tuple(row for row in ordered if row.original is not None)
         completed = []
@@ -1146,6 +1156,11 @@ class BlenderGroupBuildTransaction:
             for row in ordered:
                 del row.tree[TRANSACTION_PRIVATE_PROP]
             publish_provisional([row.tree for row in ordered])
+            phase = "runtime binding publication"
+            for action in self._binding_commit:
+                action()
+            self._external_rollback.clear()
+            self._binding_commit.clear()
             phase = "resource retirement"
             for row in ordered:
                 if row.resource_transaction is not None:
@@ -1348,7 +1363,6 @@ class BlenderGroupBuildTransaction:
             return
         failures = []
         native = bool(self._working)
-        self._discard_native_from(savepoint["working"], failures=failures)
         external_cursor = int(savepoint["external"])
         for action in reversed(self._external_rollback[external_cursor:]):
             try:
@@ -1357,6 +1371,7 @@ class BlenderGroupBuildTransaction:
                 failures.append(exc)
         del self._external_rollback[external_cursor:]
         del self._binding_commit[external_cursor:]
+        self._discard_native_from(savepoint["working"], failures=failures)
         cursor = int(savepoint["mutations"])
         for event in reversed(self._mutation_journal[cursor:]):
             self._restore_mutation(event, failures)
@@ -1387,7 +1402,6 @@ class BlenderGroupBuildTransaction:
             return
         failures = []
         native = bool(self._working)
-        self._discard_native_from(0, failures=failures)
         for action in reversed(self._external_rollback):
             try:
                 action()
@@ -1395,6 +1409,7 @@ class BlenderGroupBuildTransaction:
                 failures.append(exc)
         self._external_rollback.clear()
         self._binding_commit.clear()
+        self._discard_native_from(0, failures=failures)
         for event in reversed(self._mutation_journal):
             self._restore_mutation(event, failures)
         for group, tx in reversed(self.created_groups):

@@ -202,7 +202,7 @@ def nf_fixture():
     mask = mask
     return (mask,)
 '''
-    compiler.update_expression_group(group, updated)
+    group = compiler.update_expression_group(group, updated)
     node = _one_node(group, "FunctionNodeCompare")
     check(raw_nodes.is_raw_node(node), "updated raw node lost metadata")
     check(_raw_schema_version(node) == raw_nodes.RAW_SCHEMA_VERSION, "v2 update changed metadata generation")
@@ -221,7 +221,7 @@ def nf_fixture():
     geometry = geo
     return (geometry,)
 ''', "NFTest_raw_join_update")
-    compiler.update_expression_group(group, '''
+    group = compiler.update_expression_group(group, '''
 def nf_fixture():
     a = cube(1)
     b = cube(2)
@@ -256,7 +256,7 @@ def nf_fixture():
 
     monkeypatch.setattr(raw_nodes, "copy_raw_node_properties", corrupt_literal_default)
     try:
-        compiler.update_expression_group(group, '''
+        group = compiler.update_expression_group(group, '''
 def nf_fixture():
     mask = node("FunctionNodeCompare", props={"data_type": "FLOAT", "operation": "LESS_THAN"}, inputs={"A": position().x, "B": 0.75}, output="Result", typ=Bool)
     mask = mask
@@ -299,7 +299,7 @@ def nf_fixture():
 
     monkeypatch.setattr(raw_nodes, "copy_raw_node_properties", corrupt_identifier)
     try:
-        compiler.update_expression_group(group, '''
+        group = compiler.update_expression_group(group, '''
 def nf_fixture():
     mask = node("FunctionNodeCompare", props={"data_type": "FLOAT", "operation": "LESS_THAN"}, inputs={"A": position().x, "B": 0.75}, output="Result", typ=Bool)
     mask = mask
@@ -576,7 +576,7 @@ def nf_fixture():
     node = _one_node(group, "FunctionNodeCompare")
     _downgrade_raw_metadata_to_v1(node)
 
-    compiler.update_expression_group(group, '''
+    group = compiler.update_expression_group(group, '''
 def nf_fixture():
     mask = node("FunctionNodeCompare", props={"data_type": "FLOAT", "operation": "LESS_THAN"}, inputs={"A": position().x, "B": 0.75}, output="Result", typ=Bool)
     mask = mask
@@ -603,7 +603,7 @@ def nf_fixture():
 
     monkeypatch.setattr(raw_nodes, "_capture_physical_socket_ref", fail_fresh_capture)
     try:
-        compiler.update_expression_group(group, '''
+        group = compiler.update_expression_group(group, '''
 def nf_fixture():
     mask = node("FunctionNodeCompare", props={"data_type": "FLOAT", "operation": "LESS_THAN"}, inputs={"A": position().x, "B": 0.75}, output="Result", typ=Bool)
     mask = mask
@@ -628,13 +628,13 @@ def test_raw_standalone_collection_copy_preserves_declared_locators(call,kind,ex
     source = f'def main():\n    value = {call}\n    return value\n'
     group = compile_group(source, 'RawStandaloneCollection')
     original = raw_nodes.raw_node_spec(_one_node(group,kind))
-    compiler.update_expression_group(group,source)
+    group = compiler.update_expression_group(group,source)
     copied = _one_node(group,kind)
     assert raw_nodes.raw_node_spec(copied) == original
     assert tuple(s.default_value for s in list(copied.inputs)[:-1]) == expected
     root = bpy.data.node_groups.new('RawStandaloneRoot','GeometryNodeTree')
     for _ in range(2):
-        compile_root(f'value = {call}\n',root)
+        root = compile_root(f'value = {call}\n',root).published_tree
         copied = _one_node(root,kind)
         assert raw_nodes.raw_node_spec(copied) == original
         assert tuple(s.default_value for s in list(copied.inputs)[:-1]) == expected

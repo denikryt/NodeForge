@@ -231,12 +231,12 @@ def nf_fixture(value: {typ}):
     pointer=group.as_pointer()
     assert _capture_nodes(group)[0].capture_items[0].data_type == 'QUATERNION'
     with pytest.raises(CompileError):
-        compiler.update_expression_group(group, source('Rotation', ', type="QUATERNION"'))
+        group = compiler.update_expression_group(group, source('Rotation', ', type="QUATERNION"'))
     assert _capture_nodes(group)[0].capture_items[0].data_type == 'QUATERNION'
-    compiler.update_expression_group(group, source('Rotation', ', type="ROTATION"'))
+    group = compiler.update_expression_group(group, source('Rotation', ', type="ROTATION"'))
     assert group.as_pointer() == pointer
     assert _capture_nodes(group)[0].capture_items[0].data_type == 'QUATERNION'
-    compiler.update_expression_group(group, source('Rotation'))
+    group = compiler.update_expression_group(group, source('Rotation'))
     assert _capture_nodes(group)[0].capture_items[0].data_type == 'QUATERNION'
     assert all(link.is_valid for link in group.links)
 
@@ -262,7 +262,7 @@ def test_rotation_capture_root_update_rollback_restores_links(monkeypatch):
         raise RuntimeError('Capture root rollback injection')
     monkeypatch.setattr(root_update,'_reconnect_boundary',fail)
     with pytest.raises(root_update.RootUpdateError,match='Capture root rollback injection'):
-        compiler.compile_source_in_tree('a = cube(2)\n', root)
+        root = compiler.compile_source_in_tree('a = cube(2)\n', root).published_tree
     restored, = _capture_nodes(root)
     assert [(i.name,i.data_type) for i in restored.capture_items]==original
     assert restored.outputs['Spin'].bl_idname=='NodeSocketRotation'
@@ -356,10 +356,10 @@ def main():
     with monkeypatch.context() as patch:
         patch.setattr(blender_group_backend,'_copy_standalone_collection',corrupt)
         with pytest.raises(CompileError,match='default readback differs'):
-            compiler.update_expression_group(group,changed)
+            group = compiler.update_expression_group(group,changed)
     assert evaluate(group,'after_fault') == [(3.,0.,0.)]
     assert groups == {g.as_pointer() for g in bpy.data.node_groups}
-    compiler.update_expression_group(group,changed)
+    group = compiler.update_expression_group(group,changed)
     assert evaluate(group,'after_retry') == [(4.,0.,0.)]
 
 

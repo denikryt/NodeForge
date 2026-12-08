@@ -31,7 +31,7 @@ K = 100.0
 shared = values.grow()
 unique = values.grow(__unique__=True)
 '''
-    compile_root(caller, base, module_context='test:rev2-local-caller')
+    base = compile_root(caller, base, module_context='test:rev2-local-caller').published_tree
     shared, unique = [n for n in base.nodes if n.bl_idname == 'GeometryNodeGroup']
     assert shared.inputs[0].default_value == unique.inputs[0].default_value == 9.0
     assert not shared.inputs[0].is_linked and not unique.inputs[0].is_linked
@@ -68,10 +68,10 @@ def broken(x):
     before_links = {(l.from_node.as_pointer(), l.to_node.as_pointer()) for l in base.links}
     before_groups = {group.as_pointer() for group in bpy.data.node_groups}
     with pytest.raises(CompileError, match='explicit type annotation'):
-        compile_root(
+        base = compile_root(
             'from local import values\nresult=values.good(2.0)\n',
             base, module_context='test:rev2-imported-invalid',
-        )
+        ).published_tree
     assert {n.as_pointer() for n in base.nodes} == before_nodes
     assert {(l.from_node.as_pointer(), l.to_node.as_pointer()) for l in base.links} == before_links
     assert {group.as_pointer() for group in bpy.data.node_groups} == before_groups

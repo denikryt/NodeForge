@@ -41,7 +41,7 @@ def test_selected_local_catalog_reload_reuses_direct_library_owner_policy():
             encoding="utf-8",
         )
 
-        compiler.update_library_catalog_group(group)
+        group = compiler.update_library_catalog_group(group)
 
         check(group.as_pointer() == pointer, "selected Local reload replaced the root datablock")
         check(

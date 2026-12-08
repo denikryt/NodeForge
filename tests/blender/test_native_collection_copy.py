@@ -678,7 +678,7 @@ def test_raw_gapped_late_root_rollback(trees, monkeypatch):
         raise RuntimeError('injected after old-node deletion')
     monkeypatch.setattr(root_update, '_reconnect_boundary', fail)
     with pytest.raises(root_update.RootUpdateError, match='injected after old-node deletion') as error:
-        compiler.compile_source_in_tree('a = cube(4)\n', tree, module_context='test:raw-gap')
+        tree = compiler.compile_source_in_tree('a = cube(4)\n', tree, module_context='test:raw-gap').published_tree
     assert 'root restoration:' not in str(error.value)
     restored = tree.nodes[name]
     assert _socket_rows(restored, physical=False) == logical

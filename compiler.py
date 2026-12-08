@@ -310,8 +310,8 @@ def compile_script_auto(source: str, owner=None, name: str = "NodeForge Group",
             'Unified Compile Script requires an existing base GeometryNodeTree; '
             'generated-root and modifier compilation are unsupported'
         )
-    compile_source_in_tree(source, owner, module_context=module_context)
-    return owner, False
+    result = compile_source_in_tree(source, owner, module_context=module_context)
+    return result.published_tree, False
 
 
 def _materialize_standalone_module_definition(snapshot, definition, backend):
@@ -536,7 +536,7 @@ def create_package_function_group(package_id: str, name: str):
     )
 
 
-def ensure_source_text_context(text) -> str:
+def ensure_source_text_context(text, *, persist=True) -> str:
     """Return one save/reopen-stable live Text origin for new source definitions.
 
     The Text ID owns the binding, not the user-managed base node tree. Copied
@@ -549,14 +549,16 @@ def ensure_source_text_context(text) -> str:
     if text is None or not any(item is text for item in bpy.data.texts):
         raise CompileError('A live Blender Text is required for source binding')
     identity = str(text.get(TEXT_MODULE_CONTEXT_PROP) or '')
-    if not identity:
+    existing = bool(identity)
+    if not existing:
         identity = 'text:' + uuid.uuid4().hex
-        text[TEXT_MODULE_CONTEXT_PROP] = identity
     if not identity.startswith('text:') or sum(
         str(candidate.get(TEXT_MODULE_CONTEXT_PROP) or '') == identity
         for candidate in bpy.data.texts
-    ) != 1:
+    ) != int(existing):
         raise CompileError('Source Text identity is duplicated or invalid')
+    if persist and not existing:
+        text[TEXT_MODULE_CONTEXT_PROP] = identity
     return identity
 
 
@@ -640,18 +642,18 @@ def _reload_selected_module_definition(
             prepared, materialization, context,
             selected_group=group, selected_instance_key=instance_key,
         )
-        if result.group is not group or result.owner_scope != owner_scope:
+        if result.group is not transaction.working_for(group) or result.owner_scope != owner_scope:
             raise CompileError('Selected module Reload changed physical group ownership')
         transaction.commit()
     except Exception:
         transaction.rollback()
         raise
-    return group
+    return result.group
 
 
 def update_library_catalog_group(group, namespace: str | None = None, name: str | None = None,
                                  *, source: str | None = None, module_context: str | None = None):
-    """Reload the exact selected source function, retaining its physical identity."""
+    """Reload the exact selected source function and return its live native group."""
     environment = resolve_environment()
     if str(group.get('nodeforge_module_definition') or ''):
         if namespace is not None or name is not None:
@@ -753,9 +755,9 @@ def _install_prepared_mesh_compute_modifier(backend, prepared, session, owner, *
 
     def finalize(group):
         """Complete the modifier/runtime candidate and register exact rollback."""
-        candidates = [resource_tx for candidate, resource_tx in build_tx.created_groups
-                      if candidate is group and resource_tx.mesh_compute_stage is not None]
-        if len(candidates) != 1 or owner.type != "MESH":
+        resources = build_tx.resources_for(group)
+        stage = getattr(resources, "mesh_compute_stage", None)
+        if stage is None or owner.type != "MESH":
             raise CompileError("Mesh Compute target or generated stage changed before finalization")
         # Revalidate after compilation: a user may have edited the target meanwhile.
         current = _blank_mesh_compute_modifier(owner)
@@ -763,7 +765,6 @@ def _install_prepared_mesh_compute_modifier(backend, prepared, session, owner, *
                 target_modifier is not None and (current is None or
                 current.as_pointer() != target_modifier.as_pointer())):
             raise CompileError("Mesh Compute target modifier changed before finalization")
-        stage = candidates[0].mesh_compute_stage
         created = current is None
         modifier = owner.modifiers.new(name, "NODES") if created else current
         previous_group = None if created else modifier.node_group
@@ -886,15 +887,15 @@ def update_mesh_compute_modifier(source: str, owner):
             if (modifier.node_group is None or modifier.node_group.as_pointer() != old_group.as_pointer() or
                     owner.modifiers[0].as_pointer() != modifier.as_pointer()):
                 raise CompileError("Mesh Compute modifier was replaced during Reload")
-            stages = [tx.mesh_compute_stage for group, tx in build_tx.created_groups
-                      if group is new_group and tx.mesh_compute_stage is not None]
-            if len(stages) != 1:
+            resources = build_tx.resources_for(new_group)
+            stage = getattr(resources, "mesh_compute_stage", None)
+            if stage is None:
                 raise CompileError("Reload Compute requires one candidate runtime stage")
             journal = prepare_modifier_input_migration(owner, modifier, old_group, new_group)
             candidate = None
             try:
                 journal.install()
-                candidate = prepare_modifier_binding(owner, modifier, new_group, stages[0])
+                candidate = prepare_modifier_binding(owner, modifier, new_group, stage)
             except BaseException:
                 if candidate is not None:
                     release_modifier_binding(candidate)
@@ -918,11 +919,12 @@ def update_mesh_compute_modifier(source: str, owner):
         )
         result = backend.create_or_update(request, finalize_before_commit=finalize)
         build_tx.commit()
-    except BaseException:
+    except BaseException as error:
         try:
             build_tx.rollback()
         finally:
-            resume_modifier_binding(modifier)
+            if not getattr(error, "may_have_mutated", False):
+                resume_modifier_binding(modifier)
         raise
 
     # Commit has completed; failures from resource retirement are warnings, not

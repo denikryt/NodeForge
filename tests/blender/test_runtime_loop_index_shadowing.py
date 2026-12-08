@@ -23,7 +23,7 @@ def b(x: Float):
 result = a(3)
 '''
     base = bpy.data.node_groups.new('NF-shadow-index-' + iterator[:5], 'GeometryNodeTree')
-    compile_root(source, base, module_context='test:runtime-index-' + iterator)
+    base = compile_root(source, base, module_context='test:runtime-index-' + iterator).published_tree
     call, = [node for node in base.nodes if node.bl_idname == 'GeometryNodeGroup']
     assert call.node_tree.get('nodeforge_module_name') == 'a'
     nested = [node for node in call.node_tree.nodes if node.bl_idname == 'GeometryNodeGroup']
@@ -47,7 +47,7 @@ def a(count: Int):
 result = a(3)
 '''
     base = bpy.data.node_groups.new('NF-shadow-index-scope', 'GeometryNodeTree')
-    compile_root(source, base, module_context='test:runtime-index-scope')
+    base = compile_root(source, base, module_context='test:runtime-index-scope').published_tree
     call, = [node for node in base.nodes if node.bl_idname == 'GeometryNodeGroup']
     assert round(_evaluate_float_output(base, call.outputs[0]), 5) == 14.0
 
@@ -71,7 +71,7 @@ def b(x: Float):
 result = a(2)
 '''
     base = bpy.data.node_groups.new('NF-shadow-index-nested', 'GeometryNodeTree')
-    compile_root(source, base, module_context='test:runtime-index-nested')
+    base = compile_root(source, base, module_context='test:runtime-index-nested').published_tree
     call, = [node for node in base.nodes if node.bl_idname == 'GeometryNodeGroup']
     assert round(_evaluate_float_output(base, call.outputs[0]), 5) == 23.0
 
@@ -93,7 +93,7 @@ def b(x: Float):
 result = a()
 '''
     base = bpy.data.node_groups.new('NF-shadow-static-index', 'GeometryNodeTree')
-    compile_root(source, base, module_context='test:static-index-scope')
+    base = compile_root(source, base, module_context='test:static-index-scope').published_tree
     call, = [node for node in base.nodes if node.bl_idname == 'GeometryNodeGroup']
     assert round(_evaluate_float_output(base, call.outputs[0]), 5) == 11.0
     nested = [node for node in call.node_tree.nodes if node.bl_idname == 'GeometryNodeGroup']
@@ -117,7 +117,7 @@ def b(x: Float):
     return x + 10
 '''
     base = bpy.data.node_groups.new('NF-static-loop-CT-state', 'GeometryNodeTree')
-    compile_root(source, base, module_context='test:static-loop-ct')
+    base = compile_root(source, base, module_context='test:static-loop-ct').published_tree
     assert not list(base.nodes)
     group = next(g for g in bpy.data.node_groups if g.get('nodeforge_module_name') == 'a'
                  and 'test:static-loop-ct' in str(g.get('nodeforge_module_origin', '')))
@@ -143,7 +143,7 @@ def b(x: Float):
     return x + 10
 '''
     base = bpy.data.node_groups.new('NF-static-loop-CT-false', 'GeometryNodeTree')
-    compile_root(source, base, module_context='test:static-loop-ct-false')
+    base = compile_root(source, base, module_context='test:static-loop-ct-false').published_tree
     assert not list(base.nodes)
     groups = {g.get('nodeforge_module_name'): g for g in bpy.data.node_groups
               if 'test:static-loop-ct-false' in str(g.get('nodeforge_module_origin', ''))}

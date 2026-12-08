@@ -27,6 +27,7 @@ def test_root_inline_dynamic_backend_publishes_without_append_and_stable_identit
         old = root.nodes.new('GeometryNodeMeshCube')
         code = 'from packages import dynamic\nr = foo(1.0)\na = r.double\nb = r.original\n'
         first = compiler.compile_source_in_tree(code, root)
+        root = first.published_tree
         assert first.outcome == 'ROOT_REPLACEMENT'
         assert not any(n.bl_idname == 'GeometryNodeMeshCube' for n in root.nodes)
         assert sum(n.bl_idname == 'ShaderNodeMath' for n in root.nodes) == 1
@@ -37,6 +38,7 @@ def test_root_inline_dynamic_backend_publishes_without_append_and_stable_identit
         assert len(manifest['resources']) == 1
         root.name = 'NFExt_public_inline_renamed'
         second = compiler.compile_source_in_tree(code, root)
+        root = second.published_tree
         assert second.outcome == 'ROOT_REPLACEMENT'
         assert root[COMPOSITION_ROOT_ID_PROP] == root_uuid
         assert len([n for n in root.nodes if n.bl_idname == 'ShaderNodeMath']) == 1
@@ -54,7 +56,7 @@ def test_root_grouped_extension_has_per_root_authority_and_preserves_manual_inpu
         code = 'from packages import dynamic\nr = foo(1.0, __inline__=False)\na = r.double\nb = r.original\n'
         first = []
         for root in roots:
-            compiler.compile_source_in_tree(code, root, module_context='text:same')
+            root = compiler.compile_source_in_tree(code, root, module_context='text:same').published_tree
             groups = [n for n in root.nodes if n.bl_idname == 'GeometryNodeGroup']
             assert len(groups) == 1
             assert [n.label for n in root.nodes if n.bl_idname == 'NodeGroupInput'] == ['Keep input']
@@ -62,7 +64,7 @@ def test_root_grouped_extension_has_per_root_authority_and_preserves_manual_inpu
         assert first[0].as_pointer() != first[1].as_pointer()
         assert first[0][EXTENSION_AUTHORITY_PROP] != first[1][EXTENSION_AUTHORITY_PROP]
         for root, prior in zip(roots, first):
-            compiler.compile_source_in_tree(code, root, module_context='text:same')
+            root = compiler.compile_source_in_tree(code, root, module_context='text:same').published_tree
             group, = [n.node_tree for n in root.nodes if n.bl_idname == 'GeometryNodeGroup']
             assert group.as_pointer() == prior.as_pointer()
 
@@ -76,7 +78,7 @@ def test_failed_root_backend_keeps_old_root_and_no_owner_stamp():
         before_groups = {g.as_pointer() for g in bpy.data.node_groups}
         before_meshes = {m.as_pointer() for m in bpy.data.meshes}
         with pytest.raises(CompileError, match='exact result keys'):
-            compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0)\na = r.double\nb = r.original', root)
+            root = compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0)\na = r.double\nb = r.original', root).published_tree
         assert root.nodes[0].as_pointer() == pointer and len(root.nodes) == 1
         assert COMPOSITION_ROOT_ID_PROP not in root
         assert {g.as_pointer() for g in bpy.data.node_groups} == before_groups
@@ -87,7 +89,7 @@ def test_groups_only_after_root_extension_keeps_root_and_manifest_unchanged():
     with tempfile.TemporaryDirectory() as tmp:
         _package(tmp)
         root = bpy.data.node_groups.new('NFExt_group_only_after_root', 'GeometryNodeTree')
-        compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0)\na = r.double\nb = r.original', root)
+        root = compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0)\na = r.double\nb = r.original', root).published_tree
         before_nodes = tuple(n.as_pointer() for n in root.nodes)
         before_manifest = root.get('nodeforge_generated_resources_manifest_v1')
         before_uuid = root[COMPOSITION_ROOT_ID_PROP]
@@ -115,7 +117,7 @@ def test_transfer_failure_leaves_manual_graph_and_discards_attempt_nodes(monkeyp
 
     monkeypatch.setattr(root_subgraph_transfer, '_copy_node_properties', fail_second)
     with pytest.raises(root_update.RootUpdateError, match='Extension copier failed') as info:
-        compiler.compile_source_in_tree('a = cube(1)\nb = cube(2)', root)
+        root = compiler.compile_source_in_tree('a = cube(1)\nb = cube(2)', root).published_tree
     assert not info.value.may_have_mutated
     assert len(root.nodes) == 1 and root.nodes[0].as_pointer() == old_pointer
     assert COMPOSITION_ROOT_ID_PROP not in root
@@ -132,6 +134,7 @@ def test_root_backend_can_clear_private_candidate_without_touching_manual_input(
     old = root.nodes.new('GeometryNodeMeshCube')
     before = inlet.as_pointer()
     result = compiler.compile_source_in_tree('from packages import danger\nx = unsafe_wipe(1.0)', root)
+    root = result.published_tree
     assert result.outcome == 'ROOT_REPLACEMENT'
     assert inlet.as_pointer() == before
     assert inlet in root.nodes[:]
@@ -145,7 +148,7 @@ def test_postcommit_root_resource_cleanup_exception_keeps_undo_signal(monkeypatc
     with tempfile.TemporaryDirectory() as tmp:
         _package(tmp)
         root = bpy.data.node_groups.new('NFExt_postcommit_root_resource', 'GeometryNodeTree')
-        compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0)\na = r.double\nb = r.original', root)
+        root = compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0)\na = r.double\nb = r.original', root).published_tree
         uuid_before = root[COMPOSITION_ROOT_ID_PROP]
         old_manifest = read_group_manifest(root)
         assert old_manifest and old_manifest['resources']
@@ -159,7 +162,7 @@ def test_postcommit_root_resource_cleanup_exception_keeps_undo_signal(monkeypatc
         with warnings.catch_warnings():
             warnings.simplefilter('error', RuntimeWarning)
             with pytest.raises(root_update.RootUpdateError, match='postcommit cleanup') as info:
-                compiler.compile_source_in_tree('a = cube(1)', root)
+                root = compiler.compile_source_in_tree('a = cube(1)', root).published_tree
         assert info.value.may_have_mutated
         assert root[COMPOSITION_ROOT_ID_PROP] == uuid_before
         assert len([n for n in root.nodes if n.bl_idname == 'GeometryNodeMeshCube']) == 1
@@ -213,15 +216,15 @@ def test_standalone_collection_root_and_group_recompilation(inline, kind, expr, 
             assert native.inputs[1].default_value is True
         return native.id_data.as_pointer()
 
-    compiler.compile_source_in_tree(root_code, root)
+    root = compiler.compile_source_in_tree(root_code, root).published_tree
     root_owner = inspect(root)
-    compiler.compile_source_in_tree(root_code, root)
+    root = compiler.compile_source_in_tree(root_code, root).published_tree
     assert inspect(root) == root_owner
     group = compiler.create_expression_group(function_code, 'NF_collection_group')
     owner = inspect(group)
     vertices = evaluate(group, 'nf_collection_before')
     assert vertices and all(v == ((.75, 0., 0.) if kind == 'GeometryNodeCaptureAttribute' else (3., 0., 0.)) for v in vertices)
-    compiler.update_expression_group(group, function_code)
+    group = compiler.update_expression_group(group, function_code)
     assert inspect(group) == owner
     assert evaluate(group, 'nf_collection_after') == vertices
 
@@ -247,7 +250,7 @@ def main():
     changed = source.replace('2.0, 3.0','2.0, 4.0')
     tx = BlenderGroupBuildTransaction()
     checkpoint = tx.savepoint()
-    prepared_create_or_update(changed,group.name,existing_group=group,build_options={'local_helper_transaction':tx})
+    group = prepared_create_or_update(changed,group.name,existing_group=group,build_options={'local_helper_transaction':tx})
     assert evaluate(group,'collection_tx_changed') == [(4.,4.,0.)]
     if savepoint:
         tx.rollback_to_savepoint(checkpoint)
@@ -256,7 +259,7 @@ def main():
         tx.rollback()
     assert evaluate(group,'collection_tx_restored') == before
     assert inventory == {g.as_pointer() for g in bpy.data.node_groups}
-    compiler.update_expression_group(group,changed)
+    group = compiler.update_expression_group(group,changed)
     assert evaluate(group,'collection_tx_retry') == [(4.,4.,0.)]
 
 

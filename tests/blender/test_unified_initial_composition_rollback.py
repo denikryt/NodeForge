@@ -44,7 +44,7 @@ def test_late_mixed_statement_failure_removes_partially_created_level_zero_nodes
     monkeypatch.setattr(ir_lowering, '_cube_geometry', fail_second_cube)
     from NodeForge.blender.root_update import RootUpdateError
     with pytest.raises(RootUpdateError, match='second cube failure') as error:
-        compile_root('a = cube(1)\nb = cube(2)\n', tree)
+        tree = compile_root('a = cube(1)\nb = cube(2)\n', tree).published_tree
     assert not error.value.may_have_mutated
     _assert_user_graph(tree, before, endpoints)
     assert {group.as_pointer() for group in bpy.data.node_groups} == old_groups
@@ -65,7 +65,7 @@ def test_late_second_definition_entry_failure_cleans_nodes_and_nested_groups(mon
 
     monkeypatch.setattr(FunctionMaterializer, 'materialize_module', fail_after_first_entry)
     with pytest.raises(RuntimeError, match='second entry failure'):
-        compile_root('''def root_a(x: Float) -> Float:
+        tree = compile_root('''def root_a(x: Float) -> Float:
     return child(x)
 
 def root_b(x: Float) -> Float:
@@ -73,7 +73,7 @@ def root_b(x: Float) -> Float:
 
 def child(x: Float) -> Float:
     return x + 3
-''', tree)
+''', tree).published_tree
     _assert_user_graph(tree, before, endpoints)
     assert {group.as_pointer() for group in bpy.data.node_groups} == old_groups
 
@@ -86,7 +86,7 @@ def test_failed_initial_composition_restores_previously_existing_nested_group(mo
     initial = '''def ref(x: Float) -> Float:
     return x + 1
 '''
-    compile_root(initial, old_target, module_context=context)
+    old_target = compile_root(initial, old_target, module_context=context).published_tree
     existing = next(g for g in bpy.data.node_groups if g.get('nodeforge_module_name') == 'ref'
                     and context in str(g.get('nodeforge_module_origin', '')))
     pointer = existing.as_pointer()
@@ -102,12 +102,12 @@ def test_failed_initial_composition_restores_previously_existing_nested_group(mo
 
     monkeypatch.setattr(FunctionMaterializer, 'materialize_module', fail_after_first)
     with pytest.raises(RuntimeError, match='second entry failed'):
-        compile_root('''def ref(x: Float) -> Float:
+        tree = compile_root('''def ref(x: Float) -> Float:
     return x * 4
 
 def independent(x: Float) -> Float:
     return x + 1
-''', tree, module_context=context)
+''', tree, module_context=context).published_tree
     _assert_user_graph(tree, before, endpoints)
     assert existing.as_pointer() == pointer
     assert tuple((node.bl_idname, getattr(node, 'operation', '')) for node in existing.nodes) == previous

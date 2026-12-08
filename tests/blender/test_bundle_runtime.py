@@ -216,7 +216,7 @@ def nf_fixture(b: Vector['B'], c: Bool['C']):
     pointer = group.as_pointer()
     combine = _one_node(group, "NodeCombineBundle")
     check(_bundle_items(combine) == [("a", "FLOAT", "AUTO"), ("b", "VECTOR", "AUTO")], "initial Bundle signature mismatch")
-    prepared_create_or_update(after, group.name, existing_group=group)
+    group = prepared_create_or_update(after, group.name, existing_group=group)
     check(group.as_pointer() == pointer, "Bundle update replaced root datablock identity")
     combine = _one_node(group, "NodeCombineBundle")
     check(_bundle_items(combine) == [("b", "VECTOR", "AUTO"), ("c", "BOOLEAN", "AUTO")], f"updated Bundle signature mismatch: {_bundle_items(combine)}")
@@ -261,7 +261,7 @@ def nf_fixture(c: Bool['C']):
     blender_group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = True
     try:
         try:
-            prepared_create_or_update(after, group.name, existing_group=group)
+            group = prepared_create_or_update(after, group.name, existing_group=group)
         except RuntimeError:
             pass
         else:
@@ -454,7 +454,7 @@ def nf_fixture():
     assert store.inputs['Path'].default_value == 'value' and not store.inputs['Path'].is_linked
     assert store.inputs['Item'].default_value == 5.0 and not store.inputs['Item'].is_linked
 
-    prepared_create_or_update(after, group.name, existing_group=group)
+    group = prepared_create_or_update(after, group.name, existing_group=group)
     assert group.as_pointer() == root_pointer
     combine, store = current()
     assert [item.name for item in combine.bundle_items] == ['value', 'label', 'enabled']
@@ -467,7 +467,7 @@ def nf_fixture():
     blender_group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = True
     try:
         with pytest.raises(RuntimeError):
-            prepared_create_or_update(before, group.name, existing_group=group)
+            group = prepared_create_or_update(before, group.name, existing_group=group)
     finally:
         blender_group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = False
     assert group.as_pointer() == root_pointer

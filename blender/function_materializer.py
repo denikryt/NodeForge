@@ -466,8 +466,6 @@ class FunctionMaterializer:
             preserve_if_equivalent=True,
         )
 
-        original_pointer = (spec.group.as_pointer() if hasattr(spec.group, "as_pointer") else id(spec.group))
-
         def finalize_before_commit(group):
             spec.write_package_metadata(group, spec.record)
             stamp_function_metadata(
@@ -476,8 +474,7 @@ class FunctionMaterializer:
                 fingerprint=stored_fingerprint(group),
             )
             group["nodeforge_library_source"] = spec.prepared_compilation.source
-            if (group is not spec.group or (group.as_pointer() if hasattr(group, "as_pointer") else id(group)) != original_pointer
-                    or str(group.get(FUNCTION_INSTANCE_KEY_PROP) or "") != instance_key
+            if (str(group.get(FUNCTION_INSTANCE_KEY_PROP) or "") != instance_key
                     or group.get("nodeforge_function_definition_owner") != stable_function_id
                     or spec.prepared_compilation.identity.owner_scope != expected_owner_scope):
                 raise CompileError("Selected library Reload changed canonical owner identity before commit")

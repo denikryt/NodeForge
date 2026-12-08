@@ -13,7 +13,7 @@ pytestmark = pytest.mark.blender
 def _compile_menu(source, suffix):
     """Compile a test source into a fresh tree, returning its raw Menu node."""
     tree = bpy.data.node_groups.new(f'NFTest_Menu_Deferred_{suffix}', 'GeometryNodeTree')
-    compile_root(source, tree)
+    tree = compile_root(source, tree).published_tree
     nodes = [n for n in tree.nodes if n.bl_idname == 'GeometryNodeResampleCurve']
     assert len(nodes) == 1
     return tree, nodes[0]
@@ -44,7 +44,7 @@ def test_inline_menu_invalid_enum_is_rejected_without_publication(bad):
     return node('GeometryNodeResampleCurve', inputs={ID('Mode'):mode}, output=ID('Curve'), typ=Geometry)
 result = ''' + bad
     with pytest.raises(RootUpdateError):
-        compile_root(source, tree)
+        tree = compile_root(source, tree).published_tree
     assert not [n for n in tree.nodes if n.bl_idname == 'GeometryNodeResampleCurve']
 
 
@@ -57,7 +57,7 @@ value = node('FunctionNodeInputString', props={'string':'Count'}, output='String
 result = wrap(value)
 '''
     with pytest.raises(RootUpdateError, match='compile-time String enum literal'):
-        compile_root(source, tree)
+        tree = compile_root(source, tree).published_tree
     assert not [n for n in tree.nodes if n.bl_idname == 'GeometryNodeResampleCurve']
 
 
@@ -104,11 +104,11 @@ result = ''' + call, 'nested_' + expected)
 def test_inline_known_string_two_menus_have_defaults_without_unused_producer():
     """Literal-only consumers may reuse a known value without a String node."""
     tree = bpy.data.node_groups.new('NFTest_Menu_Deferred_Multiple', 'GeometryNodeTree')
-    compile_root('''def wrap(mode: String = 'Count', __inline__=True) -> Geometry:
+    tree = compile_root('''def wrap(mode: String = 'Count', __inline__=True) -> Geometry:
     one = node('GeometryNodeResampleCurve', inputs={ID('Mode'):mode}, output=ID('Curve'), typ=Geometry)
     return node('GeometryNodeResampleCurve', inputs={ID('Mode'):mode}, output=ID('Curve'), typ=Geometry)
 result = wrap()
-''', tree)
+''', tree).published_tree
     menus = [n for n in tree.nodes if n.bl_idname == 'GeometryNodeResampleCurve']
     assert len(menus) == 2
     assert all(node.inputs['Mode'].default_value == 'Count' for node in menus)
@@ -120,11 +120,11 @@ result = wrap()
 def test_inline_known_string_menu_and_ordinary_string_share_physical_when_needed():
     """Conservative multi-use sharing still links ordinary String inputs."""
     tree = bpy.data.node_groups.new('NFTest_Menu_Deferred_Mixed', 'GeometryNodeTree')
-    compile_root('''def wrap(mode: String = 'Count', __inline__=True) -> Geometry:
+    tree = compile_root('''def wrap(mode: String = 'Count', __inline__=True) -> Geometry:
     exists = node('GeometryNodeInputNamedAttribute', props={'data_type':'FLOAT'}, inputs={'Name':mode}, output='Exists', typ=Bool)
     return node('GeometryNodeResampleCurve', inputs={ID('Mode'):mode}, output=ID('Curve'), typ=Geometry)
 result = wrap()
-''', tree)
+''', tree).published_tree
     menu, = [n for n in tree.nodes if n.bl_idname == 'GeometryNodeResampleCurve']
     named, = [n for n in tree.nodes if n.bl_idname == 'GeometryNodeInputNamedAttribute']
     producers = [n for n in tree.nodes if n.bl_idname == 'FunctionNodeInputString']
@@ -140,12 +140,12 @@ result = wrap()
 def test_inline_known_string_two_regular_consumers_share_one_producer():
     """Existing conservative multi-sink policy remains for runtime-capable inputs."""
     tree = bpy.data.node_groups.new('NFTest_Menu_Deferred_TwoRegular', 'GeometryNodeTree')
-    compile_root('''def wrap(mode: String = 'Count', __inline__=True) -> Bool:
+    tree = compile_root('''def wrap(mode: String = 'Count', __inline__=True) -> Bool:
     a = node('GeometryNodeInputNamedAttribute', props={'data_type':'FLOAT'}, inputs={'Name':mode}, output='Exists', typ=Bool)
     b = node('GeometryNodeInputNamedAttribute', props={'data_type':'FLOAT'}, inputs={'Name':mode}, output='Exists', typ=Bool)
     return b
 result = wrap()
-''', tree)
+''', tree).published_tree
     named = [n for n in tree.nodes if n.bl_idname == 'GeometryNodeInputNamedAttribute']
     producers = [n for n in tree.nodes if n.bl_idname == 'FunctionNodeInputString']
     assert len(producers) == 1
@@ -157,13 +157,13 @@ def test_inline_menu_nested_runtime_string_still_rejected():
     """Nested forwarding never turns a physical runtime String into an enum."""
     tree = bpy.data.node_groups.new('NFTest_Menu_Deferred_NestedRuntime', 'GeometryNodeTree')
     with pytest.raises(RootUpdateError, match='compile-time String enum literal'):
-        compile_root('''def inner(mode: String, __inline__=True) -> Geometry:
+        tree = compile_root('''def inner(mode: String, __inline__=True) -> Geometry:
     return node('GeometryNodeResampleCurve', inputs={ID('Mode'):mode}, output=ID('Curve'), typ=Geometry)
 def outer(mode: String, __inline__=True) -> Geometry:
     return inner(mode)
 value = node('FunctionNodeInputString', props={'string':'Count'}, output='String', typ=String)
 result = outer(value)
-''', tree)
+''', tree).published_tree
     assert not any(n.bl_idname == 'GeometryNodeResampleCurve' for n in tree.nodes)
 
 
@@ -171,9 +171,9 @@ def test_inline_menu_alias_invalid_enum_still_rejected():
     """Unknown enum values stay invalid after alias propagation."""
     tree = bpy.data.node_groups.new('NFTest_Menu_Deferred_AliasInvalid', 'GeometryNodeTree')
     with pytest.raises(RootUpdateError):
-        compile_root('''def wrap(mode: String = 'NOPE', __inline__=True) -> Geometry:
+        tree = compile_root('''def wrap(mode: String = 'NOPE', __inline__=True) -> Geometry:
     alias = mode
     return node('GeometryNodeResampleCurve', inputs={ID('Mode'): alias}, output=ID('Curve'), typ=Geometry)
 result = wrap()
-''', tree)
+''', tree).published_tree
     assert not any(n.bl_idname == 'GeometryNodeResampleCurve' for n in tree.nodes)

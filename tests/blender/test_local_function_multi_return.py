@@ -17,7 +17,7 @@ def _compile_direct_module(source: str, name: str):
     """Place mixed new-DSL declarations and operations in a test-owned base tree."""
     group = bpy.data.node_groups.new(name, 'GeometryNodeTree')
     try:
-        compile_root(source, group)
+        group = compile_root(source, group).published_tree
     except Exception:
         bpy.data.node_groups.remove(group, do_unlink=True)
         raise

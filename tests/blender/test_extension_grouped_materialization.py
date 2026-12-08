@@ -36,7 +36,7 @@ def nf_fixture(v: Float):
             assert [s.name for s in node.outputs] == ['double', 'original']
             assert len([n for n in node.node_tree.nodes if n.bl_idname == 'ShaderNodeMath']) == 1
         before = {g.get(EXTENSION_AUTHORITY_PROP): g.as_pointer() for g in (group_a, group_b)}
-        compiler.update_expression_group(group, source)
+        group = compiler.update_expression_group(group, source)
         fresh_nodes = [node for node in group.nodes if node.bl_idname == 'GeometryNodeGroup']
         assert len(fresh_nodes) == 2
         assert {node.node_tree.get(EXTENSION_AUTHORITY_PROP): node.node_tree.as_pointer()

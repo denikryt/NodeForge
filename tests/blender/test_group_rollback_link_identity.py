@@ -46,7 +46,7 @@ def test_equivalent_group_chain_update_preserves_geometry(nodes_package, a, b, c
     identities = {g.as_pointer() for g in bpy.data.node_groups}
     assert evaluate(group, 'rollback_chain') == [(5., 20., 25.)]
     for multiplier in (4., 4., 6., 6., 4., 4.):
-        compiler.update_expression_group(group, _source(a, b, c, multiplier))
+        group = compiler.update_expression_group(group, _source(a, b, c, multiplier))
         assert evaluate(group, 'rollback_chain') == [(5., 5.*multiplier, 5.+5.*multiplier)]
         assert group.as_pointer() == pointer
         assert _topology(group) == before
@@ -74,7 +74,7 @@ def test_rollback_after_parent_cutover_resolves_recreated_nodes(nodes_package, s
     assert evaluate(group, 'rollback_parent') == [(5.,20.,25.)]
     tx = BlenderGroupBuildTransaction()
     checkpoint = tx.savepoint()
-    prepared_create_or_update(_source(False, False, False, 6.), group.name,
+    group = prepared_create_or_update(_source(False, False, False, 6.), group.name,
                               existing_group=group,
                               build_options={'local_helper_transaction': tx})
     assert evaluate(group, 'rollback_parent') == [(5.,30.,35.)]
@@ -90,5 +90,5 @@ def test_rollback_after_parent_cutover_resolves_recreated_nodes(nodes_package, s
     assert instance.inputs[0].default_value == 7.0
     assert group.as_pointer() == pointer
     assert {g.as_pointer() for g in bpy.data.node_groups} == identities
-    compiler.update_expression_group(group, _source(False, False, False, 4.))
+    group = compiler.update_expression_group(group, _source(False, False, False, 4.))
     assert evaluate(group, 'rollback_parent') == [(5.,20.,25.)]

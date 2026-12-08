@@ -22,7 +22,7 @@ v = detachable_function(1)
 v = v
 '''
     root = bpy.data.node_groups.new('NFTest_module_detachment', 'GeometryNodeTree')
-    compile_root(initial, root)
+    root = compile_root(initial, root).published_tree
     original = _group('detachable_function')
     from NodeForge.compiler_identities import parse_module_definition_function_id
     module_context = parse_module_definition_function_id(original['nodeforge_module_definition']).module.origin
@@ -31,14 +31,14 @@ v = v
     before_nodes = tuple((node.bl_idname, node.name) for node in copy.nodes)
     try:
         with pytest.raises(CompileError, match='Duplicate authoritative source owners'):
-            compiler.update_library_catalog_group(original, source=initial.replace('x + 1', 'x + 2'), module_context=module_context)
+            original = compiler.update_library_catalog_group(original, source=initial.replace('x + 1', 'x + 2'), module_context=module_context)
         detach_selected_source_owner(copy)
         assert copy.get(FUNCTION_DEFINITION_OWNER_PROP) is None
         assert copy.get('nodeforge_resource_provenance_probe') == 'retain'
         assert copy.get('nodeforge_module_name') == 'detachable_function'
         assert copy.get(TRANSACTION_PRIVATE_PROP) is None
         pointer = original.as_pointer()
-        compiler.update_library_catalog_group(original, source=initial.replace('x + 1', 'x + 2'), module_context=module_context)
+        original = compiler.update_library_catalog_group(original, source=initial.replace('x + 1', 'x + 2'), module_context=module_context)
         assert original.as_pointer() == pointer
         assert copy.as_pointer() != pointer
         assert tuple((node.bl_idname, node.name) for node in copy.nodes) == before_nodes
@@ -79,12 +79,12 @@ def test_detachment_requires_a_selected_source_owned_copy():
     finally:
         bpy.data.node_groups.remove(plain)
     original = bpy.data.node_groups.new('NFTest_cannot_detach_canonical_without_copy', 'GeometryNodeTree')
-    compile_root('''def sole_owned_leaf(x: Float):
+    original = compile_root('''def sole_owned_leaf(x: Float):
     return x
 
 v = sole_owned_leaf(1)
 v = v
-''', original)
+''', original).published_tree
     owned = _group('sole_owned_leaf')
     with pytest.raises(CompileError, match='requires a selected single-user copy'):
         detach_selected_source_owner(owned)
@@ -98,7 +98,7 @@ v = persistent_detachment(1)
 v = v
 '''
     root = bpy.data.node_groups.new('NFTest_persistent_detachment', 'GeometryNodeTree')
-    compile_root(original_source, root)
+    root = compile_root(original_source, root).published_tree
     owned = _group('persistent_detachment')
     copy = owned.copy()
     detached_name = copy.name
@@ -114,7 +114,7 @@ v = v
     assert current_copy.get(FUNCTION_DEFINITION_OWNER_PROP) is None
     assert original.get(FUNCTION_DEFINITION_OWNER_PROP)
     pointer = original.as_pointer()
-    compiler.update_library_catalog_group(original, source=original_source.replace('x + 1', 'x + 3'), module_context=parse_module_definition_function_id(original['nodeforge_module_definition']).module.origin)
+    original = compiler.update_library_catalog_group(original, source=original_source.replace('x + 1', 'x + 3'), module_context=parse_module_definition_function_id(original['nodeforge_module_definition']).module.origin)
     assert original.as_pointer() == pointer
     assert current_copy.get(FUNCTION_DEFINITION_OWNER_PROP) is None
 

@@ -91,7 +91,7 @@ def test_explicit_modifier_install_rejects_occupied_modifier_without_affecting_d
         with pytest.raises(CompileError, match='without previous modifiers'):
             create_mesh_compute_modifier(SOURCE, mesh_object)
         assert mesh_object.modifiers[0].as_pointer() == modifier.as_pointer()
-        assert compile_root('geometry = cube(1)\n', tree).target is tree
+        tree = compile_root('geometry = cube(1)\n', tree).published_tree
         assert any(node.bl_idname == 'GeometryNodeMeshCube' for node in tree.nodes)
         assert len(mesh_object.modifiers) == 1
     finally:
@@ -391,6 +391,7 @@ def test_ordinary_text_compile_composes_base_nodes_without_modifier(registered_u
         _select(mesh_object)
         monkeypatch.setattr(ui, '_base_gn_tree', lambda context: editor)
         assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+        editor = bpy.data.node_groups['OrdinaryCompileEditor']
         assert any(node.bl_idname == 'GeometryNodeMeshCube' for node in editor.nodes)
         assert not mesh_object.modifiers
     finally:

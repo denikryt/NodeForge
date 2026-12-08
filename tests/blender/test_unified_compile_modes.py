@@ -77,17 +77,19 @@ def test_unified_modes_replace_only_for_semantically_physical_top_level():
     manual = root.nodes.new('GeometryNodeMeshCube')
     manual_pointer = manual.as_pointer()
     group_only = compiler.compile_source_in_tree('FLAG = False', root)
+    root = group_only.published_tree
     assert group_only.outcome == 'GROUPS_ONLY'
     assert group_only.target is root and group_only.skipped_boundary_links == 0
     assert {node.as_pointer() for node in root.nodes} == {manual_pointer}
     physical = compiler.compile_source_in_tree('a = cube(1)', root)
+    root = physical.published_tree
     assert physical.outcome == 'ROOT_REPLACEMENT'
     assert len(root.nodes) == 1 and root.nodes[0].bl_idname == 'GeometryNodeMeshCube'
     assert root.nodes[0].as_pointer() != manual_pointer
     new_pointer = root.nodes[0].as_pointer()
-    compiler.compile_source_in_tree('FLAG = False', root)
+    root = compiler.compile_source_in_tree('FLAG = False', root).published_tree
     assert root.nodes[0].as_pointer() == new_pointer
-    compiler.compile_source_in_tree('a = cube(2)', root)
+    root = compiler.compile_source_in_tree('a = cube(2)', root).published_tree
     assert sum(n.bl_idname == 'GeometryNodeMeshCube' for n in root.nodes) == 1
 
 
@@ -99,6 +101,7 @@ def test_unified_groups_only_places_once_and_reuses_authority():
     saved = (manual.as_pointer(), tuple(manual.location), manual.select)
     source = 'def calc(v: Float) -> Float:\n    return v + 1.0\n'
     result = compiler.compile_source_in_tree(source, root, module_context='text:PR1-source')
+    root = result.published_tree
     assert result.outcome == 'GROUPS_ONLY' and len(root.nodes) == 2
     assert root.nodes.active == manual
     from NodeForge.function_instances import FUNCTION_DEFINITION_OWNER_PROP
@@ -115,6 +118,7 @@ def test_unified_groups_only_places_once_and_reuses_authority():
     root.name = 'PR1_group_only_renamed'
     recompiled = compiler.compile_source_in_tree('def calc(v: Float) -> Float:\n    return v * 2.0\n',
                                                  root, module_context='text:PR1-source')
+    root = recompiled.published_tree
     assert recompiled.placed_function_groups == ()
     assert group_node.node_tree is fn_group
     assert [(link.from_node.as_pointer(), link.to_node.as_pointer()) for link in root.links] == link_pointers
@@ -124,6 +128,7 @@ def test_unified_groups_only_places_once_and_reuses_authority():
     assert any(n.bl_idname == 'ShaderNodeMath' and n.operation == 'MULTIPLY'
                for n in fn_group.nodes)
     result = compiler.compile_source_in_tree('FLAG = False', root)
+    root = result.published_tree
     assert result.outcome == 'GROUPS_ONLY' and group_node.node_tree is fn_group
 
 
@@ -132,7 +137,7 @@ def test_unified_groups_only_reuses_group_already_placed_by_user():
     source = 'def evaluate(v: Float) -> Float:\n    return v + 1.0\n'
     origin = 'text:manual-instance'
     other_root = _base('manual_instance_source')
-    compiler.compile_source_in_tree(source, other_root, module_context=origin)
+    other_root = compiler.compile_source_in_tree(source, other_root, module_context=origin).published_tree
     instance, = other_root.nodes
     root = _base('manual_instance_target')
     manual = root.nodes.new('GeometryNodeGroup')
@@ -140,6 +145,7 @@ def test_unified_groups_only_reuses_group_already_placed_by_user():
     manual.location = (120, 240)
 
     result = compiler.compile_source_in_tree(source, root, module_context=origin)
+    root = result.published_tree
 
     assert result.placed_function_groups == ()
     assert list(root.nodes) == [manual]
@@ -162,11 +168,11 @@ def test_unified_groups_only_rolls_back_partial_placement(monkeypatch):
 
     monkeypatch.setattr(direct_composition, 'place_definition_entries', fail_after_first)
     with pytest.raises(RuntimeError, match='injected placement failure'):
-        compiler.compile_source_in_tree(
+        root = compiler.compile_source_in_tree(
             'def first() -> Geometry:\n    return cube(1)\n'
             'def second() -> Geometry:\n    return cube(2)\n',
             root, module_context='text:placement-rollback',
-        )
+        ).published_tree
 
     assert list(root.nodes) == [manual]
     assert {group.as_pointer() for group in bpy.data.node_groups} == group_ids
@@ -178,7 +184,7 @@ def test_unified_definitions_require_stable_origin_even_with_root_statements():
     manual = root.nodes.new('GeometryNodeMeshCube')
     source = 'def calc() -> Geometry:\n    return cube(1)\na = calc()\n'
     with pytest.raises(CompileError, match='stable module_context'):
-        compiler.compile_source_in_tree(source, root)
+        root = compiler.compile_source_in_tree(source, root).published_tree
     assert len(root.nodes) == 1 and root.nodes[0].as_pointer() == manual.as_pointer()
 
 
@@ -204,7 +210,7 @@ b = node("NodeGroupInput", output="Radius", typ=Float)
 c = a + b
 '''
     for _ in range(2):
-        compiler.compile_source_in_tree(code, root)
+        root = compiler.compile_source_in_tree(code, root).published_tree
         inputs = [node for node in root.nodes if node.bl_idname == 'NodeGroupInput']
         assert len(inputs) == 1 and inputs[0].as_pointer() == pointer
         assert inputs[0].label == 'Keep label' and tuple(inputs[0].location) == (312, 450)
@@ -212,9 +218,9 @@ c = a + b
         math = [node for node in root.nodes if node.bl_idname == 'ShaderNodeMath']
         assert math and all(node.inputs[0].is_linked for node in math if node.operation == 'ADD')
     with pytest.raises(CompileError, match='differs'):
-        compiler.compile_source_in_tree(
+        root = compiler.compile_source_in_tree(
             'a = node("NodeGroupInput", props={"label":"Wrong"}, output="Radius", typ=Float)', root,
-        )
+        ).published_tree
     assert inlet.label == 'Keep label' and inlet.as_pointer() == pointer
 
 
@@ -222,14 +228,14 @@ def test_canonical_root_input_creates_one_and_remains_across_recompiles():
     """A missing physical Input is created lazily then reused by subsequent Compile."""
     root, _, identifier = _radius_root('PR1_missing_group_input', with_input=False)
     source = 'a = node("NodeGroupInput", props={"label": "Created"}, output="Radius", typ=Float)'
-    compiler.compile_source_in_tree(source, root)
+    root = compiler.compile_source_in_tree(source, root).published_tree
     inlet, = [node for node in root.nodes if node.bl_idname == 'NodeGroupInput']
     pointer = inlet.as_pointer()
     assert inlet.label == 'Created' and inlet.outputs['Radius'].identifier == identifier
-    compiler.compile_source_in_tree(source, root)
+    root = compiler.compile_source_in_tree(source, root).published_tree
     assert [n.as_pointer() for n in root.nodes if n.bl_idname == 'NodeGroupInput'] == [pointer]
     with pytest.raises(CompileError):
-        compiler.compile_source_in_tree('a = node("NodeGroupInput", output="NO_SUCH_SOCKET", typ=Float)', root)
+        root = compiler.compile_source_in_tree('a = node("NodeGroupInput", output="NO_SUCH_SOCKET", typ=Float)', root).published_tree
     assert [n.as_pointer() for n in root.nodes if n.bl_idname == 'NodeGroupInput'] == [pointer]
 
 
@@ -242,7 +248,7 @@ a = read_radius()
 b = read_radius()
 c = a + b
 '''
-    compiler.compile_source_in_tree(code, root, module_context='text:pr1-inline')
+    root = compiler.compile_source_in_tree(code, root, module_context='text:pr1-inline').published_tree
     assert [n.as_pointer() for n in root.nodes if n.bl_idname == 'NodeGroupInput'] == [inlet.as_pointer()]
     assert inlet.outputs['Radius'].identifier == identifier
 
@@ -258,7 +264,7 @@ def test_canonical_root_input_chooses_first_manual_and_validates_named_outputs()
     stable = ((first.as_pointer(), first.label), (second.as_pointer(), second.label, tuple(second.location)))
     source = 'pair = node("NodeGroupInput", outputs={"Radius": Float, "Amount": Float})\nresult = pair.Radius + pair.Amount\n'
     for _ in range(2):
-        compiler.compile_source_in_tree(source, root)
+        root = compiler.compile_source_in_tree(source, root).published_tree
         inputs = [n for n in root.nodes if n.bl_idname == 'NodeGroupInput']
         assert len(inputs) == 2
         assert (inputs[0].as_pointer(), inputs[0].label) == stable[0]
@@ -269,7 +275,7 @@ def test_canonical_root_input_chooses_first_manual_and_validates_named_outputs()
         assert {link.from_node.as_pointer() for link in root.links if link.to_node == math} == {first.as_pointer()}
     before = {n.as_pointer() for n in root.nodes}
     with pytest.raises(CompileError):
-        compiler.compile_source_in_tree('pair = node("NodeGroupInput", outputs={"Radius": Vector})', root)
+        root = compiler.compile_source_in_tree('pair = node("NodeGroupInput", outputs={"Radius": Vector})', root).published_tree
     assert {n.as_pointer() for n in root.nodes} == before
     assert first.label == 'First remains' and second.label == 'Second remains'
 
@@ -289,7 +295,7 @@ def test_unapproved_group_output_is_rejected_and_rolled_back(monkeypatch):
 
     monkeypatch.setattr(ir_lowering, '_cube_geometry', rogue)
     with pytest.raises(CompileError, match='unapproved structural'):
-        compiler.compile_source_in_tree('a = cube(1)', root)
+        root = compiler.compile_source_in_tree('a = cube(1)', root).published_tree
     assert {node.as_pointer() for node in root.nodes} == ptrs
 
 
@@ -298,8 +304,8 @@ def test_groups_only_failed_transaction_rollback_requires_undo(monkeypatch):
     from NodeForge.blender.root_update import RootUpdateError
     root = _base('PR1_group_rollback_failure')
     origin = 'text:PR1-rollback'
-    compiler.compile_source_in_tree('def a(x: Float) -> Float:\n    return x + 1\n',
-                                    root, module_context=origin)
+    root = compiler.compile_source_in_tree('def a(x: Float) -> Float:\n    return x + 1\n',
+                                    root, module_context=origin).published_tree
     original = FunctionMaterializer.materialize_module
     seen = []
 
@@ -317,12 +323,12 @@ def test_groups_only_failed_transaction_rollback_requires_undo(monkeypatch):
     monkeypatch.setattr(FunctionMaterializer, 'materialize_module', fail_after_update)
     monkeypatch.setattr(BlenderGroupBuildTransaction, 'rollback', broken_rollback)
     with pytest.raises(RootUpdateError, match='group restoration failed') as raised:
-        compiler.compile_source_in_tree('''def a(x: Float) -> Float:
+        root = compiler.compile_source_in_tree('''def a(x: Float) -> Float:
     return x * 2
 
 def b(x: Float) -> Float:
     return x + 1
-''', root, module_context=origin)
+''', root, module_context=origin).published_tree
     assert seen == ['a', 'b'] and raised.value.may_have_mutated
     assert 'second function failed' in str(raised.value)
     assert isinstance(raised.value.__cause__, RuntimeError)
@@ -402,7 +408,7 @@ def test_groups_only_postcommit_cleanup_exception_preserves_undo(monkeypatch):
     origin = 'text:pr1-postcommit'
     source_v1 = 'def calc(v: Float) -> Float:\n    return v + 1.0\n'
     source_v2 = 'def calc(v: Float) -> Float:\n    return v * 2.0\n'
-    compiler.compile_source_in_tree(source_v1, root, module_context=origin)
+    root = compiler.compile_source_in_tree(source_v1, root, module_context=origin).published_tree
     published, = [g for g in bpy.data.node_groups if g.get('nodeforge_module_name') == 'calc'
                   and g.get(FUNCTION_DEFINITION_OWNER_PROP)
                   and origin in g.get('nodeforge_module_origin', '')]
@@ -425,7 +431,7 @@ def test_groups_only_postcommit_cleanup_exception_preserves_undo(monkeypatch):
     with warnings.catch_warnings():
         warnings.simplefilter('error', RuntimeWarning)
         with pytest.raises(RootUpdateError, match='postcommit backup cleanup failure') as exc:
-            compiler.compile_source_in_tree(source_v2, root, module_context=origin)
+            root = compiler.compile_source_in_tree(source_v2, root, module_context=origin).published_tree
     assert exc.value.may_have_mutated is True
     assert isinstance(exc.value.__cause__, RuntimeWarning)
     assert 'injected postcommit backup cleanup failure' in str(exc.value.__cause__)
@@ -442,8 +448,8 @@ def test_groups_only_postcommit_warning_without_escalation_keeps_success(monkeyp
 
     root = _base('PR1_postcommit_warning')
     origin = 'text:pr1-postcommit-default'
-    compiler.compile_source_in_tree('def calc(v: Float) -> Float:\n    return v + 1.0\n',
-                                    root, module_context=origin)
+    root = compiler.compile_source_in_tree('def calc(v: Float) -> Float:\n    return v + 1.0\n',
+                                    root, module_context=origin).published_tree
     removal = group_backend._remove_node_group_if_live
     retiring = _postcommit_retirement_probe(monkeypatch, group_backend)
 
@@ -462,6 +468,7 @@ def test_groups_only_postcommit_warning_without_escalation_keeps_success(monkeyp
             'def calc(v: Float) -> Float:\n    return v * 2.0\n',
             root, module_context=origin,
         )
+        root = result.published_tree
     assert result.outcome == 'GROUPS_ONLY'
     assert any('injected benign retirement failure' in str(w.message) for w in emitted)
 

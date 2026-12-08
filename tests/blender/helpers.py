@@ -60,8 +60,9 @@ def compile_entry_group(source, name, entry_name):
     """Compile entry definitions and return the selected authoritative group."""
     target = bpy.data.node_groups.new(name + "_base", "GeometryNodeTree")
     result = compile_root(source, target)
+    target = result.published_tree
     check(result.outcome == 'GROUPS_ONLY', f"expected group-only source for {name}")
-    origin = f"test:root:{target.as_pointer()}"
+    origin = f"test:root:{target.name}"
     entries = [
         group for group in bpy.data.node_groups
         if group.get('nodeforge_module_name') == entry_name
@@ -442,7 +443,7 @@ def compile_root(source, target, *, module_context=None, resolved_environment=No
     which remains stable across root renames and repeated calls.
     """
     if module_context is None:
-        module_context = f"test:root:{target.as_pointer()}" if target is not None else None
+        module_context = f"test:root:{target.name}" if target is not None else None
     return compiler.compile_source_in_tree(
         source, target, module_context=module_context,
         resolved_environment=resolved_environment,
@@ -451,7 +452,7 @@ def compile_root(source, target, *, module_context=None, resolved_environment=No
 
 def published_groups_for_root(root):
     """Return source-function datablocks for this test-owned root origin."""
-    origin = f"test:root:{root.as_pointer()}"
+    origin = f"test:root:{root.name}"
     return tuple(group for group in bpy.data.node_groups
                  if origin in str(group.get('nodeforge_module_origin', ''))
                  and group.get('nodeforge_module_definition'))

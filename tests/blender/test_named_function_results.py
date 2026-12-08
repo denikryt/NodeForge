@@ -149,7 +149,7 @@ def _result_types_foo(arguments):
     instance.node_tree = child
     target = wrapper.nodes.new('ShaderNodeMath')
     wrapper.links.new(instance.outputs['old'], target.inputs[0])
-    compiler.update_expression_group(group, source(True))
+    group = compiler.update_expression_group(group, source(True))
     assert instance.node_tree == child
     assert list(instance.outputs.keys()) == ['new']
     assert not wrapper.links
@@ -210,13 +210,13 @@ def foo(value: Annotated[Float, EvaluationMode.RUNTIME_ONLY]) -> {annotation}: .
         group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = True
         try:
             with pytest.raises(Exception, match='cutover'):
-                compiler.update_expression_group(group, source(after))
+                group = compiler.update_expression_group(group, source(after))
         finally:
             group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = False
         expected, after = old_links, before
         assert {g.as_pointer() for g in bpy.data.node_groups} == before_groups
     else:
-        compiler.update_expression_group(group, source(after))
+        group = compiler.update_expression_group(group, source(after))
     assert instance.node_tree == child
     assert sorted(link.from_socket.name for link in wrapper.links) == expected
     assert (NAMED_RESULTS_PROP in child) == (after != 'positional')
@@ -459,7 +459,7 @@ def _result_types_choose(args):
         group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = True
         try:
             with pytest.raises(Exception, match='cutover'):
-                compiler.update_expression_group(group, source(after))
+                group = compiler.update_expression_group(group, source(after))
         finally:
             group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = False
         assert {g.as_pointer() for g in bpy.data.node_groups} == pointers
@@ -468,7 +468,7 @@ def _result_types_choose(args):
         assert child[EXTENSION_FINGERPRINT_PROP] == old_fp
         assert (NAMED_RESULTS_PROP in child) == (before != 'direct')
         expected = []
-    compiler.update_expression_group(group, source(after))
+    group = compiler.update_expression_group(group, source(after))
     assert instance.node_tree == child
     assert sorted(link.from_socket.name for link in wrapper.links) == expected
     assert instance.inputs[0].default_value == 7.0
@@ -790,24 +790,24 @@ def main():
 
     before = snapshot()
     assert before[2] == [(14., 16., 8.)]
-    compiler.update_expression_group(group, source)
+    group = compiler.update_expression_group(group, source)
     assert snapshot() == before
     for bad in ('BAD_DICT', 'BAD_LIST', 'BAD_TYPE', 'BAD_INPUT', 'BAD_PHYSICAL', 'BAD_FOREIGN'):
         invalid = source.replace('form="ONE"', f'form={bad!r}').replace('choose(one.value,', 'choose(one,').replace('a + alias.value', 'a + alias')
         events.write_text('')
         with pytest.raises(CompileError):
-            compiler.update_expression_group(group, invalid)
+            group = compiler.update_expression_group(group, invalid)
         assert ['backend', bad] in [json.loads(line) for line in events.read_text().splitlines()]
         assert snapshot() == before
-        compiler.update_expression_group(group, source)
+        group = compiler.update_expression_group(group, source)
         assert snapshot() == before
     invalid = source.replace('form="MULTI"', 'form="BAD_DICT"').replace('multi.value, multi.original', 'multi, one.value')
     events.write_text('')
     with pytest.raises(CompileError):
-        compiler.update_expression_group(group, invalid)
+        group = compiler.update_expression_group(group, invalid)
     assert ['backend', 'BAD_DICT'] in [json.loads(line) for line in events.read_text().splitlines()]
     assert snapshot() == before
-    compiler.update_expression_group(group, source)
+    group = compiler.update_expression_group(group, source)
     assert snapshot() == before
 
 
@@ -939,7 +939,7 @@ def main():
         socket = menu.inputs['A']
         assert socket.bl_idname == 'NodeSocketFloat'
         assert not socket.is_linked and socket.default_value == expected
-        compiler.update_expression_group(root, source)
+        root = compiler.update_expression_group(root, source)
 
 
 def test_collection_float_default_readback_rejects_wrong_native_value(monkeypatch):

@@ -14,7 +14,7 @@ pytestmark = pytest.mark.blender
 
 def _compile(source, name):
     tree = bpy.data.node_groups.new(name, "GeometryNodeTree")
-    compile_root(source, tree)
+    tree = compile_root(source, tree).published_tree
     return tree
 
 

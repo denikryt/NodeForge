@@ -4,7 +4,7 @@ import bpy
 import pytest
 
 from NodeForge import ui
-from NodeForge.blender import root_update
+from NodeForge.blender import group_backend, root_update
 
 
 @pytest.fixture
@@ -29,14 +29,15 @@ def root_editor():
     area.spaces.active.node_tree = root
     text = bpy.data.texts.new('NFR5UI_a.nf')
     bpy.context.scene.gn_script_mvp.text_block = text
+    root_name = root.name
     try:
         yield area, root, text
     finally:
         bpy.context.scene.gn_script_mvp.text_block = None
         area.type = previous
         bpy.data.objects.remove(obj, do_unlink=True)
-        if root.name in bpy.data.node_groups:
-            bpy.data.node_groups.remove(root, do_unlink=True)
+        if root_name in bpy.data.node_groups:
+            bpy.data.node_groups.remove(bpy.data.node_groups[root_name], do_unlink=True)
         if text.name in bpy.data.texts:
             bpy.data.texts.remove(text)
         if registered_here:
@@ -49,16 +50,19 @@ def test_operator_switches_selected_text_and_preserves_pinned_root(root_editor):
     text_a.write('a = cube(1)\n')
     text_b = bpy.data.texts.new('NFR5UI_b.nf')
     try:
-        pointer = root.as_pointer()
+        name = root.name
         area.spaces.active.pin = True
         with bpy.context.temp_override(area=area):
             assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+        root = bpy.data.node_groups[name]
+        assert area.spaces.active.node_tree == root
         assert sum(n.bl_idname == 'GeometryNodeMeshCube' for n in root.nodes) == 1
         bpy.context.scene.gn_script_mvp.text_block = text_b
         text_b.write('a = cube(3)\nb = cube(4)\n')
         with bpy.context.temp_override(area=area):
             assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
-        assert root.as_pointer() == pointer
+        root = bpy.data.node_groups[name]
+        assert area.spaces.active.node_tree == root
         assert sum(n.bl_idname == 'GeometryNodeMeshCube' for n in root.nodes) == 2
         assert 'REGISTER' in ui.GNSCRIPT_MVP_OT_compile_expression.bl_options
         assert 'UNDO' in ui.GNSCRIPT_MVP_OT_compile_expression.bl_options
@@ -105,7 +109,7 @@ def test_operator_late_error_retains_undo_compatible_finished(root_editor, monke
         """Force cutover failure after old node deletion."""
         raise RuntimeError('NFR5 UI late failure')
 
-    monkeypatch.setattr(root_update, '_reconnect_boundary', fail)
+    monkeypatch.setattr(group_backend.BlenderGroupBuildTransaction, '_remap_native', fail)
     class OperatorReport:
         """Collect reports without Blender translating ERROR reports into Python exceptions."""
         def __init__(self):
@@ -131,6 +135,7 @@ def test_operator_compile_is_append_only_and_updated_root_replaces(root_editor):
     with bpy.context.temp_override(area=area):
         assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
         assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+    root = area.spaces.active.node_tree
     assert sum(n.bl_idname == 'GeometryNodeMeshCube' for n in root.nodes) == 1
     assert ui.NODEFORGE_OT_detach_selected_source_owner in ui.classes
     assert ui.NODEFORGE_OT_reload_selected_library_group in ui.classes
@@ -177,7 +182,7 @@ def test_operator_invalid_semantics_does_not_leave_new_text_identity(root_editor
     assert len(tree.nodes) == 1 and tree.nodes[0].as_pointer() == old.as_pointer()
 
 
-def test_operator_predetach_unrestored_error_keeps_undo_result(root_editor, monkeypatch):
+def test_operator_clean_build_error_cancels(root_editor, monkeypatch):
     """S10: failing after I/O detach cannot return unsafe CANCELLED."""
     area, root, text = root_editor
     text.write('a = cube(2)')
@@ -190,7 +195,7 @@ def test_operator_predetach_unrestored_error_keeps_undo_result(root_editor, monk
         """Stop after I/O is detached, and fail to restore its position."""
         raise RuntimeError('NFR5 UI detach failure')
 
-    monkeypatch.setattr(root_update, '_place_absolute', fail_position)
+    monkeypatch.setattr(root_update, 'reconcile_working_root', fail_position)
 
     class OperatorReport:
         """Capture error reports without Blender raising for bpy.ops ERROR."""
@@ -206,6 +211,6 @@ def test_operator_predetach_unrestored_error_keeps_undo_result(root_editor, monk
 
     operator = OperatorReport()
     with bpy.context.temp_override(area=area):
-        assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, bpy.context) == {'FINISHED'}
+        assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, bpy.context) == {'CANCELLED'}
     assert output.parent.as_pointer() == frame.as_pointer()
-    assert any('structural I/O restoration:' in message for _, message in operator.messages)
+    assert any('NFR5 UI detach failure' in message for _, message in operator.messages)

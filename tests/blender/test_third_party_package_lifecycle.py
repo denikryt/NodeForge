@@ -50,7 +50,7 @@ def test_directory_zip_replace_uninstall_and_reinstall_lifecycle():
             assert installed.package_id == "vendor.lifecycle"
             assert has_package_function("vendor_value")
             tree = bpy.data.node_groups.new("NFTest_vendor_lifecycle_directory", "GeometryNodeTree")
-            compile_root('from packages import lifecycle\nx = lifecycle.vendor_value(2.0)\n', tree)
+            tree = compile_root('from packages import lifecycle\nx = lifecycle.vendor_value(2.0)\n', tree).published_tree
             assert any(node.bl_idname == "GeometryNodeGroup" for node in tree.nodes)
 
             source_v2 = tmp / "source_v2"

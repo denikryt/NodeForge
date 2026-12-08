@@ -7,7 +7,6 @@ from bpy.types import Operator, Panel, PropertyGroup, UIList, AddonPreferences
 from bpy.props import StringProperty, PointerProperty, CollectionProperty, IntProperty, BoolProperty
 
 from .compiler import (
-    compile_source_in_tree,
     create_selected_library_group_auto,
     update_mesh_compute_modifier,
     create_library_catalog_group,
@@ -397,7 +396,7 @@ class GNSCRIPT_MVP_OT_compile_expression(Operator):
 
     def execute(self, context):
         """Use one Compile route, retaining Undo when cleanup may be incomplete."""
-        from .compiler import ensure_source_text_context
+        from .compiler import ensure_source_text_context, prepare_direct_source, publish_prepared_source
         from .compiler_identities import TEXT_MODULE_CONTEXT_PROP
         from .blender.root_update import RootUpdateError
 
@@ -412,9 +411,12 @@ class GNSCRIPT_MVP_OT_compile_expression(Operator):
             if not isinstance(source, str) or not source.strip():
                 raise ValueError('Compile Script requires a nonblank selected Text source')
             if text is not None:
-                context_added = TEXT_MODULE_CONTEXT_PROP not in text
-                module_context = ensure_source_text_context(text)
-            result = compile_source_in_tree(source, target, module_context=module_context)
+                module_context = ensure_source_text_context(text, persist=False)
+            attempt = prepare_direct_source(source, target, module_context=module_context)
+            if text is not None and TEXT_MODULE_CONTEXT_PROP not in text:
+                context_added = True
+                text[TEXT_MODULE_CONTEXT_PROP] = module_context
+            result = publish_prepared_source(attempt, target)
         except Exception as exc:
             traceback.print_exc()
             might_have_changed = isinstance(exc, RootUpdateError) and exc.may_have_mutated
@@ -429,6 +431,9 @@ class GNSCRIPT_MVP_OT_compile_expression(Operator):
             self.report({'ERROR'}, message)
             return {'FINISHED'} if might_have_changed else {'CANCELLED'}
 
+        target = result.published_tree
+        from .blender.editor_history import remember_compiled_root
+        remember_compiled_root(target)
         if result.skipped_boundary_links:
             self.report({'WARNING'},
                         f'Compiled {target.name}; skipped {result.skipped_boundary_links} incompatible or ambiguous boundary link(s)')
@@ -478,7 +483,7 @@ class NODEFORGE_OT_install_mesh_compute_modifier(Operator):
             )
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
-            return {'CANCELLED'}
+            return {'FINISHED'} if getattr(exc, 'may_have_mutated', False) else {'CANCELLED'}
         _report_mesh_compute_evaluation(self, context, group)
         return {'FINISHED'}
 
@@ -516,7 +521,7 @@ class NODEFORGE_OT_reload_mesh_compute_modifier(Operator):
             group = update_mesh_compute_modifier(_source_from_props(context.scene.gn_script_mvp), owner)
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
-            return {'CANCELLED'}
+            return {'FINISHED'} if getattr(exc, 'may_have_mutated', False) else {'CANCELLED'}
         try:
             evaluate_modifier_binding(owner)
         except Exception as exc:
@@ -559,7 +564,7 @@ class NODEFORGE_OT_reload_selected_library_group(Operator):
     """Reload a selected source-backed Function Node Group in place."""
     bl_idname = "nodeforge.reload_selected_library_group"
     bl_label = "Reload from Source"
-    bl_description = "Rebuild the selected NodeForge function from its current source while retaining the group datablock"
+    bl_description = "Rebuild the selected NodeForge function from its current source for all users"
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
@@ -584,21 +589,18 @@ class NODEFORGE_OT_reload_selected_library_group(Operator):
         return bool(namespace and name)
 
     def execute(self, context):
-        """Reload the selected group in place and restore its external node state."""
+        """Reload the selected logical group using its returned authoritative tree."""
         node = _selected_group_node(context)
         if node is None:
             self.report({'ERROR'}, "Select exactly one reloadable NodeForge library group")
             return {'CANCELLED'}
-        old_name = node.node_tree.name
         try:
-            update_library_catalog_group(node.node_tree)
+            result = update_library_catalog_group(node.node_tree)
         except Exception as exc:
             traceback.print_exc()
             self.report({'ERROR'}, str(exc))
-            return {'CANCELLED'}
-        node.node_tree.name = old_name
-        node.name = node.name or old_name
-        self.report({'INFO'}, f"Reloaded node group: {old_name}")
+            return {'FINISHED'} if getattr(exc, "may_have_mutated", False) else {'CANCELLED'}
+        self.report({'INFO'}, f"Reloaded node group: {result.name}")
         return {'FINISHED'}
 
 
@@ -804,7 +806,7 @@ class NODEFORGE_OT_create_function_group(Operator):
                 installed_modifier = False
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
-            return {'CANCELLED'}
+            return {'FINISHED'} if getattr(exc, 'may_have_mutated', False) else {'CANCELLED'}
 
         if installed_modifier:
             _report_mesh_compute_evaluation(self, context, group)
@@ -1431,6 +1433,8 @@ def register():
         from .blender.mesh_compute_runtime import register_runtime_load_handler
         register_runtime_load_handler()
         _RUNTIME_LOAD_REGISTERED = True
+        from .blender.editor_history import register_history_handlers
+        register_history_handlers()
         for cls in classes:
             bpy.utils.register_class(cls)
             _REGISTERED_CLASSES.append(cls)
@@ -1465,6 +1469,8 @@ def unregister():
             or _EDITOR_REGISTRATION_ATTEMPTED):
         return
     _UI_ENABLED = False
+    from .blender.editor_history import unregister_history_handlers
+    unregister_history_handlers()
     if bpy.app.timers.is_registered(_refresh_startup_browser_items):
         bpy.app.timers.unregister(_refresh_startup_browser_items)
     if _EDITOR_REGISTRATION_ATTEMPTED:
