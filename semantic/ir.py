@@ -1019,6 +1019,7 @@ class IRBody:
     """Store one ordered compiler-owned straight-line executable body."""
 
     statements: tuple[IRBodyStatement, ...]
+    root_input_authored: bool = False
 
     def __post_init__(self) -> None:
         """Freeze statement order and reject non-body records."""

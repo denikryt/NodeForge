@@ -337,7 +337,7 @@ def _registered_name_labels(local_function_defs, imported_library_functions, pac
             labels.setdefault(name, label)
 
     add(builtin_registry.BUILTIN_NAMES, "DSL builtin")
-    add({"output", "store", "panel"}, "reserved helper")
+    add({"input", "output", "store", "panel"}, "reserved helper")
     add(_ALLOWED_CONSTS, "compile-time constant")
     add(TYPE_TOKEN_NAMES, "type token")
     add(imported_library_functions, "imported function")
@@ -522,6 +522,7 @@ def analyze_group_source(
     source_module: SourceModuleSnapshot | None = None,
     direct_composition: bool = True,
     runtime_role=None,
+    allow_root_input=False,
 ) -> SemanticGroupCompilation:
     """Compile one source snapshot to typed group IR before any Blender mutation."""
     if not isinstance(compilation_identity, GroupCompilationIdentity):
@@ -652,6 +653,7 @@ def analyze_group_source(
         extension_dependency_sink=extension_dependencies,
         runtime_role=role,
         allow_root_output=True,
+        allow_root_input=allow_root_input,
         root_source=source_module.source,
     )
     interface = GroupInterfaceContract((), ())

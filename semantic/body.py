@@ -515,9 +515,15 @@ def lower_basic_body(
     lexical_owned_names=frozenset(),
     lexical_callable_aliases=frozenset(),
     allow_root_output=False,
+    allow_root_input=False,
     root_source: str | None = None,
 ):
     """Lower one whole eligible source body to compiler-owned structured Semantic IR."""
+    from .root_inputs import is_input_call, normalize_independent_input, validate_root_inputs
+    if allow_root_input:
+        validate_root_inputs(stmts, allowed=True, source=root_source)
+    elif any(is_input_call(node) for stmt in stmts for node in ast.walk(stmt)):
+        raise CompileError("input() requires an authorized root body")
     validate_input_declaration_placement(stmts)
     if any(symbol.binding_id.owner_scope != owner_scope for symbol in initial_runtime_bindings.values()):
         raise CompileError("Internal error: body runtime binding owner scope mismatch")
@@ -582,6 +588,8 @@ def lower_basic_body(
             state.object_states[object_id] = ObjectInfoState()
 
     output_names: set[str] = set()
+    root_input_names: set[str] = set()
+    root_input_targets: set[str] = set()
 
     def bind_compile_time_name(
         active: _BodySemanticState,
@@ -1842,32 +1850,40 @@ def lower_basic_body(
                 if target in active.builder_states and not is_builder_constructor:
                     raise CompileError("Cannot assign over geometry_builder binding")
 
-                input_call = _direct_input_call(stmt.value)
-                if input_call is not None:
-                    active_compile_time.discard(target)
-                    try:
-                        input_semantics = analyze_input_declaration_call(input_call, active_compile_time.values)
-                    except ValueError:
-                        input_semantics = None
-                    if input_semantics is not None:
-                        validate_repeat_state_rebinding(target, input_semantics.typ)
-                        symbol = bind_input(active, target, input_semantics.typ)
-                        declaration_id = identities.allocate_input_declaration_id(target)
-                        active.interface_input_origins[symbol.binding_id] = declaration_id
-                        emit(
-                            IRInputDeclaration(
-                                target_binding_id=symbol.binding_id,
-                                declaration_id=declaration_id,
-                                target_name=target,
-                                display_name=input_semantics.display_name,
-                                typ=input_semantics.typ,
-                                default=input_semantics.default,
-                                has_default=input_semantics.typ in {
-                                    NFType.FLOAT, NFType.INT, NFType.BOOL, NFType.VECTOR, NFType.STRING,
-                                },
-                            )
+                root_input_call = is_input_call(stmt.value)
+                legacy_fixture_call = _direct_input_call(stmt.value)
+                if root_input_call or legacy_fixture_call is not None:
+                    if root_input_call:
+                        if not root or not allow_root_input:
+                            raise CompileError("input() requires an authorized root body")
+                        if target in root_input_targets:
+                            raise CompileError(f"input(): duplicate declaration target {target!r}")
+                        input_semantics = normalize_independent_input(
+                            stmt.value, target_node, source=root_source, consts=active_compile_time.values,
                         )
-                        continue
+                        if input_semantics.display_name in root_input_names:
+                            raise CompileError(f"input(): duplicate input label {input_semantics.display_name!r}")
+                        root_input_targets.add(target)
+                        root_input_names.add(input_semantics.display_name)
+                        active_compile_time.discard(target)
+                    else:
+                        # Existing low-level IR fixtures bypass source capture; legacy
+                        # spellings are rejected by the original-AST source boundary.
+                        active_compile_time.discard(target)
+                        input_semantics = analyze_input_declaration_call(
+                            legacy_fixture_call, active_compile_time.values,
+                        )
+                    validate_repeat_state_rebinding(target, input_semantics.typ)
+                    symbol = bind_input(active, target, input_semantics.typ)
+                    declaration_id = identities.allocate_input_declaration_id(target)
+                    active.interface_input_origins[symbol.binding_id] = declaration_id
+                    emit(IRInputDeclaration(
+                        target_binding_id=symbol.binding_id, declaration_id=declaration_id,
+                        target_name=target, display_name=input_semantics.display_name,
+                        typ=input_semantics.typ, default=input_semantics.default,
+                        has_default=input_semantics.default is not None,
+                    ))
+                    continue
 
                 if is_builder_constructor:
                     validate_geometry_builder_constructor(stmt.value)
@@ -2200,7 +2216,7 @@ def lower_basic_body(
             raise CompileError("Unsupported statement")
         if root:
             replay_compile_time_effects(trailing_compile_time_effects, active, active_compile_time)
-        return IRBody(tuple(statements))
+        return IRBody(tuple(statements), root_input_authored=root and bool(root_input_targets))
 
     body = lower_statements(stmts, state, compile_time, root=True)
     output_summary = _summarize_body_outputs(body, clear_auto_final_output=state.clear_auto_final_output)
