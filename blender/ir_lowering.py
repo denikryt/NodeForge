@@ -823,8 +823,15 @@ def _lower_call(context, operation, materialized, x, y):
                 operation.extension_materialization.mode is IRExtensionMaterializationMode.GROUPED):
             from .extension_group_materializer import materialize_extension_call
             result = materialize_extension_call(context, operation,
-                                               [require_output(context.group, v, context="grouped extension input") for v in operands], x, y)
+                                               [v if isinstance(v, AbsentOperand) else require_output(context.group, v, context="grouped extension input") for v in operands], x, y)
         else:
+            for index, (argument, operand) in enumerate(zip(operation.arguments, operands)):
+                if isinstance(operand, AbsentOperand):
+                    name = argument.parameter_name or str(index + 1)
+                    raise CompileError(
+                        f"{operation.target.name}() argument {name!r} is absent; "
+                        "supply a real operand or explicitly use grouped materialization (__inline__=False)"
+                    )
             result = lower_extension_call(context, operation,
                                           [require_output(context.group, v, context="extension input") for v in operands], x, y)
     else:

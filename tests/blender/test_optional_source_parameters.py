@@ -278,3 +278,66 @@ def test_absent_raw_operand_does_not_bypass_destination_validation(selector, dia
         _compile(f"def f(x: Float=None, __inline__=True):\n"
                  f"    return node('GeometryNodeTransform', inputs={{'{selector}':x}}, output='Geometry',typ=Geometry)\n"
                  "a=f()")
+
+
+def test_grouped_extension_absence_is_not_exposed_to_python(tmp_path):
+    """Grouped extension receives real child socket; inline failure precedes backend."""
+    import builtins
+    from NodeForge.errors import CompileError
+    from test_extension_boundary_matrix import _package
+    _package(tmp_path, name="optional_transport", interface="""from typing import Annotated
+from NodeForge import Geometry, EvaluationMode
+EXTENSION_API=2
+EXTENSIONS={'optional_transport_echo': '.backend:echo'}
+def optional_transport_echo(value: Annotated[Geometry, EvaluationMode.RUNTIME_ONLY]) -> Geometry: ...""",
+             backend="""import builtins
+from NodeForge.extension_api import ExtensionBackendValue
+def echo(context, value):
+    assert isinstance(value, ExtensionBackendValue)
+    assert value.socket.node.id_data is context.group
+    builtins._nf_absence_backend_calls += 1
+    return value
+""")
+    builtins._nf_absence_backend_calls = 0
+    prefix = """from packages import optional_transport
+def f(g: Geometry=None, __inline__=True):
+    return optional_transport_echo(g, __inline__={})
+"""
+    try:
+        tree = _compile(prefix.format("False") + "output(f(input(Geometry)))")
+        node, = _nodes(tree, "GeometryNodeGroup")
+        assert node.inputs[0].is_linked
+        tree = _compile(prefix.format("False") + "output(f())", tree)
+        node, = _nodes(tree, "GeometryNodeGroup")
+        assert not node.inputs[0].is_linked and node.outputs[0].is_linked
+        assert len(node.node_tree.links) == 1
+        before = builtins._nf_absence_backend_calls
+        with pytest.raises(CompileError, match="optional_transport_echo.*value.*absent"):
+            _compile(prefix.format("True") + "output(f())", tree)
+        assert builtins._nf_absence_backend_calls == before
+        assert not node.inputs[0].is_linked and node.outputs[0].is_linked
+    finally:
+        del builtins._nf_absence_backend_calls
+
+
+def test_grouped_extension_structured_absent_leaf_preserves_layout(tmp_path):
+    """A structured absent runtime leaf gets its ordinary physical child input."""
+    from test_extension_boundary_matrix import _package
+    _package(tmp_path, name="optional_structured", interface="""from typing import Annotated
+from NodeForge import Float, EvaluationMode
+EXTENSION_API=2
+EXTENSIONS={'optional_first': '.backend:first'}
+def optional_first(items: Annotated[list[Float], EvaluationMode.RUNTIME_ONLY]) -> Float: ...""",
+             backend="""from NodeForge.extension_api import ExtensionBackendValue
+def first(context, items):
+    assert len(items)==2 and all(isinstance(v, ExtensionBackendValue) for v in items)
+    return items[0]
+""")
+    tree = _compile("""from packages import optional_structured
+def f(x: Float=None, __inline__=True):
+    return optional_first([x, index()], __inline__=False)
+a=f()""")
+    node, = _nodes(tree, "GeometryNodeGroup")
+    assert [s.name for s in node.inputs] == ["items[0]", "items[1]"]
+    assert not node.inputs[0].is_linked and node.inputs[1].is_linked
+    assert len(node.node_tree.links) == 1
