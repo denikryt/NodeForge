@@ -383,6 +383,11 @@ def test_group_semantic_preparation_rejects_undeclared_root_inputs():
         {name: ResolvedCatalog(name, {}) for name in ("functions", "examples", "local")},
     )
     identity = GroupCompilationIdentity(None, "ROOT/test-owner", "definition", "declaration")
+    with pytest.raises(CompileError, match="generated-root DSL is unsupported"):
+        analyze_group_source(
+            "result = cube(1)\n", compilation_identity=identity, resolved_environment=environment,
+            direct_composition=False,
+        )
     with pytest.raises(CompileError, match='Unknown name: x'):
         analyze_group_source(
             "result = x\n", compilation_identity=identity, resolved_environment=environment,

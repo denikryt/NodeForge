@@ -939,3 +939,7 @@ lifecycle.
 ## 0.105.3
 
 - Share physical source matching for root output binding and verification, compare exact link multiplicities, and unify working-root reconciliation without changing publication behavior.
+
+## 0.105.4
+
+- Remove unused root statement helper filtering, unreachable direct-composition branching, and redundant editor builtin filtering without changing output behavior.

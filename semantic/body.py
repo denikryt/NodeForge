@@ -199,14 +199,12 @@ class _AnalyzedBodyExpression:
 
 
 
-def _top_level_simple_call(stmt, name: str | None = None):
+def _top_level_simple_call(stmt):
     """Return a direct ``name(...)`` expression call when present."""
     if not isinstance(stmt, ast.Expr) or not isinstance(stmt.value, ast.Call):
         return None
     call = stmt.value
     if not isinstance(call.func, ast.Name):
-        return None
-    if name is not None and call.func.id != name:
         return None
     return call
 

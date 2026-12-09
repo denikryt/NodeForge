@@ -592,18 +592,17 @@ def analyze_group_source(
         top_level_function_names=local_function_defs,
     )
     _validate_interface_directive_placement(raw_body_stmts)
-    if direct_composition:
-        # The existing user-owned base tree has no implicit root interface.
-        # A source function has its own independent signature/return interface.
-        obsolete = set(INPUT_DECLARATION_BUILTIN_NAMES) | {"panel"}
-        for statement in source_module.statements:
-            for node in ast.walk(statement):
-                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                        and node.func.id in obsolete):
-                    raise CompileError(
-                        f"Root interface declaration {node.func.id}() is unsupported "
-                        f"in direct composition at line {node.lineno}"
-                    )
+    # The existing user-owned base tree has no implicit root interface.
+    # A source function has its own independent signature/return interface.
+    obsolete = set(INPUT_DECLARATION_BUILTIN_NAMES) | {"panel"}
+    for statement in source_module.statements:
+        for node in ast.walk(statement):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                    and node.func.id in obsolete):
+                raise CompileError(
+                    f"Root interface declaration {node.func.id}() is unsupported "
+                    f"in direct composition at line {node.lineno}"
+                )
 
     preprocessed = resolved_source_module.preprocessed
     if source_callable_session is not None:
@@ -652,7 +651,7 @@ def analyze_group_source(
         extension_registry=resolved_environment.extension_registry,
         extension_dependency_sink=extension_dependencies,
         runtime_role=role,
-        allow_root_output=direct_composition,
+        allow_root_output=True,
         root_source=source_module.source,
     )
     interface = GroupInterfaceContract((), ())

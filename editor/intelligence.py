@@ -536,7 +536,7 @@ class SymbolIndex:
         """
         env = self.environment
         top = {name: (_core_signature(name),) for name in BUILTIN_NAMES
-               if not name.startswith('input_') and name != 'output'}
+               if not name.startswith('input_')}
         top.update(_def_signatures(source))
         namespaces: dict[str, dict[str, tuple[Signature, ...]]] = {"": top}
         local_index = env.catalog("local").local_index

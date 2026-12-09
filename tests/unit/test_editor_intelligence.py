@@ -663,7 +663,11 @@ def test_structured_nodes_signature_and_compiler_resolved_completion(editor_inde
 
 def test_root_output_completion_and_signatures(editor_index):
     """The root directive is suggested only as a top-level statement."""
+    from NodeForge.semantic.builtin_registry import BUILTIN_NAMES
+
     index, _ = editor_index
+    assert "output" not in BUILTIN_NAMES
+    assert "output" not in index.symbols("")[""]
     hint = help_at_caret("out|", index)
     assert "output" in [candidate.insert for candidate in hint.candidates]
     hint = help_at_caret("output(|", index)
