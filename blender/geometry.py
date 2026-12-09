@@ -7,7 +7,7 @@ from ..errors import CompileError
 from .values import Value, DeferredConstant, AbsentOperand, BackendOperand
 from .input_delivery import deliver_input
 from .socket_types import runtime_socket_nf_type
-from .nodes import _new_node, _combine_xyz, _combine_xyz_mixed, _is_number_type
+from .nodes import _new_node, _combine_xyz, _is_number_type
 from ..semantic.compile_time import _as_float_const, _is_const_number, _is_const_vector, _is_const_vector_like
 from ..semantic.numeric_semantics import normalize_int_constant
 from ..semantic.value_materialization import join_is_identity
@@ -65,7 +65,7 @@ def _store_named_attribute(
 
 
 
-def _set_int_like_socket(group, socket, value, x=0, y=0, label="value", minimum=None, *, type_error=None):
+def _set_int_like_socket(group, socket, value, label="value", minimum=None, *, type_error=None):
     """Write or link a numeric value into an integer-like Blender node socket."""
     if isinstance(value, AbsentOperand) and _is_number_type(value.typ):
         deliver_input(group, socket, value.copy(TYPE_INT), context=label)
@@ -90,7 +90,7 @@ def _set_int_like_socket(group, socket, value, x=0, y=0, label="value", minimum=
     raise CompileError(type_error or f"{label} expects Float/Int")
 
 
-def _set_float_like_socket(group, socket, value, x=0, y=0, label="value", minimum=None):
+def _set_float_like_socket(group, socket, value, label="value", minimum=None):
     """Write or link a numeric value into a float-like Blender node socket."""
     if isinstance(value, DeferredConstant):
         if not _is_number_type(value.typ):
@@ -117,10 +117,10 @@ def _grid_geometry(group, width, height, x=0, y=0):
     through generic geometry attributes.
     """
     node = _new_node(group, "GeometryNodeMeshGrid", x, y)
-    _set_float_like_socket(group, node.inputs[0], width, x - 220, y, "grid() width", minimum=1)
-    _set_float_like_socket(group, node.inputs[1], height, x - 220, y - 50, "grid() height", minimum=1)
-    _set_int_like_socket(group, node.inputs[2], width, x - 220, y - 100, "grid() width", minimum=2)
-    _set_int_like_socket(group, node.inputs[3], height, x - 220, y - 150, "grid() height", minimum=2)
+    _set_float_like_socket(group, node.inputs[0], width, label="grid() width", minimum=1)
+    _set_float_like_socket(group, node.inputs[1], height, label="grid() height", minimum=1)
+    _set_int_like_socket(group, node.inputs[2], width, label="grid() width", minimum=2)
+    _set_int_like_socket(group, node.inputs[3], height, label="grid() height", minimum=2)
     return Value(node.outputs[0], TYPE_GEOMETRY), Value(node.outputs[1], TYPE_VECTOR)
 
 def _store_named_attribute_geometry(group, geo, attr_name, value, *, selection, domain, data_type_override, x=0, y=0):
@@ -214,7 +214,7 @@ def _empty_geometry(group, x=0, y=0):
     return Value(node.outputs[0], TYPE_GEOMETRY)
 
 
-def _set_vector_socket_value(group, socket, value, x=0, y=0, label="value"):
+def _set_vector_socket_value(group, socket, value, label="value"):
     """Deliver a Vector to its resolved Blender consumer and respect implicit fields."""
     if _is_const_vector_like(value):
         deliver_input(group, socket, tuple(value), context=label)
@@ -236,7 +236,7 @@ def _deliver_scale(group, socket, scale, *, x, y, label, error, combine_y):
     if _is_const_vector_like(scale) or (
         isinstance(scale, BackendOperand) and scale.typ == TYPE_VECTOR
     ):
-        _set_vector_socket_value(group, socket, scale, x, y, label)
+        _set_vector_socket_value(group, socket, scale, label=label)
     elif isinstance(scale, Value) and _is_number_type(scale.typ):
         combined = _combine_xyz(group, scale, scale, scale, x - 180, y + combine_y)
         deliver_input(group, socket, combined, context=label)
@@ -270,7 +270,7 @@ def _point_geometry(group, position, x=0, y=0):
     geo = _points_geometry(group, 1, x, y)
     node = _new_node(group, "GeometryNodeSetPosition", x + 220, y)
     deliver_input(group, node.inputs[0], geo, context="Geometry input")
-    _set_vector_socket_value(group, node.inputs[2], position, x, y, "point() position")
+    _set_vector_socket_value(group, node.inputs[2], position, label="point() position")
     return Value(node.outputs[0], TYPE_GEOMETRY)
 
 
@@ -284,8 +284,8 @@ def _line_geometry(group, start, end, x=0, y=0):
             pass
     start_socket = _socket_by_name_or_index(node, "Start", 0)
     end_socket = _socket_by_name_or_index(node, "End", 1)
-    _set_vector_socket_value(group, start_socket, start, x - 180, y, "line() start")
-    _set_vector_socket_value(group, end_socket, end, x - 180, y - 60, "line() end")
+    _set_vector_socket_value(group, start_socket, start, label="line() start")
+    _set_vector_socket_value(group, end_socket, end, label="line() end")
     return Value(node.outputs[0], TYPE_GEOMETRY)
 
 
@@ -323,8 +323,8 @@ def _polyline_geometry(group, points, x=0, y=0):
     segments = []
     for idx, (a, b) in enumerate(zip(points, points[1:])):
         node = _new_node(group, "GeometryNodeCurvePrimitiveLine", x, y - idx * 90)
-        _set_vector_socket_value(group, node.inputs[0], a, x, y, "polyline() start")
-        _set_vector_socket_value(group, node.inputs[1], b, x, y, "polyline() end")
+        _set_vector_socket_value(group, node.inputs[0], a, label="polyline() start")
+        _set_vector_socket_value(group, node.inputs[1], b, label="polyline() end")
         segments.append(Value(node.outputs[0], TYPE_GEOMETRY))
     return _join_geometry(group, segments, x + 280, y)
 
@@ -337,7 +337,7 @@ def _transform_geometry(group, geo, *, translation, scale, rotation, x=0, y=0):
     node = _new_node(group, "GeometryNodeTransform", x, y)
     deliver_input(group, node.inputs[0], geo, context="Geometry input")
     if translation is not None:
-        _set_vector_socket_value(group, node.inputs[2], translation, x, y, "translation=")
+        _set_vector_socket_value(group, node.inputs[2], translation, label="translation=")
     if rotation is not None:
         _deliver_euler_rotation(
             group, node.inputs[3], rotation, x=x, y=y,

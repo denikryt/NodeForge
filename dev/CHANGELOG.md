@@ -1000,3 +1000,7 @@ lifecycle.
 ## 0.107.1
 
 - Consolidated absence-preserving output materialization and Repeat input delivery, reused integer-like Count delivery for points, and removed redundant grouped extension caller validation.
+
+## 0.107.2
+
+- Removed unused socket-delivery layout parameters and stale Blender helper imports without changing graph construction.

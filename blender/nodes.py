@@ -6,7 +6,7 @@ from .socket_types import socket_type_for_nf_type
 from ..errors import CompileError
 from ..semantic.numeric_semantics import normalize_float_constant, normalize_int_constant
 from .values import Value, DeferredConstant, AbsentOperand, BackendOperand
-from .input_delivery import deliver_input, require_output
+from .input_delivery import deliver_input
 from .socket_types import runtime_socket_nf_type, runtime_socket_owner_tree
 
 
