@@ -972,3 +972,7 @@ lifecycle.
 ## 0.106.4
 
 - Verify the explicit unlinked Group Node argument and evaluated mesh width across recompiles with empty root input promotion, without changing characterization snapshots or compiler behavior.
+
+## 0.106.5
+
+- Share typed source argument binding, type validation and physical call construction between module and local definitions, preserving their separate preparation and identity rules. Cover logical promotion order and physical panel positions in both paths.
