@@ -933,3 +933,7 @@ lifecycle.
 ## 0.105.1
 
 - Reuse the existing Local candidate lookup for Open Script instead of reconstructing a partial Local index.
+
+## 0.105.2
+
+- Remove unused Scratch Text helpers; source recovery continues to open a new Text without changing existing Text datablocks.

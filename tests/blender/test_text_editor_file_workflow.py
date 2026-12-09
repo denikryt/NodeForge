@@ -160,11 +160,17 @@ def test_reveal_failure_removes_only_new_text(editor, monkeypatch):
     assert area.spaces.active.text == previous and previous.as_string() == 'original'
 
 
-def test_selected_group_source_recovery_opens_new_text_without_rebinding(editor):
+@pytest.mark.parametrize('legacy_scratch', [False, True])
+def test_selected_group_source_recovery_opens_new_text_without_rebinding(editor, legacy_scratch):
     """Load Script creates an independent Text and leaves the original source identity intact."""
     from NodeForge.blender.storage import SOURCE_PROP
+    from NodeForge.compiler import ensure_source_text_context
     from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
     area, previous = editor
+    assert bpy.data.texts.get('NodeForge_Current') is None
+    if legacy_scratch:
+        previous.name = 'NodeForge_Current'
+    identity = ensure_source_text_context(previous)
     gn = next(a for a in bpy.context.screen.areas if a != area and a.type not in {'TOPBAR', 'STATUSBAR'})
     old_type, old_ui = gn.type, gn.ui_type
     root = bpy.data.node_groups.new('Recovered root', 'GeometryNodeTree')
@@ -191,6 +197,8 @@ def test_selected_group_source_recovery_opens_new_text_without_rebinding(editor)
         assert TEXT_MODULE_CONTEXT_PROP not in recovered
         assert group[SOURCE_PROP] == source
         assert previous.as_string() == 'original'
+        assert previous[TEXT_MODULE_CONTEXT_PROP] == identity
+        assert bpy.data.texts.get('NodeForge_Current') == (previous if legacy_scratch else None)
     finally:
         gn.spaces.active.pin = False
         gn.type = old_type
