@@ -212,6 +212,17 @@ def require_output(group, operand, *, context: str = "constant", allow_native_co
     return value
 
 
+
+def materialize_if_present(
+    group, operand, *, context: str = "constant", allow_native_conversion: bool = False,
+) -> Value | AbsentOperand:
+    """Materialize a present operand and preserve absence for the eventual consumer."""
+    if isinstance(operand, AbsentOperand):
+        return operand
+    return require_output(group, operand, context=context,
+                          allow_native_conversion=allow_native_conversion)
+
+
 def deliver_input(group, socket, operand, *, context: str = "node input") -> InputRealization:
     """Write an eligible default or connect a validated physical producer to an input."""
     checked = validate_input(group, socket, operand, context=context)

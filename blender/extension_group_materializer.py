@@ -101,13 +101,14 @@ def materialize_extension_call(context, operation, operands, x, y):
     spec = _selected_spec(registry, operation)
     if operation.extension_state_type is None:
         _validate_argument_transport(spec, operation, operands, context.group, allow_absent=True)
-    if len(operation.arguments) != len(operands):
-        raise CompileError("Extension caller operand count does not match Call IR")
-    for argument, operand in zip(operation.arguments, operands):
-        if operand.typ is not argument.value.typ:
-            raise CompileError("Extension caller operand type does not match Call IR")
-        if isinstance(operand, AbsentOperand):
-            operand.bind_group(context.group)
+    else:
+        if len(operation.arguments) != len(operands):
+            raise CompileError("Extension caller operand count does not match Call IR")
+        for argument, operand in zip(operation.arguments, operands):
+            if operand.typ is not argument.value.typ:
+                raise CompileError("Extension caller operand type does not match Call IR")
+            if isinstance(operand, AbsentOperand):
+                operand.bind_group(context.group)
     input_names = _input_names(operation, spec)
     output_names = _output_names(operation, spec)
     identity = site.owner_scope + ':' + repr((site.callee.owner, site.callee.name, site.ordinal))

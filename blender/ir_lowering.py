@@ -68,7 +68,7 @@ from ..semantic.ir import (
     IRPanelDeclaration,
 )
 from .values import AbsentOperand, BackendOperand, ObjectValue, Value, DeferredConstant, make_value
-from .input_delivery import deliver_input, require_output, input_intent_key
+from .input_delivery import deliver_input, require_output, materialize_if_present, input_intent_key
 from ..semantic.callable_contracts import source_argument_type_matches
 from ..semantic.ir import IRFunctionMaterializationMode
 from ..function_instances import (
@@ -442,8 +442,8 @@ def _lower_builtin_call(context, operation, operands, x, y):
         return _capture_attribute_geometry(
             group,
             operands[0],
-            operands[1] if isinstance(operands[1], AbsentOperand) else require_output(group, operands[1], context="capture_attribute() field"),
-            selection=require_output(group, selection, context="capture_attribute() selection") if selection is not None and not isinstance(selection, AbsentOperand) else selection,
+            materialize_if_present(group, operands[1], context="capture_attribute() field"),
+            selection=materialize_if_present(group, selection, context="capture_attribute() selection") if selection is not None else None,
             domain=options["domain"],
             data_type=options["data_type"],
             x=x,
@@ -453,7 +453,7 @@ def _lower_builtin_call(context, operation, operands, x, y):
         return _sample_index_geometry(
             group,
             operands[0],
-            operands[1] if isinstance(operands[1], AbsentOperand) else require_output(group, operands[1], context="sample_index() field"),
+            materialize_if_present(group, operands[1], context="sample_index() field"),
             _slot_value(options["index"], operands),
             domain=options["domain"],
             clamp=options["clamp"],
@@ -466,8 +466,8 @@ def _lower_builtin_call(context, operation, operands, x, y):
         value_index = 2 if name_mode[0] == "runtime" else 1
         value = operands[value_index]
         selection = operands[value_index + 1] if len(operands) > value_index + 1 else None
-        if selection is not None and not isinstance(selection, AbsentOperand):
-            selection = require_output(group, selection, context="store_named_attribute() selection")
+        if selection is not None:
+            selection = materialize_if_present(group, selection, context="store_named_attribute() selection")
         return _store_named_attribute_geometry(
             group,
             operands[0],
@@ -507,7 +507,7 @@ def _lower_builtin_call(context, operation, operands, x, y):
             group,
             operands[0],
             operands[1],
-            selection=require_output(group, selection, context="instance_on_points() selection") if selection is not None and not isinstance(selection, AbsentOperand) else selection,
+            selection=materialize_if_present(group, selection, context="instance_on_points() selection") if selection is not None else None,
             scale=_slot_value(options["scale"], operands),
             rotation=_slot_value(options["rotation"], operands),
             realize=options["realize"],
@@ -823,7 +823,7 @@ def _lower_call(context, operation, materialized, x, y):
                 operation.extension_materialization.mode is IRExtensionMaterializationMode.GROUPED):
             from .extension_group_materializer import materialize_extension_call
             result = materialize_extension_call(context, operation,
-                                               [v if isinstance(v, AbsentOperand) else require_output(context.group, v, context="grouped extension input") for v in operands], x, y)
+                                               [materialize_if_present(context.group, v, context="grouped extension input") for v in operands], x, y)
         else:
             for index, (argument, operand) in enumerate(zip(operation.arguments, operands)):
                 if isinstance(operand, AbsentOperand):
@@ -887,7 +887,7 @@ def _execute_operation(context, operation, materialized, base_depth, runtime_bin
         return
     if isinstance(operation, IRContextWrite):
         value = _materialized_value(materialized, operation.value)
-        context.group_context_values[operation.slot] = (value if isinstance(value, AbsentOperand) else require_output(context.group, value, context="group context"))
+        context.group_context_values[operation.slot] = materialize_if_present(context.group, value, context="group context")
         return
     raise CompileError(f"Internal error: unsupported Semantic IR operation {type(operation).__name__}")
 
@@ -1061,11 +1061,8 @@ def _lower_body_internal(
                 repeat_x,
                 repeat_y,
             )
-            if isinstance(iterations, AbsentOperand):
-                deliver_input(context.group, ri.inputs[0], iterations, context="Repeat iterations")
-            else:
-                iterations = require_output(context.group, iterations, context="Repeat iterations")
-                context.group.links.new(iterations.socket, ri.inputs[0])
+            iterations = materialize_if_present(context.group, iterations, context="Repeat iterations")
+            deliver_input(context.group, ri.inputs[0], iterations, context="Repeat iterations")
             for state in statement.states:
                 try:
                     initial = runtime_bindings[state.binding_id]
@@ -1073,11 +1070,8 @@ def _lower_body_internal(
                     raise CompileError(f"Internal error: missing Repeat entry state {state.source_name!r}") from exc
                 if initial.typ is not state.typ:
                     raise CompileError("Internal error: Repeat backend entry type does not match semantic input type")
-                if isinstance(initial, AbsentOperand):
-                    deliver_input(context.group, _socket_by_name(ri.inputs, state.source_name), initial, context="Repeat entry state")
-                else:
-                    initial = require_output(context.group, initial, context="Repeat entry state")
-                    context.group.links.new(initial.socket, _socket_by_name(ri.inputs, state.source_name))
+                initial = materialize_if_present(context.group, initial, context="Repeat entry state")
+                deliver_input(context.group, _socket_by_name(ri.inputs, state.source_name), initial, context="Repeat entry state")
 
             body_bindings = dict(runtime_bindings)
             for state in statement.states:
@@ -1098,11 +1092,8 @@ def _lower_body_internal(
                     raise CompileError(f"Internal error: missing Repeat exit state {state.source_name!r}") from exc
                 if final_value.typ is not state.typ:
                     raise CompileError("Internal error: Repeat backend exit type violates semantic state contract")
-                if isinstance(final_value, AbsentOperand):
-                    deliver_input(context.group, _socket_by_name(ro.inputs, state.source_name), final_value, context="Repeat exit state")
-                else:
-                    final_value = require_output(context.group, final_value, context="Repeat exit state")
-                    context.group.links.new(final_value.socket, _socket_by_name(ro.inputs, state.source_name))
+                final_value = materialize_if_present(context.group, final_value, context="Repeat exit state")
+                deliver_input(context.group, _socket_by_name(ro.inputs, state.source_name), final_value, context="Repeat exit state")
                 output_value = Value(_socket_by_name(ro.outputs, state.source_name), state.typ)
                 if state.publish_to_parent:
                     runtime_bindings[state.binding_id] = output_value
@@ -1124,10 +1115,14 @@ def lower_body(context, body, initial_runtime_bindings, base_depth=1, *, physica
     result = _lower_body_internal(context, body, initial_runtime_bindings, base_depth)
     if not physical_outputs:
         return result
-    outputs = tuple((name, v if isinstance(v, AbsentOperand) else require_output(context.group, v, context="Group Output", allow_native_conversion=True))
-                    for name, v in result.explicit_outputs)
-    auto = ((result.auto_output[0], result.auto_output[1] if isinstance(result.auto_output[1], AbsentOperand) else require_output(context.group, result.auto_output[1],
-             context="Group auto output", allow_native_conversion=True)) if result.auto_output is not None else None)
+    outputs = tuple(
+        (name, materialize_if_present(context.group, value, context="Group Output", allow_native_conversion=True))
+        for name, value in result.explicit_outputs
+    )
+    auto = None
+    if result.auto_output is not None:
+        name, value = result.auto_output
+        auto = (name, materialize_if_present(context.group, value, context="Group auto output", allow_native_conversion=True))
     return BodyLoweringResult(outputs, auto, result.runtime_bindings, result.group_context_values)
 
 

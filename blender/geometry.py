@@ -65,14 +65,14 @@ def _store_named_attribute(
 
 
 
-def _set_int_like_socket(group, socket, value, x=0, y=0, label="value", minimum=None):
+def _set_int_like_socket(group, socket, value, x=0, y=0, label="value", minimum=None, *, type_error=None):
     """Write or link a numeric value into an integer-like Blender node socket."""
     if isinstance(value, AbsentOperand) and _is_number_type(value.typ):
         deliver_input(group, socket, value.copy(TYPE_INT), context=label)
         return
     if isinstance(value, DeferredConstant):
         if not _is_number_type(value.typ):
-            raise CompileError(f"{label} expects Float/Int")
+            raise CompileError(type_error or f"{label} expects Float/Int")
         value = value.value
     if _is_const_number(value):
         intval = int(value)
@@ -87,7 +87,7 @@ def _set_int_like_socket(group, socket, value, x=0, y=0, label="value", minimum=
         else:
             deliver_input(group, socket, value, context=label)
         return
-    raise CompileError(f"{label} expects Float/Int")
+    raise CompileError(type_error or f"{label} expects Float/Int")
 
 
 def _set_float_like_socket(group, socket, value, x=0, y=0, label="value", minimum=None):
@@ -367,19 +367,10 @@ def _points_geometry(group, count, x=0, y=0):
     with set_position(points, vector_field).
     """
     node = _new_node(group, "GeometryNodeMeshLine", x, y)
-    # Count
-    if isinstance(count, DeferredConstant):
-        count = count.value
-    if _is_const_number(count):
-        deliver_input(group, node.inputs[0], max(0, int(count)), context="points() Count")
-    elif isinstance(count, AbsentOperand) and _is_number_type(count.typ):
-        deliver_input(group, node.inputs[0], count.copy(TYPE_INT), context="points() Count")
-    elif isinstance(count, Value) and count.typ == TYPE_INT:
-        deliver_input(group, node.inputs[0], count, context="points() Count")
-    elif isinstance(count, Value) and count.typ == TYPE_FLOAT:
-        group.links.new(count.socket, node.inputs[0])
-    else:
-        raise CompileError("points(count) expects an Int count")
+    _set_int_like_socket(
+        group, node.inputs[0], count, label="points() Count", minimum=0,
+        type_error="points(count) expects an Int count",
+    )
     # Start at origin and use zero offset; set_position() can place points by Index.
     try:
         _set_vector_socket_default(node.inputs[2], (0, 0, 0))

@@ -996,3 +996,7 @@ lifecycle.
 ## 0.107.0
 
 - Support typed source-function parameters declared with `= None`, native unlinked inputs in grouped and inline calls, absence forwarding, root reconciliation intent and explicit grouped extension transport. Preserve output schemas, interface identities, concrete defaults and publication rollback.
+
+## 0.107.1
+
+- Consolidated absence-preserving output materialization and Repeat input delivery, reused integer-like Count delivery for points, and removed redundant grouped extension caller validation.

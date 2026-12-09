@@ -64,8 +64,10 @@ def _untyped_graph_substrate(monkeypatch):
         return require_original(group, operand, context=context,
                                 allow_native_conversion=allow_native_conversion)
 
+    from NodeForge.blender import input_delivery
     require_original = blender_ir_lowering.require_output
     monkeypatch.setattr(blender_ir_lowering, "require_output", fake_required)
+    monkeypatch.setattr(input_delivery, "require_output", fake_required)
 
 def _empty_callable_environment():
     """Return an empty immutable callable namespace for non-call semantic tests."""
