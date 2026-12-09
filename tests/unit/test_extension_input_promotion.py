@@ -395,3 +395,121 @@ def test_semantic_failed_invocation_does_not_author_effect(tmp_path):
         analyze_expression(ast.parse("fail(**input())", mode="eval").body, env)
     buffer.commit(set(), [])
     assert not buffer.owner.authored and not buffer.semantic_bulk_authored
+
+
+def test_other_operand_selects_candidate_and_override_is_evaluated_once(tmp_path, monkeypatch):
+    """Ordinary evidence selects one candidate, while marker evaluation remains call-local."""
+    from NodeForge.tests.unit.test_extension_optional_defaults import _owner
+    from NodeForge.semantic import analysis as analyzer, root_inputs
+
+    source = _OVERLOADS.replace(
+        "from NodeForge import Float,", "from NodeForge import Bool, String, Float,"
+    ).replace(
+        " = 2) -> Int", " = 2, *, tag: Annotated[Bool, EvaluationMode.COMPILE_TIME_ONLY]) -> Int"
+    ).replace(
+        " = 1.5) -> Float", " = 1.5, *, tag: Annotated[String, EvaluationMode.COMPILE_TIME_ONLY]) -> Float"
+    )
+    owner = _owner(tmp_path, source)
+    root, analysis, buffer = _analyze(owner, "sample(tag='x', value=input())")
+    _, declarations = _accepted(root, analysis, buffer)
+    assert [(d.typ, d.default) for d in declarations] == [(NFType.FLOAT, 1.5)]
+    marker_calls, ordinary_calls = [], []
+    const_eval = root_inputs._const_eval
+    resolve = analyzer.resolve_argument_evaluation
+
+    def evaluate_once(expression, constants):
+        """Count the authored override evaluation."""
+        marker_calls.append(expression)
+        return const_eval(expression, constants)
+
+    def acquire_once(expression, constants, mode):
+        """Count the ordinary operand acquisition."""
+        ordinary_calls.append(expression)
+        return resolve(expression, constants, mode)
+
+    monkeypatch.setattr(root_inputs, "_const_eval", evaluate_once)
+    monkeypatch.setattr(analyzer, "resolve_argument_evaluation", acquire_once)
+    root, analysis, buffer = _analyze(owner, "sample(tag='x', value=input(1))")
+    assert len(marker_calls) == len(ordinary_calls) == 1
+    assert len(buffer.pending) == 1 and buffer.pending[0].typ is NFType.FLOAT
+
+
+def test_shape_and_union_promotion_boundaries(tmp_path):
+    """A positional-only fixed slot works; a bare union is not filtered to supported members."""
+    from NodeForge.tests.unit.test_extension_optional_defaults import _owner
+
+    source = _OVERLOADS[:_OVERLOADS.index("@overload")] + '''
+def sample(value: Annotated[Float, EvaluationMode.COMPILE_TIME_OR_RUNTIME], /,
+           *, option: Annotated[Int, EvaluationMode.RUNTIME_ONLY] = None) -> Float: ...
+'''
+    owner = _owner(tmp_path / "posonly", source)
+    root, analysis, buffer = _analyze(owner, "sample(input(2), **input())")
+    _, declarations = _accepted(root, analysis, buffer)
+    assert [d.display_name for d in declarations] == ["value", "option"]
+    with pytest.raises(CompileError, match="signature"):
+        _analyze(owner, "sample(value=input())")
+    union = _parameter("value", [NFType.FLOAT, NFType.GEOMETRY], mode=RUNTIME, default=None)
+    with pytest.raises(CompileError, match="ambiguous"):
+        _bind("sample(input())", union)
+    assert _bind("sample(input(1.0))", union).arguments["value"].declaration.typ is NFType.FLOAT
+
+
+def test_structured_bulk_retains_default_requires_required_slots(tmp_path):
+    """Structured parameters use their existing defaults, never expand into sockets."""
+    from NodeForge.tests.unit.test_extension_optional_defaults import _owner
+    from NodeForge.semantic.ir import IRCall
+
+    source = _OVERLOADS[:_OVERLOADS.index("@overload")] + '''
+def sample(value: Annotated[Float, EvaluationMode.RUNTIME_ONLY],
+           *, items: Annotated[list[Float], EvaluationMode.COMPILE_TIME_OR_RUNTIME] = [2.0]) -> Float: ...
+'''
+    owner = _owner(tmp_path / "optional", source)
+    root, analysis, buffer = _analyze(owner, "sample(**input())")
+    program, declarations = _accepted(root, analysis, buffer)
+    assert [d.display_name for d in declarations] == ["value"]
+    call, = [op for op in program.operations if isinstance(op, IRCall)]
+    assert call.structured_arguments == ((1, (0,)),)
+    assert [(a.parameter_index, a.value) for a in call.static_arguments] == [(1, 2.0)]
+    owner = _owner(tmp_path / "required", source.replace(" = [2.0]", ""))
+    with pytest.raises(CompileError, match="supplied explicitly"):
+        _analyze(owner, "sample(**input())")
+    with pytest.raises(CompileError, match="structured"):
+        _analyze(owner, "sample(input(), items=input())")
+
+
+def test_bulk_preserves_supplied_variadic_arguments(tmp_path):
+    """Only fixed unbound slots are promoted, leaving the variadic index mapping intact."""
+    from NodeForge.tests.unit.test_extension_optional_defaults import _owner
+    from NodeForge.semantic.ir import IRCall
+
+    source = _OVERLOADS[:_OVERLOADS.index("@overload")] + '''
+def sample(*values: Annotated[Float, EvaluationMode.RUNTIME_ONLY],
+           scale: Annotated[Float, EvaluationMode.COMPILE_TIME_OR_RUNTIME] = 1.0) -> Float: ...
+'''
+    owner = _owner(tmp_path, source)
+    root, analysis, buffer = _analyze(owner, "sample(f, f, **input())")
+    program, declarations = _accepted(root, analysis, buffer)
+    assert [d.display_name for d in declarations] == ["scale"]
+    call, = [op for op in program.operations if isinstance(op, IRCall)]
+    assert [(a.parameter_index, a.variadic_index) for a in call.arguments] == [(0, 0), (0, 1), (1, None)]
+    with pytest.raises(CompileError, match="variadic"):
+        _analyze(owner, "sample(input(), **input())")
+
+
+def test_rejected_enclosing_expression_has_no_published_effect(tmp_path):
+    """A successful inner semantic call does not publish authority on a rejected root."""
+    from NodeForge.semantic.analysis import SemanticEnvironment, analyze_expression
+    from NodeForge.semantic.body import _BodyIdentityAllocator
+    from NodeForge.semantic.root_inputs import RootInputEffects
+
+    _, registry, calls = _semantic_fixture(tmp_path)
+    ids = _BodyIdentityAllocator("scope", "scope", 0, {}, {}, {}, {})
+    owner = RootInputEffects(ids)
+    buffer = owner.expression()
+    environment = SemanticEnvironment({}, {}, {}, {}, calls, extension_registry=registry, root_input_effects=buffer)
+    with pytest.raises(CompileError):
+        analyze_expression(ast.parse("make_part(make_part(1.0, **input()))", mode="eval").body, environment)
+    assert buffer.semantic_bulk_authored and not owner.authored and not owner.labels
+    # A fresh accepted expression has no lingering authority from the rejected one.
+    owner.expression().commit(set(), [])
+    assert not owner.authored
