@@ -929,3 +929,7 @@ lifecycle.
 - Compile the current Text directly from the Text Editor into the active Geometry Nodes modifier, provisioning a pass-through tree when needed. Preserve explicit base-tree targeting, shared users and Undo-aware publication.
 - Compile complete Local and Examples modules from disk; separate ordinary Compile, Open Script and trusted Mesh Compute installation. Open and save .nf files with Blender Text, without overwriting existing buffers.
 - Share NodeForge panels across the Text and Geometry Nodes editors, add Ctrl+Shift+Enter, remove the Scene source picker and Functions browser, and shorten package display labels.
+
+## 0.105.1
+
+- Reuse the existing Local candidate lookup for Open Script instead of reconstructing a partial Local index.

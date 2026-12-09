@@ -178,11 +178,8 @@ def resolve_structural_catalog_script(namespace: str, source_origin: str, packag
     """Coordinate physical source discovery without compiler or extension admission."""
     from .. import catalog, packages
     if namespace == "local":
-        from ..local_sources import _catalog_input_paths
-        from ..local_index import LocalSourceIndex
-        roots, files = _catalog_input_paths()
-        records, _, _ = catalog.discover_local_sources(roots, files)
-        records = LocalSourceIndex.from_discovery(records, (), ()).all_records()
+        from ..local_sources import local_candidate_records
+        records = local_candidate_records()
     elif namespace == "examples":
         manifests = packages.active_package_manifest_snapshot()
         roots = tuple(root for root in packages.library_roots_from_manifests(namespace, manifests)

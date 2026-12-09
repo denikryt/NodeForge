@@ -106,6 +106,27 @@ def test_exact_catalog_capture_and_structural_lookup(tmp_path, monkeypatch):
         resolve_structural_catalog_script('local', str(second))
 
 
+def test_structural_local_lookup_nested_and_individually_linked_sources(tmp_path, monkeypatch):
+    """Open resolves each physical origin despite duplicate public names."""
+    managed = tmp_path / 'managed'
+    linked = tmp_path / 'linked'
+    paths = (managed / 'nested' / 'script.nf',
+             linked / 'nested' / 'script.nf',
+             tmp_path / 'external' / 'script.nf')
+    for i, path in enumerate(paths):
+        path.parent.mkdir(parents=True)
+        path.write_text(f'invalid DSL {i} !!!', encoding='utf-8')
+    monkeypatch.setattr(local_sources, '_catalog_input_paths',
+                        lambda: ((managed, linked), (paths[2],)))
+    candidates = {record.source_origin: record for record in local_sources.local_candidate_records()}
+    assert set(candidates) == {catalog._path_key(path) for path in paths}
+    for i, path in enumerate(paths):
+        origin = catalog._path_key(path)
+        record, source = resolve_structural_catalog_script('local', origin)
+        assert record == candidates[origin]
+        assert source == f'invalid DSL {i} !!!'
+
+
 def test_selected_script_rejects_bad_path_and_owner(tmp_path):
     """A frozen record cannot admit a different path, non-script, owner or invalid UTF-8."""
     path = tmp_path / 'script.nf'
