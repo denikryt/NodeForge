@@ -341,3 +341,196 @@ a=f()""")
     assert [s.name for s in node.inputs] == ["items[0]", "items[1]"]
     assert not node.inputs[0].is_linked and node.inputs[1].is_linked
     assert len(node.node_tree.links) == 1
+
+
+def test_manual_native_default_preserved_across_optional_default_transitions():
+    """An omitted input restores only compatible manual overrides, not old script edges."""
+    prefix = "def f(x: Float={}):\n    return cube(x)\n"
+    tree = _compile(prefix.format("1.0") + "output(f())")
+    node, = _nodes(tree, "GeometryNodeGroup")
+    node.inputs[0].default_value = 7.0
+    identifier = node.inputs[0].identifier
+    for default in ("None", "3.0", "None"):
+        tree = _compile(prefix.format(default) + "output(f())", tree)
+        node, = _nodes(tree, "GeometryNodeGroup")
+        assert node.inputs[0].identifier == identifier
+        assert node.inputs[0].default_value == 7.0
+    tree = _compile(prefix.format("None") + "output(f(4.0))", tree)
+    node, = _nodes(tree, "GeometryNodeGroup")
+    assert node.inputs[0].default_value == 4.0
+
+
+def test_actual_unlinked_constant_blocks_old_manual_link():
+    """Explicit actual intent blocks even old manually authored root boundary edges."""
+    prefix = "def f(x: Float=None):\n    return cube(x)\n"
+    tree = _compile(prefix + "size=input(1.0,name='Size')\noutput(f())")
+    inlet, = _nodes(tree, "NodeGroupInput")
+    node, = _nodes(tree, "GeometryNodeGroup")
+    tree.links.new(inlet.outputs["Size"], node.inputs[0])
+    tree = _compile(prefix + "output(f(4.0))", tree)
+    node, = _nodes(tree, "GeometryNodeGroup")
+    assert not node.inputs[0].is_linked
+    assert node.inputs[0].default_value == 4.0
+    assert _nodes(tree, "NodeGroupInput")[0].outputs["Size"]
+
+
+def test_root_promotion_none_default_keeps_manual_root_socket():
+    """Explicit promotion uses native defaults and retains old manual interface values."""
+    prefix = "def f(x: Float['Size']=None):\n    return cube(x)\n"
+    tree = _compile(prefix + "output(f(**input()))")
+    item, = [s for s in tree.interface.items_tree if s.item_type=="SOCKET" and s.in_out=="INPUT"]
+    assert item.default_value == 0.0
+    item.default_value = 4.0
+    identifier = item.identifier
+    tree = _compile(prefix + "output(f(**input()))", tree)
+    item, = [s for s in tree.interface.items_tree if s.item_type=="SOCKET" and s.in_out=="INPUT"]
+    assert item.identifier == identifier and item.default_value == 4.0
+    tree = _compile(prefix + "output(f(x=None, **input()))", tree)
+    assert not [s for s in tree.interface.items_tree if s.item_type=="SOCKET" and s.in_out=="INPUT"]
+    assert not _nodes(tree, "GeometryNodeGroup")[0].inputs[0].is_linked
+
+
+def test_failed_root_output_after_child_preparation_keeps_published_state(monkeypatch):
+    """Failure after candidate child construction must leave all old native IDs intact."""
+    from NodeForge.blender import root_outputs
+    from NodeForge.errors import CompileError
+    prefix = "def f(x: Geometry=None):\n    return {}\n"
+    tree = _compile(prefix.format("x") + "output(f(input(Geometry)))")
+    node, = _nodes(tree, "GeometryNodeGroup")
+    child = node.node_tree
+    def snapshot(group):
+        return (
+            group.as_pointer(),
+            tuple((n.as_pointer(), n.bl_idname) for n in group.nodes),
+            tuple((l.from_socket.as_pointer(), l.to_socket.as_pointer()) for l in group.links),
+            tuple((s.identifier, s.name) for s in group.interface.items_tree if s.item_type=="SOCKET"),
+        )
+    before = snapshot(tree), snapshot(child)
+    groups = {g.as_pointer() for g in bpy.data.node_groups}
+    meshes = {m.as_pointer() for m in bpy.data.meshes}
+    original = root_outputs.bind_root_outputs
+    def fail(*args):
+        original(*args)
+        raise CompileError("injected failure after prepared optional child")
+    monkeypatch.setattr(root_outputs, "bind_root_outputs", fail)
+    with pytest.raises(CompileError, match="injected failure"):
+        _compile(prefix.format("transform(x)") + "output(f())", tree)
+    assert (snapshot(tree), snapshot(child)) == before
+    assert {g.as_pointer() for g in bpy.data.node_groups} == groups
+    assert {m.as_pointer() for m in bpy.data.meshes} == meshes
+
+
+def test_repeated_optional_build_does_not_leak_groups():
+    """Same-source recompilation retains one authoritative child and stable socket IDs."""
+    source = "def f(x: Geometry=None):\n    return transform(x)\noutput(f())"
+    tree = _compile(source)
+    group_count = len(bpy.data.node_groups)
+    identifier = _nodes(tree, "GeometryNodeGroup")[0].inputs[0].identifier
+    for _ in range(3):
+        tree = _compile(source, tree)
+        node, = _nodes(tree, "GeometryNodeGroup")
+        assert node.inputs[0].identifier == identifier and not node.inputs[0].is_linked
+        assert len(bpy.data.node_groups) == group_count
+
+
+def test_delivery_intent_map_is_tree_local_and_absence_never_removes_links():
+    """Ordinary real delivery leaves no intent, absence protects the exact destination."""
+    from NodeForge.blender.input_delivery import deliver_input, input_intent_key
+    from NodeForge.blender.values import AbsentOperand, Value
+    from NodeForge.nf_types import NFType
+    from NodeForge.errors import CompileError
+
+    tree = bpy.data.node_groups.new("NF_intent_test", "GeometryNodeTree")
+    other = bpy.data.node_groups.new("NF_intent_other", "GeometryNodeTree")
+    producer = tree.nodes.new("GeometryNodeMeshCube")
+    join = tree.nodes.new("GeometryNodeJoinGeometry")
+    actual = Value(producer.outputs[0], NFType.GEOMETRY)
+    intents = {}
+    absent = AbsentOperand(NFType.GEOMETRY, tree, intents)
+    target = join.inputs[0]
+    deliver_input(tree, target, actual)
+    assert not intents
+    deliver_input(tree, target, absent)
+    assert len(target.links) == 1
+    assert intents == {input_intent_key(target): "absent"}
+    foreign = other.nodes.new("GeometryNodeJoinGeometry")
+    with pytest.raises(CompileError, match="cross physical"):
+        deliver_input(other, foreign.inputs[0], absent)
+    assert not foreign.inputs[0].is_linked
+    assert len(intents) == 1
+
+
+def test_sibling_inline_calls_share_actual_and_absent_intent(monkeypatch):
+    """Map ownership is shared through the exact working tree, not by call occurrence."""
+    from NodeForge.blender import root_update
+    from NodeForge.blender.input_delivery import input_intent_key
+    original = root_update.reconcile_working_root
+    inspected = []
+    def inspect(old, working, mode, intents, *args, **kwargs):
+        nodes = _nodes(working, "GeometryNodeGroup")
+        inspected.extend(intents.get(input_intent_key(n.inputs[0])) for n in nodes)
+        return original(old, working, mode, intents, *args, **kwargs)
+    monkeypatch.setattr(root_update, "reconcile_working_root", inspect)
+    _compile("""def child(x: Geometry=None):
+    return x
+def wrapper(x: Geometry=None, __inline__=True):
+    return child(x)
+a=wrapper(cube())
+b=wrapper()
+output(join(a,b))""")
+    assert sorted(inspected) == ["absent", "actual"]
+
+
+def test_optional_native_defaults_and_socket_identity_survive_save_reopen(tmp_path):
+    """Reopen an actual blend with no declared physical default and manual override."""
+    import subprocess
+    from pathlib import Path
+    from textwrap import dedent
+
+    parent = str(Path(__file__).resolve().parents[3])
+    path = tmp_path / "optional.blend"
+    script = tmp_path / "reopen.py"
+    script.write_text(dedent(f"""
+        import sys
+        sys.path.insert(0, {parent!r})
+        import bpy
+        from NodeForge import compiler
+        from NodeForge.blender.interface import _get_group_input_declarations
+        prefix = "def f(x: Float=None):\\n    return cube(x)\\noutput(f())"
+        tree = bpy.data.node_groups.new("NF_optional_reopen", "GeometryNodeTree")
+        tree.use_fake_user = True
+        tree = compiler.compile_source_in_tree(prefix, tree, module_context="text:optional-reopen").published_tree
+        group = next(n for n in tree.nodes if n.bl_idname=="GeometryNodeGroup")
+        group.inputs[0].default_value = 5.0
+        identifier = group.inputs[0].identifier
+        bpy.ops.wm.save_as_mainfile(filepath={str(path)!r})
+        bpy.ops.wm.open_mainfile(filepath={str(path)!r})
+        tree = bpy.data.node_groups["NF_optional_reopen"]
+        tree = compiler.compile_source_in_tree(prefix, tree, module_context="text:optional-reopen").published_tree
+        group = next(n for n in tree.nodes if n.bl_idname=="GeometryNodeGroup")
+        assert group.inputs[0].identifier == identifier and group.inputs[0].default_value == 5.0
+        assert not group.inputs[0].is_linked
+        assert not next(iter(_get_group_input_declarations(group.node_tree).values()))["has_default"]
+        print("NF_OPTIONAL_REOPEN_PASS")
+    """), encoding="utf-8")
+    result = subprocess.run([bpy.app.binary_path, "-b", "-noaudio", "--python", str(script)],
+                            capture_output=True, text=True, timeout=60)
+    assert "NF_OPTIONAL_REOPEN_PASS" in result.stdout, result.stdout + result.stderr
+
+
+def test_absent_widening_and_mixed_structural_results_keep_groups_only():
+    """Widening absent Int to Float creates no Math node even across nested results."""
+    source = """def widen(x: Float, __inline__=True):
+    return x
+def optional(x: Int=None, __inline__=True):
+    return widen(x)
+a=optional()
+output(input(Geometry))"""
+    tree = bpy.data.node_groups.new("NF_optional_widen", "GeometryNodeTree")
+    manual = tree.nodes.new("GeometryNodeMeshCube")
+    manual_name = manual.name
+    result = compile_root(source, tree)
+    assert result.outcome == "GROUPS_ONLY"
+    tree = result.published_tree
+    assert manual_name in tree.nodes
+    assert not _nodes(tree, "ShaderNodeMath")
