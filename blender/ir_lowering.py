@@ -1017,7 +1017,8 @@ def _lower_body_internal(
             value = runtime_bindings.get(statement.target_binding_id)
             if not isinstance(value, (Value, DeferredConstant)) or value.typ is not statement.typ:
                 raise CompileError("Internal error: missing or incompatible prebound input")
-            auto_output = (statement.target_name, value)
+            if statement.target_name is not None:
+                auto_output = (statement.target_name, value)
             continue
         if isinstance(statement, IRAssign):
             value = _require_body_value_type(

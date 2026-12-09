@@ -22,7 +22,7 @@ def _prepare(source, *, allowed=True, kind="ROOT_TEXT"):
         owner_scope="input-test",
         callable_environment=CallableEnvironment(
             callable_builtins=IR_CAPABLE_BUILTIN_NAMES, local_functions={}, imported_functions={}),
-        allow_root_input=allowed, root_source=source,
+        allow_root_input=allowed, allow_root_output=True, root_source=source,
     )
 
 
@@ -89,3 +89,53 @@ def test_compile_time_default_is_not_runtime_constant():
     declaration = next(item for item in result.body.statements if isinstance(item, IRInputDeclaration))
     assert declaration.default == 1.5
     assert "x" not in result.final_compile_time.values
+
+
+def test_incoming_geometry_singleton_and_dominance():
+    from NodeForge.semantic.ir import IRBinding
+    body = _prepare("a=input(Geometry)\nb=input(Geometry)\nc=join(a,input(Geometry))").body
+    assert body.root_input_authored
+    declaration, *statements = body.statements
+    assert declaration.target_name is None
+    assert declaration.typ is NFType.GEOMETRY
+    assert declaration.has_default is False
+    assert len([item for item in body.statements if isinstance(item, IRInputDeclaration)]) == 1
+    assert [op.binding_id for stmt in statements for op in stmt.value.operations
+            if isinstance(op, IRBinding)].count(declaration.target_binding_id) == 3
+
+
+@pytest.mark.parametrize("source", [
+    "a=input(Geometry,name='Geo')", "a=input(Geometry, 1)",
+    "if False:\n    a=input(Geometry)", "a=input(Geometry) if True else cube(1)",
+    "a=False and input(Geometry)", "def f():\n    return input(Geometry)",
+])
+def test_incoming_geometry_rejects_invalid_context(source):
+    with pytest.raises(CompileError):
+        _prepare(source)
+
+def test_direct_output_and_exact_geometry_binding():
+    """Output is wired to the hidden geometry binding, not a runtime input call."""
+    from NodeForge.semantic.ir import IRBinding, IROutput
+    declaration, output = _prepare("output(input(Geometry))").body.statements
+    assert isinstance(output, IROutput)
+    operation, = output.value.operations
+    assert isinstance(operation, IRBinding)
+    assert operation.binding_id == declaration.target_binding_id
+
+
+def test_speculative_geometry_declaration_is_not_published_without_use():
+    """Only accepted effects enter the body; a later read still creates one declaration."""
+    from NodeForge.semantic.body import _BodyIdentityAllocator
+    from NodeForge.semantic.root_inputs import RootInputEffects
+    identities = _BodyIdentityAllocator("test", "test", 0, {}, {}, {}, {})
+    owner = RootInputEffects(identities)
+    discarded = owner.expression()
+    discarded.geometry_binding()
+    statements = []
+    discarded.commit(set(), statements)
+    assert not statements
+    accepted = owner.expression()
+    binding = accepted.geometry_binding()
+    accepted.commit({binding}, statements)
+    assert len(statements) == 1
+    assert owner.expression().geometry_binding() == binding

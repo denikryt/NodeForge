@@ -180,6 +180,7 @@ class SemanticEnvironment:
     runtime_role: object = None
     lexical_owned_names: frozenset[str] = frozenset()
     lexical_callable_aliases: frozenset[str] = frozenset()
+    root_input_effects: object | None = None
 
 
 @dataclass(frozen=True)
@@ -1142,6 +1143,7 @@ def build_semantic_environment(
     runtime_role=None,
     lexical_owned_names=frozenset(),
     lexical_callable_aliases=frozenset(),
+    root_input_effects=None,
 ):
     """Build one immutable expression environment from detached compiler-owned snapshots."""
     structural_bindings = {} if structural_bindings is None else dict(structural_bindings)
@@ -1191,6 +1193,7 @@ def build_semantic_environment(
         runtime_role=role,
         lexical_owned_names=frozenset(lexical_owned_names),
         lexical_callable_aliases=frozenset(lexical_callable_aliases),
+        root_input_effects=root_input_effects,
         runtime_bindings=MappingProxyType(runtime_bindings),
         constants=semantic_constants,
         const_eval_values=const_eval_values,
@@ -1715,6 +1718,13 @@ def analyze_expression(expr, environment):
             return record(node, runtime_fact(true_typ, operation="select"))
 
         if isinstance(node, ast.Call):
+            from .root_inputs import is_geometry_request
+            if is_geometry_request(node):
+                if environment.root_input_effects is None or node.keywords:
+                    raise CompileError("input(Geometry) requires an authorized root expression without keywords")
+                binding_id = environment.root_input_effects.geometry_binding()
+                return record(node, runtime_fact(TYPE_GEOMETRY, resolved_name=ResolvedName(
+                    "runtime_binding", TYPE_GEOMETRY, binding_id=binding_id)))
             if isinstance(node.func, ast.Attribute):
                 receiver_root = node.func
                 attribute_path = []

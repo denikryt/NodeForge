@@ -136,7 +136,8 @@ def _summarize_body_outputs(body: IRBody, *, clear_auto_final_output: bool) -> B
     auto_output: tuple[str, NFType] | None = None
     for statement in body.statements:
         if isinstance(statement, IRInputDeclaration):
-            auto_output = (statement.target_name, statement.typ)
+            if statement.target_name is not None:
+                auto_output = (statement.target_name, statement.typ)
         elif isinstance(statement, IRAssign):
             auto_output = (statement.source_name, statement.value.result.typ)
         elif isinstance(statement, (IRBindLeaves, IRDiscardExpression, IRPanelDeclaration)):
@@ -189,6 +190,7 @@ class _AnalyzedBodyExpression:
     object_semantics: ObjectSemanticSnapshot
     analysis: object | None = None
     semantic_payload: ExtensionSemanticPayload | None = None
+    root_input_effects: object | None = None
 
     def __post_init__(self) -> None:
         """Require exactly one root representation: executable IR or package semantic payload."""
@@ -519,7 +521,8 @@ def lower_basic_body(
     root_source: str | None = None,
 ):
     """Lower one whole eligible source body to compiler-owned structured Semantic IR."""
-    from .root_inputs import is_input_call, normalize_independent_input, validate_root_inputs
+    from .root_inputs import (RootInputEffects, is_input_call, is_geometry_request,
+                              normalize_independent_input, validate_root_inputs)
     if allow_root_input:
         validate_root_inputs(stmts, allowed=True, source=root_source)
     elif any(is_input_call(node) for stmt in stmts for node in ast.walk(stmt)):
@@ -547,6 +550,7 @@ def lower_basic_body(
         call_occurrence_ordinals={},
         physical_owner_scope=physical_owner_scope or owner_scope,
     )
+    input_effects = RootInputEffects(identities) if allow_root_input else None
     if not isinstance(initial_compile_time, CompileTimeSnapshot):
         raise TypeError("initial_compile_time must be a CompileTimeSnapshot")
     compile_time = CompileTimeState(initial_compile_time.values)
@@ -1174,6 +1178,7 @@ def lower_basic_body(
     def analyze_runtime_expression(expr, active: _BodySemanticState, active_compile_time: CompileTimeState, statement_sink: list):
         for builder_name in _builder_read_names(expr, active):
             ensure_builder_current(active, builder_name, statement_sink)
+        expression_inputs = input_effects.expression() if input_effects is not None else None
         environment = build_semantic_environment(
             runtime_bindings=active.runtime_bindings,
             structural_bindings=active.structural_bindings,
@@ -1196,6 +1201,7 @@ def lower_basic_body(
             runtime_role=runtime_role,
             lexical_owned_names=lexical_owned_names,
             lexical_callable_aliases=lexical_callable_aliases,
+            root_input_effects=expression_inputs,
         )
         analysis = analyze_expression(expr, environment)
         if analysis.object_semantics is None:
@@ -1216,8 +1222,11 @@ def lower_basic_body(
                 analysis.object_semantics,
                 analysis,
                 root_fact.semantic_payload,
+                expression_inputs,
             )
         program = lower_analyzed_expression(expr, analysis)
+        if expression_inputs is not None:
+            expression_inputs.commit({op.binding_id for op in program.operations if isinstance(op, IRBinding)}, statement_sink)
         return _AnalyzedBodyExpression(
             program,
             root_fact.result_shape,
@@ -1228,6 +1237,7 @@ def lower_basic_body(
     def persist_extension_payload(
         analyzed: _AnalyzedBodyExpression,
         active: _BodySemanticState,
+        statements: list,
 ) -> tuple[ExtensionSemanticPayload, IRBindLeaves | None]:
         """Snapshot live transient semantic dependencies into fresh hidden body bindings."""
         payload = analyzed.semantic_payload
@@ -1248,6 +1258,11 @@ def lower_basic_body(
             if len(carrier_values) != len(transient):
                 raise CompileError("Internal error: extension dependency carrier result count changed")
 
+        if analyzed.root_input_effects is not None:
+            used = {dependency.source for dependency in payload.dependencies if dependency.is_persistent}
+            if carrier is not None:
+                used.update(op.binding_id for op in carrier.operations if isinstance(op, IRBinding))
+            analyzed.root_input_effects.commit(used, statements)
         transient_values = iter(carrier_values)
         normalized: list[ExtensionDependencySource] = []
         leaf_bindings: list[IRLeafBinding] = []
@@ -1850,7 +1865,7 @@ def lower_basic_body(
                 if target in active.builder_states and not is_builder_constructor:
                     raise CompileError("Cannot assign over geometry_builder binding")
 
-                root_input_call = is_input_call(stmt.value)
+                root_input_call = is_input_call(stmt.value) and not is_geometry_request(stmt.value)
                 legacy_fixture_call = _direct_input_call(stmt.value)
                 if root_input_call or legacy_fixture_call is not None:
                     if root_input_call:
@@ -1922,7 +1937,7 @@ def lower_basic_body(
                 validate_repeat_extension_rebinding(target, analyzed)
                 if analyzed.semantic_payload is not None:
                     active.adopt_object_snapshot(analyzed.object_semantics)
-                    persistent_payload, persistence_statement = persist_extension_payload(analyzed, active)
+                    persistent_payload, persistence_statement = persist_extension_payload(analyzed, active, statements)
                     _clear_nonbuilder_name_ownership(active, target)
                     active_compile_time.discard(target)
                     active.extension_bindings[target] = persistent_payload
@@ -2216,7 +2231,7 @@ def lower_basic_body(
             raise CompileError("Unsupported statement")
         if root:
             replay_compile_time_effects(trailing_compile_time_effects, active, active_compile_time)
-        return IRBody(tuple(statements), root_input_authored=root and bool(root_input_targets))
+        return IRBody(tuple(statements), root_input_authored=root and bool(root_input_targets or (input_effects and input_effects.geometry)))
 
     body = lower_statements(stmts, state, compile_time, root=True)
     output_summary = _summarize_body_outputs(body, clear_auto_final_output=state.clear_auto_final_output)

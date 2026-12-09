@@ -27,6 +27,12 @@ def is_input_call(node):
     return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "input"
 
 
+def is_geometry_request(node):
+    """Recognize the dedicated incoming Geometry form before declaration dispatch."""
+    return (is_input_call(node) and len(node.args) == 1
+            and isinstance(node.args[0], ast.Name) and node.args[0].id == "Geometry")
+
+
 def _error(node, message):
     """Report a directive error at its original authored location."""
     return CompileError(f"input(): {message} at line {node.lineno}, column {node.col_offset + 1}")
@@ -68,6 +74,7 @@ def validate_root_inputs(statements, *, allowed, source, module_kind=None):
             and is_input_call(statement.value)
         )
         direct = statement.value if assignment else None
+        parents = {child: parent for parent in ast.walk(statement) for child in ast.iter_child_nodes(parent)}
         for node in ast.walk(statement):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in INPUT_DECLARATION_BUILTIN_NAMES:
                 diagnostic = ("obsolete group interface declaration" if isinstance(statement, ast.FunctionDef)
@@ -79,6 +86,17 @@ def validate_root_inputs(statements, *, allowed, source, module_kind=None):
                     or (isinstance(node, ast.alias) and (node.asname or node.name) == "input")):
                 raise _error(node, "the bare name is reserved")
             if not is_input_call(node):
+                continue
+            if is_geometry_request(node):
+                if node.keywords:
+                    raise _error(node, "incoming Geometry does not accept keywords")
+                if not allowed or not isinstance(statement, (ast.Assign, ast.Expr)):
+                    raise _error(node, "incoming Geometry requires an authorized top-level expression")
+                ancestor = parents.get(node)
+                while ancestor is not None:
+                    if isinstance(ancestor, (ast.IfExp, ast.BoolOp, ast.Lambda, ast.comprehension)):
+                        raise _error(node, "incoming Geometry must be evaluated unconditionally")
+                    ancestor = parents.get(ancestor)
                 continue
             if not allowed or node is not direct:
                 raise _error(node, "only supported in an authorized top-level root assignment")
@@ -107,3 +125,46 @@ def normalize_independent_input(call, target, *, source, consts):
     if typ is None:
         raise _error(call, "default must have an unambiguous supported input type")
     return InputDeclarationSemantics(label, typ, canonicalize_group_input_default(typ, value))
+
+
+class RootInputEffects:
+    """Own accepted input declarations and buffer hidden expression declarations."""
+
+    def __init__(self, identities):
+        """Associate one declaration owner with an enclosing root body."""
+        self.identities = identities
+        self.geometry = None
+
+    def expression(self):
+        """Create a fresh expression-local effect buffer."""
+        return RootInputExpressionEffects(self)
+
+
+class RootInputExpressionEffects:
+    """Reserve hidden identities without publishing declarations during speculation."""
+
+    def __init__(self, owner):
+        """Begin an isolated set of expression declaration effects."""
+        self.owner = owner
+        self.pending = []
+
+    def geometry_binding(self):
+        """Supply the same hidden Geometry binding throughout the body."""
+        from .ir import IRInputDeclaration
+        declaration = self.owner.geometry or next(iter(self.pending), None)
+        if declaration is None:
+            identities = self.owner.identities
+            declaration = IRInputDeclaration(
+                identities.allocate_binding_id(),
+                identities.allocate_input_declaration_id("<incoming-geometry>"),
+                None, "Geometry", NFType.GEOMETRY,
+            )
+            self.pending.append(declaration)
+        return declaration.target_binding_id
+
+    def commit(self, used_bindings, statements):
+        """Publish only declarations referenced by the accepted expression program."""
+        for declaration in self.pending:
+            if declaration.target_binding_id in used_bindings:
+                statements.append(declaration)
+                self.owner.geometry = declaration

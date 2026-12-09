@@ -288,6 +288,9 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None):
             return builder.emit(IRVectorComponent(result, depth, base, node_fact.operation))
 
         if isinstance(node, ast.Call):
+            resolved = node_fact.resolved_name
+            if resolved is not None and resolved.kind == "runtime_binding":
+                return emit_runtime_source(resolved.binding_id, runtime_type(node_fact), depth)
             analyzed = node_fact.analyzed_call
             if analyzed is None:
                 raise CompileError("Internal error: semantic call fact has no normalized call payload")
