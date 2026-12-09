@@ -538,6 +538,97 @@ class SymbolIndex:
                 namespaces[f'{alias}.{name}'] = self._module_members(selected)
         namespaces[alias] = members
 
+    def _source_index(self, module):
+        """Select the compiler's captured Local or Examples directory index."""
+        base = module.split('.')[0]
+        catalog = self.environment.catalog(base)
+        return catalog.local_index if base == 'local' else catalog.examples_index
+
+    def _source_parent(self, module):
+        """Resolve a qualified module using the same directory precedence as compilation."""
+        base, *path = module.split('.')
+        index = self._source_index(module)
+        if not path or index is None:
+            return None
+        if base == 'examples':
+            try:
+                return index.resolve_directory(tuple(path))
+            except CompileError:
+                pass
+        return index.resolve_path(tuple(path))
+
+    def _source_import(self, module, name):
+        """Resolve an imported module/directory or a definition inside a file."""
+        from ..local_index import LocalDirectoryCandidate
+        base, *path = module.split('.')
+        catalog = self.environment.catalog(base)
+        index = self._source_index(module)
+        if index is None:
+            return (catalog.find(name), None) if not path else (None, None)
+        if not path:
+            if base == 'examples':
+                return catalog.select_import(module, name), None
+            try:
+                return index.resolve_path((name,)), None
+            except CompileError:
+                runtime = index.find_flat_function(name)
+                if getattr(runtime, 'kind', None) == 'runtime':
+                    return runtime, None
+                raise
+        parent = self._source_parent(module)
+        if not isinstance(parent, LocalDirectoryCandidate):
+            return parent, name
+        if base == 'examples':
+            return index.resolve_member(parent, name), None
+        return index.resolve_path(tuple(path) + (name,)), None
+
+    def import_names(self, module):
+        """Offer actual importable members of a root, directory, or source module."""
+        from ..local_index import LocalDirectoryCandidate
+        if module == 'packages':
+            return {ns.import_name for ns in self.environment.package_namespaces.values()
+                    if ns.failure is None}
+        base, *path = module.split('.')
+        catalog = self.environment.catalog(base)
+        index = self._source_index(module)
+        if index is None:
+            return set(catalog.names()) if not path else set()
+        if path:
+            parent = self._source_parent(module)
+            if not isinstance(parent, LocalDirectoryCandidate):
+                return set(self._module_members(parent))
+            available = index.path_members.get(parent.import_path, {})
+        else:
+            available = set(index.path_members.get((), {})) | set(index.flat_names())
+        result = set()
+        for name in available:
+            try:
+                selected, _ = self._source_import(module, name)
+                if selected is not None:
+                    result.add(name)
+            except (CompileError, OSError):
+                continue
+        return result
+
+    def import_paths(self, module):
+        """Complete only physical path components after 'from local/examples.'."""
+        from ..local_index import LocalDirectoryCandidate
+        base, *path = module.split('.')
+        index = self._source_index(module)
+        if index is None:
+            return set()
+        if path and not isinstance(self._source_parent(module), LocalDirectoryCandidate):
+            return set()
+        result = set()
+        for name in index.path_members.get(tuple(path), {}):
+            try:
+                selected = self._source_parent(module + '.' + name)
+                if isinstance(selected, LocalDirectoryCandidate) or getattr(getattr(selected, 'source_path', None), 'suffix', None) == '.nf':
+                    result.add(name)
+            except (CompileError, OSError):
+                continue
+        return result
+
     def symbols(self, source: str) -> dict[str, dict[str, tuple[Signature, ...]]]:
         """Bind imported packages and Local functions with the compiler's catalog rules.
 
@@ -550,8 +641,7 @@ class SymbolIndex:
         top.update(_def_signatures(source))
         top["input"] = _root_input_signatures()
         namespaces: dict[str, dict[str, tuple[Signature, ...]]] = {"": top}
-        local_index = env.catalog("local").local_index
-        # One-line imports are valid even if the expression at the caret isn't.
+        # Bind complete imports while the expression at the caret may be invalid.
         for statement in _source_imports(source):
             module = statement.module or ""
             if module == "packages":
@@ -560,46 +650,26 @@ class SymbolIndex:
                     if namespace is None or namespace.failure is not None:
                         continue
                     self._package_members(namespace, item.asname or item.name, namespaces)
-            elif module == "local" or module.startswith("local."):
-                if local_index is None:
-                    continue
+            elif module.split('.')[0] in {"local", "examples"}:
                 from ..local_index import LocalDirectoryCandidate
-                path = tuple(module.split('.')[1:])
-                try:
-                    parent = local_index.resolve_path(path) if path else None
-                except Exception:
-                    continue
-                if parent is not None and not isinstance(parent, LocalDirectoryCandidate):
-                    members = self._module_members(parent)
-                    for item in statement.names:
-                        signature = members.get(item.name, ())
-                        if signature:
-                            top[item.asname or item.name] = tuple(replace(sig, name=item.asname or item.name)
-                                                                   for sig in signature)
-                    continue
                 for item in statement.names:
                     if item.name == '*':
                         continue
                     try:
-                        selected = (local_index.resolve_member(parent, item.name) if parent is not None
-                                    else local_index.resolve_root_import(item.name))
-                    except Exception:
+                        selected, member = self._source_import(module, item.name)
+                    except (CompileError, OSError):
                         continue
                     if selected is None:
                         continue
                     alias = item.asname or item.name
-                    if isinstance(selected, LocalDirectoryCandidate):
-                        self._directory_members(local_index, selected, alias, namespaces)
+                    if member:
+                        signatures = self._record_signatures(selected, alias, definition=member)
+                        if signatures:
+                            top[alias] = signatures
+                    elif isinstance(selected, LocalDirectoryCandidate):
+                        self._directory_members(self._source_index(module), selected, alias, namespaces)
                     else:
                         namespaces[alias] = self._module_members(selected)
-            elif module == "examples":
-                for item in statement.names:
-                    try:
-                        record = env.catalog("examples").find(item.name)
-                    except Exception:
-                        continue
-                    if record is not None:
-                        namespaces[item.asname or item.name] = self._module_members(record)
         return namespaces
 
 
@@ -812,7 +882,7 @@ def _tokens_before(source: str, offset: int):
         return
 
 
-def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex) -> Assistance:
+def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex, *, manual=False) -> Assistance:
     """Return member/name/keyword completions and signature help at the caret.
 
     Token depth, rather than comma counting in raw text, identifies the current
@@ -823,6 +893,17 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex) -
     if not 0 <= line < len(lines):
         return Assistance()
     column = min(column, len(lines[line]))
+    def assistance(candidates, signatures, active_parameter, replace_start):
+        """Replace a complete identifier, including the part right of the caret."""
+        end = column
+        if candidates:
+            end += len(re.match(r"\w*", lines[line][column:]).group())
+            if all(item.kind == 'parameter' for item in candidates):
+                equals = re.match(r'[^\S\n]*=', lines[line][end:])
+                if equals:
+                    end += len(equals.group())
+        return Assistance(candidates, signatures, active_parameter, replace_start, end, line)
+
     starts = [0]
     for item in lines:
         starts.append(starts[-1] + len(item) + 1)
@@ -866,46 +947,40 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex) -
     if quote:
         return Assistance(line=line)
 
-    # Import completion uses the same frozen Local index and package inventory
-    # as compilation, without requiring the import line to be parseable yet.
-    import_match = re.fullmatch(
-        r"\s*from\s+(packages|local(?:\.[A-Za-z_]\w*)*|examples)\s+import\s*([A-Za-z_]\w*)?",
-        prefix.split("\n")[-1],
-    )
-    if import_match:
-        module, partial = import_match.groups()
-        partial = partial or ""
-        env = index.environment
+    # Import syntax is independent of runtime member/identifier completion.
+    # Never fall through to Core names on an incomplete import statement.
+    line_prefix = lines[line][:column]
+    if re.match(r"\s*from\b", line_prefix):
+        members = re.fullmatch(
+            r"\s*from\s+(packages|(?:local|examples)(?:\.[A-Za-z_]\w*)*)\s+import\b\s*(.*)",
+            line_prefix,
+        )
+        paths = re.fullmatch(r"\s*from\s+((?:local|examples)(?:\.[A-Za-z_]\w*)*)\.([A-Za-z_]\w*)?", line_prefix)
+        roots = re.fullmatch(r"\s*from\s+([A-Za-z_]\w*)?", line_prefix)
+        partial = ""
         available = set()
-        if module == "packages":
-            available = {ns.import_name for ns in env.package_namespaces.values()}
-        elif module == "examples":
-            available = set(env.catalog("examples").names())
-        else:
-            local_index = env.catalog("local").local_index
-            if local_index is not None:
-                if module == "local":
-                    available.update(local_index.flat_names())
-                    available.update(local_index.path_members.get((), {}))
-                    def selected(name):
-                        """Resolve one Local root import without accepting collisions."""
-                        return local_index.resolve_root_import(name)
+        try:
+            if members:
+                module, tail = members.groups()
+                earlier, _, partial = tail.rpartition(',')
+                partial = partial.lstrip()
+                if re.fullmatch(r"(?:[A-Za-z_]\w*)?", partial):
+                    used = {part.strip().split()[0] for part in earlier.split(',') if part.strip()}
+                    available = index.import_names(module) - used
                 else:
-                    directory = local_index.resolve_directory(tuple(module.split(".")[1:]))
-                    available.update(local_index.path_members.get(directory.import_path, {}))
-                    def selected(name):
-                        """Resolve one qualified Local member without accepting collisions."""
-                        return local_index.resolve_member(directory, name)
-                unique = set()
-                for name in available:
-                    try:
-                        if selected(name) is not None:
-                            unique.add(name)
-                    except Exception:
-                        continue
-                available = unique
-        candidates = tuple(Suggestion(name, name, "import") for name in sorted(available) if name.startswith(partial) and name != partial)
-        return Assistance(candidates, (), 0, column - len(partial), column, line)
+                    partial = ""
+            elif paths:
+                module, partial = paths.groups()
+                partial = partial or ""
+                available = index.import_paths(module)
+            elif roots:
+                partial = roots.group(1) or ""
+                available = {"local", "examples", "packages"}
+        except (CompileError, OSError):
+            pass
+        candidates = tuple(Suggestion(name, name, "import") for name in sorted(available)
+                           if name.startswith(partial) and name != partial)
+        return assistance(candidates, (), 0, column - len(partial))
 
     names = index.symbols(source)
     lookup = None
@@ -928,6 +1003,8 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex) -
             before = source[:position]
             match = re.search(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*$", before)
             name = match.group(1) if tok.string == "(" and match else None
+            if name and re.search(r"\bdef\s+" + re.escape(name) + r"\s*$", before.rsplit("\n", 1)[-1]):
+                name = None
             root_output = name == "output" and not frames and re.fullmatch(r"output\s*", before.rsplit("\n", 1)[-1]) is not None
             frames.append({"open": tok.string, "name": name, "root_output": root_output, "position": 0,
                            "arg_start": position + 1, "used": set()})
@@ -973,7 +1050,7 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex) -
                         if key and key not in used and key.startswith(partial):
                             seen[key] = Suggestion(key + "=", key + "=", "parameter", parameter.label())
                 candidates = tuple(seen.values())
-                return Assistance(candidates, signatures, active_parameter, column - len(partial), column, line)
+                return assistance(candidates, signatures, active_parameter, column - len(partial))
 
     receiver_context = _receiver_context(prefix, frames)
     if receiver_context is not None:
@@ -991,7 +1068,7 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex) -
             candidates = tuple(Suggestion(output.key, output.key, 'field', output.typ)
                                for output in outputs if is_exact_attribute_key(output.key)
                                and output.key.startswith(partial) and output.key != partial)
-            return Assistance(candidates, signatures, active_parameter, column - len(partial), column, line)
+            return assistance(candidates, signatures, active_parameter, column - len(partial))
 
     suffix = prefix.split("\n")[-1]
     match = re.search(r"(?<![\w.])(?:([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\.)?([A-Za-z_]\w*)?$", suffix)
@@ -999,12 +1076,12 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex) -
         qualifier, partial = match.groups()
         partial = partial or ""
         table = names.get(qualifier or "", {})
-        if qualifier is not None or len(partial) >= 2:
+        if qualifier is not None or len(partial) >= 2 or manual:
             candidates = tuple(
                 Suggestion(name, name, "function", _return_preview(sigs[0]) if sigs else "")
                 for name, sigs in sorted(table.items()) if name.startswith(partial) and name != partial
             )
             if qualifier is None and not frames and suffix == partial and "output".startswith(partial) and partial != "output":
                 candidates += (Suggestion("output", "output", "function", "Top-level only · Geometry"),)
-            return Assistance(candidates, signatures, active_parameter, column - len(partial), column, line)
+            return assistance(candidates, signatures, active_parameter, column - len(partial))
     return Assistance((), signatures, active_parameter, column, column, line)
