@@ -47,9 +47,9 @@ def validate_label(node, label):
     return label
 
 
-def _independent_arguments(call):
+def _input_arguments(call, *, require_value):
     """Return the single value expression and optional literal label."""
-    if len(call.args) != 1 or isinstance(call.args[0], ast.Starred):
+    if len(call.args) > 1 or (require_value and not call.args) or any(isinstance(arg, ast.Starred) for arg in call.args):
         raise _error(call, "expected one default value or type token")
     if len(call.keywords) > 1 or any(kw.arg != "name" for kw in call.keywords):
         raise _error(call, "only one name= keyword is supported")
@@ -59,7 +59,7 @@ def _independent_arguments(call):
         if not isinstance(name, ast.Constant) or type(name.value) is not str:
             raise _error(call, "name= must be a literal string")
         label = validate_label(call, name.value)
-    return call.args[0], label
+    return (call.args[0] if call.args else None), label
 
 
 def validate_root_inputs(statements, *, allowed, source, module_kind=None):
@@ -87,20 +87,29 @@ def validate_root_inputs(statements, *, allowed, source, module_kind=None):
                 raise _error(node, "the bare name is reserved")
             if not is_input_call(node):
                 continue
+            if not allowed or not isinstance(statement, (ast.Assign, ast.Expr)):
+                raise _error(node, "requires an authorized top-level expression")
+            ancestor = parents.get(node)
+            while ancestor is not None:
+                if isinstance(ancestor, (ast.IfExp, ast.BoolOp, ast.Lambda, ast.comprehension)):
+                    raise _error(node, "must be evaluated unconditionally")
+                ancestor = parents.get(ancestor)
             if is_geometry_request(node):
                 if node.keywords:
                     raise _error(node, "incoming Geometry does not accept keywords")
-                if not allowed or not isinstance(statement, (ast.Assign, ast.Expr)):
-                    raise _error(node, "incoming Geometry requires an authorized top-level expression")
-                ancestor = parents.get(node)
-                while ancestor is not None:
-                    if isinstance(ancestor, (ast.IfExp, ast.BoolOp, ast.Lambda, ast.comprehension)):
-                        raise _error(node, "incoming Geometry must be evaluated unconditionally")
-                    ancestor = parents.get(ancestor)
                 continue
-            if not allowed or node is not direct:
-                raise _error(node, "only supported in an authorized top-level root assignment")
-            _, label = _independent_arguments(node)
+            if node is not direct:
+                parent = parents.get(node)
+                if isinstance(parent, ast.keyword):
+                    if parent.arg in {"__inline__", "__unique__"} or not isinstance(parents.get(parent), ast.Call):
+                        raise _error(node, "not a runtime parameter")
+                    if parent.arg is None and (node.args or node.keywords):
+                        raise _error(node, "**input() must be empty")
+                elif not isinstance(parent, ast.Call) or node not in parent.args:
+                    raise _error(node, "must be a direct assignment or complete source call argument")
+                _input_arguments(node, require_value=False)
+                continue
+            _, label = _input_arguments(node, require_value=True)
             if label is None:
                 spelling = ast.get_source_segment(source, statement.targets[0]) if source is not None else statement.targets[0].id
                 validate_label(node, spelling)
@@ -108,7 +117,7 @@ def validate_root_inputs(statements, *, allowed, source, module_kind=None):
 
 def normalize_independent_input(call, target, *, source, consts):
     """Infer the exact configurable type and canonical detached default."""
-    expression, label = _independent_arguments(call)
+    expression, label = _input_arguments(call, require_value=True)
     if label is None:
         spelling = ast.get_source_segment(source, target) if source is not None else target.id
         label = validate_label(call, spelling)
@@ -134,6 +143,8 @@ class RootInputEffects:
         """Associate one declaration owner with an enclosing root body."""
         self.identities = identities
         self.geometry = None
+        self.labels = set()
+        self.authored = False
 
     def expression(self):
         """Create a fresh expression-local effect buffer."""
@@ -147,11 +158,14 @@ class RootInputExpressionEffects:
         """Begin an isolated set of expression declaration effects."""
         self.owner = owner
         self.pending = []
+        self.pending_geometry = None
+        self.promotions = {}
+        self.bulk_authored = False
 
     def geometry_binding(self):
         """Supply the same hidden Geometry binding throughout the body."""
         from .ir import IRInputDeclaration
-        declaration = self.owner.geometry or next(iter(self.pending), None)
+        declaration = self.owner.geometry or self.pending_geometry
         if declaration is None:
             identities = self.owner.identities
             declaration = IRInputDeclaration(
@@ -160,11 +174,79 @@ class RootInputExpressionEffects:
                 None, "Geometry", NFType.GEOMETRY,
             )
             self.pending.append(declaration)
+            self.pending_geometry = declaration
         return declaration.target_binding_id
 
+    def promote(self, marker, declaration, consts):
+        """Normalize one marker with the authoritative typed parameter metadata."""
+        from .ir import IRInputDeclaration
+        key = marker, declaration.target_name
+        existing = self.promotions.get(key)
+        if existing is not None:
+            return existing.target_binding_id
+        typ = declaration.typ
+        if typ not in CONFIGURABLE_INPUT_TYPES:
+            raise _error(marker, f"parameter {declaration.target_name!r} of type {typ} cannot be promoted")
+        expr, override = _input_arguments(marker, require_value=False)
+        label = validate_label(marker, override if override is not None else declaration.display_name)
+        default = declaration.default
+        if expr is not None:
+            if typ in {NFType.OBJECT, NFType.MATERIAL}:
+                raise _error(marker, f"parameter {declaration.target_name!r} does not accept a source default")
+            try:
+                value = _const_eval(expr, consts)
+            except ConstEvalUnavailable as exc:
+                raise _error(marker, "parameter override must be a compile-time value") from exc
+            default = canonicalize_group_input_default(typ, value)
+        identities = self.owner.identities
+        declared = IRInputDeclaration(
+            identities.allocate_binding_id(),
+            identities.allocate_input_declaration_id("<promotion:" + declaration.target_name + ">"),
+            None, label, typ, default, default is not None,
+        )
+        self.pending.append(declared)
+        self.promotions[key] = declared
+        return declared.target_binding_id
+
     def commit(self, used_bindings, statements):
-        """Publish only declarations referenced by the accepted expression program."""
+        """Publish only referenced declarations, in accepted semantic traversal order."""
         for declaration in self.pending:
-            if declaration.target_binding_id in used_bindings:
-                statements.append(declaration)
+            if declaration.target_binding_id not in used_bindings:
+                continue
+            if declaration.typ is NFType.GEOMETRY:
                 self.owner.geometry = declaration
+            else:
+                if declaration.display_name in self.owner.labels:
+                    raise CompileError(f"input(): duplicate input label {declaration.display_name!r}")
+                self.owner.labels.add(declaration.display_name)
+            self.owner.authored = True
+            statements.append(declaration)
+        if self.bulk_authored:
+            self.owner.authored = True
+
+
+def bind_root_source_arguments(parameters, call, name, effects):
+    """Bind existing source arguments, expanding only an exact typed bulk marker."""
+    from .callable_contracts import bind_unified_source_arguments
+    keywords = []
+    bulk = None
+    for kw in call.keywords:
+        if kw.arg is None and is_input_call(kw.value):
+            if effects is None or kw.value.args or kw.value.keywords or bulk is not None:
+                raise _error(kw.value, "expected one authorized empty **input() marker")
+            bulk = kw.value
+        else:
+            keywords.append((kw.arg, kw.value))
+    if any(isinstance(arg, ast.Starred) for arg in call.args):
+        raise CompileError(f"{name}() does not support starred arguments")
+    if bulk is None:
+        return bind_unified_source_arguments(parameters, tuple(call.args), tuple(keywords), name)
+    effects.bulk_authored = True
+    public = tuple(p for p in parameters if p.public)
+    explicit = {p.source_name for p in public[:len(call.args)]}
+    explicit.update(key for key, _ in keywords)
+    for parameter in public:
+        if parameter.source_name not in explicit:
+            marker = ast.copy_location(ast.Call(func=ast.Name(id="input", ctx=ast.Load()), args=[], keywords=[]), bulk)
+            keywords.append((parameter.source_name, marker))
+    return bind_unified_source_arguments(parameters, tuple(call.args), tuple(keywords), name)

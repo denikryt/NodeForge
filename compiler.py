@@ -208,7 +208,7 @@ def prepare_direct_source(source: str, target=None, *, module_context: str | Non
     validate_prepared_direct(prepared)
     entries = prepare_definition_entries(prepared, session, snapshot)
     from .semantic.root_outputs import root_compile_mode
-    mode = root_compile_mode(prepared.body)
+    mode = root_compile_mode(prepared.body, session)
     if target is not None and mode == 'ROOT_REPLACEMENT':
         _validate_composition_root_owner_id(target, physical_root_id)
     return PreparedDirectSource(prepared, backend, session, snapshot, entries,

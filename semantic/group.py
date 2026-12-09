@@ -337,7 +337,8 @@ def _registered_name_labels(local_function_defs, imported_library_functions, pac
             labels.setdefault(name, label)
 
     add(builtin_registry.BUILTIN_NAMES, "DSL builtin")
-    add({"input", "output", "store", "panel"}, "reserved helper")
+    add({"input"}, "DSL builtin")
+    add({"output", "store", "panel"}, "reserved helper")
     add(_ALLOWED_CONSTS, "compile-time constant")
     add(TYPE_TOKEN_NAMES, "type token")
     add(imported_library_functions, "imported function")

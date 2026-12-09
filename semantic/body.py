@@ -592,7 +592,7 @@ def lower_basic_body(
             state.object_states[object_id] = ObjectInfoState()
 
     output_names: set[str] = set()
-    root_input_names: set[str] = set()
+    root_input_names: set[str] = input_effects.labels if input_effects else set()
     root_input_targets: set[str] = set()
 
     def bind_compile_time_name(
@@ -1878,6 +1878,7 @@ def lower_basic_body(
                         )
                         if input_semantics.display_name in root_input_names:
                             raise CompileError(f"input(): duplicate input label {input_semantics.display_name!r}")
+                        input_effects.authored = True
                         root_input_targets.add(target)
                         root_input_names.add(input_semantics.display_name)
                         active_compile_time.discard(target)
@@ -2231,7 +2232,7 @@ def lower_basic_body(
             raise CompileError("Unsupported statement")
         if root:
             replay_compile_time_effects(trailing_compile_time_effects, active, active_compile_time)
-        return IRBody(tuple(statements), root_input_authored=root and bool(root_input_targets or (input_effects and input_effects.geometry)))
+        return IRBody(tuple(statements), root_input_authored=root and bool(input_effects and input_effects.authored))
 
     body = lower_statements(stmts, state, compile_time, root=True)
     output_summary = _summarize_body_outputs(body, clear_auto_final_output=state.clear_auto_final_output)

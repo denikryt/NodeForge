@@ -1303,6 +1303,19 @@ def analyze_expression(expr, environment):
             return shapes[0]
         raise CompileError("Internal error: unsupported analyzed call result contract")
 
+    def analyze_source_argument(child, declaration):
+        """Resolve a complete typed promotion marker, or analyze an ordinary operand."""
+        from .root_inputs import is_input_call, is_geometry_request
+        if not is_input_call(child) or is_geometry_request(child):
+            return analyze(child)
+        effects = environment.root_input_effects
+        if effects is None:
+            raise CompileError("input() promotion requires an authorized root body")
+        binding_id = effects.promote(child, declaration, environment.const_eval_values)
+        typ = declaration.typ
+        return record(child, runtime_fact(typ, object_id=allocate_object_id() if typ is NFType.OBJECT else None,
+                                           resolved_name=ResolvedName("runtime_binding", typ, binding_id=binding_id)))
+
     def analyze(node):
         if isinstance(node, ast.Constant):
             if type(node.value) is bool:
@@ -2007,13 +2020,12 @@ def analyze_expression(expr, environment):
                     keyword_key=item.target_name, typ=item.typ,
                     public=True, has_default=item.has_default,
                 ) for i, item in enumerate(initial_signature.declarations))
-                bound_pairs = bind_unified_source_arguments(
-                    templates, tuple(cleaned_call.args),
-                    tuple((item.arg, item.value) for item in cleaned_call.keywords), name,
-                )
+                from .root_inputs import bind_root_source_arguments
+                bound_pairs = bind_root_source_arguments(templates, cleaned_call, name, environment.root_input_effects)
+                by_source = {item.target_name: item for item in initial_signature.declarations}
                 bound_nodes: dict[str, ast.expr] = {}
                 for parameter, child in bound_pairs:
-                    child_fact = analyze(child)
+                    child_fact = analyze_source_argument(child, by_source[parameter.source_name])
                     if child_fact.semantic_payload is not None or isinstance(child_fact.result_shape, ArrayResultShape):
                         raise CompileError(f"{name}() arguments must have supported runtime types")
                     actual = _require_runtime_type(child_fact, "module definition argument")
@@ -2099,13 +2111,12 @@ def analyze_expression(expr, environment):
                     )
                     for index, item in enumerate(preliminary_signature.declarations)
                 )
-                bound_pairs = bind_unified_source_arguments(
-                    templates, tuple(cleaned_call.args),
-                    tuple((keyword.arg, keyword.value) for keyword in cleaned_call.keywords), name,
-                )
+                from .root_inputs import bind_root_source_arguments
+                bound_pairs = bind_root_source_arguments(templates, cleaned_call, name, environment.root_input_effects)
+                by_source = {item.target_name: item for item in preliminary_signature.declarations}
                 bound_nodes: dict[str, ast.expr] = {}
                 for parameter, child in bound_pairs:
-                    child_fact = analyze(child)
+                    child_fact = analyze_source_argument(child, by_source[parameter.source_name])
                     if child_fact.semantic_payload is not None:
                         raise CompileError(f"{name}() arguments cannot be package semantic values")
                     if isinstance(child_fact.result_shape, ArrayResultShape):

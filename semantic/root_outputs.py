@@ -5,7 +5,7 @@ import ast
 from ..errors import CompileError
 from ..result_keys import validate_named_result_key
 from .ir import (IRAssign, IRBindLeaves, IRBinding, IRCall, IRCallableKind,
-                 IRDiscardExpression, IRFinalExpression, IROutput)
+                 IRDiscardExpression, IRFinalExpression, IROutput, IRInputDeclaration, IRFunctionMaterializationMode)
 
 
 def is_output_call(node):
@@ -78,16 +78,14 @@ def has_root_outputs(body):
     return any(isinstance(statement, IROutput) for statement in body.statements)
 
 
-def root_compile_mode(body):
-    """Conservatively classify graph ownership from prepared IR, without lowering."""
-    if not body.statements:
-        return "GROUPS_ONLY"
-    if not has_root_outputs(body):
-        return "ROOT_REPLACEMENT"
+def _structural_body(body, session):
+    """Check whether a body contains only declarations and structural reads."""
     for statement in body.statements:
+        if isinstance(statement, IRInputDeclaration):
+            continue
         if not isinstance(statement, (IRAssign, IRBindLeaves, IRDiscardExpression,
                                       IRFinalExpression, IROutput)):
-            return "ROOT_REPLACEMENT"
+            return False
         for op in statement.value.operations:
             if isinstance(op, IRBinding):
                 continue
@@ -95,5 +93,20 @@ def root_compile_mode(body):
                     and op.target.name == "node" and dict(op.options).get("bl_idname") == "NodeGroupInput"
                     and not op.arguments):
                 continue
-            return "ROOT_REPLACEMENT"
-    return "GROUPS_ONLY"
+            if (session is not None and isinstance(op, IRCall) and op.materialization is not None
+                    and op.materialization.mode is IRFunctionMaterializationMode.INLINE
+                    and not op.static_arguments):
+                prepared = session.get_inline_prepared(op.materialization)
+                if _structural_body(prepared.group.body, session):
+                    continue
+            return False
+    return True
+
+
+def root_compile_mode(body, session=None):
+    """Classify prepared ordinary graph ownership independently of authored directions."""
+    if not body.statements:
+        return "GROUPS_ONLY"
+    if not body.root_input_authored and not has_root_outputs(body):
+        return "ROOT_REPLACEMENT"
+    return "GROUPS_ONLY" if _structural_body(body, session) else "ROOT_REPLACEMENT"

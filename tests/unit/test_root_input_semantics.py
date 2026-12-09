@@ -139,3 +139,96 @@ def test_speculative_geometry_declaration_is_not_published_without_use():
     accepted.commit({binding}, statements)
     assert len(statements) == 1
     assert owner.expression().geometry_binding() == binding
+
+
+def _prepare_module(source, kind="ROOT_TEXT"):
+    """Prepare an actual typed source module with its own source-call session."""
+    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.semantic.group import analyze_group_source
+    from NodeForge.semantic.source_callable_session import SourceCallableSession
+    from NodeForge.tests.unit.test_source_callables import _environment
+    env = _environment()
+    session = SourceCallableSession(resolved_environment=env)
+    snapshot = parse_source_module(source, ModuleId(kind, "/tmp/root-input.nf"))
+    prepared = analyze_group_source(source, compilation_identity=GroupCompilationIdentity(None, "test", "test", "test"),
+                                    resolved_environment=env, source_callable_session=session, source_module=snapshot,
+                                    allow_root_input=True)
+    return prepared, session
+
+
+@pytest.mark.parametrize("call,labels,defaults", [
+    ("f(input(), input())", ["Size", "count"], [1.0, 2]),
+    ("f(count=input(), size=input(10))", ["Size", "count"], [10.0, 2]),
+    ("f(**input(), count=7)", ["Size"], [1.0]),
+    ("f(size=9.0, **input())", ["count"], [2]),
+    ("f(count=7, size=2.0, **input())", [], []),
+    ("f(size=input(name='S'), count=input(8,name='C'))", ["S", "C"], [1.0, 8]),
+])
+def test_typed_promotion_and_bulk(call, labels, defaults):
+    source = 'def f(size: Float["Size"]=1.0, count: Int=2):\n    return cube(size)\noutput(' + call + ')'
+    body = _prepare_module(source)[0].body
+    declarations = [stmt for stmt in body.statements if isinstance(stmt, IRInputDeclaration)]
+    assert body.root_input_authored
+    assert [stmt.display_name for stmt in declarations] == labels
+    assert [stmt.default for stmt in declarations] == defaults
+
+
+@pytest.mark.parametrize("call", [
+    "f(**input(1))", "f(**input(), **input())", "f(*input())",
+    "f(size=input(Float))", "f(size=input(1.0), unknown=2)",
+    "f(size=input(), size=input())", "f(**other())", "cube(input(1))",
+])
+def test_invalid_typed_markers(call):
+    source = 'def f(size: Float=1.0, count: Int=2):\n    return cube(size)\noutput(' + call + ')'
+    with pytest.raises(CompileError):
+        _prepare_module(source)
+
+
+def test_root_mode_is_independent_of_authored_directions():
+    from NodeForge.semantic.root_outputs import root_compile_mode
+    assert root_compile_mode(_prepare("size=input(1.0)").body) == "GROUPS_ONLY"
+    assert root_compile_mode(_prepare("output(input(Geometry))").body) == "GROUPS_ONLY"
+    assert root_compile_mode(_prepare("output(cube(1.0))").body) == "ROOT_REPLACEMENT"
+    assert root_compile_mode(_prepare("g=node('NodeGroupInput', output='Geometry', typ=Geometry)").body) == "ROOT_REPLACEMENT"
+    prepared, session = _prepare_module("def f(g: Geometry, __inline__=True):\n    return g\noutput(f(input(Geometry), **input()))")
+    assert root_compile_mode(prepared.body, session) == "GROUPS_ONLY"
+    assert prepared.body.root_input_authored
+
+
+def test_promotion_required_and_default_contract():
+    src = 'def f(size: Float["Size"], count: Int=2):\n    return cube(size)\noutput(f(**input()))'
+    decls = [stmt for stmt in _prepare_module(src)[0].body.statements if isinstance(stmt, IRInputDeclaration)]
+    assert [(item.display_name,item.default,item.has_default) for item in decls] == [("Size",None,False),("count",2,True)]
+
+
+def test_geometry_cannot_be_promoted_but_explicit_geometry_read_is_allowed():
+    prefix = 'def f(g: Geometry, size: Float=1.0):\n    return transform(g,scale=size)\n'
+    with pytest.raises(CompileError, match="cannot be promoted"):
+        _prepare_module(prefix + 'output(f(**input()))')
+    result = _prepare_module(prefix + 'output(f(input(Geometry), **input()))')[0]
+    assert [item.typ for item in result.body.statements if isinstance(item,IRInputDeclaration)] == [NFType.GEOMETRY,NFType.FLOAT]
+
+
+def test_imported_promotion_uses_defining_module_defaults(tmp_path):
+    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.semantic.group import analyze_group_source
+    from NodeForge.semantic.source_callable_session import SourceCallableSession
+    from NodeForge.tests.unit.test_local_namespace_resolution import environment
+    (tmp_path / "shape.nf").write_text('K=2.0\ndef f(size: Float["Size"]=K):\n    return cube(size)\nouter=input(1.0)\n', encoding="utf-8")
+    env = environment(tmp_path)
+    session = SourceCallableSession(resolved_environment=env)
+    src = 'from local.shape import f\nK=7.0\na=f(size=input())\nb=f(size=input(K,name="Other"))\noutput(join(a,b))'
+    result = analyze_group_source(src, compilation_identity=GroupCompilationIdentity(None,"test","test","test"),
+                                  resolved_environment=env, source_callable_session=session, allow_root_input=True)
+    decls = [s for s in result.body.statements if isinstance(s,IRInputDeclaration)]
+    assert [(s.display_name,s.default) for s in decls] == [("Size",2.0),("Other",7.0)]
+
+
+def test_promotions_reject_label_collisions():
+    prefix = 'def f(size: Float["Size"]=1.0):\n    return cube(size)\n'
+    with pytest.raises(CompileError, match="duplicate input label"):
+        _prepare_module(prefix + 'a=f(input())\nb=f(input())\noutput(join(a,b))')
+    with pytest.raises(CompileError, match="duplicate input label"):
+        _prepare_module(prefix + 's=input(1.0,name="Size")\noutput(f(input()))')
+    result = _prepare_module(prefix + 's=input(1.0,name="Size")\noutput(join(f(s),f(s)))')[0]
+    assert len([s for s in result.body.statements if isinstance(s,IRInputDeclaration)]) == 1

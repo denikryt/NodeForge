@@ -121,3 +121,11 @@ def test_unresolved_source_does_not_change_core_or_parameter_contract(index):
     local = _at('from local.terrain.geometry import move as go\nx = go(of|', index)
     assert [item.insert for item in local.candidates] == ['offset=']
     assert local.signatures[0].parameters[1].keyword == 'offset'
+
+def test_root_input_completion_and_help(index):
+    """Input is available as a new directive, without restoring input_* spellings."""
+    hint = _at("size = inpu|", index)
+    assert any(candidate.insert == "input" for candidate in hint.candidates)
+    hint = _at("size = input(|", index)
+    assert hint.signatures and hint.signatures[0].result_kind == "root_input"
+    assert any(candidate.insert == "name=" for candidate in hint.candidates)
