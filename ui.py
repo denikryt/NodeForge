@@ -163,7 +163,9 @@ class NODEFORGE_UL_function_library(UIList):
             icon='CONSOLE' if kind in {'runtime', 'extension', 'native'} or item.path.endswith('.py') else 'NODETREE',
         )
         if getattr(item, "package_id", ""):
-            row.label(text=_package_display_name(item.package_id))
+            right = row.row(align=True)
+            right.alignment = 'RIGHT'
+            right.label(text=_package_display_name(item.package_id))
 
 
 
@@ -177,7 +179,9 @@ class NODEFORGE_UL_packages(UIList):
         label = _package_display_name(item.id or item.package_id or item.name)
         icon_name = 'ERROR' if item.invalid_reason else 'INFO' if item.compatibility_warning else 'PACKAGE'
         row.label(text=label, icon=icon_name)
-        row.label(text=item.version)
+        right = row.row(align=True)
+        right.alignment = 'RIGHT'
+        right.label(text=item.version)
 
 
 

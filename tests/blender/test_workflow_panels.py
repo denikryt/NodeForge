@@ -11,18 +11,21 @@ from NodeForge.tests.blender.test_text_compile_operator import text_editor
 class RecordedLayout:
     """Record layout calls without evaluating or changing scene browser state."""
 
-    def __init__(self, calls=None):
+    def __init__(self, calls=None, label_alignments=None):
         """Share call history between layout rows."""
         self.calls = [] if calls is None else calls
         self.enabled = True
+        self.alignment = 'EXPAND'
+        self.label_alignments = [] if label_alignments is None else label_alignments
 
     def row(self, **_kwargs):
         """Create a new row with a shared call log."""
-        return RecordedLayout(self.calls)
+        return RecordedLayout(self.calls, self.label_alignments)
 
     def label(self, *, text, **_kwargs):
         """Record a visible label."""
         self.calls.append(('label', text))
+        self.label_alignments.append(self.alignment)
 
     def operator(self, name, **kwargs):
         """Record a visible operator label and identifier."""
@@ -102,6 +105,7 @@ def test_package_rows_are_compact_without_changing_identity(identifier, version,
     layout = RecordedLayout()
     ui.NODEFORGE_UL_packages.draw_item(None, None, layout, None, item, None, None, None, 0)
     assert layout.calls == [('label', display), ('label', version)]
+    assert layout.label_alignments == ['EXPAND', 'RIGHT']
     assert item.package_id == identifier and item.origin == 'user'
 
 
@@ -140,6 +144,7 @@ def test_example_package_display_keeps_canonical_id(identifier, display):
     layout = RecordedLayout()
     ui.NODEFORGE_UL_function_library.draw_item(None, None, layout, None, item, None, None, None, 0)
     assert layout.calls == [('label', 'airship'), ('label', display)]
+    assert layout.label_alignments == ['EXPAND', 'RIGHT']
     assert item.package_id == identifier
 
 

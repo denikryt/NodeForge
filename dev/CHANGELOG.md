@@ -984,3 +984,7 @@ lifecycle.
 ## 0.106.7
 
 - Open .nf Texts at the first line with native syntax highlighting, add a filtered Save NodeForge Script As action, simplify compile and package controls, and clarify module import diagnostics without changing import syntax.
+
+## 0.106.8
+
+- Right-align the package column in Examples and the version column in Packages, retaining adaptive row widths.
