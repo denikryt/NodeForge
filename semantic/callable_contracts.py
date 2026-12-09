@@ -38,11 +38,11 @@ class GroupInputContract:
             self.interface_origin, (BindingId, InputDeclarationId)
         ):
             raise TypeError("GroupInputContract.interface_origin must be a compiler input identity or None")
-        if self.has_default:
+        if not self.has_default and self.default is not None:
+            raise ValueError("Group input without semantic default must store default=None")
+        if self.default is not None:
             if self.typ not in {NFType.FLOAT, NFType.INT, NFType.BOOL, NFType.VECTOR, NFType.COLOR, NFType.ROTATION, NFType.STRING}:
                 raise ValueError("Only scalar/vector/string group inputs may own semantic defaults")
-        elif self.default is not None:
-            raise ValueError("Group input without semantic default must store default=None")
 
 
 @dataclass(frozen=True)

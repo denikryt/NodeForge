@@ -1339,6 +1339,14 @@ def analyze_expression(expr, environment):
         bound_nodes = {}
         for parameter, child in bound_pairs:
             declaration = declarations[parameter.source_name]
+            # Bind first so explicit None still occupies its source argument slot,
+            # including duplicate checks and exclusion from bulk input promotion.
+            if isinstance(child, ast.Constant) and child.value is None:
+                if not declaration.has_default or declaration.default is not None:
+                    raise CompileError(
+                        f"{name}() parameter {parameter.source_name!r} accepts None only with a declared = None default"
+                    )
+                continue
             operand, actual, folded = analyze_source_argument(child, declaration, name, context=context)
             if not source_argument_type_matches(declaration.typ, actual):
                 raise CompileError(f"{name}() parameter {parameter.source_name!r} expects {declaration.typ}, got {actual}")

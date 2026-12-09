@@ -180,25 +180,26 @@ def compile_function_signature(
         default = None
         if has_default:
             expression = fn.args.defaults[index - default_offset]
-            # Parameters are runtime inputs, even when an identically named
-            # module compile-time constant exists in the source snapshot.
-            parameters = {parameter.arg for parameter in arguments}
-            if any(isinstance(node, ast.Name) and node.id in parameters
-                   for node in ast.walk(expression)):
-                raise CompileError(f"{fn.name}() parameter {name!r} default cannot reference a runtime parameter")
-            try:
-                evaluated = _const_eval(expression, values)
-            except ConstEvalUnavailable as exc:
-                detail = "Rotation default " if typ is NFType.ROTATION else ""
-                raise CompileError(f"{fn.name}() parameter {name!r} {detail}requires a compile-time default") from exc
-            except CompileError as exc:
-                if typ is NFType.ROTATION:
-                    raise CompileError(f"{fn.name}() parameter {name!r} Rotation default: {exc}") from exc
-                raise
-            try:
-                default = canonicalize_group_input_default(typ, evaluated)
-            except CompileError as exc:
-                raise CompileError(f"{fn.name}() parameter {name!r} has an invalid default: {exc}") from exc
+            if not (isinstance(expression, ast.Constant) and expression.value is None):
+                # Parameters are runtime inputs, even when an identically named
+                # module compile-time constant exists in the source snapshot.
+                parameters = {parameter.arg for parameter in arguments}
+                if any(isinstance(node, ast.Name) and node.id in parameters
+                       for node in ast.walk(expression)):
+                    raise CompileError(f"{fn.name}() parameter {name!r} default cannot reference a runtime parameter")
+                try:
+                    evaluated = _const_eval(expression, values)
+                except ConstEvalUnavailable as exc:
+                    detail = "Rotation default " if typ is NFType.ROTATION else ""
+                    raise CompileError(f"{fn.name}() parameter {name!r} {detail}requires a compile-time default") from exc
+                except CompileError as exc:
+                    if typ is NFType.ROTATION:
+                        raise CompileError(f"{fn.name}() parameter {name!r} Rotation default: {exc}") from exc
+                    raise
+                try:
+                    default = canonicalize_group_input_default(typ, evaluated)
+                except CompileError as exc:
+                    raise CompileError(f"{fn.name}() parameter {name!r} has an invalid default: {exc}") from exc
         binding = BindingId(owner_scope, index)
         origin = InputDeclarationId(declaration_owner, name, 0)
         origins[name] = origin

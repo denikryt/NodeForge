@@ -750,3 +750,10 @@ def test_root_output_completion_and_signatures(editor_index):
         hint = help_at_caret(source, index)
         assert "output" not in [candidate.insert for candidate in hint.candidates]
         assert all(signature.name != "output" for signature in hint.signatures)
+
+
+def test_optional_none_signature(editor_index):
+    """Editor distinguishes a literal None default from a required parameter."""
+    index, _ = editor_index
+    signature = help_at_caret('def f(x: Geometry, y: Object=None):\n    return x\na=f(|', index).signatures[0]
+    assert [parameter.default for parameter in signature.parameters] == [None, 'None']

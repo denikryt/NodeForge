@@ -772,12 +772,10 @@ class IRInputDeclaration:
             raise TypeError("IRInputDeclaration.has_default must be bool")
         if not self.has_default and self.default is not None:
             raise ValueError("Required input declaration must not have an explicit default")
-        if self.has_default and self.typ not in {
+        if self.default is not None and self.typ not in {
             NFType.FLOAT, NFType.INT, NFType.BOOL, NFType.VECTOR, NFType.COLOR, NFType.ROTATION, NFType.STRING,
         }:
             raise ValueError("This input type does not support a declared default")
-        if self.has_default and self.default is None:
-            raise ValueError("An optional input needs a declared default value")
         if not _is_ir_option_value(self.default):
             raise TypeError("input default must be detached immutable IR data")
 
