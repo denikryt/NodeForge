@@ -968,3 +968,7 @@ lifecycle.
 ## 0.106.3
 
 - Add 15 source-to-Blender root input characterization cases with recorded graph and diagnostic baselines for configurable types, shared incoming Geometry, parameter promotion, inline materialization and preservation of existing ordinary nodes. Pin interface and ownership invariants against accidental baseline re-recording.
+
+## 0.106.4
+
+- Verify the explicit unlinked Group Node argument and evaluated mesh width across recompiles with empty root input promotion, without changing characterization snapshots or compiler behavior.

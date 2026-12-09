@@ -406,6 +406,37 @@ def test_empty_bulk_publishes_without_implicit_primary():
     bpy.data.node_groups.remove(root)
 
 
+def test_empty_bulk_retains_explicit_group_input_value():
+    """Empty promotion preserves the explicit unlinked argument on each compile."""
+    root = bpy.data.node_groups.new("Input empty bulk value", "GeometryNodeTree")
+    mesh = bpy.data.meshes.new("Input empty bulk value")
+    obj = bpy.data.objects.new("Input empty bulk value", mesh)
+    bpy.context.collection.objects.link(obj)
+    modifier = obj.modifiers.new("Nodes", "NODES")
+    modifier.node_group = root
+    try:
+        _socket(root, "Old", "NodeSocketFloat")
+        for size in (3.0, 7.0):
+            source = (
+                "def shape(size: Float = 2.0):\n"
+                "    return cube(size)\n"
+                f"output(shape({size}, **input()))"
+            )
+            result = _compile(root, source)
+            root = result.published_tree
+            assert result.outcome == "ROOT_REPLACEMENT"
+            assert not _inputs(root)
+            call, = (node for node in root.nodes if node.bl_idname == "GeometryNodeGroup")
+            socket = call.inputs["size"]
+            assert not socket.is_linked
+            assert socket.default_value == pytest.approx(size)
+            assert _evaluated_width(obj) == pytest.approx(size)
+    finally:
+        bpy.data.objects.remove(obj, do_unlink=True)
+        bpy.data.node_groups.remove(root)
+        bpy.data.meshes.remove(mesh)
+
+
 @pytest.mark.parametrize("source,mode,node_type", [
     ("def f(g: Geometry, x: Float, __inline__=True):\n    return g\n"
      "output(f(input(Geometry), 2.0, **input()))", "GROUPS_ONLY", None),
