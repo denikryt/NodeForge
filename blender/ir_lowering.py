@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
-from ..semantic.constants import TYPE_BOOL, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT, TYPE_STRING, TYPE_VECTOR
+from ..semantic.constants import TYPE_BOOL, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT, TYPE_OBJECT, TYPE_STRING, TYPE_VECTOR
 from ..nf_types import NFType
 from ..type_capabilities import REPEAT_ITEM_TYPES
 from ..errors import CompileError
@@ -337,7 +337,7 @@ def _lower_vector_literal(context, operation, materialized, x, y):
 def _lower_object_property(context, operation, materialized, x, y):
     """Materialize one validated Object property through the exact ObjectValue binding."""
     value = _materialized_value(materialized, operation.value)
-    if not isinstance(value, ObjectValue):
+    if not isinstance(value, (ObjectValue, AbsentOperand)) or value.typ is not TYPE_OBJECT:
         raise CompileError(
             f"Internal error: Semantic IR Object property expected ObjectValue, got {type(value).__name__}"
         )
@@ -442,8 +442,8 @@ def _lower_builtin_call(context, operation, operands, x, y):
         return _capture_attribute_geometry(
             group,
             operands[0],
-            require_output(group, operands[1], context="capture_attribute() field"),
-            selection=require_output(group, selection, context="capture_attribute() selection") if selection is not None else None,
+            operands[1] if isinstance(operands[1], AbsentOperand) else require_output(group, operands[1], context="capture_attribute() field"),
+            selection=require_output(group, selection, context="capture_attribute() selection") if selection is not None and not isinstance(selection, AbsentOperand) else selection,
             domain=options["domain"],
             data_type=options["data_type"],
             x=x,
@@ -453,7 +453,7 @@ def _lower_builtin_call(context, operation, operands, x, y):
         return _sample_index_geometry(
             group,
             operands[0],
-            require_output(group, operands[1], context="sample_index() field"),
+            operands[1] if isinstance(operands[1], AbsentOperand) else require_output(group, operands[1], context="sample_index() field"),
             _slot_value(options["index"], operands),
             domain=options["domain"],
             clamp=options["clamp"],
@@ -466,7 +466,7 @@ def _lower_builtin_call(context, operation, operands, x, y):
         value_index = 2 if name_mode[0] == "runtime" else 1
         value = operands[value_index]
         selection = operands[value_index + 1] if len(operands) > value_index + 1 else None
-        if selection is not None:
+        if selection is not None and not isinstance(selection, AbsentOperand):
             selection = require_output(group, selection, context="store_named_attribute() selection")
         return _store_named_attribute_geometry(
             group,
@@ -507,7 +507,7 @@ def _lower_builtin_call(context, operation, operands, x, y):
             group,
             operands[0],
             operands[1],
-            selection=require_output(group, selection, context="instance_on_points() selection") if selection is not None else None,
+            selection=require_output(group, selection, context="instance_on_points() selection") if selection is not None and not isinstance(selection, AbsentOperand) else selection,
             scale=_slot_value(options["scale"], operands),
             rotation=_slot_value(options["rotation"], operands),
             realize=options["realize"],
@@ -1054,8 +1054,11 @@ def _lower_body_internal(
                 repeat_x,
                 repeat_y,
             )
-            iterations = require_output(context.group, iterations, context="Repeat iterations")
-            context.group.links.new(iterations.socket, ri.inputs[0])
+            if isinstance(iterations, AbsentOperand):
+                deliver_input(context.group, ri.inputs[0], iterations, context="Repeat iterations")
+            else:
+                iterations = require_output(context.group, iterations, context="Repeat iterations")
+                context.group.links.new(iterations.socket, ri.inputs[0])
             for state in statement.states:
                 try:
                     initial = runtime_bindings[state.binding_id]
@@ -1063,8 +1066,11 @@ def _lower_body_internal(
                     raise CompileError(f"Internal error: missing Repeat entry state {state.source_name!r}") from exc
                 if initial.typ is not state.typ:
                     raise CompileError("Internal error: Repeat backend entry type does not match semantic input type")
-                initial = require_output(context.group, initial, context="Repeat entry state")
-                context.group.links.new(initial.socket, _socket_by_name(ri.inputs, state.source_name))
+                if isinstance(initial, AbsentOperand):
+                    deliver_input(context.group, _socket_by_name(ri.inputs, state.source_name), initial, context="Repeat entry state")
+                else:
+                    initial = require_output(context.group, initial, context="Repeat entry state")
+                    context.group.links.new(initial.socket, _socket_by_name(ri.inputs, state.source_name))
 
             body_bindings = dict(runtime_bindings)
             for state in statement.states:
@@ -1085,8 +1091,11 @@ def _lower_body_internal(
                     raise CompileError(f"Internal error: missing Repeat exit state {state.source_name!r}") from exc
                 if final_value.typ is not state.typ:
                     raise CompileError("Internal error: Repeat backend exit type violates semantic state contract")
-                final_value = require_output(context.group, final_value, context="Repeat exit state")
-                context.group.links.new(final_value.socket, _socket_by_name(ro.inputs, state.source_name))
+                if isinstance(final_value, AbsentOperand):
+                    deliver_input(context.group, _socket_by_name(ro.inputs, state.source_name), final_value, context="Repeat exit state")
+                else:
+                    final_value = require_output(context.group, final_value, context="Repeat exit state")
+                    context.group.links.new(final_value.socket, _socket_by_name(ro.inputs, state.source_name))
                 output_value = Value(_socket_by_name(ro.outputs, state.source_name), state.typ)
                 if state.publish_to_parent:
                     runtime_bindings[state.binding_id] = output_value

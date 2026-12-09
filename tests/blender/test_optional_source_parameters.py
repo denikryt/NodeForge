@@ -150,3 +150,131 @@ output(outer())''')
     assert not node.inputs[0].is_linked
     assert node.outputs[0].is_linked
     assert len(node.node_tree.links) == 1
+
+
+def test_inline_geometry_fanout_and_native_conversions():
+    """Two real transforms keep their outputs; absent scalar/Euler need no producers."""
+    prefix = """def f(g: Geometry=None, s: Float=None, r: Vector=None, __inline__=True):
+    a=transform(g,scale=s,rotation=r)
+    b=realize_instances(g)
+    return join(a,b)
+"""
+    tree = _compile(prefix + "output(f())")
+    transform, = _nodes(tree, "GeometryNodeTransform")
+    realize, = _nodes(tree, "GeometryNodeRealizeInstances")
+    assert not transform.inputs["Geometry"].is_linked and not realize.inputs[0].is_linked
+    assert not transform.inputs["Scale"].is_linked and not transform.inputs["Rotation"].is_linked
+    assert not _nodes(tree, "ShaderNodeCombineXYZ") and not _nodes(tree, "FunctionNodeEulerToRotation")
+    assert len(_nodes(tree, "GeometryNodeJoinGeometry")[0].inputs[0].links) == 2
+    tree = _compile(prefix + "output(f(input(Geometry)))", tree)
+    assert _nodes(tree, "GeometryNodeTransform")[0].inputs["Geometry"].is_linked
+    assert _nodes(tree, "GeometryNodeRealizeInstances")[0].inputs[0].is_linked
+
+
+def test_object_info_absence_keeps_private_binding_configuration():
+    """Repeated access shares a binding cache; independent nested calls do not."""
+    tree = _compile("""def original(obj: Object, __inline__=True):
+    obj.info(transform_space='ORIGINAL')
+    return obj.location + obj.scale
+def relative(obj: Object, __inline__=True):
+    obj.info(transform_space='RELATIVE')
+    return obj.location
+def f(obj: Object=None, __inline__=True):
+    return original(obj)+relative(obj)
+a=f()""")
+    nodes = _nodes(tree, "GeometryNodeObjectInfo")
+    assert len(nodes) == 2
+    assert {node.transform_space for node in nodes} == {"ORIGINAL", "RELATIVE"}
+    assert all(not node.inputs["Object"].is_linked for node in nodes)
+
+
+@pytest.mark.parametrize("source,kind,socket", [
+    ("def f(x: Float=None, __inline__=True):\n    return x+2.0\na=f()", "ShaderNodeMath", "Value"),
+    ("def f(x: Int=None, __inline__=True):\n    return x+2\na=f()", "FunctionNodeIntegerMath", None),
+    ("def f(x: Bool=None, __inline__=True):\n    return not x\na=f()", "FunctionNodeBooleanMath", None),
+    ("def f(x: Vector=None, __inline__=True):\n    return x.x\na=f()", "ShaderNodeSeparateXYZ", None),
+    ("def f(x: Float=None, __inline__=True):\n    return vector(x,1,2)\na=f()", "ShaderNodeCombineXYZ", None),
+    ("def f(x: Material=None, __inline__=True):\n    return set_material(cube(),x)\na=f()", "GeometryNodeSetMaterial", "Material"),
+    ("def f(x: Bundle=None, __inline__=True):\n    return bundle_get(x,'a',typ=Float)\na=f()", "NodeGetBundleItem", "Bundle"),
+    ("def f(x: Bundle=None, __inline__=True):\n    return bundle_set(x,'a',2.0)\na=f()", "NodeStoreBundleItem", "Bundle"),
+    ("def f(x: Geometry=None, y: Float=None, __inline__=True):\n    return sample_index(x,y,1)\na=f()", "GeometryNodeSampleIndex", "Value"),
+    ("def f(x: Geometry=None, y: Float=None, __inline__=True):\n    return store_named_attribute(x,'x',y)\na=f()", "GeometryNodeStoreNamedAttribute", "Value"),
+])
+def test_representative_native_consumer_has_unlinked_input(source, kind, socket):
+    """Physical operation and native defaults survive omission."""
+    tree = _compile(source)
+    node, = _nodes(tree, kind)
+    target = node.inputs[0] if socket is None else node.inputs[socket]
+    assert not target.is_linked
+    assert not _nodes(tree, "GeometryNodeGroup")
+
+
+def test_repeat_and_runtime_branch_keep_real_state_outputs():
+    """Missing repeat count, entry state and branch condition leave native inputs."""
+    tree = _compile("""def f(x: Float=None, count: Int=None, flag: Bool=None, __inline__=True):
+    for i in repeat_range(count):
+        if flag:
+            x=x+1.0
+        else:
+            x=x+2.0
+    return x
+a=f()""")
+    entry, = _nodes(tree, "GeometryNodeRepeatInput")
+    exit_, = _nodes(tree, "GeometryNodeRepeatOutput")
+    switch, = _nodes(tree, "GeometryNodeSwitch")
+    assert not entry.inputs[0].is_linked and not entry.inputs["x"].is_linked
+    assert not switch.inputs[0].is_linked
+    assert exit_.inputs["x"].is_linked
+
+
+@pytest.mark.parametrize("annotation,kind,props,inputs,output,out_type", [
+    ("Color", "GeometryNodeSwitch", "{'input_type':'RGBA'}", "{'False':x}", "Output", "Color"),
+    ("String", "GeometryNodeSwitch", "{'input_type':'STRING'}", "{'False':x}", "Output", "String"),
+    ("Rotation", "GeometryNodeTransform", "{}", "{'Rotation':x}", "Geometry", "Geometry"),
+])
+def test_raw_absence_keeps_configured_native_defaults(annotation, kind, props, inputs, output, out_type):
+    """Configured input state is identical to a fresh native node."""
+    import ast
+    tree = _compile(f"def f(x: {annotation}=None, __inline__=True):\n"
+                    f"    return node('{kind}',props={props},inputs={inputs},output='{output}',typ={out_type})\na=f()")
+    node, = _nodes(tree, kind)
+    baseline = tree.nodes.new(kind)
+    for name, value in ast.literal_eval(props).items():
+        setattr(baseline, name, value)
+    name = "Rotation" if annotation == "Rotation" else "False"
+    socket = next(s for s in node.inputs if s.name == name and s.enabled and not s.is_unavailable)
+    native = next(s for s in baseline.inputs if s.identifier == socket.identifier)
+    assert not socket.is_linked
+    if annotation == "String":
+        assert socket.default_value == native.default_value
+    else:
+        assert tuple(socket.default_value) == tuple(native.default_value)
+
+
+def test_capture_attribute_omission_retains_capture_outputs():
+    """Absent geometry, field and selection do not erase the capture operation."""
+    tree = _compile("""def f(g: Geometry=None,x: Float=None,sel: Bool=None,__inline__=True):
+    geom, field=capture_attribute(g,x,selection=sel)
+    return geom, field
+a,b=f()
+output(a)""")
+    capture, = _nodes(tree, "GeometryNodeCaptureAttribute")
+    assert all(not capture.inputs[name].is_linked for name in ("Geometry", "Value", "Selection"))
+    assert _nodes(tree, "NodeGroupOutput")[0].inputs[0].is_linked
+
+
+def test_bool_compare_absence_preserves_native_compare():
+    """The existing Bool comparison conversion does not require a producer."""
+    tree = _compile("def f(x: Bool=None, __inline__=True):\n    return x==True\na=f()")
+    node, = _nodes(tree, "FunctionNodeCompare")
+    assert not node.inputs[0].is_linked
+
+
+@pytest.mark.parametrize("selector,diagnostic", [("Geometry", "expects GEOMETRY"), ("Missing", "Missing")])
+def test_absent_raw_operand_does_not_bypass_destination_validation(selector, diagnostic):
+    """Missing or incompatible raw sockets remain compile errors."""
+    from NodeForge.errors import CompileError
+    with pytest.raises(CompileError, match=diagnostic):
+        _compile(f"def f(x: Float=None, __inline__=True):\n"
+                 f"    return node('GeometryNodeTransform', inputs={{'{selector}':x}}, output='Geometry',typ=Geometry)\n"
+                 "a=f()")

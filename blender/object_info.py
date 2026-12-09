@@ -6,6 +6,7 @@ from ..semantic.constants import OBJECT_PROPERTY_TYPES
 from ..errors import CompileError
 from .nodes import _new_node
 from .values import Value
+from .input_delivery import deliver_input
 
 _PROPERTY_OUTPUT_NAMES = {
     "geometry": "Geometry",
@@ -48,7 +49,7 @@ def resolve_object_property_explicit(
             object_input = _socket(node.inputs, "Object", "input")
             as_instance_socket = _socket(node.inputs, "As Instance", "input")
             as_instance_socket.default_value = as_instance
-            group.links.new(obj.socket, object_input)
+            deliver_input(group, object_input, obj, context="Object Info Object")
             outputs = {
                 prop: Value(_socket(node.outputs, _PROPERTY_OUTPUT_NAMES[prop], "output"), typ)
                 for prop, typ in OBJECT_PROPERTY_TYPES.items()

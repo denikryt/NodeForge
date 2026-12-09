@@ -5,7 +5,7 @@ from ..type_capabilities import SWITCH_INPUT_TYPES
 from .socket_types import socket_type_for_nf_type
 from ..errors import CompileError
 from ..semantic.numeric_semantics import normalize_float_constant, normalize_int_constant
-from .values import Value, DeferredConstant
+from .values import Value, DeferredConstant, AbsentOperand, BackendOperand
 from .input_delivery import deliver_input, require_output
 from .socket_types import runtime_socket_nf_type, runtime_socket_owner_tree
 
@@ -141,7 +141,7 @@ def _combine_xyz_mixed(group, comps, x=0, y=0):
         raise CompileError("vector(x, y, z) expects 3 arguments")
     node = _new_node(group, "ShaderNodeCombineXYZ", x, y)
     for i, val in enumerate(comps):
-        if isinstance(val, (Value, DeferredConstant)):
+        if isinstance(val, BackendOperand):
             if not _is_number_type(val.typ):
                 raise CompileError("vector(x, y, z) expects numeric arguments")
             deliver_input(group, node.inputs[i], val, context=f"vector component {i}")
@@ -182,6 +182,8 @@ def _compare(group, operation, left, right, x=0, y=0):
             # Blender represents Bool comparisons with integer inputs; this
             # conversion is specific to Compare, not a general raw socket cast.
             value = DeferredConstant(TYPE_INT, int(value.value))
+        if data_type == "INT" and value.typ is TYPE_BOOL and isinstance(value, AbsentOperand):
+            value = value.copy(TYPE_INT)
         if data_type == "INT" and value.typ is TYPE_BOOL and isinstance(value, Value):
             group.links.new(value.socket, node.inputs[index])
         else:
