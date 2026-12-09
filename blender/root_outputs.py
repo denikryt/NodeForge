@@ -8,7 +8,8 @@ from ..nf_types import NFType
 from ..semantic.ir import IROutput
 from ..result_keys import validate_named_result_key
 from .socket_types import validate_runtime_value_socket
-from .values import Value
+from .values import Value, AbsentOperand
+from .input_delivery import deliver_input
 
 
 def _outputs(tree):
@@ -111,6 +112,9 @@ def verify_root_output_schema(tree, plan):
 
 def _source(tree, name, value):
     """Require a live, available Geometry producer in this exact working tree."""
+    if isinstance(value, AbsentOperand) and value.typ is NFType.GEOMETRY:
+        value.bind_group(tree)
+        return value
     if not isinstance(value, Value) or value.typ is not NFType.GEOMETRY:
         raise CompileError(f"output({name!r}): expected a physical Geometry value")
     socket = validate_runtime_value_socket(value.socket, NFType.GEOMETRY, tree,
@@ -145,7 +149,10 @@ def bind_root_outputs(tree, plan, values):
         if edge.to_node.bl_idname == "NodeGroupOutput":
             tree.links.remove(edge)
     for source, destination in pairs:
-        tree.links.new(source, destination)
+        if isinstance(source, AbsentOperand):
+            deliver_input(tree, destination, source, context="root output")
+        else:
+            tree.links.new(source, destination)
     verify_root_outputs(tree, plan, values)
 
 
@@ -153,7 +160,8 @@ def verify_root_outputs(tree, plan, values):
     """Verify exact active wiring and absence of every other Group Output edge."""
     verify_root_output_schema(tree, plan)
     expected = Counter((identifier, source.as_pointer())
-                       for identifier, source in _output_sources(tree, plan, values))
+                       for identifier, source in _output_sources(tree, plan, values)
+                       if not isinstance(source, AbsentOperand))
     links = tuple(edge for edge in tree.links if edge.to_node.bl_idname == "NodeGroupOutput")
     if (any(edge.to_node != plan.active or not edge.is_valid or edge.is_muted for edge in links)
             or Counter((edge.to_socket.identifier, edge.from_socket.as_pointer())

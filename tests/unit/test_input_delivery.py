@@ -40,3 +40,17 @@ def test_deferred_group_owner_is_pinned_and_never_crosses_trees():
     constant.bind_group(tree_a)
     with pytest.raises(CompileError, match="cross physical node-tree"):
         constant.bind_group(tree_b)
+
+
+def test_absent_binding_copy_is_independent_and_tree_local():
+    """Independent binding copies share only tree-local intent, not identity/cache."""
+    from NodeForge.blender.values import AbsentOperand
+    from NodeForge.blender.input_delivery import require_output
+    tree = object()
+    a = AbsentOperand(NFType.INT, tree, {})
+    b = a.copy(NFType.FLOAT)
+    assert a is not b and b.typ is NFType.FLOAT and b.input_intents is a.input_intents
+    with pytest.raises(CompileError, match="cross physical"):
+        b.bind_group(object())
+    with pytest.raises(CompileError, match="real physical output"):
+        require_output(tree, a)

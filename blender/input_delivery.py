@@ -13,7 +13,7 @@ from ..errors import CompileError
 from ..nf_types import NFType
 from ..semantic.callable_contracts import canonicalize_group_input_default
 from .socket_types import runtime_socket_nf_type, runtime_socket_owner_tree, validate_runtime_value_socket
-from .values import ConstantPayload, DeferredConstant, Value
+from .values import AbsentOperand, ConstantPayload, DeferredConstant, Value
 
 
 @dataclass(frozen=True)
@@ -109,6 +109,13 @@ def _validate_type(socket, typ: NFType, context: str):
         raise CompileError(f"{context}: input expects {physical.value}, got {typ.value}")
 
 
+def input_intent_key(socket):
+    """Identify a working destination; group sockets survive native child rebinds."""
+    node = socket.node
+    return (node.as_pointer(), socket.identifier, socket.bl_idname,
+            None if node.bl_idname == "GeometryNodeGroup" else socket.as_pointer())
+
+
 def validate_input(group, socket, operand, *, context: str = "node input"):
     """Preflight a resolved socket/operand without adding links or default values."""
     if getattr(socket, "is_output", False):
@@ -118,6 +125,14 @@ def validate_input(group, socket, operand, *, context: str = "node input"):
         raise CompileError(f"{context}: input belongs to a different node tree")
     if bool(getattr(socket, "is_unavailable", False)) or not bool(getattr(socket, "enabled", True)):
         raise CompileError(f"{context}: input socket is unavailable")
+    if isinstance(operand, AbsentOperand):
+        operand.bind_group(group)
+        if getattr(socket, "bl_idname", "") == "NodeSocketMenu":
+            if operand.typ is not NFType.STRING:
+                raise CompileError(f"{context}: Menu input requires a String enum literal")
+        else:
+            _validate_type(socket, operand.typ, context)
+        return operand
     if getattr(socket, "bl_idname", "") == "NodeSocketMenu":
         if isinstance(operand, DeferredConstant):
             # An inline String default is still a known enum literal, not a
@@ -168,6 +183,8 @@ def require_output(group, operand, *, context: str = "constant", allow_native_co
         else:
             validate_runtime_value_socket(operand.socket, operand.typ, group, context=context)
         return operand
+    if isinstance(operand, AbsentOperand):
+        raise CompileError(f"{context}: absent operand requires a real physical output")
     if not isinstance(operand, DeferredConstant):
         raise CompileError(f"{context}: expected a typed backend operand")
     operand.bind_group(group)
@@ -198,6 +215,9 @@ def require_output(group, operand, *, context: str = "constant", allow_native_co
 def deliver_input(group, socket, operand, *, context: str = "node input") -> InputRealization:
     """Write an eligible default or connect a validated physical producer to an input."""
     checked = validate_input(group, socket, operand, context=context)
+    if isinstance(checked, AbsentOperand):
+        checked.input_intents[input_intent_key(socket)] = "absent"
+        return InputRealization("unconnected")
     if isinstance(checked, MenuLiteral):
         try:
             socket.default_value = checked.value

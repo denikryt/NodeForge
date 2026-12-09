@@ -103,4 +103,6 @@ def inline_parameter_specs(operation, prepared):
         mode, arg = specified.get(position, ("default", interface_input.default))
         if mode == "default" and not interface_input.has_default:
             raise CompileError(f"Internal error: missing required inline input {parameter.display_name!r}")
+        if mode == "default" and arg is None:
+            mode = "absent"
         yield parameter, origin, mode, arg

@@ -7,7 +7,8 @@ from ..semantic.constants import TYPE_GEOMETRY
 from ..nf_types import NFType
 from ..errors import CompileError
 from ..compiler_identities import BindingId
-from .values import Value, make_value
+from .values import Value, AbsentOperand, make_value
+from .input_delivery import deliver_input
 from .nodes import _new_node, _socket_type_for
 from .storage import _store_group_source
 from .interface import reconcile_group_interface, _runtime_output_for_interface_item, set_named_results
@@ -170,10 +171,13 @@ def _populate_group(
 
         if prepared.geometry_mode:
             current_geometry = body_result.group_context_values.get(GroupContextSlot.CURRENT_GEOMETRY)
-            if not isinstance(current_geometry, Value) or current_geometry.typ is not TYPE_GEOMETRY:
+            if not isinstance(current_geometry, (Value, AbsentOperand)) or current_geometry.typ is not TYPE_GEOMETRY:
                 raise CompileError("Internal error: prepared geometry body lost current Geometry value")
             socket = next(s for s in group_output.inputs if s.identifier == outputs[0].identifier)
-            group.links.new(current_geometry.socket, socket)
+            if isinstance(current_geometry, AbsentOperand):
+                deliver_input(group, socket, current_geometry, context="Group Output")
+            else:
+                group.links.new(current_geometry.socket, socket)
 
         body_outputs = (
             body_result.explicit_outputs
@@ -188,7 +192,10 @@ def _populate_group(
             if value.typ is not contract.typ:
                 raise CompileError("Internal error: physical output type disagrees with semantic output contract")
             socket = next(s for s in group_output.inputs if s.identifier == item.identifier)
-            group.links.new(value.socket, socket)
+            if isinstance(value, AbsentOperand):
+                deliver_input(group, socket, value, context="Group Output")
+            else:
+                group.links.new(value.socket, socket)
 
         _assert_prepared_interface_parity(group, prepared)
         if frame is not None:

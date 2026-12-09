@@ -244,8 +244,9 @@ def _matching_instance_socket(old_node, old_socket, new_node, *, output):
     return matches[0] if len(matches) == len(old_matches) == 1 else None
 
 
-def _reconcile_local_defaults(old, new, explicit):
+def _reconcile_local_defaults(old, new, input_intents):
     """Compare the old caller directly with its original child interface."""
+    from .input_delivery import input_intent_key
     from .interface import _get_group_input_defaults, _interface_socket_key
     from .update import (_copy_socket_default_value, _defaults_equal,
                          _rotation_defaults_equal, _set_captured_socket_default)
@@ -256,7 +257,7 @@ def _reconcile_local_defaults(old, new, explicit):
         if previous.is_linked or not hasattr(previous, "default_value"):
             continue
         current = _matching_instance_socket(old, previous, new, output=False)
-        if current is None or current.is_linked or current.identifier in explicit:
+        if current is None or current.is_linked or input_intents.get(input_intent_key(current)) == "actual":
             continue
         original_item = _interface_item(old.node_tree, previous, "INPUT")
         current_item = _interface_item(new.node_tree, current, "INPUT")
@@ -276,8 +277,9 @@ def _reconcile_local_defaults(old, new, explicit):
             raise CompileError("Could not reconcile compatible local function input")
 
 
-def reconcile_working_root(original, working, mode, explicit_inputs, created_entries, *, authored_output=False, obsolete_input_ids=frozenset()):
+def reconcile_working_root(original, working, mode, input_intents, created_entries, *, authored_output=False, obsolete_input_ids=frozenset()):
     """Reconcile only eligible local state from the intact original before remap."""
+    from .input_delivery import input_intent_key
     from .node_selection import select_new_nodes
 
     matched = _root_correspondence(original, working, mode)
@@ -294,9 +296,9 @@ def reconcile_working_root(original, working, mode, explicit_inputs, created_ent
             _place_absolute(current, _point(previous))
         if mode == "ROOT_REPLACEMENT" or (previous.bl_idname == "GeometryNodeGroup"
                                           and previous.node_tree != current.node_tree):
-            _reconcile_local_defaults(previous, current, explicit_inputs.get(current.as_pointer(), ()))
+            _reconcile_local_defaults(previous, current, input_intents)
 
-    # Only destinations already wired by the new executable body suppress replay.
+    # Current executable wiring and explicitly authored delivery intent suppress replay.
     supplied = {link.to_socket.as_pointer() for link in working.links} if mode == "ROOT_REPLACEMENT" else set()
     skipped = 0
     restored_multi = {}
@@ -325,7 +327,8 @@ def reconcile_working_root(original, working, mode, explicit_inputs, created_ent
         existing = next((edge for edge in input_.links if edge.from_socket == output), None)
         if existing is not None:
             continue
-        if input_.as_pointer() in supplied or (input_.is_linked and not input_.is_multi_input):
+        if (input_intent_key(input_) in input_intents or input_.as_pointer() in supplied
+                or (input_.is_linked and not input_.is_multi_input)):
             skipped += 1
             continue
         restored = working.links.new(output, input_)
@@ -418,7 +421,7 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
     transaction = BlenderGroupBuildTransaction()
     created = []
     working = target
-    explicit_inputs = {}
+    input_intents = {}
     skipped = 0
     manifest = read_group_manifest(target)
     authored_output = has_root_outputs(prepared.body)
@@ -432,7 +435,7 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
                 prepared, target, backend, session, transaction=transaction,
                 root_owner_uuid=root_owner_uuid, resource_transaction=resources, mode=mode,
             )
-            explicit_inputs = context.explicit_group_inputs
+            input_intents = context.input_intents
             groups = materialize_definition_entries(
                 entries, context.function_materializer, context.function_materialization_context,
             )
@@ -476,7 +479,7 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
             elif input_plan is None and _interface_signature(working) != _interface_signature(target):
                 raise CompileError("Native working root changed the existing interface")
 
-            skipped = reconcile_working_root(target, working, mode, explicit_inputs, created,
+            skipped = reconcile_working_root(target, working, mode, input_intents, created,
                                              authored_output=output_plan is not None,
                                              obsolete_input_ids=input_plan.removed_ids if input_plan else frozenset())
             if input_plan is not None:

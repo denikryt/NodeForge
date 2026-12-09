@@ -97,6 +97,29 @@ class DeferredConstant:
             raise CompileError("Deferred constant cannot cross physical node-tree boundaries")
 
 
-BackendOperand = Value | DeferredConstant
+class AbsentOperand:
+    """Typed omission owned by one physical lowering attempt and binding."""
 
-__all__ += ["ConstantPayload", "DeferredConstant", "BackendOperand"]
+    def __init__(self, typ, group, input_intents):
+        """Keep type and tree-local intent without creating any producer."""
+        if not isinstance(typ, NFType):
+            raise TypeError("AbsentOperand.typ must be NFType")
+        self.typ = typ
+        self.group = group
+        self.input_intents = input_intents
+        self._object_info_outputs = None
+        self._object_info_cache_config = None
+
+    def bind_group(self, group):
+        """Reject transport across physical trees."""
+        if group is not self.group:
+            raise CompileError("Absent operand cannot cross physical node-tree boundaries")
+
+    def copy(self, typ=None):
+        """Start an independent binding (and Object Info cache) in the same tree."""
+        return AbsentOperand(self.typ if typ is None else typ, self.group, self.input_intents)
+
+
+BackendOperand = Value | DeferredConstant | AbsentOperand
+
+__all__ += ["ConstantPayload", "DeferredConstant", "AbsentOperand", "BackendOperand"]

@@ -4,7 +4,7 @@ from ..semantic.constants import *
 from ..type_capabilities import ATTRIBUTE_DATA_TYPES, CAPTURE_ITEM_TYPES
 from ..semantic.attribute_domains import normalize_attribute_domain
 from ..errors import CompileError
-from .values import Value, DeferredConstant
+from .values import Value, DeferredConstant, AbsentOperand
 from .input_delivery import deliver_input
 from .nodes import _new_node, _combine_xyz, _combine_xyz_mixed, _is_number_type
 from ..semantic.compile_time import _as_float_const, _is_const_number, _is_const_vector, _is_const_vector_like
@@ -283,13 +283,13 @@ def _join_geometry(group, geos, x=0, y=0):
     if len(geos) == 0:
         return _empty_geometry(group, x, y)
     for geo in geos:
-        if not isinstance(geo, Value) or geo.typ != TYPE_GEOMETRY:
+        if not isinstance(geo, (Value, AbsentOperand)) or geo.typ != TYPE_GEOMETRY:
             raise CompileError("join() expects Geometry arguments")
     if join_is_identity(len(geos)):
         return geos[0]
     node = _new_node(group, "GeometryNodeJoinGeometry", x, y)
     for geo in geos:
-        group.links.new(geo.socket, node.inputs[0])
+        deliver_input(group, node.inputs[0], geo, context="join()")
     return Value(node.outputs[0], TYPE_GEOMETRY)
 
 def _normalize_points(points):

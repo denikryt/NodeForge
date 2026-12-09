@@ -142,7 +142,7 @@ def materialize_extension_call(context, operation, operands, x, y):
                     raise CompileError('Extension group input order has changed')
                 bound.append(make_value(socket, argument.value.typ))
             sub_context = replace(context, group=candidate, generated_resource_transaction=resources,
-                                  root_input_endpoint=None)
+                                  root_input_endpoint=None, input_intents={})
             result = lower_extension_call(sub_context, operation, bound, 0, -300)
             result_values = result if isinstance(result, tuple) else (result,)
             if len(result_values) != len(output_names):

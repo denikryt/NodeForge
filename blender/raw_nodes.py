@@ -22,7 +22,7 @@ from ..errors import CompileError
 from ..semantic.callable_contracts import canonicalize_color_components
 from .socket_types import runtime_socket_nf_type
 from .nodes import _new_node
-from .values import Value, DeferredConstant, make_value
+from .values import Value, DeferredConstant, AbsentOperand, make_value
 from .input_delivery import deliver_input, validate_input
 
 
@@ -154,7 +154,7 @@ def build_materialized_raw_node(
             # Raw literal syntax retains its established validation; physical
             # type and realization are decided at the resolved socket boundary.
             payload = value_spec
-            if not isinstance(value_spec, (Value, DeferredConstant)):
+            if not isinstance(value_spec, (Value, DeferredConstant, AbsentOperand)):
                 payload = _normalize_input_literal(value_spec, context, selector_label, socket=socket)
             validate_input(group, socket, payload, context=f"{context}: input {selector_label}")
             prepared_inputs.append((socket, socket_ref, None, payload))
@@ -208,15 +208,20 @@ def build_materialized_raw_node(
     for socket, socket_ref, mode, payload in prepared_inputs:
         input_context = f"{context}: input {socket_ref.identifier}"
         if mode == INPUT_MULTI_LINK:
+            links = 0
             for value in payload:
                 realization = deliver_input(group, socket, value, context=input_context)
-                if realization.mode != INPUT_SINGLE_LINK:
+                if realization.mode not in {INPUT_SINGLE_LINK, "unconnected"}:
                     raise CompileError(f"{input_context}: multi-input items must be connected")
-            input_contracts.append(
-                {"socket": _serialize_physical_socket_ref(socket_ref), "mode": INPUT_MULTI_LINK, "links": len(payload)}
-            )
+                links += realization.links
+            if links:
+                input_contracts.append(
+                    {"socket": _serialize_physical_socket_ref(socket_ref), "mode": INPUT_MULTI_LINK, "links": links}
+                )
         else:
             realization = deliver_input(group, socket, payload, context=input_context)
+            if realization.mode == "unconnected":
+                continue
             contract = {"socket": _serialize_physical_socket_ref(socket_ref), "mode": realization.mode}
             if realization.mode == INPUT_SINGLE_LINK:
                 contract["links"] = 1

@@ -67,8 +67,8 @@ from ..semantic.ir import (
     IRRepeat,
     IRPanelDeclaration,
 )
-from .values import ObjectValue, Value, DeferredConstant, make_value
-from .input_delivery import deliver_input, require_output
+from .values import AbsentOperand, BackendOperand, ObjectValue, Value, DeferredConstant, make_value
+from .input_delivery import deliver_input, require_output, input_intent_key
 from ..semantic.callable_contracts import source_argument_type_matches
 from ..semantic.ir import IRFunctionMaterializationMode
 from ..function_instances import (
@@ -147,8 +147,8 @@ class BlenderIRLoweringContext:
     """
 
     group: object
-    runtime_bindings: Mapping[BindingId, Value | DeferredConstant]
-    group_context_values: Mapping[GroupContextSlot, Value] = None
+    runtime_bindings: Mapping[BindingId, BackendOperand]
+    group_context_values: Mapping[GroupContextSlot, BackendOperand] = None
     source_callable_session: object | None = None
     function_materializer: FunctionMaterializer | None = None
     function_materialization_context: FunctionMaterializationContext | None = None
@@ -157,17 +157,17 @@ class BlenderIRLoweringContext:
     generated_resource_transaction: object | None = None
     layout_origin: tuple[float, float] = (0.0, 0.0)
     root_input_endpoint: RootInputEndpoint | None = None
-    explicit_group_inputs: dict | None = None
+    input_intents: dict | None = None
 
     def __post_init__(self):
         """Freeze value bindings while retaining explicit mutable backend-owned maps."""
         object.__setattr__(self, "runtime_bindings", MappingProxyType(dict(self.runtime_bindings)))
         initial = {} if self.group_context_values is None else dict(self.group_context_values)
-        if not all(isinstance(slot, GroupContextSlot) and isinstance(value, Value) for slot, value in initial.items()):
-            raise TypeError("group_context_values must map GroupContextSlot to Value")
+        if not all(isinstance(slot, GroupContextSlot) and isinstance(value, (Value, AbsentOperand)) for slot, value in initial.items()):
+            raise TypeError("group_context_values must map GroupContextSlot to a runtime operand")
         object.__setattr__(self, "group_context_values", initial)
-        if self.explicit_group_inputs is None:
-            object.__setattr__(self, "explicit_group_inputs", {})
+        if self.input_intents is None:
+            object.__setattr__(self, "input_intents", {})
         if len(self.layout_origin) != 2:
             raise ValueError("layout_origin must be a two-coordinate tuple")
 
@@ -189,7 +189,7 @@ def _materialized_value(materialized, value):
 
 def _store_result(materialized, result, value):
     """Validate and register one backend value for an IR result."""
-    if not isinstance(value, (Value, DeferredConstant)):
+    if not isinstance(value, BackendOperand):
         raise CompileError(
             f"Internal error: Semantic IR value v{result.id} has invalid backend type {type(value).__name__}"
         )
@@ -209,7 +209,7 @@ def _lower_literal(context, operation, materialized, x, y):
 def _lower_binding(context, operation, materialized, runtime_bindings):
     """Resolve one semantic runtime binding to its backend materialization."""
     value = runtime_bindings.get(operation.binding_id)
-    if not isinstance(value, (Value, DeferredConstant)):
+    if not isinstance(value, BackendOperand):
         raise CompileError(
             f"Internal error: Semantic IR binding {operation.binding_id!r} has no backend operand"
         )
@@ -587,8 +587,11 @@ def _source_call_owner_scope(operation):
 
 def _inline_runtime_value(context, expected, actual, x, y):
     """Detach physical Values while retaining deferred arguments until use."""
-    if not isinstance(actual, (Value, DeferredConstant)) or not source_argument_type_matches(expected, actual.typ):
+    if not isinstance(actual, BackendOperand) or not source_argument_type_matches(expected, actual.typ):
         raise CompileError(f"Internal error: inline argument expects {expected}, got {getattr(actual, 'typ', None)}")
+    if isinstance(actual, AbsentOperand):
+        actual.bind_group(context.group)
+        return actual.copy(expected)
     if expected is TYPE_FLOAT and actual.typ is TYPE_INT:
         if isinstance(actual, DeferredConstant):
             return DeferredConstant(TYPE_FLOAT, actual.value)
@@ -612,6 +615,8 @@ def _inline_parameter_bindings(context, operation, operands, prepared, x, y):
         offset = position * 75
         if mode == "runtime":
             value = _inline_runtime_value(context, parameter.typ, arg, x - 180, y - offset)
+        elif mode == "absent":
+            value = AbsentOperand(parameter.typ, context.group, context.input_intents)
         else:
             value = DeferredConstant(parameter.typ, arg)
         if isinstance(value, DeferredConstant) and not inline_parameter_is_direct_single_sink(
@@ -655,7 +660,7 @@ def _lower_inline_source_call(context, operation, operands, prepared, x, y):
     bound_context = BlenderIRLoweringContext(
         group=context.group,
         runtime_bindings={},
-        group_context_values={slot: make_value(value.socket, value.typ)
+        group_context_values={slot: (value.copy() if isinstance(value, AbsentOperand) else make_value(value.socket, value.typ))
                               for slot, value in context.group_context_values.items()},
         source_callable_session=context.source_callable_session,
         function_materializer=context.function_materializer,
@@ -665,6 +670,7 @@ def _lower_inline_source_call(context, operation, operands, prepared, x, y):
         generated_resource_transaction=context.generated_resource_transaction,
         layout_origin=child_origin,
         root_input_endpoint=context.root_input_endpoint,
+        input_intents=context.input_intents,
     )
     result = lower_body(bound_context, prepared.group.body, inputs, base_depth=0,
                         physical_outputs=False)
@@ -677,6 +683,9 @@ def _lower_inline_source_call(context, operation, operands, prepared, x, y):
     for (_name, value), output in zip(outputs, prepared.contract.outputs):
         if value.typ is not output.typ:
             raise CompileError("Internal error: inline return type disagrees with source contract")
+        if isinstance(value, AbsentOperand):
+            values.append(value.copy())
+            continue
         physical = require_output(context.group, value, context="inline function return", allow_native_conversion=True)
         values.append(make_value(physical.socket, physical.typ))
     trace = getattr(context.function_materialization_context, "function_compilation_trace", None)
@@ -770,13 +779,10 @@ def _lower_source_call(context, operation, operands, x, y):
     physical_inputs = _group_node_inputs(node)
     # Only current authored operands suppress manual override reconciliation.
     supplied = {argument.parameter_index for argument in (*operation.static_arguments, *operation.arguments)}
-    context.explicit_group_inputs[node.as_pointer()] = frozenset(
-        physical_inputs[position].identifier for position in supplied
-        if position is not None and position < len(physical_inputs)
-    )
     for static in operation.static_arguments:
         if static.parameter_index >= len(physical_inputs):
             raise CompileError("Internal error: source-call static input position is out of range")
+        context.input_intents[input_intent_key(physical_inputs[static.parameter_index])] = "actual"
         deliver_input(context.group, physical_inputs[static.parameter_index],
                       DeferredConstant(static.typ, static.value) if hasattr(static, "typ") else static.value,
                       context="grouped static argument")
@@ -784,7 +790,14 @@ def _lower_source_call(context, operation, operands, x, y):
         position = argument.parameter_index
         if position is None or position >= len(physical_inputs):
             raise CompileError("Internal error: source-call runtime input position is out of range")
+        if not isinstance(value, AbsentOperand):
+            context.input_intents[input_intent_key(physical_inputs[position])] = "actual"
         deliver_input(context.group, physical_inputs[position], value, context="grouped function argument")
+    for position, declaration in enumerate(prepared_callable.group.interface.inputs):
+        if position not in supplied and declaration.has_default and declaration.default is None:
+            deliver_input(context.group, physical_inputs[position],
+                          AbsentOperand(declaration.typ, context.group, context.input_intents),
+                          context="omitted grouped argument")
 
     physical_outputs = _group_node_outputs(node)
     values = []
@@ -861,13 +874,13 @@ def _execute_operation(context, operation, materialized, base_depth, runtime_bin
         return
     if isinstance(operation, IRContextRead):
         value = context.group_context_values.get(operation.slot)
-        if not isinstance(value, Value):
+        if not isinstance(value, (Value, AbsentOperand)):
             raise CompileError(f"Internal error: unavailable backend group context {operation.slot.value}")
         _store_result(materialized, operation.result, value)
         return
     if isinstance(operation, IRContextWrite):
         value = _materialized_value(materialized, operation.value)
-        context.group_context_values[operation.slot] = require_output(context.group, value, context="group context")
+        context.group_context_values[operation.slot] = (value if isinstance(value, AbsentOperand) else require_output(context.group, value, context="group context"))
         return
     raise CompileError(f"Internal error: unsupported Semantic IR operation {type(operation).__name__}")
 
@@ -889,7 +902,7 @@ def _lower_program_result(context, program, runtime_bindings, base_depth):
 
 def _require_body_value_type(value, expected_type):
     """Reject impossible backend/body semantic type mismatches before publication."""
-    if not isinstance(value, (Value, DeferredConstant)):
+    if not isinstance(value, BackendOperand):
         raise CompileError("Internal error: IRBody expression did not produce a backend operand")
     if value.typ is not expected_type:
         raise CompileError(
@@ -902,10 +915,10 @@ def _require_body_value_type(value, expected_type):
 class BodyLoweringResult:
     """Return body outputs plus the final backend binding map for recursive control flow."""
 
-    explicit_outputs: tuple[tuple[str, Value], ...]
-    auto_output: tuple[str, Value] | None
-    runtime_bindings: Mapping[BindingId, Value | DeferredConstant]
-    group_context_values: Mapping[GroupContextSlot, Value]
+    explicit_outputs: tuple[tuple[str, BackendOperand], ...]
+    auto_output: tuple[str, BackendOperand] | None
+    runtime_bindings: Mapping[BindingId, BackendOperand]
+    group_context_values: Mapping[GroupContextSlot, BackendOperand]
 
     def __post_init__(self) -> None:
         """Freeze detached backend binding and contextual-state snapshots."""
@@ -931,7 +944,7 @@ def _lower_body_internal(
         layout_index = index if legacy_index_override is None else legacy_index_override
         if isinstance(statement, IRInputDeclaration):
             value = runtime_bindings.get(statement.target_binding_id)
-            if not isinstance(value, (Value, DeferredConstant)) or value.typ is not statement.typ:
+            if not isinstance(value, BackendOperand) or value.typ is not statement.typ:
                 raise CompileError("Internal error: missing or incompatible prebound input")
             if statement.target_name is not None:
                 auto_output = (statement.target_name, value)
@@ -1095,9 +1108,9 @@ def lower_body(context, body, initial_runtime_bindings, base_depth=1, *, physica
     result = _lower_body_internal(context, body, initial_runtime_bindings, base_depth)
     if not physical_outputs:
         return result
-    outputs = tuple((name, require_output(context.group, v, context="Group Output", allow_native_conversion=True))
+    outputs = tuple((name, v if isinstance(v, AbsentOperand) else require_output(context.group, v, context="Group Output", allow_native_conversion=True))
                     for name, v in result.explicit_outputs)
-    auto = ((result.auto_output[0], require_output(context.group, result.auto_output[1],
+    auto = ((result.auto_output[0], result.auto_output[1] if isinstance(result.auto_output[1], AbsentOperand) else require_output(context.group, result.auto_output[1],
              context="Group auto output", allow_native_conversion=True)) if result.auto_output is not None else None)
     return BodyLoweringResult(outputs, auto, result.runtime_bindings, result.group_context_values)
 
