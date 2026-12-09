@@ -659,3 +659,25 @@ def test_structured_nodes_signature_and_compiler_resolved_completion(editor_inde
     hint = help_at_caret(prefix + 'x = n.capture_attribute(elements={"x":1.0, "y":2.0}, dom|', index)
     assert [c.insert for c in hint.candidates] == ['domain=']
     assert not help_at_caret(prefix + 'n = 2\nx = n.capture_attribute(elements={"x":1.0}).|', index).candidates
+
+
+def test_root_output_completion_and_signatures(editor_index):
+    """The root directive is suggested only as a top-level statement."""
+    from NodeForge.semantic.builtin_registry import BUILTIN_NAMES
+
+    index, _ = editor_index
+    assert "output" not in BUILTIN_NAMES
+    assert "output" not in index.symbols("")[""]
+    hint = help_at_caret("out|", index)
+    assert "output" in [candidate.insert for candidate in hint.candidates]
+    hint = help_at_caret("output(|", index)
+    assert len(hint.signatures) == 3 and not hint.candidates
+    assert all(not signature.outputs and signature.result_kind == "root_output"
+               for signature in hint.signatures)
+    assert all(parameter.keyword is None for signature in hint.signatures
+               for parameter in signature.parameters)
+    for source in ("def f():\n    out|", "x = out|", "cube(out|",
+                   "def f():\n    output(|", "x = output(|", "cube(output(|"):
+        hint = help_at_caret(source, index)
+        assert "output" not in [candidate.insert for candidate in hint.candidates]
+        assert all(signature.name != "output" for signature in hint.signatures)

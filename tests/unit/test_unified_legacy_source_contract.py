@@ -14,7 +14,7 @@ from NodeForge.semantic.source_modules import parse_source_module
     ('for i in range(1):\n    output("Value", i)', 'output'),
 ])
 def test_obsolete_root_interface_is_rejected_during_source_capture(source, obsolete):
-    with pytest.raises(CompileError, match=rf'Unsupported legacy .nf interface {obsolete}'):
+    with pytest.raises(CompileError, match=rf'(Unsupported legacy .nf interface {obsolete}|output\(\):)'):
         parse_source_module(source, ModuleId('ROOT_TEXT', 'test-obsolete'))
 
 

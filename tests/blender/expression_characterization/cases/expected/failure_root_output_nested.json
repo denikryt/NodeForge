@@ -1,0 +1,5 @@
+{
+  "exception": "CompileError",
+  "kind": "compile_error",
+  "message": "output(): only supported as a top-level call in a root script at line 2, column 5"
+}

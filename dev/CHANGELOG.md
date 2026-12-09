@@ -929,11 +929,26 @@ lifecycle.
 - Compile the current Text directly from the Text Editor into the active Geometry Nodes modifier, provisioning a pass-through tree when needed. Preserve explicit base-tree targeting, shared users and Undo-aware publication.
 - Compile complete Local and Examples modules from disk; separate ordinary Compile, Open Script and trusted Mesh Compute installation. Open and save .nf files with Blender Text, without overwriting existing buffers.
 - Share NodeForge panels across the Text and Geometry Nodes editors, add Ctrl+Shift+Enter, remove the Scene source picker and Functions browser, and shorten package display labels.
+- Add top-level Geometry `output()` declarations with ordered variable or custom labels, complete OUTPUT replacement on compile, compatible native socket identity preservation, and Text Editor help.
 
 ## 0.105.1
 
 - Reuse the existing Local candidate lookup for Open Script instead of reconstructing a partial Local index.
+- Add source-to-Blender characterization baselines for top-level Geometry `output()` syntax, ordered socket names, binding capture, and rejected forms.
 
 ## 0.105.2
 
 - Remove unused Scratch Text helpers; source recovery continues to open a new Text without changing existing Text datablocks.
+- Preserve authored Unicode spelling for positional root `output()` labels independently of Python identifier normalization, with exact-label and allocation-failure regression coverage.
+
+## 0.105.3
+
+- Share physical source matching for root output binding and verification, compare exact link multiplicities, and unify working-root reconciliation without changing publication behavior.
+
+## 0.105.4
+
+- Remove unused root statement helper filtering, unreachable direct-composition branching, and redundant editor builtin filtering without changing output behavior.
+
+## 0.105.5
+
+- Integrate the Text Editor and catalog workflow with authored root geometry outputs, preserving both branches and their regression coverage.

@@ -1,0 +1,5 @@
+{
+  "exception": "CompileError",
+  "kind": "compile_error",
+  "message": "output(): expected a single Geometry value at line 3, column 1"
+}

@@ -199,26 +199,12 @@ class _AnalyzedBodyExpression:
 
 
 
-def _unique_output_name(existing: set[str], requested: str) -> str:
-    """Return the existing deterministic uniqued output display name."""
-    base = requested or "out"
-    name = base
-    index = 2
-    while name in existing:
-        name = f"{base}_{index}"
-        index += 1
-    existing.add(name)
-    return name
-
-
-def _top_level_simple_call(stmt, name: str | None = None):
+def _top_level_simple_call(stmt):
     """Return a direct ``name(...)`` expression call when present."""
     if not isinstance(stmt, ast.Expr) or not isinstance(stmt.value, ast.Call):
         return None
     call = stmt.value
     if not isinstance(call.func, ast.Name):
-        return None
-    if name is not None and call.func.id != name:
         return None
     return call
 
@@ -528,6 +514,8 @@ def lower_basic_body(
     runtime_role=None,
     lexical_owned_names=frozenset(),
     lexical_callable_aliases=frozenset(),
+    allow_root_output=False,
+    root_source: str | None = None,
 ):
     """Lower one whole eligible source body to compiler-owned structured Semantic IR."""
     validate_input_declaration_placement(stmts)
@@ -1995,38 +1983,19 @@ def lower_basic_body(
             if isinstance(stmt, ast.Expr):
                 call = _top_level_simple_call(stmt)
                 if call is not None and call.func.id == "output":
-                    if not root:
-                        raise CompileError("output() is only supported as a top-level call")
-                    if call.keywords:
-                        kws = _kw_dict(call)
-                        _check_extra(kws, {"name", "value"})
-                        if call.args:
-                            raise CompileError("output() cannot mix positional and keyword arguments")
-                        if "value" not in kws:
-                            raise CompileError('output(name="Name", value=value) expects value=...')
-                        out_name = _unique_output_name(output_names, _literal_string(kws["name"], "output() name", active_compile_time.values)) if "name" in kws else _unique_output_name(output_names, "out")
-                        value_expr = kws["value"]
-                    elif len(call.args) == 1:
-                        out_name = _unique_output_name(output_names, "out")
-                        value_expr = call.args[0]
-                    elif len(call.args) == 2:
-                        out_name = _unique_output_name(output_names, _literal_string(call.args[0], "output() name", active_compile_time.values))
-                        value_expr = call.args[1]
-                    else:
-                        raise CompileError('output(value), output("Name", value), or output(name="Name", value=value) expected')
-                    analyzed = accept_expression(value_expr, active, active_compile_time, statements)
-                    if isinstance(analyzed.result_shape, ArrayResultShape):
-                        raise CompileError("output() cannot output an array directly; use join(array) or index it")
-                    if not isinstance(analyzed.result_shape, RuntimeResultShape) or not isinstance(analyzed.program.result, IRValue):
-                        if isinstance(analyzed.result_shape, TupleResultShape):
-                            raise CompileError(
-                                f"output() value received a tuple of {len(analyzed.result_shape.items)} values; "
-                                "unpack it or select an element by a compile-time index"
-                            )
-                        if isinstance(analyzed.result_shape, NamedOutputsResultShape):
-                            raise CompileError("Named multi-output results are structural and cannot be used in output() value")
-                        raise CompileError("output() value requires a runtime value")
-                    emit(IROutput(out_name, analyzed.program))
+                    from .root_outputs import output_items
+                    if not root or not allow_root_output:
+                        raise CompileError("output() is only supported as a top-level call in a root script")
+                    for out_name, value_expr in output_items(call, source=root_source):
+                        if out_name in output_names:
+                            raise CompileError(f"output(): duplicate output label {out_name!r}")
+                        output_names.add(out_name)
+                        analyzed = accept_expression(value_expr, active, active_compile_time, statements)
+                        if (not isinstance(analyzed.result_shape, RuntimeResultShape)
+                                or not isinstance(analyzed.program.result, IRValue)
+                                or analyzed.program.result.typ is not NFType.GEOMETRY):
+                            raise CompileError("output() requires a single Geometry runtime value")
+                        emit(IROutput(out_name, analyzed.program))
                     continue
 
                 if (

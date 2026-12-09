@@ -51,7 +51,8 @@ def _run_history():
     other = bpy.data.node_groups.new('Unrelated pin', 'GeometryNodeTree')
     other.use_fake_user = True
     text = bpy.data.texts.new('NF_Root_Update_History.nf')
-    text.from_string('a = cube(2)\nb = cube(3)')
+    authored_output = os.environ.get('NODEFORGE_ROOT_UPDATE_HISTORY_OUTPUT') == '1'
+    text.from_string('a = cube(2)\nb = cube(3)\noutput(a, b)' if authored_output else 'a = cube(2)\nb = cube(3)')
     text_area = next(candidate for candidate in screen.areas if candidate not in (area, second, unrelated) and candidate.type not in {'TOPBAR', 'STATUSBAR'})
     text_area.type = 'TEXT_EDITOR'
     text_area.spaces.active.text = text
@@ -64,6 +65,11 @@ def _run_history():
     def assert_current(count):
         live = bpy.data.node_groups[name]
         assert _types(name) == ['GeometryNodeMeshCube'] * count
+        if authored_output:
+            labels = [item.name for item in live.interface.items_tree
+                      if item.item_type == 'SOCKET' and item.in_out == 'OUTPUT']
+            assert labels == (['a', 'b'] if count == 2 else ['Geometry'])
+            assert len(live.links) == (2 if count == 2 else 0)
         assert area.spaces.active.node_tree == live
         assert second.spaces.active.node_tree == live
         assert unrelated.spaces.active.node_tree == bpy.data.node_groups['Unrelated pin']

@@ -25,8 +25,10 @@ A `.nf` file is a module. It can define functions and build nodes at the top lev
 
 **Compile Script** in the Text Editor and **Compile** in Local or Examples use the same two modes. The active Geometry Nodes modifier supplies the target when compiling from Text; compiling from the Geometry Nodes editor uses its explicit base tree.
 
-- If the top-level code builds nodes, NodeForge replaces the ordinary nodes in the main tree, including nodes you added by hand. It keeps the tree's Group Input and Group Output nodes and its interface.
-- If the script builds no nodes at the top level, existing nodes stay in place.
+- If the top-level code builds nodes, NodeForge replaces the ordinary nodes in the main tree, including nodes you added by hand. It keeps the tree's Group Input and Group Output nodes and INPUT interface. An authored `output()` replaces the OUTPUT interface and all incoming links; without it, compatible connections are kept.
+- If the script builds no nodes at the top level, existing nodes stay in place. Directly forwarding existing Group Input geometry through `output()` also keeps ordinary nodes in place.
+
+The top-level `output()` directive accepts Geometry only, with one or more named sockets. Blender evaluates the first physical output as the modifier result; additional outputs are not automatically joined.
 
 In both modes, a function that neither the top-level code nor another function in the module calls gets its own Group Node in the main tree.
 

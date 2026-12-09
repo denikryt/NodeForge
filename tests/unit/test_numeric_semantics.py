@@ -421,14 +421,10 @@ def test_compile_time_range_items_materialize_as_int_for_runtime_arithmetic():
     from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
     from NodeForge.semantic.call_resolution import CallableEnvironment
     from NodeForge.semantic.residualization import _preprocess_compile_time
-    from NodeForge.semantic.body import lower_basic_body
+    from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
     from NodeForge.semantic.ir import IRAssign
 
-    source = """
-for i in range(3):
-    x = index() + i
-output(x)
-"""
+    source = "\nfor i in range(3):\n    x = index() + i\nreturn {'out': x}\n"
     statements = ast.parse(source, mode="exec").body
     preprocessed = _preprocess_compile_time(statements)
     result = lower_basic_body(
@@ -798,7 +794,7 @@ def _body_callables():
 def _lower_preprocessed_body(source):
     """Run source through real preprocessing and permanent Semantic Body lowering."""
     from NodeForge.semantic.residualization import _preprocess_compile_time
-    from NodeForge.semantic.body import lower_basic_body
+    from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
 
     statements = ast.parse(source, mode="exec").body
     preprocessed = _preprocess_compile_time(statements)
@@ -828,14 +824,14 @@ def _lower_preprocessed_body(source):
 def test_direct_output_rejects_statically_known_int_domain_errors(expression):
     """Direct runtime consumers cannot bypass hard signed-32 semantic validation."""
     with pytest.raises(CompileError):
-        _lower_preprocessed_body(f'output("X", {expression})\n')
+        _lower_preprocessed_body(f'return {{"X": {expression}}}\n')
 
 
 def test_direct_output_known_valid_int_expression_remains_runtime_add():
     """Hard-domain validation does not turn a valid known expression into a fold."""
     from NodeForge.semantic.ir import IRBinary, IROutput
 
-    result = _lower_preprocessed_body('output("X", 1 + 2)\n')
+    result = _lower_preprocessed_body("return {'X': 1 + 2}\n")
     output = next(statement for statement in result.body.statements if isinstance(statement, IROutput))
     binaries = [op for op in output.value.operations if isinstance(op, IRBinary)]
     assert len(binaries) == 1
@@ -847,9 +843,7 @@ def test_range_loop_items_materialize_as_int_and_feed_int_add():
     from NodeForge.semantic.ir import IRAssign
 
     result = _lower_preprocessed_body(
-        "for i in range(3):\n"
-        "    x = index() + i\n"
-        "output(x)\n"
+        "for i in range(3):\n    x = index() + i\nreturn {'out': x}\n"
     )
     assigns = [statement for statement in result.body.statements if isinstance(statement, IRAssign)]
     assert len(assigns) == 3
@@ -877,12 +871,7 @@ def test_len_and_sum_results_feed_permanent_int_runtime_arithmetic():
     from NodeForge.semantic.ir import IRAssign
 
     result = _lower_preprocessed_body(
-        "items = [1, 2, 3]\n"
-        "n = len(items)\n"
-        "x = index() + n\n"
-        "y = sum([1, 2, 3])\n"
-        "z = index() + y\n"
-        "output(z)\n"
+        "items = [1, 2, 3]\nn = len(items)\nx = index() + n\ny = sum([1, 2, 3])\nz = index() + y\nreturn {'out': z}\n"
     )
     assigns = [statement for statement in result.body.statements if isinstance(statement, IRAssign)]
     numeric_adds = [
@@ -899,9 +888,7 @@ def test_input_float_runtime_value_plus_int_literal_remains_float():
     from NodeForge.semantic.ir import IRAssign
 
     result = _lower_preprocessed_body(
-        'value = input_float("Value", default=1)\n'
-        "x = value + 1\n"
-        "output(x)\n"
+        'value = input_float("Value", default=1)\nx = value + 1\nreturn {\'out\': x}\n'
     )
     x_assign = next(
         statement
@@ -916,14 +903,7 @@ def test_runtime_if_remains_runtime_and_merges_int_state():
     from NodeForge.semantic.ir import IRAssign, IRIf
 
     result = _lower_preprocessed_body(
-        'condition = input_bool("C")\n'
-        "n = 2\n"
-        "if condition:\n"
-        "    n = 3\n"
-        "else:\n"
-        "    n = 4\n"
-        "x = index() + n\n"
-        "output(x)\n"
+        'condition = input_bool("C")\nn = 2\nif condition:\n    n = 3\nelse:\n    n = 4\nx = index() + n\nreturn {\'out\': x}\n'
     )
     assert any(isinstance(statement, IRIf) for statement in result.body.statements)
     x_assign = next(

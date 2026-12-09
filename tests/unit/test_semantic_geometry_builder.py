@@ -11,7 +11,7 @@ from NodeForge.semantic.compile_time import CompileTimeSnapshot
 from NodeForge.compiler_identities import BindingId
 from NodeForge.errors import CompileError
 from NodeForge.nf_types import NFType
-from NodeForge.semantic.body import lower_basic_body
+from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
 from NodeForge.semantic.geometry_builder import GeometryBuilderState, empty_geometry_program, join_binding_program
 from NodeForge.semantic.ir import IRBindLeaves, IRCall, IRIf, IROutput, IRRepeat
 
@@ -82,7 +82,7 @@ def test_empty_extend_clears_prior_auto_final_selection_without_builder_runtime_
 
 
 def test_straight_line_builder_is_semantic_owned_and_single_snapshot_avoids_join():
-    result = _lower('builder = geometry_builder()\nbuilder.add(cube(1.0))\noutput("Geometry", builder.geometry)')
+    result = _lower("builder = geometry_builder()\nbuilder.add(cube(1.0))\nreturn {'Geometry': builder.geometry}")
     assert result.body is not None
     joins = [
         op
@@ -97,11 +97,7 @@ def test_straight_line_builder_is_semantic_owned_and_single_snapshot_avoids_join
 
 def test_three_pre_snapshot_adds_batch_into_one_join():
     result = _lower(
-        'builder = geometry_builder()\n'
-        'builder.add(cube(1.0))\n'
-        'builder.add(cube(2.0))\n'
-        'builder.add(cube(3.0))\n'
-        'output("Geometry", builder.geometry)'
+        "builder = geometry_builder()\nbuilder.add(cube(1.0))\nbuilder.add(cube(2.0))\nbuilder.add(cube(3.0))\nreturn {'Geometry': builder.geometry}"
     )
     joins = [
         op
@@ -116,10 +112,7 @@ def test_three_pre_snapshot_adds_batch_into_one_join():
 
 def test_post_snapshot_add_is_sequential_join_on_stable_hidden_binding():
     result = _lower(
-        'builder = geometry_builder()\n'
-        'first = builder.geometry\n'
-        'builder.add(cube(1.0))\n'
-        'output("Geometry", builder.geometry)'
+        "builder = geometry_builder()\nfirst = builder.geometry\nbuilder.add(cube(1.0))\nreturn {'Geometry': builder.geometry}"
     )
     joins = [
         op
@@ -133,18 +126,15 @@ def test_post_snapshot_add_is_sequential_join_on_stable_hidden_binding():
 
 
 def test_builder_extend_validates_complete_flat_geometry_array():
-    result = _lower('builder = geometry_builder()\nbuilder.extend([cube(1.0), cube(2.0)])\noutput("Geometry", builder.geometry)')
+    result = _lower("builder = geometry_builder()\nbuilder.extend([cube(1.0), cube(2.0)])\nreturn {'Geometry': builder.geometry}")
     assert result.body is not None
     with pytest.raises(CompileError, match="expects an array of Geometry values"):
-        _lower('builder = geometry_builder()\nbuilder.extend([cube(1.0), 1.0])\noutput("Geometry", builder.geometry)')
+        _lower("builder = geometry_builder()\nbuilder.extend([cube(1.0), 1.0])\nreturn {'Geometry': builder.geometry}")
 
 
 def test_builder_only_repeat_uses_hidden_geometry_repeat_state():
     result = _lower(
-        'builder = geometry_builder()\n'
-        'for i in repeat_range(2):\n'
-        '    builder.add(cube(1.0))\n'
-        'output("Geometry", builder.geometry)'
+        "builder = geometry_builder()\nfor i in repeat_range(2):\n    builder.add(cube(1.0))\nreturn {'Geometry': builder.geometry}"
     )
     repeat = next(statement for statement in result.body.statements if isinstance(statement, IRRepeat))
     assert len(repeat.states) == 1
@@ -154,14 +144,7 @@ def test_builder_only_repeat_uses_hidden_geometry_repeat_state():
 
 def test_repeat_runtime_if_merges_builder_hidden_geometry_state():
     result = _lower(
-        'builder = geometry_builder()\n'
-        'flag = input_bool("Flag", default=True)\n'
-        'for i in repeat_range(2):\n'
-        '    if flag:\n'
-        '        builder.add(cube(1.0))\n'
-        '    else:\n'
-        '        x = 0.0\n'
-        'output("Geometry", builder.geometry)'
+        'builder = geometry_builder()\nflag = input_bool("Flag", default=True)\nfor i in repeat_range(2):\n    if flag:\n        builder.add(cube(1.0))\n    else:\n        x = 0.0\nreturn {\'Geometry\': builder.geometry}'
     )
     repeat = next(statement for statement in result.body.statements if isinstance(statement, IRRepeat))
     branch = next(statement for statement in repeat.body.statements if isinstance(statement, IRIf))
@@ -171,27 +154,13 @@ def test_repeat_runtime_if_merges_builder_hidden_geometry_state():
 def test_top_level_runtime_if_rejects_mutation_of_inherited_builder():
     with pytest.raises(CompileError, match="supported only inside repeat_range"):
         _lower(
-            'builder = geometry_builder()\n'
-            'flag = input_bool("Flag", default=True)\n'
-            'if flag:\n'
-            '    builder.add(cube(1.0))\n'
-            '    value = 1.0\n'
-            'else:\n'
-            '    value = 2.0\n'
-            'output(value)'
+            'builder = geometry_builder()\nflag = input_bool("Flag", default=True)\nif flag:\n    builder.add(cube(1.0))\n    value = 1.0\nelse:\n    value = 2.0\nreturn {\'out\': value}'
         )
 
 
 def test_top_level_runtime_if_keeps_accepted_branch_local_builder_scope():
     result = _lower(
-        'flag = input_bool("Flag", default=True)\n'
-        'if flag:\n'
-        '    result = geometry_builder()\n'
-        '    result.add(cube(1.0))\n'
-        '    geometry = result.geometry\n'
-        'else:\n'
-        '    geometry = cube(2.0)\n'
-        'output("Geometry", geometry)'
+        'flag = input_bool("Flag", default=True)\nif flag:\n    result = geometry_builder()\n    result.add(cube(1.0))\n    geometry = result.geometry\nelse:\n    geometry = cube(2.0)\nreturn {\'Geometry\': geometry}'
     )
     branch = next(statement for statement in result.body.statements if isinstance(statement, IRIf))
     assert [merge.source_name for merge in branch.merges] == ["geometry"]
@@ -199,15 +168,7 @@ def test_top_level_runtime_if_keeps_accepted_branch_local_builder_scope():
 
 def test_top_level_runtime_if_accepts_false_only_branch_local_builder():
     result = _lower(
-        'flag = input_bool("Flag", default=True)\n'
-        'if flag:\n'
-        '    value = 1.0\n'
-        'else:\n'
-        '    unused = geometry_builder()\n'
-        '    unused.extend([cube(1.0), cube(2.0)])\n'
-        '    snapshot = unused.geometry\n'
-        '    value = 2.0\n'
-        'output(value)'
+        'flag = input_bool("Flag", default=True)\nif flag:\n    value = 1.0\nelse:\n    unused = geometry_builder()\n    unused.extend([cube(1.0), cube(2.0)])\n    snapshot = unused.geometry\n    value = 2.0\nreturn {\'out\': value}'
     )
     assert result.body is not None
     branch = next(statement for statement in result.body.statements if isinstance(statement, IRIf))
@@ -217,86 +178,41 @@ def test_top_level_runtime_if_accepts_false_only_branch_local_builder():
 def test_new_branch_local_builder_does_not_escape_runtime_if():
     with pytest.raises(CompileError, match="Unknown name: local"):
         _lower(
-            'flag = input_bool("Flag", default=True)\n'
-            'if flag:\n'
-            '    local = geometry_builder()\n'
-            '    value = 1.0\n'
-            'else:\n'
-            '    value = 2.0\n'
-            'output("Geometry", local.geometry)'
+            'flag = input_bool("Flag", default=True)\nif flag:\n    local = geometry_builder()\n    value = 1.0\nelse:\n    value = 2.0\nreturn {\'Geometry\': local.geometry}'
         )
 
 
 def test_runtime_if_replacement_vs_inherited_mutation_preserves_legacy_rejection():
     with pytest.raises(CompileError, match="supported only inside repeat_range"):
         _lower(
-            'builder = geometry_builder()\n'
-            'flag = input_bool("Flag", default=True)\n'
-            'if flag:\n'
-            '    builder = geometry_builder()\n'
-            '    value = 1.0\n'
-            'else:\n'
-            '    builder.add(cube(1.0))\n'
-            '    value = 2.0\n'
-            'output(value)'
+            'builder = geometry_builder()\nflag = input_bool("Flag", default=True)\nif flag:\n    builder = geometry_builder()\n    value = 1.0\nelse:\n    builder.add(cube(1.0))\n    value = 2.0\nreturn {\'out\': value}'
         )
 
 
 def test_runtime_if_inside_repeat_rejects_branch_local_constructor_before_builder_state_escape():
     with pytest.raises(CompileError, match=r"geometry_builder\(\) must be assigned to a simple name"):
         _lower(
-            'value = input_float("Value", default=0.0)\n'
-            'flag = input_bool("Flag", default=True)\n'
-            'for i in repeat_range(2):\n'
-            '    if flag:\n'
-            '        local = geometry_builder()\n'
-            '        value = value + 1.0\n'
-            '    else:\n'
-            '        value = value\n'
-            'output(value)'
+            'value = input_float("Value", default=0.0)\nflag = input_bool("Flag", default=True)\nfor i in repeat_range(2):\n    if flag:\n        local = geometry_builder()\n        value = value + 1.0\n    else:\n        value = value\nreturn {\'out\': value}'
         )
 
 
 def test_existing_builder_replacement_directly_inside_repeat_preserves_legacy_rejection():
     with pytest.raises(CompileError, match="Cannot assign over geometry_builder binding"):
         _lower(
-            'builder = geometry_builder()\n'
-            'value = input_float("Value", default=0.0)\n'
-            'for i in repeat_range(2):\n'
-            '    builder = geometry_builder()\n'
-            '    value = value + 1.0\n'
-            'output(value)'
+            'builder = geometry_builder()\nvalue = input_float("Value", default=0.0)\nfor i in repeat_range(2):\n    builder = geometry_builder()\n    value = value + 1.0\nreturn {\'out\': value}'
         )
 
 
 def test_top_level_runtime_if_preserves_legacy_rejection_for_two_branch_builder_identity_merge():
     with pytest.raises(CompileError, match="geometry_builder cannot escape script scope"):
         _lower(
-            'flag = input_bool("Flag", default=True)\n'
-            'if flag:\n'
-            '    result = geometry_builder()\n'
-            '    value = 1.0\n'
-            'else:\n'
-            '    result = geometry_builder()\n'
-            '    value = 2.0\n'
-            'output(value)'
+            'flag = input_bool("Flag", default=True)\nif flag:\n    result = geometry_builder()\n    value = 1.0\nelse:\n    result = geometry_builder()\n    value = 2.0\nreturn {\'out\': value}'
         )
 
 
 def test_one_sided_builder_replacement_restores_parent_identity_after_runtime_if():
     result = _lower(
-        'builder = geometry_builder()\n'
-        'builder.add(cube(0.5))\n'
-        'before = builder.geometry\n'
-        'flag = input_bool("Flag", default=True)\n'
-        'if flag:\n'
-        '    builder = geometry_builder()\n'
-        '    builder.add(cube(1.0))\n'
-        '    value = 1.0\n'
-        'else:\n'
-        '    value = 2.0\n'
-        'after = builder.geometry\n'
-        'output("Geometry", after)'
+        'builder = geometry_builder()\nbuilder.add(cube(0.5))\nbefore = builder.geometry\nflag = input_bool("Flag", default=True)\nif flag:\n    builder = geometry_builder()\n    builder.add(cube(1.0))\n    value = 1.0\nelse:\n    value = 2.0\nafter = builder.geometry\nreturn {\'Geometry\': after}'
     )
     assert result.body is not None
     branch = next(statement for statement in result.body.statements if isinstance(statement, IRIf))
@@ -306,20 +222,13 @@ def test_one_sided_builder_replacement_restores_parent_identity_after_runtime_if
 def test_builder_constructor_inside_repeat_preserves_legacy_rejection_contract():
     with pytest.raises(CompileError, match=r"geometry_builder\(\) must be assigned to a simple name"):
         _lower(
-            'value = input_float("Value", default=0.0)\n'
-            'for i in repeat_range(2):\n'
-            '    value = value + 1.0\n'
-            '    unused = geometry_builder()\n'
-            'output(value)'
+            'value = input_float("Value", default=0.0)\nfor i in repeat_range(2):\n    value = value + 1.0\n    unused = geometry_builder()\nreturn {\'out\': value}'
         )
 
 
 def test_flat_tuple_target_builder_loop_uses_frontend_unrolling():
     result = _lower(
-        'builder = geometry_builder()\n'
-        'for x, y in [[1.0, 2.0]]:\n'
-        '    builder.add(cube(x))\n'
-        'output("Geometry", builder.geometry)'
+        "builder = geometry_builder()\nfor x, y in [[1.0, 2.0]]:\n    builder.add(cube(x))\nreturn {'Geometry': builder.geometry}"
     )
     assert result.body is not None
 
@@ -366,12 +275,7 @@ def _top_level_join_calls(result):
 
 def test_repeated_snapshot_read_materializes_pending_builder_only_once():
     result = _lower(
-        'builder = geometry_builder()\n'
-        'builder.add(cube(1.0))\n'
-        'builder.add(cube(2.0))\n'
-        'first = builder.geometry\n'
-        'second = builder.geometry\n'
-        'output("Geometry", second)'
+        "builder = geometry_builder()\nbuilder.add(cube(1.0))\nbuilder.add(cube(2.0))\nfirst = builder.geometry\nsecond = builder.geometry\nreturn {'Geometry': second}"
     )
     joins = _top_level_join_calls(result)
     assert len(joins) == 1
@@ -380,10 +284,7 @@ def test_repeated_snapshot_read_materializes_pending_builder_only_once():
 
 def test_builder_add_of_its_snapshot_uses_one_post_snapshot_join():
     result = _lower(
-        'builder = geometry_builder()\n'
-        'builder.add(cube(1.0))\n'
-        'builder.add(builder.geometry)\n'
-        'output("Geometry", builder.geometry)'
+        "builder = geometry_builder()\nbuilder.add(cube(1.0))\nbuilder.add(builder.geometry)\nreturn {'Geometry': builder.geometry}"
     )
     joins = _top_level_join_calls(result)
     assert len(joins) == 1
@@ -392,11 +293,7 @@ def test_builder_add_of_its_snapshot_uses_one_post_snapshot_join():
 
 def test_builder_extend_after_snapshot_uses_sequential_joins():
     result = _lower(
-        'builder = geometry_builder()\n'
-        'builder.add(cube(1.0))\n'
-        'snapshot = builder.geometry\n'
-        'builder.extend([cube(2.0), cube(3.0)])\n'
-        'output("Geometry", builder.geometry)'
+        "builder = geometry_builder()\nbuilder.add(cube(1.0))\nsnapshot = builder.geometry\nbuilder.extend([cube(2.0), cube(3.0)])\nreturn {'Geometry': builder.geometry}"
     )
     joins = _top_level_join_calls(result)
     assert len(joins) == 2
@@ -405,11 +302,7 @@ def test_builder_extend_after_snapshot_uses_sequential_joins():
 
 def test_builder_extend_accepts_body_owned_array_alias():
     result = _lower(
-        'parts = [cube(1.0), cube(2.0)]\n'
-        'alias = parts\n'
-        'builder = geometry_builder()\n'
-        'builder.extend(alias)\n'
-        'output("Geometry", builder.geometry)'
+        "parts = [cube(1.0), cube(2.0)]\nalias = parts\nbuilder = geometry_builder()\nbuilder.extend(alias)\nreturn {'Geometry': builder.geometry}"
     )
     assert result.body is not None
     joins = _top_level_join_calls(result)
@@ -419,23 +312,13 @@ def test_builder_extend_accepts_body_owned_array_alias():
 
 def test_repeat_state_order_tracks_first_builder_and_runtime_mutation():
     builder_first = _lower(
-        'builder = geometry_builder()\n'
-        'value = 0.0\n'
-        'for i in repeat_range(2):\n'
-        '    builder.add(cube(1.0))\n'
-        '    value = value + 1.0\n'
-        'output(value)'
+        "builder = geometry_builder()\nvalue = 0.0\nfor i in repeat_range(2):\n    builder.add(cube(1.0))\n    value = value + 1.0\nreturn {'out': value}"
     )
     repeat = next(statement for statement in builder_first.body.statements if isinstance(statement, IRRepeat))
     assert [state.source_name for state in repeat.states] == ["builder", "value"]
 
     runtime_first = _lower(
-        'builder = geometry_builder()\n'
-        'value = 0.0\n'
-        'for i in repeat_range(2):\n'
-        '    value = value + 1.0\n'
-        '    builder.add(cube(1.0))\n'
-        'output(value)'
+        "builder = geometry_builder()\nvalue = 0.0\nfor i in repeat_range(2):\n    value = value + 1.0\n    builder.add(cube(1.0))\nreturn {'out': value}"
     )
     repeat = next(statement for statement in runtime_first.body.statements if isinstance(statement, IRRepeat))
     assert [state.source_name for state in repeat.states] == ["value", "builder"]
@@ -443,12 +326,7 @@ def test_repeat_state_order_tracks_first_builder_and_runtime_mutation():
 
 def test_nested_repeat_reuses_same_hidden_builder_binding_identity():
     result = _lower(
-        'builder = geometry_builder()\n'
-        'for i in repeat_range(2):\n'
-        '    builder.add(cube(1.0))\n'
-        '    for j in repeat_range(2):\n'
-        '        builder.add(cube(0.5))\n'
-        'output("Geometry", builder.geometry)'
+        "builder = geometry_builder()\nfor i in repeat_range(2):\n    builder.add(cube(1.0))\n    for j in repeat_range(2):\n        builder.add(cube(0.5))\nreturn {'Geometry': builder.geometry}"
     )
     outer = next(statement for statement in result.body.statements if isinstance(statement, IRRepeat))
     inner = next(statement for statement in outer.body.statements if isinstance(statement, IRRepeat))
@@ -459,13 +337,7 @@ def test_nested_repeat_reuses_same_hidden_builder_binding_identity():
 
 def test_read_only_builder_inside_repeat_is_not_repeat_state():
     result = _lower(
-        'builder = geometry_builder()\n'
-        'builder.add(cube(1.0))\n'
-        'value = 0.0\n'
-        'for i in repeat_range(2):\n'
-        '    snapshot = builder.geometry\n'
-        '    value = value + 1.0\n'
-        'output("Geometry", builder.geometry)'
+        "builder = geometry_builder()\nbuilder.add(cube(1.0))\nvalue = 0.0\nfor i in repeat_range(2):\n    snapshot = builder.geometry\n    value = value + 1.0\nreturn {'Geometry': builder.geometry}"
     )
     repeat = next(statement for statement in result.body.statements if isinstance(statement, IRRepeat))
     assert [state.source_name for state in repeat.states] == ["value"]
@@ -474,14 +346,7 @@ def test_read_only_builder_inside_repeat_is_not_repeat_state():
 def test_branch_local_builder_runtime_if_identity_assignment_remains_merge_eligible():
     """Preserve the coordinator-approved legacy case where one branch assigns ``value = value``."""
     result = _lower(
-        'value = input_float("Value", default=0.0)\n'
-        'flag = input_bool("Flag", default=True)\n'
-        'if flag:\n'
-        '    value = value + 1\n'
-        '    unused = geometry_builder()\n'
-        'else:\n'
-        '    value = value\n'
-        'output("Value", value)'
+        'value = input_float("Value", default=0.0)\nflag = input_bool("Flag", default=True)\nif flag:\n    value = value + 1\n    unused = geometry_builder()\nelse:\n    value = value\nreturn {\'Value\': value}'
     )
     assert result.body is not None
     runtime_ifs = [statement for statement in result.body.statements if isinstance(statement, IRIf)]
@@ -493,13 +358,7 @@ def test_identity_assignments_without_branch_local_builder_keep_existing_runtime
     """The compatibility merge rule must not redefine identity assignment globally."""
     with pytest.raises(CompileError, match="runtime if branches must assign at least one common variable"):
         _lower(
-            'value = input_float("Value", default=0.0)\n'
-            'flag = input_bool("Flag", default=True)\n'
-            'if flag:\n'
-            '    value = value\n'
-            'else:\n'
-            '    value = value\n'
-            'output("Value", value)'
+            'value = input_float("Value", default=0.0)\nflag = input_bool("Flag", default=True)\nif flag:\n    value = value\nelse:\n    value = value\nreturn {\'Value\': value}'
         )
 
 
@@ -507,8 +366,5 @@ def test_runtime_to_one_sided_builder_rebind_does_not_leave_stale_runtime_value(
     """A branch-local builder owner cannot leave the incoming ordinary runtime binding visible."""
     with pytest.raises(CompileError, match="Unknown name: t"):
         _lower(
-            't = 1.0\nx = 0.0\nflag = input_bool("Flag")\n'
-            'if flag:\n    t = geometry_builder()\n    x = x + 1.0\n'
-            'else:\n    t = 2.0\n    x = x + 2.0\n'
-            'output(t)'
+            't = 1.0\nx = 0.0\nflag = input_bool("Flag")\nif flag:\n    t = geometry_builder()\n    x = x + 1.0\nelse:\n    t = 2.0\n    x = x + 2.0\nreturn {\'out\': t}'
         )

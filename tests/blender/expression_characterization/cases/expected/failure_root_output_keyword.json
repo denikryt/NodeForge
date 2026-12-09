@@ -1,0 +1,5 @@
+{
+  "exception": "CompileError",
+  "kind": "compile_error",
+  "message": "output(): expected positional Geometry arguments or a named dictionary at line 1, column 1"
+}

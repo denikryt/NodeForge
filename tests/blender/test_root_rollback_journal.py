@@ -55,7 +55,7 @@ def test_two_distinct_nested_children_late_failure(trees, monkeypatch):
     child_groups = [n.node_tree for n in children]
     before, inventory = _snapshot(tree), _inventory()
     states = [_snapshot(group, interface_ids=False) for group in child_groups]
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise RuntimeError('injected two-child late failure')
     monkeypatch.setattr(root_update, 'reconcile_working_root', fail)
     with pytest.raises(root_update.RootUpdateError, match='injected two-child late failure') as error:

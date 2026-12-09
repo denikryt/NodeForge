@@ -914,6 +914,14 @@ Calls in the main tree use its first **Group Input** node and create one if need
 
 On an existing **Group Input**, `props=` checks property values. Edit those properties on the node in Blender. Creating a **Group Output** in the main tree with `node()` is unsupported.
 
+### Base-tree Group Output
+
+Use `output(geometry)`, `output(a, b, ...)` or `output({"Label": geometry, ...})` as a standalone top-level statement of the script being compiled. Each argument must be one Geometry value. The first form uses **Geometry**, the second uses exact variable names, and the third uses the literal dictionary keys in insertion order. Multiple declarations accumulate in source order with unique labels; they do not return a value or terminate the script.
+
+The declared list replaces every old OUTPUT socket and incoming Group Output link not specified by this compile. Uniquely compatible Geometry sockets retain their native identifiers, and INPUT sockets and panels remain intact. NodeForge wires only the active Group Output; it creates one if absent. No geometry is joined automatically. Blender's modifier uses the first physical output as its primary result; additional sockets can be consumed through a Group Node.
+
+Without `output()`, the existing interface and compatible boundary connections remain subject to ordinary recompilation rules. A script that only reads existing Group Input sockets and publishes them preserves ordinary nodes. Function bodies use `return`, not `output()`; imported functions never execute their module's top-level output declarations.
+
 ## Runtime loops
 
 `repeat_range(...)` creates a Blender Repeat Zone. For the compile-time and runtime forms of `range(...)`, see [`range` Loops](#range-loops).

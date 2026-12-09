@@ -109,7 +109,12 @@ def _popup_rows(hint: Assistance, selection: int, region_height: int):
     """Build compact, scroll-windowed rows without duplicating keyword parameters."""
     rows = []
     parameter_candidates = hint.candidates and all(item.kind == "parameter" for item in hint.candidates)
-    if hint.signatures:
+    if hint.signatures and hint.signatures[0].result_kind == "root_output":
+        rows.extend((f"output({signature.parameters[0].name})", False, "heading")
+                    for signature in hint.signatures)
+        rows.append(("Top-level only · Geometry values", False, "muted"))
+        rows.append(("Replaces all root outputs; no return value", False, "muted"))
+    elif hint.signatures:
         signature = hint.signatures[0]
         outputs = signature.outputs
         output_lines = min(len(outputs), 4)

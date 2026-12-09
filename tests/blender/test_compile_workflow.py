@@ -70,6 +70,33 @@ def test_prepare_before_provision_and_recompile(invocation, monkeypatch):
     assert result.result.published_tree.name == root_name
 
 
+def test_authored_output_on_provisioned_target_and_recompile(invocation):
+    """Compile authored outputs from Text into a new modifier and then replace them."""
+    obj, text, context = invocation
+    text.clear()
+    text.write('output(cube(1))')
+    outcome = wf.compile_to_target(capture_editor_source(context), wf.resolve_compile_target(context))
+    assert outcome.error is None and outcome.result is not None
+    root = outcome.result.published_tree
+    modifier = obj.modifiers.active
+    assert modifier.node_group == root
+    assert [item.name for item in root.interface.items_tree
+            if item.item_type == 'SOCKET' and item.in_out == 'OUTPUT'] == ['Geometry']
+    assert len(root.links) == 1
+    assert root.links[0].from_node.bl_idname == 'GeometryNodeMeshCube'
+    text.clear()
+    text.write('a = cube(2)\nb = cube(3)\noutput(a, b)')
+    outcome = wf.compile_to_target(capture_editor_source(context), wf.resolve_compile_target(context))
+    assert outcome.error is None and outcome.result is not None
+    root = outcome.result.published_tree
+    assert len(obj.modifiers) == 1 and modifier.node_group == root
+    assert [item.name for item in root.interface.items_tree
+            if item.item_type == 'SOCKET' and item.in_out == 'OUTPUT'] == ['a', 'b']
+    assert len(root.links) == 2
+    assert all(link.from_node.bl_idname == 'GeometryNodeMeshCube' and
+               link.to_node.bl_idname == 'NodeGroupOutput' for link in root.links)
+
+
 def test_semantic_error_does_not_provision_or_write_identity(invocation):
     """Preparation rejects an invalid module with no durable changes."""
     obj, text, context = invocation

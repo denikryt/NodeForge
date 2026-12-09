@@ -20,7 +20,7 @@ def test_working_root_retains_native_interface_and_original_on_discard():
     before = tuple(n.as_pointer() for n in root.nodes)
     attempt = compiler.prepare_direct_source('x = cube(1)', root)
     transaction = BlenderGroupBuildTransaction()
-    working, _ = root_candidate.build_working_root(
+    working, _, _, _ = root_candidate.build_working_root(
         attempt.prepared, root, attempt.backend, attempt.session,
         transaction=transaction, root_owner_uuid=attempt.physical_root_id,
         resource_transaction=GeneratedResourceTransaction(owner_group_uuid=attempt.physical_root_id),
