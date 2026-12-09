@@ -1000,3 +1000,7 @@ lifecycle.
 ## 0.108.1
 
 - Store parsed extension input promotion requests directly in prepared argument slots, retaining marker identities and candidate-local normalization through semantic starred expansion.
+
+## 0.108.2
+
+- Remove redundant variadic parameter checks from extension input promotion normalization, retaining rejection and bulk exclusion in argument binding.

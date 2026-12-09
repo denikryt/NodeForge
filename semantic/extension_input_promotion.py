@@ -73,8 +73,6 @@ def prepare_extension_arguments(args, keywords, name, effects, consts):
 def _normalize_parameter(request, parameter, name):
     """Resolve a fixed runtime NF_SET parameter without touching declaration identities."""
     prefix = f"{name}() parameter {parameter.name!r}"
-    if parameter.kind in {inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD}:
-        raise CompileError(f"{prefix} cannot promote variadic arguments")
     spec = parameter.type_spec
     if spec.kind != "NF_SET":
         raise CompileError(f"{prefix} cannot promote structured or semantic arguments")
@@ -112,7 +110,7 @@ def bind_extension_candidate(spec, arguments, name):
             elif isinstance(value, PromotionRequest):
                 bound.arguments[parameter.name] = _normalize_parameter(value, parameter, name)
             continue
-        if arguments.bulk is None or parameter.kind in {inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD}:
+        if arguments.bulk is None or parameter.kind is inspect.Parameter.VAR_POSITIONAL:
             continue
         if parameter.type_spec.kind == "NF_SET" and parameter.evaluation_mode is not EvaluationMode.COMPILE_TIME_ONLY:
             bound.arguments[parameter.name] = _normalize_parameter(
