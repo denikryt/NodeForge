@@ -988,3 +988,7 @@ lifecycle.
 ## 0.106.8
 
 - Right-align the package column in Examples and the version column in Packages, retaining adaptive row widths.
+
+## 0.106.9
+
+- Complete Local and Examples module paths and imported definitions, retain exact source binding for signatures, and replace whole identifiers. Trigger IntelliSense on edits or Alt + Down; keep native caret movement, Enter and modified Tab, dismiss both completion and signature hints on Escape, and fit popup width to its rendered content.

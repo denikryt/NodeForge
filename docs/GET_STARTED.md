@@ -100,7 +100,18 @@ To call functions saved in Local from another script, see [Import functions](MOD
 
 ## Text Editor completion (prototype)
 
-Enable **NodeForge IntelliSense** in the Text Editor header. Completion suggests Core DSL functions, Local and package imports, imported members, and functions declared in the current Text. Call hints show parameter names, types, and defaults, plus available output names and types in return order.
+Enable **NodeForge IntelliSense** in the Text Editor header. Completion suggests Core DSL functions, Local, Examples and package imports, imported members, and functions declared in the current Text. For example, typing `from examples.` lists source modules and directories, and `from examples.airship import ` lists definitions in that module. Call hints show parameter names, types, and defaults, plus available output names and types in return order.
+
+Suggestions open during text editing and close when moving the caret or selecting text.
+
+| Shortcut | Action |
+| --- | --- |
+| Alt + Down | Open suggestions or select the next suggestion. |
+| Alt + Up | Select the previous suggestion. |
+| Tab | Accept the selected suggestion when the list is active. |
+| Escape | Close suggestions and call hints. |
+
+Arrow keys move the caret, Enter starts a new line, and Shift + Tab keeps Blender's unindent action.
 
 ## What to read next
 
