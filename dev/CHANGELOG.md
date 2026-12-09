@@ -992,3 +992,7 @@ lifecycle.
 ## 0.106.9
 
 - Complete Local and Examples module paths and imported definitions, retain exact source binding for signatures, and replace whole identifiers. Trigger IntelliSense on edits or Alt + Down; keep native caret movement, Enter and modified Tab, dismiss both completion and signature hints on Escape, and fit popup width to its rendered content.
+
+## 0.107.0
+
+- Support typed source-function parameters declared with `= None`, native unlinked inputs in grouped and inline calls, absence forwarding, root reconciliation intent and explicit grouped extension transport. Preserve output schemas, interface identities, concrete defaults and publication rollback.

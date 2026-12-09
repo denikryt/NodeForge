@@ -50,7 +50,7 @@ result = move(cube(1.0), offset=vector(0, 0, 2))
 
 A `Float` parameter accepts `Float` or `Int` arguments. Other parameter types require matching argument types. A parameter without a declared default must be supplied in a source call, even if Blender gives its unlinked socket a native value.
 
-Defaults must be known at compile time. They use the final compile-time values in the defining module, including assignments after the function declaration:
+Concrete defaults must be known at compile time. They use the final compile-time values in the defining module, including assignments after the function declaration:
 
 ```python
 DEFAULT_SIZE = 1.0
@@ -65,6 +65,28 @@ shape = make_cube()
 Grouped calls leave omitted optional inputs unlinked, using the declared default (`size = 2.0` above). Explicit constants can use Group Node input defaults. Inline calls may use [socket defaults or constant nodes](BUILTINS.md#input-values). These rules also apply to `.nf` functions imported from Local, Examples, and packages.
 
 Constants in the calling module do not replace defaults in an imported function. Defaults cannot refer to function parameters.
+
+### Optional inputs without a default value
+
+Declare a typed parameter with `= None` to allow calls that leave its input unconnected. All supported runtime types accept this declaration.
+
+```python
+def plant(leaf: Geometry = None, stem: Geometry = None):
+    return join(leaf, stem)
+
+empty = plant()
+with_stem = plant(stem=cube())
+flat = plant(leaf=None, stem=cube(), __inline__=True)
+```
+
+A grouped call creates a Group Node with the complete typed interface. Omitted inputs use their native interface defaults; for Geometry and Bundle this means an unlinked socket, and for Object and Material the default is an empty reference. Internal connections and outputs stay intact.
+
+An inline call leaves every consuming input of the omitted parameter unlinked. Each operation still creates its usual nodes and outputs. Aliases, direct returns, and forwarding to another typed function preserve the absence. Different consuming sockets can have different native defaults, so grouped and inline results may differ.
+
+Use either omission or an explicit `None` for parameters declared with `= None`. Required parameters and parameters with concrete defaults reject a literal `None`. Forwarding a typed parameter is valid even when it has no physical source. `None` is an omission marker in these declarations and calls, not a runtime value.
+
+When recompiling, an omitted input stays unlinked; previous incoming links are not restored. Compatible manually adjusted Group Node defaults can be retained. Supplying an actual argument takes precedence over previous manual input values.
+
 
 Use `panel([geometry, offset], name="Transform", collapsed=True)` at the start of a function body to group its inputs in Blender's interface. Panels change socket layout while positional arguments continue to follow the function declaration. See [Interface Panels](BUILTINS.md#interface-panels).
 

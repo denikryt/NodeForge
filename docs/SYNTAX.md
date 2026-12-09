@@ -51,7 +51,7 @@ enabled = True
 name = 'Height'
 ```
 
-Strings can use single or double quotes. Standalone `None` values are unsupported.
+Strings can use single or double quotes. Standalone `None` values are unsupported. Typed source parameters may declare `= None`, and calls may use literal `None` to omit those parameters. See [Optional inputs without a default value](WRITING_FUNCTIONS.md#optional-inputs-without-a-default-value).
 
 ## Value Types
 
@@ -450,7 +450,7 @@ separate = merge_by_distance(base, __inline__=False, __unique__=True)
 
 An effective `__inline__=True` with `__unique__=True` is an error. `__inline__` is supported for source-backed functions defined in the current module or imported from Local, Examples, or packages, including nested package functions. Core built-ins and raw `node(...)` do not accept this modifier. Python-backed extensions use the rules below.
 
-An inline call emits nodes directly into its immediate caller's tree. A grouped caller contains its inline callee's native nodes inside the caller's group; nested calls independently select their own inline or grouped mode. Inputs and flat-tuple returns retain the normal typed function contract.
+An inline call emits nodes directly into its immediate caller's tree. A grouped caller contains its inline callee's native nodes inside the caller's group; nested calls independently select their own inline or grouped mode. Inputs and flat-tuple returns retain the normal typed function contract. An optional parameter declared with `= None` leaves its consuming sockets unlinked when omitted, without creating a placeholder node.
 
 **Compile Script** compiles inline calls in a base tree. **Reload Function from Source** recompiles inline callees embedded in a selected grouped function. Independent entry group placement and standalone function creation continue to create editable groups, even for definitions declaring `__inline__=True`.
 
@@ -471,6 +471,8 @@ grouped = math.mix(0.0, 1.0, 0.75, __inline__=False)
 | `__inline__=False` | One Group Node contains the backend nodes. |
 
 Both modes work at module level in the base tree and inside `.nf` functions, including inline functions. Each nested call selects its own mode. **Compile Script** with top-level extension calls follows the [base-tree replacement rules](MODULES.md#compose-the-base-tree).
+
+An inline Python extension needs an actual physical source for every runtime operand. To pass an absent typed source parameter into an extension, select `__inline__=False` explicitly: the grouped extension receives normal Group Input sockets while the caller leaves the omitted input unlinked. Existing extension-specific defaults and omission rules are unchanged.
 
 Each grouped call has a separate editable node group, including calls with identical arguments. Recompiling the same call updates its existing group; manually placed instances using that group receive the changes too.
 
