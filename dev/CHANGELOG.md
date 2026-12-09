@@ -1004,3 +1004,19 @@ lifecycle.
 ## 0.107.2
 
 - Removed unused socket-delivery layout parameters and stale Blender helper imports without changing graph construction.
+
+## 0.108.0
+
+- Add explicit and bulk root input promotion for runtime-capable typed Python extensions, including overload resolution, semantic dependency transport and empty INPUT ownership. Preserve native socket identifiers, manual overrides and publication rollback; add semantic and Blender regression coverage.
+
+## 0.108.1
+
+- Store parsed extension input promotion requests directly in prepared argument slots, retaining marker identities and candidate-local normalization through semantic starred expansion.
+
+## 0.108.2
+
+- Remove redundant variadic parameter checks from extension input promotion normalization, retaining rejection and bulk exclusion in argument binding.
+
+## 0.109.0
+
+- Integrate optional typed source parameters and typed extension input promotion, preserving both features and their cleanup commits.

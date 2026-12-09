@@ -279,3 +279,28 @@ def test_inline_root_mode_matches_argument_and_return_materialization(source, mo
     from NodeForge.semantic.root_outputs import root_compile_mode
     prepared, session = _prepare_module(source)
     assert root_compile_mode(prepared.body, session) == mode
+
+
+def test_promotion_normalization_is_pure_and_allocation_is_idempotent():
+    """Only accepted normalization reserves one identity per marker/parameter."""
+    import ast
+    from NodeForge.semantic.body import _BodyIdentityAllocator
+    from NodeForge.semantic.root_inputs import RootInputEffects, parse_promotion_request, normalize_promotion
+
+    ids = _BodyIdentityAllocator("test", "test", 0, {}, {}, {}, {})
+    effects = RootInputEffects(ids).expression()
+    marker = ast.parse("input(2, name='Width')", mode="eval").body
+    request = parse_promotion_request(marker, {})
+    normalized = normalize_promotion(request, "size", "Size", NFType.FLOAT, 1.0)
+    assert normalized.default == 2.0
+    assert normalized.display_name == "Width"
+    with pytest.raises(CompileError):
+        normalize_promotion(request, "size", "Size", NFType.BOOL, True)
+    assert ids.next_local_id == 0 and not ids.input_declaration_ordinals
+    assert not effects.pending and not effects.owner.authored
+    binding = effects.allocate_promotion(marker, "size", normalized)
+    assert effects.allocate_promotion(marker, "size", normalized) == binding
+    assert ids.next_local_id == 1 and len(effects.pending) == 1
+    statements = []
+    effects.commit({binding}, statements)
+    assert len(statements) == 1 and effects.owner.authored

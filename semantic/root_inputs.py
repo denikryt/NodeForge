@@ -32,6 +32,41 @@ class InputDeclarationSemantics:
     default: object | None
 
 
+
+@dataclass(frozen=True)
+class PromotionRequest:
+    """One detached marker and its independently evaluated override, if supplied."""
+
+    marker: ast.Call
+    has_override: bool
+    value: object
+    label: str | None
+
+
+def parse_promotion_request(marker, consts):
+    """Evaluate an explicit override once, independently of the selected parameter."""
+    expression, label = _input_arguments(marker, require_value=False)
+    value = None
+    if expression is not None:
+        try:
+            value = _const_eval(expression, consts)
+        except ConstEvalUnavailable as exc:
+            raise _error(marker, "parameter override must be a compile-time value") from exc
+    return PromotionRequest(marker, expression is not None, value, label)
+
+
+def normalize_promotion(request, parameter_name, display_name, typ, default):
+    """Validate one typed promotion without allocating identities or effects."""
+    marker = request.marker
+    if typ not in CONFIGURABLE_INPUT_TYPES:
+        raise _error(marker, f"parameter {parameter_name!r} of type {typ} cannot be promoted")
+    label = validate_label(marker, request.label if request.label is not None else display_name)
+    if request.has_override:
+        if typ in {NFType.OBJECT, NFType.MATERIAL}:
+            raise _error(marker, f"parameter {parameter_name!r} does not accept a source default")
+        default = canonicalize_group_input_default(typ, request.value)
+    return InputDeclarationSemantics(label, typ, default)
+
 def is_input_call(node):
     """Recognize only the reserved unqualified directive."""
     return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "input"
@@ -171,6 +206,7 @@ class RootInputExpressionEffects:
         self.pending_geometry = None
         self.promotions = {}
         self.bulk_calls = set()
+        self.semantic_bulk_authored = False
 
     def geometry_binding(self):
         """Supply the same hidden Geometry binding throughout the body."""
@@ -189,7 +225,6 @@ class RootInputExpressionEffects:
 
     def promote(self, marker, declaration, consts):
         """Normalize one marker with the authoritative typed parameter metadata."""
-        from .ir import IRInputDeclaration
         key = marker, declaration.target_name
         existing = self.promotions.get(key)
         if existing is not None:
@@ -197,22 +232,29 @@ class RootInputExpressionEffects:
         typ = declaration.typ
         if typ not in CONFIGURABLE_INPUT_TYPES:
             raise _error(marker, f"parameter {declaration.target_name!r} of type {typ} cannot be promoted")
-        expr, override = _input_arguments(marker, require_value=False)
-        label = validate_label(marker, override if override is not None else declaration.display_name)
-        default = declaration.default
-        if expr is not None:
-            if typ in {NFType.OBJECT, NFType.MATERIAL}:
+        if typ in {NFType.OBJECT, NFType.MATERIAL}:
+            expr, _ = _input_arguments(marker, require_value=False)
+            if expr is not None:
                 raise _error(marker, f"parameter {declaration.target_name!r} does not accept a source default")
-            try:
-                value = _const_eval(expr, consts)
-            except ConstEvalUnavailable as exc:
-                raise _error(marker, "parameter override must be a compile-time value") from exc
-            default = canonicalize_group_input_default(typ, value)
+        request = parse_promotion_request(marker, consts)
+        normalized = normalize_promotion(
+            request, declaration.target_name, declaration.display_name, typ, declaration.default,
+        )
+        return self.allocate_promotion(marker, declaration.target_name, normalized)
+
+    def allocate_promotion(self, marker, parameter_name, normalized):
+        """Allocate or reuse the declaration for one accepted marker and parameter."""
+        from .ir import IRInputDeclaration
+        key = marker, parameter_name
+        existing = self.promotions.get(key)
+        if existing is not None:
+            return existing.target_binding_id
         identities = self.owner.identities
         declared = IRInputDeclaration(
             identities.allocate_binding_id(),
-            identities.allocate_input_declaration_id("<promotion:" + declaration.target_name + ">"),
-            None, label, typ, default, default is not None,
+            identities.allocate_input_declaration_id("<promotion:" + parameter_name + ">"),
+            None, normalized.display_name, normalized.typ, normalized.default,
+            normalized.default is not None,
         )
         self.pending.append(declared)
         self.promotions[key] = declared
@@ -231,7 +273,7 @@ class RootInputExpressionEffects:
                 self.owner.labels.add(declaration.display_name)
             self.owner.authored = True
             statements.append(declaration)
-        if self.bulk_calls.intersection(accepted_nodes):
+        if self.semantic_bulk_authored or self.bulk_calls.intersection(accepted_nodes):
             self.owner.authored = True
 
 

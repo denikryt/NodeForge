@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 import inspect
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Mapping
 
@@ -84,6 +84,8 @@ from .ir import (
 )
 from ..evaluation_modes import EvaluationMode
 from .evaluation_resolution import CompileTimeSelection, RuntimeRequired, resolve_argument_evaluation
+from .extension_input_promotion import PromotedArgument, bind_extension_candidate, prepare_extension_arguments
+from .root_inputs import PromotionRequest
 from ..extensions.contracts import (
     ExtensionCallableSpec,
     TypeSpec,
@@ -458,6 +460,7 @@ def _extension_materialization(modifiers, environment, resolved):
 
 
 def _analyze_extension_backend_call(
+    node: ast.Call,
     cleaned_call: ast.Call,
     resolved: ResolvedCallable,
     environment: SemanticEnvironment,
@@ -469,33 +472,32 @@ def _analyze_extension_backend_call(
     name = resolved.source_name
     if any(isinstance(argument, ast.Starred) for argument in cleaned_call.args):
         raise CompileError(f"{name}() does not support caller-side * argument expansion")
-    if any(keyword.arg is None for keyword in cleaned_call.keywords):
-        raise CompileError(f"{name}() does not support caller-side ** argument expansion")
-    seen_keywords: set[str] = set()
-    keyword_values: dict[str, ast.expr] = {}
-    for keyword in cleaned_call.keywords:
-        if keyword.arg in seen_keywords:
-            raise CompileError(f"{name}() got multiple values for keyword argument {keyword.arg!r}")
-        seen_keywords.add(keyword.arg)
-        keyword_values[keyword.arg] = keyword.value
+    effects = environment.root_input_effects
+    arguments = prepare_extension_arguments(
+        cleaned_call.args, cleaned_call.keywords, name, effects, environment.const_eval_values,
+    )
 
     registry = environment.extension_registry
     if registry is None:
         raise CompileError("Internal error: extension call has no immutable extension registry")
     family = registry.callable_specs(resolved.target)
     candidates: list[tuple[int, ExtensionCallableSpec, inspect.BoundArguments]] = []
+    promotion_errors = []
     for index, spec in enumerate(family):
-        signature = spec.python_signature()
         try:
-            bound = signature.bind(*cleaned_call.args, **keyword_values)
+            bound = bind_extension_candidate(spec, arguments, name)
         except TypeError:
             continue
-        bound.apply_defaults()
+        except CompileError as exc:
+            promotion_errors.append(str(exc))
+            continue
         candidates.append((index, spec, bound))
     if not candidates:
+        if promotion_errors:
+            raise CompileError("; ".join(dict.fromkeys(promotion_errors)))
         raise CompileError(f"{name}() arguments do not match any declared extension signature")
 
-    explicit_nodes = tuple(cleaned_call.args) + tuple(keyword.value for keyword in cleaned_call.keywords)
+    explicit_nodes = arguments.ordinary_nodes
     candidate_modes = [_extension_explicit_modes(spec, bound) for _idx, spec, bound in candidates]
     required_modes: dict[int, EvaluationMode] = {}
     for source_node in explicit_nodes:
@@ -617,7 +619,12 @@ def _analyze_extension_backend_call(
             else:
                 occurrences = (value,)
             for occurrence in occurrences:
-                if isinstance(occurrence, ast.AST):
+                if isinstance(occurrence, PromotedArgument):
+                    # Inherited type/default is candidate-specific, not independent evidence.
+                    if occurrence.evidence is None:
+                        continue
+                    actual_type = occurrence.evidence
+                elif isinstance(occurrence, ast.AST):
                     selection = acquired[id(occurrence)]
                     if isinstance(selection, CompileTimeSelection):
                         try:
@@ -655,12 +662,15 @@ def _analyze_extension_backend_call(
             if not compatible:
                 if deferred_ambiguity is not None:
                     raise CompileError(f"{name}() {deferred_ambiguity}") from deferred_ambiguity
-                raise CompileError(f"{name}() argument types do not match any declared extension overload")
+                diagnostic = f"{name}() argument types do not match any declared extension overload"
+                if promotion_errors:
+                    diagnostic += ": " + "; ".join(dict.fromkeys(promotion_errors))
+                raise CompileError(diagnostic)
             raise CompileError(f"{name}() call is ambiguous between multiple compatible extension overloads")
         selected = compatible[0]
 
     selected_index, selected_spec, selected_bound = selected
-    runtime_nodes: list[ast.expr] = []
+    runtime_nodes: list[ast.expr | BindingId] = []
     runtime_operands: list[AnalyzedCallOperand] = []
     static_operands: list[AnalyzedStaticCallOperand] = []
     resolver_arguments: dict[str, object] = {}
@@ -687,6 +697,13 @@ def _analyze_extension_backend_call(
         resolved_items = []
         for variadic_index, occurrence in enumerate(occurrences):
             transport_variadic = variadic_index if parameter.kind is inspect.Parameter.VAR_POSITIONAL else None
+            if isinstance(occurrence, PromotedArgument):
+                declaration = occurrence.declaration
+                binding = effects.allocate_promotion(occurrence.marker, parameter.name, declaration)
+                runtime_nodes.append(binding)
+                runtime_operands.append(AnalyzedCallOperand(parameter.name, declaration.typ, parameter_index))
+                resolved_items.append(ResultRuntimeArg(declaration.typ))
+                continue
             if occurrence is None:
                 if parameter.default is not None or parameter.kind is inspect.Parameter.VAR_POSITIONAL:
                     raise CompileError("Internal error: selected extension binding lost fixed parameter")
@@ -736,6 +753,8 @@ def _analyze_extension_backend_call(
         extension_overload_index=overload_index,
         extension_materialization=extension_materialization,
     )
+    if arguments.bulk is not None:
+        effects.bulk_calls.add(node)
     return ExpressionFact(
         call_result_shape(result_spec),
         analyzed_call=analyzed_call,
@@ -869,11 +888,13 @@ def _analyze_extension_semantic_call(
     name = resolved.source_name
     if execution_form is ExtensionExecutionForm.SEMANTIC_ONLY:
         reject_unsupported_modifiers(name, modifiers)
-    if any(keyword.arg is None for keyword in cleaned_call.keywords):
-        raise CompileError(f"{name}() does not support caller-side ** argument expansion")
+    effects = environment.root_input_effects
+    arguments = prepare_extension_arguments(
+        cleaned_call.args, cleaned_call.keywords, name, effects, environment.const_eval_values,
+    )
 
-    normalized_args: list[ast.expr | ExtensionSemanticPayload] = []
-    for argument in cleaned_call.args:
+    normalized_args: list[ast.expr | PromotionRequest | ExtensionSemanticPayload] = []
+    for argument in arguments.args:
         if not isinstance(argument, ast.Starred):
             normalized_args.append(argument)
             continue
@@ -891,17 +912,11 @@ def _analyze_extension_semantic_call(
             )
             normalized_args.append(child)
 
-    keyword_values: dict[str, ast.expr] = {}
-    for keyword in cleaned_call.keywords:
-        if keyword.arg in keyword_values:
-            raise CompileError(f"{name}() got multiple values for keyword argument {keyword.arg!r}")
-        keyword_values[keyword.arg] = keyword.value
-    signature = spec.python_signature()
+    arguments = replace(arguments, args=tuple(normalized_args))
     try:
-        bound = signature.bind(*normalized_args, **keyword_values)
+        bound = bind_extension_candidate(spec, arguments, name)
     except TypeError as exc:
         raise CompileError(f"{name}() arguments do not match its declared extension signature") from exc
-    bound.apply_defaults()
 
     registry = environment.extension_registry
     if registry is None:
@@ -918,6 +933,12 @@ def _analyze_extension_semantic_call(
         acquired_items: list[object] = []
         type_spec = parameter.type_spec
         for occurrence in occurrences:
+            if isinstance(occurrence, PromotedArgument):
+                declaration = occurrence.declaration
+                binding = effects.allocate_promotion(occurrence.marker, parameter.name, declaration)
+                source = ExtensionDependencySource(binding, declaration.typ)
+                acquired_items.append(invocation.runtime_ref_for_source(source))
+                continue
             if occurrence is None:
                 if type_spec.kind != "NF_SET" or parameter.default is not None:
                     raise CompileError("Internal error: semantic extension binding lost fixed parameter")
@@ -1018,10 +1039,15 @@ def _analyze_extension_semantic_call(
     dependencies = semantic_payload.dependencies
 
     if execution_form is ExtensionExecutionForm.SEMANTIC_ONLY:
-        return ExpressionFact(
+        fact = ExpressionFact(
             _semantic_result_shape(spec.result, packed),
             semantic_payload=semantic_payload,
         )
+        # Semantic-only calls may vanish during dependency compaction. Authority
+        # belongs to the accepted expression, not to its retained runtime leaves.
+        if arguments.bulk is not None:
+            effects.semantic_bulk_authored = True
+        return fact
 
     if execution_form is not ExtensionExecutionForm.SEMANTIC_THEN_BACKEND:
         raise CompileError("Internal error: semantic extension call has unexpected execution form")
@@ -1036,6 +1062,8 @@ def _analyze_extension_semantic_call(
         extension_state=packed,
         extension_materialization=extension_materialization,
     )
+    if arguments.bulk is not None:
+        effects.bulk_calls.add(node)
     return ExpressionFact(
         call_result_shape(result_spec),
         analyzed_call=analyzed_call,
@@ -1066,6 +1094,7 @@ def _analyze_extension_call(
         if semantic_return is not None:
             raise CompileError(f"Overloaded extension callable {resolved.source_name}() cannot define semantic.py implementation")
         return _analyze_extension_backend_call(
+            node,
             cleaned_call,
             resolved,
             environment,
@@ -1086,6 +1115,7 @@ def _analyze_extension_call(
                 else _extension_materialization(modifiers, environment, resolved))
     if execution_form is ExtensionExecutionForm.BACKEND_ONLY:
         return _analyze_extension_backend_call(
+            node,
             cleaned_call,
             resolved,
             environment,

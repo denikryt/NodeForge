@@ -30,7 +30,7 @@ def lower_prepared_root_body(prepared, target, backend, session, *,
     The transaction and canonical input endpoint belong to the same outer root
     attempt, including all nested inline expansions targeting this tree.
     """
-    if not prepared.body.statements:
+    if not prepared.body.statements and not prepared.body.root_input_authored:
         raise CompileError(
             'Root lowering requires a physical top-level body; '
             'definition-only sources use GROUPS_ONLY publication'

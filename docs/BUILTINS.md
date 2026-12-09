@@ -937,7 +937,41 @@ output(make_cube(size=input()))
 
 In a typed source-function call, `input()` inherits the parameter type, declared label (or parameter name), and default. A required parameter or an optional parameter declared with `= None` uses the same no-default rule: new sockets use native defaults, and retained sockets keep their existing defaults. `input(3.0)` overrides the default using the parameter's type, and `input(name="Width")` overrides the label. Both overrides can be combined. Object and Material parameters accept no literal default override.
 
-`**input()` is a NodeForge call-site expansion, not general Python keyword unpacking. It promotes all parameters not explicitly supplied, in signature order, including optional parameters declared with `= None`. An explicit `x=None` occupies the argument slot and is not promoted. Supply Geometry with `input(Geometry)`; Geometry and unsupported runtime types cannot be promoted. If every parameter is supplied, the empty promotion still authors the INPUT interface. Markers work with typed local and imported source functions, including inline calls. They are not general expressions or arguments to raw nodes, built-ins, or Python extensions.
+`**input()` is a NodeForge call-site expansion, not general Python keyword unpacking. In a typed source-function call, it promotes all parameters not explicitly supplied, in signature order, including optional parameters declared with `= None`. An explicit `x=None` occupies the argument slot and is not promoted. Supply Geometry with `input(Geometry)`; Geometry and unsupported runtime types cannot be promoted. If every parameter is supplied, the empty promotion still authors the INPUT interface. Markers work with typed local and imported source functions, including inline calls. They also work with runtime-capable parameters of typed Python extensions, as described below. They are not general expressions or arguments to raw nodes or built-ins.
+
+#### Promote extension parameters
+
+Use the same call-site markers with fixed typed Python Extension API v2 parameters:
+
+```python
+from packages import modeling as m
+
+result = m.hole(
+    geometry=input(Geometry),
+    radius=input(),
+    depth=input(2.0),
+    segments=input(name="Resolution"),
+)
+output(result)
+
+# Alternatively, expose all remaining runtime-capable parameters:
+# output(m.hole(geometry=cube(), **input()))
+```
+
+A promoted parameter becomes a runtime input socket, even when its declaration has a concrete or `None` default. The socket uses the parameter name as its label and the declared type and default. Required parameters and parameters with default `None` use the no-default rule. Object and Material accept no literal default override. Use `input(Geometry)` for incoming geometry; Geometry and Bundle are not configurable promoted types.
+
+| Parameter contract | Promotion |
+| --- | --- |
+| Fixed runtime-only or compile-time-or-runtime parameter | Explicit `input()` or missing slot in `**input()`, when its type is configurable |
+| Compile-time-only parameter | Supply an argument or use the declared default |
+| Structured collection or semantic record/list | Supply an argument or use the existing default, if available |
+| Variadic parameter | Supply the ordinary variadic arguments |
+
+A single empty `**input()` fills missing fixed runtime parameters in signature order. Explicit arguments take precedence, including explicit `input()` markers. Supply missing nonconfigurable runtime parameters explicitly, even when optional. Optional compile-time parameters keep their defaults; required compile-time parameters need an explicit argument. In the Modeling example, bulk promotion exposes radius, depth, origin, axis and segments while keeping solver at its compile-time default.
+
+For a union parameter, an explicit default override selects its uniquely compatible type, preferring exact matches over Int-to-Float widening. Without an override, a concrete declared default can determine the type. For overloaded extension calls, ordinary arguments and explicit overrides select the signature; bare and label-only markers do not independently distinguish overloads. Supply additional type evidence if multiple alternatives remain or a union type is ambiguous.
+
+Promoted declarations follow parameter order. A semantic extension that discards a promoted runtime dependency leaves no socket for that dependency. Accepted bulk calls author the INPUT direction even if they promote no parameters. For a semantic-only extension, this remains true when a later semantic call discards its result and no physical nodes are generated; for physical extensions, the bulk call must survive into the lowered graph. See [Extension API Reference](EXTENSION_API.md#caller-side-input-promotion).
 
 #### Recompilation and scope
 
