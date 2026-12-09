@@ -409,3 +409,60 @@ def test_structured_parameter_characterization_invariants():
     menu, = [n for n in native['nodes'] if n['bl_idname'] == 'GeometryNodeMenuSwitch']
     assert menu['enum_items'] == ['One, two','Third']
     assert len([l for l in native['links'] if l['to'][0] == menu['id']]) == 2
+
+
+def test_root_input_baselines_pin_interface_and_promotion():
+    """Keep socket types, promotion overrides and shared Geometry visible in the baselines."""
+    types = load_case_baseline("root_input_types")["graph"]
+    inputs = [item for item in types["interface"] if item["in_out"] == "INPUT"]
+    assert [(item["name"], item["socket_type"]) for item in inputs] == [
+        ("Geometry", "NodeSocketGeometry"), ("Size", "NodeSocketFloat"),
+        ("count", "NodeSocketInt"), ("enabled", "NodeSocketBool"),
+        ("offset", "NodeSocketVector"), ("text", "NodeSocketString"),
+        ("color", "NodeSocketColor"), ("rotation", "NodeSocketRotation"),
+        ("obj", "NodeSocketObject"), ("material", "NodeSocketMaterial"),
+    ]
+    assert [item["default"] for item in inputs[1:6]] == [
+        2.5, 3, True, [1.0, 2.0, 3.0], "Text",
+    ]
+
+    grouped = load_case_baseline("root_input_grouped_promotion")["graph"]
+    child = next(node["group"]["graph"] for node in grouped["nodes"] if "group" in node)
+    assert [(item["name"], item["default"]) for item in grouped["interface"]
+            if item["in_out"] == "INPUT"] == [("Width", 4.0), ("Height", 1.0), ("count", 3)]
+    assert [(item["name"], item["default"]) for item in child["interface"]
+            if item["in_out"] == "INPUT"] == [("Size", 2.0), ("Height", 1.0), ("count", 3)]
+    imported = load_case_baseline("root_input_imported_promotion")["graph"]
+    assert [(item["name"], item["default"]) for item in imported["interface"]
+            if item["in_out"] == "INPUT"] == [("Size", 2.5)]
+    empty = load_case_baseline("root_input_empty_bulk")["graph"]
+    assert not any(item["in_out"] == "INPUT" for item in empty["interface"])
+
+    shared = load_case_baseline("root_input_shared_geometry")["graph"]
+    inlet, = (node["id"] for node in shared["nodes"] if node["bl_idname"] == "NodeGroupInput")
+    outlet, = (node["id"] for node in shared["nodes"] if node["bl_idname"] == "NodeGroupOutput")
+    sources = [link["from"] for link in shared["links"] if link["to"][0] == outlet]
+    assert len(sources) == 3 and all(source == [inlet, "Socket_0"] for source in sources)
+
+
+def test_root_input_baselines_pin_physical_root_ownership():
+    """A re-record cannot silently normalize away lost manual nodes or physical producers."""
+    for case in ("root_input_unused_static_inline", "root_input_unused_constant_vector",
+                 "root_input_nested_constant_vector", "root_input_single_join"):
+        graph = load_case_baseline(case)["graph"]
+        assert [node["bl_idname"] for node in graph["nodes"]] == [
+            "ShaderNodeMath", "ShaderNodeMath", "NodeGroupOutput", "NodeGroupInput",
+        ], case
+        assert {"from": ["n0", "Value"], "to": ["n1", "Value"]} in graph["links"], case
+
+    for case, producer in (("root_input_inline_default_output", "ShaderNodeValue"),
+                           ("root_input_materialized_vector", "ShaderNodeCombineXYZ"),
+                           ("root_input_runtime_vector", "ShaderNodeCombineXYZ")):
+        graph = load_case_baseline(case)["graph"]
+        ordinary = [node for node in graph["nodes"]
+                    if node["bl_idname"] not in {"NodeGroupInput", "NodeGroupOutput"}]
+        assert [node["bl_idname"] for node in ordinary] == [producer], case
+    runtime = load_case_baseline("root_input_runtime_vector")["graph"]
+    assert {"from": ["n1", "Socket_1"], "to": ["n2", "X"]} in runtime["links"]
+    materialized = load_case_baseline("root_input_materialized_vector")["graph"]
+    assert materialized["nodes"][1]["defaults"] == {"X": 2.0, "Y": 0.0, "Z": 0.0}

@@ -964,3 +964,7 @@ lifecycle.
 ## 0.106.2
 
 - Share Vector constructor and single-Geometry join materialization decisions between root ownership analysis and Blender lowering. Preserve manual root nodes when unused constant vectors or identity joins create no ordinary nodes; retain replacement for physical Vector producers and zero- or multi-operand joins. Add semantic and native ownership regressions.
+
+## 0.106.3
+
+- Add 15 source-to-Blender root input characterization cases with recorded graph and diagnostic baselines for configurable types, shared incoming Geometry, parameter promotion, inline materialization and preservation of existing ordinary nodes. Pin interface and ownership invariants against accidental baseline re-recording.

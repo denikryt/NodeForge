@@ -1,0 +1,29 @@
+{
+  "graph": {
+    "interface": [
+      {
+        "default": 1.0,
+        "in_out": "INPUT",
+        "name": "s",
+        "socket_type": "NodeSocketFloat"
+      }
+    ],
+    "links": [],
+    "nodes": [
+      {
+        "bl_idname": "NodeGroupInput",
+        "id": "n0",
+        "properties": {}
+      },
+      {
+        "bl_idname": "ShaderNodeValue",
+        "id": "n1",
+        "payload": {
+          "value": 2.0
+        },
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

@@ -1065,5 +1065,156 @@
       "root-output-unicode"
     ],
     "outcome": "graph"
+  },
+  {
+    "id": "root_input_types",
+    "description": "All supported configurable socket types, defaults and primary incoming Geometry ordering",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_shared_geometry",
+    "description": "Repeated incoming Geometry and raw reads share the canonical Group Input endpoint",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_grouped_promotion",
+    "description": "Individual label/default overrides and remaining bulk parameters preserve physical socket mapping",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_inline_promotion",
+    "description": "Promoted inline runtime values link the root inputs directly to physical consumers",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_imported_promotion",
+    "description": "Imported function parameters retain defining-module defaults without executing its root directives",
+    "tags": [
+      "top-level",
+      "root-input"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_unused_static_inline",
+    "description": "Unused static inline parameter and empty bulk expansion retain existing ordinary nodes",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_inline_default_output",
+    "description": "A returned implicit Float default materializes its Value node and replaces ordinary root nodes",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_unused_constant_vector",
+    "description": "Unused constant Vector argument creates no Combine XYZ and preserves existing ordinary nodes",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_nested_constant_vector",
+    "description": "Nested inline Vector built from a deferred default remains structural when unused",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_runtime_vector",
+    "description": "Runtime Vector component creates Combine XYZ even if the inline parameter is unused",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_materialized_vector",
+    "description": "Returned constant Vector creates its own Combine XYZ producer",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_single_join",
+    "description": "Joining one incoming Geometry preserves the existing ordinary graph",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_empty_bulk",
+    "description": "Fully supplied function call with empty promotion creates no configurable inputs",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "failure_root_input_duplicate",
+    "description": "Duplicate authored input labels reject compilation",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing",
+      "negative"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "failure_root_input_nested",
+    "description": "Root input directive in an uncalled function body is rejected",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing",
+      "negative"
+    ],
+    "outcome": "compile_error"
   }
 ]
