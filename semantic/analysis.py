@@ -85,6 +85,7 @@ from .ir import (
 from ..evaluation_modes import EvaluationMode
 from .evaluation_resolution import CompileTimeSelection, RuntimeRequired, resolve_argument_evaluation
 from .extension_input_promotion import PromotedArgument, bind_extension_candidate, prepare_extension_arguments
+from .root_inputs import PromotionRequest
 from ..extensions.contracts import (
     ExtensionCallableSpec,
     TypeSpec,
@@ -892,8 +893,8 @@ def _analyze_extension_semantic_call(
         cleaned_call.args, cleaned_call.keywords, name, effects, environment.const_eval_values,
     )
 
-    normalized_args: list[ast.expr | ExtensionSemanticPayload] = []
-    for argument in cleaned_call.args:
+    normalized_args: list[ast.expr | PromotionRequest | ExtensionSemanticPayload] = []
+    for argument in arguments.args:
         if not isinstance(argument, ast.Starred):
             normalized_args.append(argument)
             continue

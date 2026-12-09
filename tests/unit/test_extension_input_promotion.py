@@ -255,7 +255,7 @@ EXTENSION_API = 2
 EXTENSIONS = {"make_part": None, "consume": None, "drop": None,
               "render": ".backend:render", "direct": ".backend:direct",
               "physical": ".backend:physical", "make_list": None,
-              "take_list": None, "take_star": None, "fail": None}
+              "take_list": None, "take_star": None, "combine": None, "fail": None}
 F = Annotated[Float, EvaluationMode.COMPILE_TIME_OR_RUNTIME]
 @dataclass(frozen=True)
 class Part:
@@ -273,6 +273,7 @@ def physical(value: F = 1.0) -> Float: ...
 def make_list(size: F = 0.5) -> list[Part]: ...
 def take_list(parts: list[Part]) -> Part: ...
 def take_star(*parts: Part) -> Part: ...
+def combine(base: F, *parts: Part, size: F = 0.5) -> list[Part]: ...
 def fail(size: F = 1.0) -> Part: ...
 '''
 
@@ -293,6 +294,7 @@ def physical(value) -> _State: return _State(Part(value, 1.0))
 def make_list(size) -> list[Part]: return [Part(1.0, size)]
 def take_list(parts) -> Part: return parts[0]
 def take_star(*parts) -> Part: return parts[0]
+def combine(base, *parts, size) -> list[Part]: return [Part(base, size), *parts]
 def fail(size) -> Part: raise ValueError("rejected invocation")
 '''
 
@@ -339,6 +341,8 @@ def _semantic_body(tmp_path, source, *, authorized=True):
     ("p = drop(take_star(*make_list(**input())))", [], True),
     ("p = take_list(make_list(input()))", ["size"], True),
     ("p = take_star(*make_list(input()))", ["size"], True),
+    ("p = combine(input(), *make_list(1.0), **input())", ["base", "size"], True),
+    ("p = drop(take_list(combine(input(), *make_list(1.0), **input())))", [], True),
 ])
 def test_semantic_dependency_compaction_and_bulk_authority(tmp_path, source, labels, authority):
     """Semantic authority survives pruning; physical authority and explicit inputs do not."""
@@ -372,6 +376,7 @@ def test_promoted_persistent_dependency_and_dynamic_result(tmp_path):
     "p = make_part(1.0, **input())\nv = p.size",
     "p = make_list(**input())\nv = p[0]",
     "p = consume(**input())",
+    "p = combine(1.0, input(), **input())",
     "p = fail(**input())",
     "p = consume(make_part(1.0, **input()), 3)",
 ])

@@ -25,18 +25,17 @@ class PromotedArgument:
 
 @dataclass(frozen=True)
 class ExtensionArguments:
-    """Explicit operands and detached marker requests shared by all candidates."""
+    """Prepared operands and marker requests shared by all candidates."""
 
     args: tuple
     keywords: dict
-    requests: dict[ast.Call, PromotionRequest]
-    bulk: ast.Call | None
+    bulk: PromotionRequest | None
 
     @property
     def ordinary_nodes(self):
         """Return explicit non-marker occurrences for ordinary operand acquisition."""
         return tuple(value for value in (*self.args, *self.keywords.values())
-                     if isinstance(value, ast.AST) and value not in self.requests)
+                     if isinstance(value, ast.AST))
 
 
 def prepare_extension_arguments(args, keywords, name, effects, consts):
@@ -55,15 +54,20 @@ def prepare_extension_arguments(args, keywords, name, effects, consts):
             if keyword.arg in keyword_values:
                 raise CompileError(f"{name}() got multiple values for keyword argument {keyword.arg!r}")
             keyword_values[keyword.arg] = keyword.value
-    requests = {}
-    for value in (*args, *keyword_values.values()):
+
+    def prepare_value(value):
+        """Replace an explicit promotion marker with its detached request."""
         if is_input_call(value) and not is_geometry_request(value):
             if effects is None:
                 raise CompileError("input() promotion requires an authorized root body")
-            requests[value] = parse_promotion_request(value, consts)
+            return parse_promotion_request(value, consts)
+        return value
+
+    prepared_args = tuple(prepare_value(value) for value in args)
+    prepared_keywords = {key: prepare_value(value) for key, value in keyword_values.items()}
     if bulk is not None:
-        requests[bulk] = parse_promotion_request(bulk, consts)
-    return ExtensionArguments(tuple(args), keyword_values, requests, bulk)
+        bulk = parse_promotion_request(bulk, consts)
+    return ExtensionArguments(prepared_args, prepared_keywords, bulk)
 
 
 def _normalize_parameter(request, parameter, name):
@@ -103,16 +107,16 @@ def bind_extension_candidate(spec, arguments, name):
         if parameter.name in bound.arguments:
             value = bound.arguments[parameter.name]
             if parameter.kind is inspect.Parameter.VAR_POSITIONAL:
-                if any(isinstance(item, ast.AST) and item in arguments.requests for item in value):
+                if any(isinstance(item, PromotionRequest) for item in value):
                     raise CompileError(f"{name}() parameter {parameter.name!r} cannot promote variadic arguments")
-            elif isinstance(value, ast.AST) and value in arguments.requests:
-                bound.arguments[parameter.name] = _normalize_parameter(arguments.requests[value], parameter, name)
+            elif isinstance(value, PromotionRequest):
+                bound.arguments[parameter.name] = _normalize_parameter(value, parameter, name)
             continue
         if arguments.bulk is None or parameter.kind in {inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD}:
             continue
         if parameter.type_spec.kind == "NF_SET" and parameter.evaluation_mode is not EvaluationMode.COMPILE_TIME_ONLY:
             bound.arguments[parameter.name] = _normalize_parameter(
-                arguments.requests[arguments.bulk], parameter, name,
+                arguments.bulk, parameter, name,
             )
         elif parameter.default is inspect.Parameter.empty:
             raise CompileError(f"{name}() parameter {parameter.name!r} must be supplied explicitly with **input()")
