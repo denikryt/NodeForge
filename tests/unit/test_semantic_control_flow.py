@@ -38,7 +38,7 @@ def _lower(source, *, bindings=None, constants=None, geometry_mode=False):
 
 def test_runtime_if_is_structured_ir_with_exact_common_merge():
     result = _lower(
-        'x = 1.0\nflag = input_bool("Flag")\nif flag:\n    x = x + 1\nelse:\n    x = x + 2\nreturn {\'out\': x}'
+        "x = 1.0\nflag = input(False, name='Flag')\nif flag:\n    x = x + 1\nelse:\n    x = x + 2\nreturn {'out': x}"
     )
     branch = result.body.statements[2]
     assert isinstance(branch, IRIf)
@@ -81,11 +81,11 @@ def test_literal_condition_ordinary_if_keeps_exact_branch_type_requirement():
 
 def test_runtime_if_identity_assignment_does_not_count_as_change():
     with pytest.raises(CompileError, match="runtime if branches must assign at least one common variable"):
-        _lower('x = 1.0\nflag = input_bool("Flag")\nif flag:\n    x = +x\nelse:\n    x = x\nreturn {\'out\': x}')
+        _lower("x = 1.0\nflag = input(False, name='Flag')\nif flag:\n    x = +x\nelse:\n    x = x\nreturn {'out': x}")
 
 
 def test_runtime_if_new_name_in_both_branches_uses_one_reserved_binding_id():
-    result = _lower('flag = input_bool("Flag")\nif flag:\n    y = 1.0\nelse:\n    y = 2.0\nreturn {\'out\': y}')
+    result = _lower("flag = input(False, name='Flag')\nif flag:\n    y = 1.0\nelse:\n    y = 2.0\nreturn {'out': y}")
     branch = result.body.statements[1]
     assert isinstance(branch, IRIf)
     assert len(branch.merges) == 1
@@ -95,17 +95,10 @@ def test_runtime_if_new_name_in_both_branches_uses_one_reserved_binding_id():
     assert true_assign.binding_id == false_assign.binding_id == branch.merges[0].binding_id
 
 
-def test_runtime_if_input_declaration_ordinals_are_root_owned_and_non_rewinding():
-    result = _lower(
-        'flag = input_bool("Flag")\nif flag:\n    x = input_float("A")\nelse:\n    x = input_float("B")\nreturn {\'out\': x}'
-    )
-    branch = result.body.statements[1]
-    true_decl = branch.true_body.statements[0]
-    false_decl = branch.false_body.statements[0]
-    assert isinstance(true_decl, IRInputDeclaration)
-    assert isinstance(false_decl, IRInputDeclaration)
-    assert true_decl.declaration_id == InputDeclarationId("scope", "x", 0)
-    assert false_decl.declaration_id == InputDeclarationId("scope", "x", 1)
+def test_runtime_if_input_declarations_are_rejected():
+    """Even runtime branches cannot author the root interface."""
+    with pytest.raises(CompileError, match="authorized top-level"):
+        _lower("flag=input(False)\nif flag:\n    x=input(1.0)\nelse:\n    x=input(2.0)")
 
 
 def test_runtime_if_object_identity_watermark_is_shared_and_non_rewinding(monkeypatch):
@@ -124,7 +117,7 @@ def test_runtime_if_object_identity_watermark_is_shared_and_non_rewinding(monkey
 
     monkeypatch.setattr(semantic_body, "analyze_expression", recording_analyze_expression)
     result = _lower(
-        'x = input_float("X")\nflag = input_bool("Flag")\nif flag:\n    node("GeometryNodeObjectInfo", output="Object", typ=Object).info(as_instance=False)\n    x = x + 1\nelse:\n    node("GeometryNodeObjectInfo", output="Object", typ=Object).info(as_instance=False)\n    x = x + 2\nreturn {\'out\': x}'
+        'x = input(0.0, name=\'X\')\nflag = input(False, name=\'Flag\')\nif flag:\n    node("GeometryNodeObjectInfo", output="Object", typ=Object).info(as_instance=False)\n    x = x + 1\nelse:\n    node("GeometryNodeObjectInfo", output="Object", typ=Object).info(as_instance=False)\n    x = x + 2\nreturn {\'out\': x}'
     )
     assert isinstance(result.body.statements[2], IRIf)
     object_allocations = [entry for entry in snapshots if "GeometryNodeObjectInfo" in entry[2]]
@@ -133,7 +126,7 @@ def test_runtime_if_object_identity_watermark_is_shared_and_non_rewinding(monkey
 
 def test_runtime_if_compile_time_branches_join_from_the_same_incoming_snapshot():
     result = _lower(
-        'c = 1\nflag = input_bool("Flag")\nif flag:\n    c = 2\nelse:\n    c = 3\nx = c + 10\nreturn {\'out\': x}'
+        "c = 1\nflag = input(False, name='Flag')\nif flag:\n    c = 2\nelse:\n    c = 3\nx = c + 10\nreturn {'out': x}"
     )
     branch = result.body.statements[2]
     assert isinstance(branch, IRIf)
@@ -144,14 +137,14 @@ def test_runtime_if_compile_time_branches_join_from_the_same_incoming_snapshot()
 
 def test_runtime_if_compile_time_join_recovers_equal_stable_scalar_values():
     result = _lower(
-        'n = 1\nflag = input_bool("Flag")\nif flag:\n    n = 2\nelse:\n    n = 2\nreturn {\'out\': n}'
+        "n = 1\nflag = input(False, name='Flag')\nif flag:\n    n = 2\nelse:\n    n = 2\nreturn {'out': n}"
     )
     assert result.final_compile_time.values["n"] == 2
 
 
 def test_runtime_if_runtime_assignment_removes_constant_through_normal_assignment_semantics():
     result = _lower(
-        'c = 1\nx = input_float("X")\nflag = input_bool("Flag")\nif flag:\n    c = x + 10\n    x = x + 1\nelse:\n    x = x + 2\nreturn {\'out\': x}'
+        "c = 1\nx = input(0.0, name='X')\nflag = input(False, name='Flag')\nif flag:\n    c = x + 10\n    x = x + 1\nelse:\n    x = x + 2\nreturn {'out': x}"
     )
     assert "c" not in result.final_compile_time.values
 
@@ -171,7 +164,7 @@ def test_repeat_has_explicit_carried_state_and_int_count_literal():
 
 def test_repeat_body_can_read_non_carried_outer_binding():
     result = _lower(
-        'factor = input_float("Factor")\nx = 0.0\nfor i in repeat_range(2):\n    x = x + factor\nreturn {\'out\': x}'
+        "factor = input(0.0, name='Factor')\nx = 0.0\nfor i in repeat_range(2):\n    x = x + factor\nreturn {'out': x}"
     )
     assert isinstance(result.body.statements[2], IRRepeat)
 
@@ -202,7 +195,7 @@ def test_repeat_without_any_physical_state_preserves_existing_error():
 
 def test_repeat_runtime_if_uses_same_irif_and_repeat_merge_policy():
     result = _lower(
-        'x = 0\nflag = input_bool("Flag")\nfor i in repeat_range(2):\n    if flag:\n        x = x + 1\nreturn {\'out\': x}'
+        "x = 0\nflag = input(False, name='Flag')\nfor i in repeat_range(2):\n    if flag:\n        x = x + 1\nreturn {'out': x}"
     )
     repeat = result.body.statements[2]
     branch = repeat.body.statements[0]
@@ -214,7 +207,7 @@ def test_repeat_runtime_if_uses_same_irif_and_repeat_merge_policy():
 
 def test_repeat_int_state_keeps_one_exact_type_through_exit():
     result = _lower(
-        'x = input_int("X", default=1)\nfor i in repeat_range(2):\n    x = x + 1\nreturn {\'out\': x}'
+        "x = input(1, name='X')\nfor i in repeat_range(2):\n    x = x + 1\nreturn {'out': x}"
     )
     repeat = result.body.statements[1]
     assert isinstance(repeat, IRRepeat)
@@ -224,7 +217,7 @@ def test_repeat_int_state_keeps_one_exact_type_through_exit():
 
 def test_repeat_float_state_keeps_one_exact_type_through_exit():
     result = _lower(
-        'x = input_float("X", default=1.0)\nfor i in repeat_range(2):\n    x = x + 1.0\nreturn {\'out\': x}'
+        "x = input(1.0, name='X')\nfor i in repeat_range(2):\n    x = x + 1.0\nreturn {'out': x}"
     )
     repeat = result.body.statements[1]
     assert isinstance(repeat, IRRepeat)
@@ -235,62 +228,62 @@ def test_repeat_float_state_keeps_one_exact_type_through_exit():
 def test_repeat_exact_state_rejects_int_to_float_assignment():
     with pytest.raises(CompileError, match="repeat_range state 'x' changed type from INT to FLOAT"):
         _lower(
-            'x = input_int("X", default=1)\nfor i in repeat_range(2):\n    x = x / 2\nreturn {\'out\': x}'
+            "x = input(1, name='X')\nfor i in repeat_range(2):\n    x = x / 2\nreturn {'out': x}"
         )
 
 
 def test_repeat_exact_state_rejects_float_to_int_assignment():
     with pytest.raises(CompileError, match="repeat_range state 'x' changed type from FLOAT to INT"):
         _lower(
-            'x = input_float("X", default=1.0)\nfor i in repeat_range(2):\n    x = 1\nreturn {\'out\': x}'
+            "x = input(1.0, name='X')\nfor i in repeat_range(2):\n    x = 1\nreturn {'out': x}"
         )
 
 
 def test_repeat_exact_state_rejects_temporary_type_change_even_if_later_restored():
     with pytest.raises(CompileError, match="repeat_range state 'x' changed type from INT to FLOAT"):
         _lower(
-            'x = input_int("X", default=1)\nfor i in repeat_range(2):\n    x = x / 2\n    x = 1\nreturn {\'out\': x}'
+            "x = input(1, name='X')\nfor i in repeat_range(2):\n    x = x / 2\n    x = 1\nreturn {'out': x}"
         )
 
 
 def test_repeat_exact_state_rejects_augmented_type_change_before_later_restore():
     with pytest.raises(CompileError, match="repeat_range state 'x' changed type from INT to FLOAT"):
         _lower(
-            'x = input_int("X", default=1)\nfor i in repeat_range(2):\n    x /= 2\n    x = 1\nreturn {\'out\': x}'
+            "x = input(1, name='X')\nfor i in repeat_range(2):\n    x /= 2\n    x = 1\nreturn {'out': x}"
         )
 
 
 def test_repeat_exact_state_rejects_array_rebinding_before_runtime_state_disappears():
     with pytest.raises(CompileError, match="repeat_range state 'x' changed type from INT to ARRAY"):
         _lower(
-            'x = input_int("X", default=1)\nfor i in repeat_range(2):\n    x = (1, 2)\nreturn {\'out\': x}'
+            "x = input(1, name='X')\nfor i in repeat_range(2):\n    x = (1, 2)\nreturn {'out': x}"
         )
 
 
 def test_repeat_exact_state_rejects_tuple_result_rebinding_before_runtime_state_disappears():
     with pytest.raises(CompileError, match="repeat_range state 'x' changed type from INT to TUPLE"):
         _lower(
-            'geo = input_geometry("Geometry")\nx = input_int("X", default=1)\nfor i in repeat_range(2):\n    x = capture_attribute(geo, 1.0)\nreturn {\'out\': x}'
+            'geo = node("NodeGroupInput", output=\'Geometry\', typ=Geometry)\nx = input(1, name=\'X\')\nfor i in repeat_range(2):\n    x = capture_attribute(geo, 1.0)\nreturn {\'out\': x}'
         )
 
 
 def test_repeat_exact_state_rejects_named_output_rebinding_before_runtime_state_disappears():
     with pytest.raises(CompileError, match="repeat_range state 'x' changed type from INT to NAMED_OUTPUTS"):
         _lower(
-            'x = input_int("X", default=1)\nfor i in repeat_range(2):\n    x = node("ShaderNodeSeparateXYZ", outputs={"X": Float, "Y": Float})\nreturn {\'out\': x}'
+            'x = input(1, name=\'X\')\nfor i in repeat_range(2):\n    x = node("ShaderNodeSeparateXYZ", outputs={"X": Float, "Y": Float})\nreturn {\'out\': x}'
         )
 
 
 def test_repeat_exact_state_rejects_tuple_assignment_type_change_before_later_restore():
     with pytest.raises(CompileError, match="repeat_range state 'x' changed type from INT to FLOAT"):
         _lower(
-            'geo = input_geometry("Geometry")\nx = input_int("X", default=1)\nfor i in repeat_range(2):\n    geo, x = capture_attribute(geo, 1.0)\n    x = 1\nreturn {\'out\': x}'
+            'geo = node("NodeGroupInput", output=\'Geometry\', typ=Geometry)\nx = input(1, name=\'X\')\nfor i in repeat_range(2):\n    geo, x = capture_attribute(geo, 1.0)\n    x = 1\nreturn {\'out\': x}'
         )
 
 
 def test_repeat_local_if_merge_order_follows_repeat_state_order():
     result = _lower(
-        'z = 0\na = 0\nflag = input_bool("Flag")\nfor i in repeat_range(2):\n    if flag:\n        z = z + 1\n        a = a + 1\n    else:\n        z = z + 2\n        a = a + 2\nreturn {\'out\': z}'
+        "z = 0\na = 0\nflag = input(False, name='Flag')\nfor i in repeat_range(2):\n    if flag:\n        z = z + 1\n        a = a + 1\n    else:\n        z = z + 2\n        a = a + 2\nreturn {'out': z}"
     )
     repeat = result.body.statements[3]
     assert [state.source_name for state in repeat.states] == ["z", "a"]
@@ -300,7 +293,7 @@ def test_repeat_local_if_merge_order_follows_repeat_state_order():
 
 
 def test_runtime_if_structural_array_append_has_direct_diagnostic():
-    source = 'items = [position()]\nflag = input_bool("Flag")\nif flag:\n    items.append(position())\nelse:\n    items.append(position())'
+    source = "items = [position()]\nflag = input(False, name='Flag')\nif flag:\n    items.append(position())\nelse:\n    items.append(position())"
     with pytest.raises(CompileError, match="Structural array append inside runtime control flow is not supported"):
         _lower(source)
 
@@ -314,16 +307,10 @@ def test_ordinary_for_inside_repeat_range_keeps_controlled_repeat_body_diagnosti
         _lower("x = 0\nfor i in repeat_range(2):\n    for j in [1, 2]:\n        x = x + j")
 
 
-def test_repeat_pre_scan_does_not_consume_input_declaration_ordinals():
-    result = _lower(
-        'x = 0\nfor i in repeat_range(1):\n    if i > 0:\n        y = input_float("A")\n        x = x + 1\n    else:\n        y = input_float("B")\n        x = x + 2\nreturn {\'out\': x}'
-    )
-    repeat = result.body.statements[1]
-    branch = repeat.body.statements[0]
-    true_decl = branch.true_body.statements[0]
-    false_decl = branch.false_body.statements[0]
-    assert true_decl.declaration_id == InputDeclarationId("scope", "y", 0)
-    assert false_decl.declaration_id == InputDeclarationId("scope", "y", 1)
+def test_repeat_input_declarations_are_rejected_before_prescan():
+    """Reject root declarations inside nested Repeat bodies."""
+    with pytest.raises(CompileError, match="authorized top-level"):
+        _lower("x=0\nfor i in repeat_range(1):\n    y=input(1.0)\n    x=x+1")
 
 
 def test_repeat_local_constant_bool_stays_runtime_irif_like_legacy_repeat_engine():
@@ -347,28 +334,28 @@ def test_builder_repeat_is_owned_by_semantic_ir():
 
 def test_top_level_runtime_if_preserves_missing_else_and_common_change_errors():
     with pytest.raises(CompileError, match="runtime if currently requires an else branch"):
-        _lower('x = 0\nflag = input_bool("Flag")\nif flag:\n    x = x + 1\nreturn {\'out\': x}')
+        _lower("x = 0\nflag = input(False, name='Flag')\nif flag:\n    x = x + 1\nreturn {'out': x}")
     with pytest.raises(CompileError, match="runtime if branches must assign at least one common variable"):
         _lower(
-            'x = 0\nflag = input_bool("Flag")\nif flag:\n    x = x + 1\nelse:\n    y = 2\nreturn {\'out\': x}'
+            "x = 0\nflag = input(False, name='Flag')\nif flag:\n    x = x + 1\nelse:\n    y = 2\nreturn {'out': x}"
         )
 
 
 def test_top_level_runtime_if_preserves_exact_type_merge_contract():
     with pytest.raises(CompileError, match="runtime if branch values for x have different types"):
         _lower(
-            'x = 0\nflag = input_bool("Flag")\nif flag:\n    x = 1\nelse:\n    x = vector(1, 2, 3)\nreturn {\'out\': x}'
+            "x = 0\nflag = input(False, name='Flag')\nif flag:\n    x = 1\nelse:\n    x = vector(1, 2, 3)\nreturn {'out': x}"
         )
 
 
 def test_runtime_if_non_bool_condition_preserves_controlled_error():
     with pytest.raises(CompileError, match=r"select\(cond, true, false\): cond must be Bool"):
-        _lower('x = 0\nflag = input_float("Flag")\nif flag:\n    x = 1\nelse:\n    x = 2\nreturn {\'out\': x}')
+        _lower("x = 0\nflag = input(0.0, name='Flag')\nif flag:\n    x = 1\nelse:\n    x = 2\nreturn {'out': x}")
 
 
 def test_repeat_local_int_branch_merge_uses_type_directed_numeric_semantics():
     result = _lower(
-        'x = input_int("X", default=1)\nflag = input_bool("Flag")\nfor i in repeat_range(2):\n    if flag:\n        x = x + 1\n    else:\n        x = x\nreturn {\'out\': x}'
+        "x = input(1, name='X')\nflag = input(False, name='Flag')\nfor i in repeat_range(2):\n    if flag:\n        x = x + 1\n    else:\n        x = x\nreturn {'out': x}"
     )
     repeat = result.body.statements[2]
     branch = repeat.body.statements[0]
@@ -380,7 +367,7 @@ def test_repeat_local_int_branch_merge_uses_type_directed_numeric_semantics():
 
 def test_repeat_local_float_branch_merge_keeps_exact_float_type():
     result = _lower(
-        'x = input_float("X", default=1.0)\nflag = input_bool("Flag")\nfor i in repeat_range(2):\n    if flag:\n        x = x + 1.0\n    else:\n        x = x\nreturn {\'out\': x}'
+        "x = input(1.0, name='X')\nflag = input(False, name='Flag')\nfor i in repeat_range(2):\n    if flag:\n        x = x + 1.0\n    else:\n        x = x\nreturn {'out': x}"
     )
     repeat = result.body.statements[2]
     branch = repeat.body.statements[0]
@@ -391,14 +378,14 @@ def test_repeat_local_float_branch_merge_keeps_exact_float_type():
 def test_repeat_local_if_rejects_int_to_float_assignment_before_merge():
     with pytest.raises(CompileError, match="repeat_range state 'x' changed type from INT to FLOAT"):
         _lower(
-            'x = input_int("X", default=1)\nflag = input_bool("Flag")\nfor i in repeat_range(2):\n    if flag:\n        x = x + 1\n    else:\n        x = x / 2\nreturn {\'out\': x}'
+            "x = input(1, name='X')\nflag = input(False, name='Flag')\nfor i in repeat_range(2):\n    if flag:\n        x = x + 1\n    else:\n        x = x / 2\nreturn {'out': x}"
         )
 
 
 def test_repeat_local_if_rejects_float_to_int_assignment_before_merge():
     with pytest.raises(CompileError, match="repeat_range state 'x' changed type from FLOAT to INT"):
         _lower(
-            'x = input_float("X", default=1.0)\nflag = input_bool("Flag")\nfor i in repeat_range(2):\n    if flag:\n        x = x + 1.0\n    else:\n        x = 1\nreturn {\'out\': x}'
+            "x = input(1.0, name='X')\nflag = input(False, name='Flag')\nfor i in repeat_range(2):\n    if flag:\n        x = x + 1.0\n    else:\n        x = 1\nreturn {'out': x}"
         )
 
 
@@ -406,7 +393,7 @@ def test_post_repeat_int_remains_int_for_downstream_arithmetic():
     from NodeForge.semantic.ir import IRAssign, IRBinary
 
     result = _lower(
-        'x = input_int("X", default=1)\nfor i in repeat_range(2):\n    x = x + 1\ny = x + 1\nreturn {\'out\': y}'
+        "x = input(1, name='X')\nfor i in repeat_range(2):\n    x = x + 1\ny = x + 1\nreturn {'out': y}"
     )
     y_assign = next(
         statement
@@ -419,7 +406,7 @@ def test_post_repeat_int_remains_int_for_downstream_arithmetic():
 
 def test_contextual_store_inside_runtime_if_no_longer_forces_whole_body_fallback():
     result = _lower(
-        'x = 0\nflag = input_bool("Flag")\n'
+        "x = 0\nflag = input(False, name='Flag')\n"
         'if flag:\n    store("a", x)\n    x = x + 1\nelse:\n    x = x + 2',
         geometry_mode=True,
     )
@@ -446,7 +433,7 @@ def test_runtime_if_result_exposes_only_authoritative_compile_time_exit():
 def test_runtime_control_flow_repeat_if_merges_iteration_local_created_in_both_branches():
     """A same-identity runtime local on both Repeat branch exits receives one ordinary merge."""
     result = _lower(
-        'height = 10.0\nflag = input_bool("Flag")\nfor i in repeat_range(2):\n    if flag:\n        delta = 1.0\n    else:\n        delta = 2.0\n    height = height + delta\nreturn {\'out\': height}'
+        "height = 10.0\nflag = input(False, name='Flag')\nfor i in repeat_range(2):\n    if flag:\n        delta = 1.0\n    else:\n        delta = 2.0\n    height = height + delta\nreturn {'out': height}"
     )
     repeat = next(statement for statement in result.body.statements if isinstance(statement, IRRepeat))
     branch = next(statement for statement in repeat.body.statements if isinstance(statement, IRIf))
@@ -458,14 +445,14 @@ def test_runtime_control_flow_repeat_if_one_branch_local_does_not_escape_converg
     """A Repeat-local runtime name missing from one exit is unavailable after the nested if."""
     with pytest.raises(CompileError, match="Unknown name: delta"):
         _lower(
-            'height = 10.0\nflag = input_bool("Flag")\nfor i in repeat_range(2):\n    if flag:\n        delta = 1.0\n    else:\n        height = height + 1.0\n    height = height + delta\nreturn {\'out\': height}'
+            "height = 10.0\nflag = input(False, name='Flag')\nfor i in repeat_range(2):\n    if flag:\n        delta = 1.0\n    else:\n        height = height + 1.0\n    height = height + delta\nreturn {'out': height}"
         )
 
 
 def test_runtime_control_flow_repeat_if_merges_only_changed_carried_state():
     """Unchanged carried state does not acquire a redundant nested Switch merge."""
     result = _lower(
-        'height = 10.0\nwater = 1.0\nflag = input_bool("Flag")\nfor i in repeat_range(2):\n    if flag:\n        water = water + 1.0\n    else:\n        water = water + 2.0\n    height = height + 1.0\nreturn {\'out\': height}'
+        "height = 10.0\nwater = 1.0\nflag = input(False, name='Flag')\nfor i in repeat_range(2):\n    if flag:\n        water = water + 1.0\n    else:\n        water = water + 2.0\n    height = height + 1.0\nreturn {'out': height}"
     )
     repeat = next(statement for statement in result.body.statements if isinstance(statement, IRRepeat))
     branch = next(statement for statement in repeat.body.statements if isinstance(statement, IRIf))
@@ -476,7 +463,7 @@ def test_runtime_control_flow_repeat_if_merges_only_changed_carried_state():
 def test_runtime_control_flow_repeat_if_orders_changed_carried_before_locals_by_binding_id():
     """Repeat merge ordering is carried-state order, then local BindingId allocation order."""
     result = _lower(
-        'state = 0\nflag = input_bool("Flag")\nfor i in repeat_range(2):\n    z_local = i + 1\n    a_local = i + 2\n    if flag:\n        state = state + 1\n        z_local = z_local + 1\n        a_local = a_local + 1\n    else:\n        state = state + 2\n        z_local = z_local + 2\n        a_local = a_local + 2\n    state = state + z_local + a_local\nreturn {\'out\': state}'
+        "state = 0\nflag = input(False, name='Flag')\nfor i in repeat_range(2):\n    z_local = i + 1\n    a_local = i + 2\n    if flag:\n        state = state + 1\n        z_local = z_local + 1\n        a_local = a_local + 1\n    else:\n        state = state + 2\n        z_local = z_local + 2\n        a_local = a_local + 2\n    state = state + z_local + a_local\nreturn {'out': state}"
     )
     repeat = next(statement for statement in result.body.statements if isinstance(statement, IRRepeat))
     branch = next(statement for statement in repeat.body.statements if isinstance(statement, IRIf))
@@ -498,7 +485,7 @@ def test_runtime_control_flow_top_level_if_invalidates_stale_runtime_after_struc
 ):
     """An incoming runtime BindingId cannot survive when either exit loses runtime ownership."""
     source = (
-        't = 1\nx = 0\nflag = input_bool("Flag")\n'
+        "t = 1\nx = 0\nflag = input(False, name='Flag')\n"
         f'if flag:\n    {true_assignment}\n    x = x + 1\n'
         f'else:\n    {false_assignment}\n    x = x + 2\n'
         'return t'
@@ -510,7 +497,7 @@ def test_runtime_control_flow_top_level_if_invalidates_stale_runtime_after_struc
 def test_runtime_control_flow_top_level_if_preserves_incoming_runtime_when_both_exits_keep_identity():
     """An untouched incoming runtime BindingId remains available after another value merges."""
     result = _lower(
-        't = 1\nx = 0\nflag = input_bool("Flag")\nif flag:\n    x = x + 1\nelse:\n    x = x + 2\nreturn {\'out\': t}'
+        "t = 1\nx = 0\nflag = input(False, name='Flag')\nif flag:\n    x = x + 1\nelse:\n    x = x + 2\nreturn {'out': t}"
     )
     branch = next(statement for statement in result.body.statements if isinstance(statement, IRIf))
     assert [merge.source_name for merge in branch.merges] == ["x"]
@@ -521,7 +508,7 @@ def test_runtime_control_flow_top_level_if_one_branch_new_runtime_local_remains_
     """A one-sided new runtime local is not synthesized or inherited at convergence."""
     with pytest.raises(CompileError, match="Unknown name: y"):
         _lower(
-            'x = 0\nflag = input_bool("Flag")\nif flag:\n    y = 1\n    x = x + 1\nelse:\n    x = x + 2\nreturn {\'out\': y}'
+            "x = 0\nflag = input(False, name='Flag')\nif flag:\n    y = 1\n    x = x + 1\nelse:\n    x = x + 2\nreturn {'out': y}"
         )
 
 
@@ -529,7 +516,7 @@ def test_runtime_control_flow_repeat_if_invalidates_stale_iteration_local_runtim
     """Repeat-local stale runtime ownership is removed by the same convergence rule as top-level if."""
     with pytest.raises(CompileError, match="Unknown name: t"):
         _lower(
-            'height = 0\nflag = input_bool("Flag")\nfor i in repeat_range(2):\n    t = i + 1\n    if flag:\n        t = [1, 2]\n    else:\n        t = i + 2\n    height = height + t\nreturn {\'out\': height}'
+            "height = 0\nflag = input(False, name='Flag')\nfor i in repeat_range(2):\n    t = i + 1\n    if flag:\n        t = [1, 2]\n    else:\n        t = i + 2\n    height = height + t\nreturn {'out': height}"
         )
 
 
@@ -537,7 +524,7 @@ def test_runtime_control_flow_repeat_if_runtime_local_merge_does_not_escape_repe
     """An iteration-local merge is usable in the iteration but is not published as Repeat state."""
     with pytest.raises(CompileError, match="Unknown name: delta"):
         _lower(
-            'height = 0.0\nflag = input_bool("Flag")\nfor i in repeat_range(2):\n    if flag:\n        delta = 1.0\n    else:\n        delta = 2.0\n    height = height + delta\nreturn {\'out\': delta}'
+            "height = 0.0\nflag = input(False, name='Flag')\nfor i in repeat_range(2):\n    if flag:\n        delta = 1.0\n    else:\n        delta = 2.0\n    height = height + delta\nreturn {'out': delta}"
         )
 
 
@@ -545,14 +532,14 @@ def test_runtime_control_flow_nested_if_invalidation_is_visible_to_outer_converg
     """Outer runtime convergence sees the already-invalidated ordinary runtime state from the inner if."""
     with pytest.raises(CompileError, match="Unknown name: t"):
         _lower(
-            't = 1\nx = 0\nouter = input_bool("Outer")\ninner = input_bool("Inner")\nif outer:\n    if inner:\n        t = [1, 2]\n        x = x + 1\n    else:\n        t = 2\n        x = x + 2\n    x = x + 3\nelse:\n    t = 3\n    x = x + 4\nreturn {\'out\': t}'
+            "t = 1\nx = 0\nouter = input(False, name='Outer')\ninner = input(False, name='Inner')\nif outer:\n    if inner:\n        t = [1, 2]\n        x = x + 1\n    else:\n        t = 2\n        x = x + 2\n    x = x + 3\nelse:\n    t = 3\n    x = x + 4\nreturn {'out': t}"
         )
 
 
 def test_runtime_control_flow_branch_local_structural_values_remain_legal_when_only_runtime_result_escapes():
     """Structural branch locals stay branch-owned while a same-type runtime projection merges normally."""
     result = _lower(
-        'flag = input_bool("Flag")\nif flag:\n    values = [1.0, 2.0]\n    t = values[0]\nelse:\n    values = [3.0, 4.0]\n    t = values[0]\nreturn {\'out\': t}'
+        "flag = input(False, name='Flag')\nif flag:\n    values = [1.0, 2.0]\n    t = values[0]\nelse:\n    values = [3.0, 4.0]\n    t = values[0]\nreturn {'out': t}"
     )
     branch = next(statement for statement in result.body.statements if isinstance(statement, IRIf))
     assert [(merge.source_name, merge.typ) for merge in branch.merges] == [("t", NFType.FLOAT)]
@@ -561,7 +548,7 @@ def test_runtime_control_flow_branch_local_structural_values_remain_legal_when_o
 def test_runtime_control_flow_repeat_if_merges_existing_local_changed_on_only_one_branch():
     """A pre-branch iteration local merges against its unchanged runtime value on the other exit."""
     result = _lower(
-        'state = 0\nflag = input_bool("Flag")\nfor i in repeat_range(2):\n    t = i + 1\n    if flag:\n        t = t + 1\n    else:\n        state = state + 1\n    state = state + t\nreturn {\'out\': state}'
+        "state = 0\nflag = input(False, name='Flag')\nfor i in repeat_range(2):\n    t = i + 1\n    if flag:\n        t = t + 1\n    else:\n        state = state + 1\n    state = state + t\nreturn {'out': state}"
     )
     repeat = next(statement for statement in result.body.statements if isinstance(statement, IRRepeat))
     branch = next(statement for statement in repeat.body.statements if isinstance(statement, IRIf))
@@ -572,7 +559,7 @@ def test_runtime_control_flow_top_level_if_invalidates_body_owned_array_rebind()
     """A runtime-dependent structural array exit removes the incoming ordinary runtime owner."""
     with pytest.raises(CompileError, match="Unknown name: t"):
         _lower(
-            't = 1\nx = 0\nflag = input_bool("Flag")\nif flag:\n    t = [index(), index() + 1]\n    x = x + 1\nelse:\n    t = 2\n    x = x + 2\nreturn {\'out\': t}'
+            "t = 1\nx = 0\nflag = input(False, name='Flag')\nif flag:\n    t = [index(), index() + 1]\n    x = x + 1\nelse:\n    t = 2\n    x = x + 2\nreturn {'out': t}"
         )
 
 
@@ -580,13 +567,13 @@ def test_runtime_control_flow_top_level_if_invalidates_fixed_structural_rebind()
     """A tuple/named-output structural exit removes the incoming ordinary runtime owner."""
     with pytest.raises(CompileError, match="Unknown name: t"):
         _lower(
-            'geo = input_geometry("Geometry")\nt = 1.0\nx = 0.0\nflag = input_bool("Flag")\nif flag:\n    t = capture_attribute(geo, 1.0)\n    x = x + 1.0\nelse:\n    t = 2.0\n    x = x + 2.0\nreturn {\'out\': t}'
+            'geo = node("NodeGroupInput", output=\'Geometry\', typ=Geometry)\nt = 1.0\nx = 0.0\nflag = input(False, name=\'Flag\')\nif flag:\n    t = capture_attribute(geo, 1.0)\n    x = x + 1.0\nelse:\n    t = 2.0\n    x = x + 2.0\nreturn {\'out\': t}'
         )
 
 def test_runtime_control_flow_nested_if_runtime_merge_is_visible_to_outer_convergence_positive():
     """Outer runtime-if lowering consumes the already-merged ordinary runtime state from an inner if."""
     result = _lower(
-        't = 0\nouter = input_bool("Outer")\ninner = input_bool("Inner")\nif outer:\n    if inner:\n        t = t + 1\n    else:\n        t = t + 2\nelse:\n    t = t + 3\nreturn {\'out\': t}'
+        "t = 0\nouter = input(False, name='Outer')\ninner = input(False, name='Inner')\nif outer:\n    if inner:\n        t = t + 1\n    else:\n        t = t + 2\nelse:\n    t = t + 3\nreturn {'out': t}"
     )
     outer = next(statement for statement in result.body.statements if isinstance(statement, IRIf))
     inner = next(statement for statement in outer.true_body.statements if isinstance(statement, IRIf))
@@ -596,7 +583,7 @@ def test_runtime_control_flow_nested_if_runtime_merge_is_visible_to_outer_conver
 def test_runtime_control_flow_object_runtime_owner_survives_when_both_exits_keep_identity_positive():
     """Object runtime metadata remains usable when runtime-if exits retain the incoming BindingId."""
     result = _lower(
-        'obj = input_object("Object")\nx = 0\nflag = input_bool("Flag")\nif flag:\n    x = x + 1\nelse:\n    x = x + 2\nreturn {\'out\': obj.location}'
+        "obj = input(Object, name='Object')\nx = 0\nflag = input(False, name='Flag')\nif flag:\n    x = x + 1\nelse:\n    x = x + 2\nreturn {'out': obj.location}"
     )
     branch = next(statement for statement in result.body.statements if isinstance(statement, IRIf))
     assert [merge.source_name for merge in branch.merges] == ["x"]
@@ -606,5 +593,5 @@ def test_runtime_control_flow_object_runtime_owner_metadata_is_not_usable_after_
     """Invalidating an Object runtime owner also prevents stale object-state/property reuse."""
     with pytest.raises(CompileError, match="Unknown name: obj"):
         _lower(
-            'obj = input_object("Object")\nx = 0\nflag = input_bool("Flag")\nif flag:\n    obj = [1, 2]\n    x = x + 1\nelse:\n    x = x + 2\nreturn {\'out\': obj.location}'
+            "obj = input(Object, name='Object')\nx = 0\nflag = input(False, name='Flag')\nif flag:\n    obj = [1, 2]\n    x = x + 1\nelse:\n    x = x + 2\nreturn {'out': obj.location}"
         )

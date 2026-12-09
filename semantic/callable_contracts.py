@@ -231,6 +231,8 @@ def bind_unified_source_arguments(
     positional_values: tuple[object, ...],
     keyword_values: tuple[tuple[str | None, object], ...],
     function_name: str,
+    *,
+    fill_unbound=None,
 ) -> tuple[tuple[SourceCallableParameter, object], ...]:
     """Bind declarations in logical order, independent of physical panel order.
 
@@ -255,6 +257,10 @@ def bind_unified_source_arguments(
         if keyword_name in bound:
             raise CompileError(f"{function_name}() got multiple values for argument {keyword_name!r}")
         bound[keyword_name] = value
+    if fill_unbound is not None:
+        for parameter in public:
+            if parameter.source_name not in bound:
+                bound[parameter.source_name] = fill_unbound(parameter)
     missing = [item.source_name for item in public if not item.has_default and item.source_name not in bound]
     if missing:
         raise CompileError(f"{function_name}() missing required arguments: {', '.join(missing)}")

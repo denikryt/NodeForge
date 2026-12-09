@@ -888,7 +888,7 @@ def test_input_float_runtime_value_plus_int_literal_remains_float():
     from NodeForge.semantic.ir import IRAssign
 
     result = _lower_preprocessed_body(
-        'value = input_float("Value", default=1)\nx = value + 1\nreturn {\'out\': x}\n'
+        'value = input(1.0,name="Value")\nx = value + 1\nreturn {\'out\': x}\n'
     )
     x_assign = next(
         statement
@@ -903,7 +903,7 @@ def test_runtime_if_remains_runtime_and_merges_int_state():
     from NodeForge.semantic.ir import IRAssign, IRIf
 
     result = _lower_preprocessed_body(
-        'condition = input_bool("C")\nn = 2\nif condition:\n    n = 3\nelse:\n    n = 4\nx = index() + n\nreturn {\'out\': x}\n'
+        'condition = input(False,name="C")\nn = 2\nif condition:\n    n = 3\nelse:\n    n = 4\nx = index() + n\nreturn {\'out\': x}\n'
     )
     assert any(isinstance(statement, IRIf) for statement in result.body.statements)
     x_assign = next(

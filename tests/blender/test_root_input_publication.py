@@ -185,3 +185,107 @@ def test_incoming_geometry_passthrough_removal_and_recreation():
     finally:
         bpy.data.objects.remove(obj, do_unlink=True)
         bpy.data.node_groups.remove(root)
+
+
+@pytest.mark.parametrize("kind", ["LOCAL", "EXAMPLES"])
+def test_disk_root_input_authorization(kind, tmp_path):
+    """Exact selected disk modules author the same root interface as Text."""
+    from NodeForge.compiler_identities import ModuleId
+    root = bpy.data.node_groups.new("Input disk " + kind, "GeometryNodeTree")
+    path = tmp_path / "inputs.nf"
+    source = 'def shape(size: Float["Size"]=2.0) -> Geometry:\n    return cube(size)\noutput(shape(**input()))'
+    path.write_text(source)
+    attempt = compiler.prepare_direct_source(path.read_text(), root,
+                                            source_module_id=ModuleId(kind, str(path.resolve())))
+    root = compiler.publish_prepared_source(attempt, root).published_tree
+    assert [(name, typ) for name, _, typ in _inputs(root)] == [("Size", "NodeSocketFloat")]
+    assert next(i for i in root.interface.items_tree if i.in_out == "INPUT").default_value == 2.0
+
+
+def test_import_and_selected_reload_ignore_root_input(tmp_path, monkeypatch):
+    """Import and selected group reload materialize definitions only."""
+    from NodeForge import local_sources
+    folder = tmp_path / "local"
+    folder.mkdir()
+    path = folder / "shapes.nf"
+    source = 'def shape(size: Float=2.0) -> Geometry:\n    return cube(size)\nignored=input(99.0)\noutput(shape(ignored))'
+    path.write_text(source)
+    monkeypatch.setattr(local_sources, "_catalog_input_paths", lambda: ((folder,), ()))
+    root = bpy.data.node_groups.new("Input import", "GeometryNodeTree")
+    root = _compile(root, 'from local.shapes import shape\noutput(shape(input()))').published_tree
+    previous = _inputs(root)
+    assert [i[0] for i in previous] == ["size"]
+    call = next(n for n in root.nodes if n.bl_idname == "GeometryNodeGroup")
+    path.write_text(source.replace("ignored", "changed").replace("2.0", "3.0"))
+    replacement = compiler.update_library_catalog_group(call.node_tree)
+    assert call.node_tree == replacement
+    assert _inputs(root) == previous
+    assert [i[0] for i in _inputs(replacement)] == ["size"]
+
+
+def test_structural_input_retains_generated_manifest(tmp_path):
+    """Interface-only reconciliation retains ordinary nodes and owned resources."""
+    from NodeForge.blender.generated_resources import GROUP_MANIFEST_PROP, read_group_manifest
+    from test_root_extension_materialization import _package
+    _package(tmp_path)
+    root = bpy.data.node_groups.new("Input retained resources", "GeometryNodeTree")
+    root = _compile(root, 'from packages import dynamic\nr=foo(1.0)\na=r.double\nsize=input(2.0)').published_tree
+    manifest = read_group_manifest(root)
+    assert manifest["resources"]
+    serialized = root[GROUP_MANIFEST_PROP]
+    result = _compile(root, "size=input(4.0)\noutput(input(Geometry))")
+    root = result.published_tree
+    assert result.outcome == "GROUPS_ONLY"
+    assert root[GROUP_MANIFEST_PROP] == serialized
+    assert read_group_manifest(root) == manifest
+    assert any(n.bl_idname == "ShaderNodeMath" for n in root.nodes)
+    root = _compile(root, "size=input(2.0)\noutput(cube(size))").published_tree
+    assert not read_group_manifest(root)["resources"]
+
+
+def test_late_mixed_input_output_failure(tmp_path, monkeypatch):
+    """Late staging failure does not remap root, child, or resource consumers."""
+    from NodeForge.blender import root_outputs, group_backend
+    from NodeForge.blender.generated_resources import read_group_manifest
+    from test_root_extension_materialization import _package
+    _package(tmp_path)
+    root = bpy.data.node_groups.new("Input mixed fault", "GeometryNodeTree")
+    source = ("from packages import dynamic\nr=foo(1.0)\na=r.double\n"
+              "def shape(size: Float=1.0) -> Geometry:\n    return cube(size)\n"
+              "size=input(2.0)\noutput(shape(size))")
+    root = _compile(root, source).published_tree
+    child = next(n.node_tree for n in root.nodes if n.bl_idname == "GeometryNodeGroup")
+    outside = bpy.data.node_groups.new("Input fault consumers", "GeometryNodeTree")
+    root_call = outside.nodes.new("GeometryNodeGroup")
+    root_call.node_tree = root
+    child_call = outside.nodes.new("GeometryNodeGroup")
+    child_call.node_tree = child
+    before = _inputs(root), read_group_manifest(root), tuple(root.nodes), tuple(root.links)
+    groups = {g.as_pointer() for g in bpy.data.node_groups}
+    meshes = {m.as_pointer() for m in bpy.data.meshes}
+    verify = root_outputs.verify_root_outputs
+    calls = []
+    remaps = []
+    native = group_backend.BlenderGroupBuildTransaction._remap_native
+
+    def fail(*args):
+        """Reject final schema after normal validation."""
+        verify(*args)
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("late input/output fault")
+
+    def remap(*args):
+        """Record any use of native remap before the fault."""
+        remaps.append(1)
+        return native(*args)
+
+    monkeypatch.setattr(root_outputs, "verify_root_outputs", fail)
+    monkeypatch.setattr(group_backend.BlenderGroupBuildTransaction, "_remap_native", remap)
+    with pytest.raises(RootUpdateError, match="late input/output fault") as error:
+        _compile(root, source.replace("input(2.0)", 'input(4.0,name="Other")').replace("cube(size)", "cube(size*2)"))
+    assert not error.value.may_have_mutated and not remaps
+    assert (_inputs(root), read_group_manifest(root), tuple(root.nodes), tuple(root.links)) == before
+    assert root_call.node_tree == root and child_call.node_tree == child
+    assert {g.as_pointer() for g in bpy.data.node_groups} == groups
+    assert {m.as_pointer() for m in bpy.data.meshes} == meshes

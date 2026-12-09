@@ -1303,18 +1303,23 @@ def analyze_expression(expr, environment):
             return shapes[0]
         raise CompileError("Internal error: unsupported analyzed call result contract")
 
-    def analyze_source_argument(child, declaration):
-        """Resolve a complete typed promotion marker, or analyze an ordinary operand."""
-        from .root_inputs import is_input_call, is_geometry_request
-        if not is_input_call(child) or is_geometry_request(child):
-            return analyze(child)
-        effects = environment.root_input_effects
-        if effects is None:
-            raise CompileError("input() promotion requires an authorized root body")
-        binding_id = effects.promote(child, declaration, environment.const_eval_values)
-        typ = declaration.typ
-        return record(child, runtime_fact(typ, object_id=allocate_object_id() if typ is NFType.OBJECT else None,
-                                           resolved_name=ResolvedName("runtime_binding", typ, binding_id=binding_id)))
+    def analyze_source_argument(child, declaration, name, *, context):
+        """Resolve a typed marker directly to BindingId, or analyze an ordinary operand."""
+        from .root_inputs import BulkInputMarker, is_input_call, is_geometry_request
+        marker = child.call if isinstance(child, BulkInputMarker) else child
+        if is_input_call(marker) and not is_geometry_request(marker):
+            effects = environment.root_input_effects
+            if effects is None:
+                raise CompileError("input() promotion requires an authorized root body")
+            binding_id = effects.promote(marker, declaration, environment.const_eval_values)
+            return binding_id, declaration.typ, NOT_FOLDABLE
+        child_fact = analyze(child)
+        if child_fact.semantic_payload is not None:
+            raise CompileError(f"{name}() arguments cannot be package semantic values")
+        if isinstance(child_fact.result_shape, ArrayResultShape):
+            raise CompileError(f"{name}() arguments must have supported runtime types")
+        actual = _require_runtime_type(child_fact, context)
+        return child, actual, try_runtime_fold(child, environment.const_eval_values)
 
     def analyze(node):
         if isinstance(node, ast.Constant):
@@ -2021,18 +2026,16 @@ def analyze_expression(expr, environment):
                     public=True, has_default=item.has_default,
                 ) for i, item in enumerate(initial_signature.declarations))
                 from .root_inputs import bind_root_source_arguments
-                bound_pairs = bind_root_source_arguments(templates, cleaned_call, name, environment.root_input_effects)
+                bound_pairs = bind_root_source_arguments(templates, cleaned_call, name, environment.root_input_effects, occurrence=node)
                 by_source = {item.target_name: item for item in initial_signature.declarations}
-                bound_nodes: dict[str, ast.expr] = {}
+                bound_nodes = {}
                 for parameter, child in bound_pairs:
-                    child_fact = analyze_source_argument(child, by_source[parameter.source_name])
-                    if child_fact.semantic_payload is not None or isinstance(child_fact.result_shape, ArrayResultShape):
-                        raise CompileError(f"{name}() arguments must have supported runtime types")
-                    actual = _require_runtime_type(child_fact, "module definition argument")
+                    operand, actual, folded = analyze_source_argument(
+                        child, by_source[parameter.source_name], name, context="module definition argument")
                     declared = declarations[parameter.source_name]
                     if not source_argument_type_matches(declared, actual):
                         raise CompileError(f"{name}() parameter {parameter.source_name!r} expects {declared}, got {actual}")
-                    bound_nodes[parameter.source_name] = child
+                    bound_nodes[parameter.source_name] = (operand, actual, folded)
                 types_by_name = {item.target_name: item.typ for item in initial_signature.declarations}
                 function_id = module_definition_function_id(
                     binding.definition, serialize_local_signature(parameters, types_by_name)
@@ -2064,11 +2067,9 @@ def analyze_expression(expr, environment):
                     if parameter_name not in bound_nodes:
                         continue
                     parameter = physical_parameters[parameter_name]
-                    child = bound_nodes[parameter_name]
-                    actual = _require_runtime_type(facts[child], "module definition argument")
+                    child, actual, folded = bound_nodes[parameter_name]
                     if not source_argument_type_matches(parameter.typ, actual):
                         raise CompileError(f"{name}() parameter {parameter_name!r} expects {parameter.typ}, got {actual}")
-                    folded = try_runtime_fold(child, environment.const_eval_values)
                     if folded is NOT_FOLDABLE:
                         runtime_nodes.append(child)
                         runtime_operands.append(AnalyzedCallOperand(parameter_name, actual, parameter.input_index))
@@ -2112,22 +2113,18 @@ def analyze_expression(expr, environment):
                     for index, item in enumerate(preliminary_signature.declarations)
                 )
                 from .root_inputs import bind_root_source_arguments
-                bound_pairs = bind_root_source_arguments(templates, cleaned_call, name, environment.root_input_effects)
+                bound_pairs = bind_root_source_arguments(templates, cleaned_call, name, environment.root_input_effects, occurrence=node)
                 by_source = {item.target_name: item for item in preliminary_signature.declarations}
-                bound_nodes: dict[str, ast.expr] = {}
+                bound_nodes = {}
                 for parameter, child in bound_pairs:
-                    child_fact = analyze_source_argument(child, by_source[parameter.source_name])
-                    if child_fact.semantic_payload is not None:
-                        raise CompileError(f"{name}() arguments cannot be package semantic values")
-                    if isinstance(child_fact.result_shape, ArrayResultShape):
-                        raise CompileError(f"{name}() arguments must have supported runtime types")
-                    actual_type = _require_runtime_type(child_fact, "source function argument")
+                    operand, actual_type, folded = analyze_source_argument(
+                        child, by_source[parameter.source_name], name, context="source function argument")
                     expected = declared[parameter.source_name]
                     if not source_argument_type_matches(expected, actual_type):
                         raise CompileError(
                             f"{name}() parameter {parameter.source_name!r} expects {expected}, got {actual_type}"
                         )
-                    bound_nodes[parameter.source_name] = child
+                    bound_nodes[parameter.source_name] = (operand, actual_type, folded)
 
                 signature_types = {item.target_name: item.typ for item in preliminary_signature.declarations}
                 signature = serialize_local_signature(params, signature_types)
@@ -2163,11 +2160,9 @@ def analyze_expression(expr, environment):
                     parameter = contract_by_name.get(param)
                     if parameter is None:
                         raise CompileError(f"Internal error: local semantic contract lost parameter {param!r}")
-                    child = bound_nodes[param]
-                    actual_type = _require_runtime_type(facts[child], "script-local function argument")
+                    child, actual_type, folded = bound_nodes[param]
                     if not source_argument_type_matches(parameter.typ, actual_type):
                         raise CompileError(f"{name}() parameter {param!r} expects {parameter.typ}, got {actual_type}")
-                    folded = try_runtime_fold(child, environment.const_eval_values)
                     if folded is NOT_FOLDABLE:
                         runtime_nodes.append(child)
                         runtime_operands.append(AnalyzedCallOperand(param, actual_type, parameter.input_index))

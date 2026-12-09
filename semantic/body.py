@@ -12,9 +12,6 @@ from dataclasses import dataclass, field, fields, is_dataclass, replace
 from typing import Mapping
 
 from .builtin_calls import (
-    INPUT_DECLARATION_BUILTIN_NAMES,
-    INPUT_DECLARATION_PLACEMENT_ERROR,
-    analyze_input_declaration_call,
     analyze_contextual_store_call,
     analyze_contextual_set_position_call,
     _kw_dict,
@@ -209,33 +206,6 @@ def _top_level_simple_call(stmt):
     if not isinstance(call.func, ast.Name):
         return None
     return call
-
-
-def _direct_input_call(expr):
-    """Return a direct explicit-input call or None."""
-    if not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name):
-        return None
-    return expr if expr.func.id in INPUT_DECLARATION_BUILTIN_NAMES else None
-
-
-def validate_input_declaration_placement(stmts) -> None:
-    """Reject input builtins outside the complete RHS of a simple assignment."""
-    module = ast.Module(body=list(stmts), type_ignores=[])
-    allowed_call_ids = set()
-    for node in ast.walk(module):
-        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
-            continue
-        if not isinstance(node.targets[0], ast.Name):
-            continue
-        call = _direct_input_call(node.value)
-        if call is not None:
-            allowed_call_ids.add(id(call))
-
-    for node in ast.walk(module):
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
-            continue
-        if node.func.id in INPUT_DECLARATION_BUILTIN_NAMES and id(node) not in allowed_call_ids:
-            raise CompileError(INPUT_DECLARATION_PLACEMENT_ERROR)
 
 
 def _tuple_target_names(target_node: ast.Tuple | ast.List) -> list[str]:
@@ -523,11 +493,7 @@ def lower_basic_body(
     """Lower one whole eligible source body to compiler-owned structured Semantic IR."""
     from .root_inputs import (RootInputEffects, is_input_call, is_geometry_request,
                               normalize_independent_input, validate_root_inputs)
-    if allow_root_input:
-        validate_root_inputs(stmts, allowed=True, source=root_source)
-    elif any(is_input_call(node) for stmt in stmts for node in ast.walk(stmt)):
-        raise CompileError("input() requires an authorized root body")
-    validate_input_declaration_placement(stmts)
+    validate_root_inputs(stmts, allowed=allow_root_input, source=root_source)
     if any(symbol.binding_id.owner_scope != owner_scope for symbol in initial_runtime_bindings.values()):
         raise CompileError("Internal error: body runtime binding owner scope mismatch")
     local_ids = [symbol.binding_id.local_id for symbol in initial_runtime_bindings.values()]
@@ -1224,9 +1190,13 @@ def lower_basic_body(
                 root_fact.semantic_payload,
                 expression_inputs,
             )
-        program = lower_analyzed_expression(expr, analysis)
+        accepted_nodes = set() if expression_inputs is not None else None
+        program = lower_analyzed_expression(expr, analysis, accepted_nodes=accepted_nodes)
         if expression_inputs is not None:
-            expression_inputs.commit({op.binding_id for op in program.operations if isinstance(op, IRBinding)}, statement_sink)
+            expression_inputs.commit(
+                {op.binding_id for op in program.operations if isinstance(op, IRBinding)},
+                statement_sink, accepted_nodes)
+
         return _AnalyzedBodyExpression(
             program,
             root_fact.result_shape,
@@ -1250,10 +1220,12 @@ def lower_basic_body(
         ]
         carrier = None
         carrier_values: tuple[IRValue, ...] = ()
+        accepted_nodes = set() if analyzed.root_input_effects is not None else None
         if transient:
             carrier, carrier_values = lower_analyzed_dependency_sources(
                 analyzed.analysis,
                 tuple((dependency.source, dependency.typ) for dependency in transient),
+                accepted_nodes=accepted_nodes,
             )
             if len(carrier_values) != len(transient):
                 raise CompileError("Internal error: extension dependency carrier result count changed")
@@ -1262,7 +1234,7 @@ def lower_basic_body(
             used = {dependency.source for dependency in payload.dependencies if dependency.is_persistent}
             if carrier is not None:
                 used.update(op.binding_id for op in carrier.operations if isinstance(op, IRBinding))
-            analyzed.root_input_effects.commit(used, statements)
+            analyzed.root_input_effects.commit(used, statements, accepted_nodes)
         transient_values = iter(carrier_values)
         normalized: list[ExtensionDependencySource] = []
         leaf_bindings: list[IRLeafBinding] = []
@@ -1865,30 +1837,20 @@ def lower_basic_body(
                 if target in active.builder_states and not is_builder_constructor:
                     raise CompileError("Cannot assign over geometry_builder binding")
 
-                root_input_call = is_input_call(stmt.value) and not is_geometry_request(stmt.value)
-                legacy_fixture_call = _direct_input_call(stmt.value)
-                if root_input_call or legacy_fixture_call is not None:
-                    if root_input_call:
-                        if not root or not allow_root_input:
-                            raise CompileError("input() requires an authorized root body")
-                        if target in root_input_targets:
-                            raise CompileError(f"input(): duplicate declaration target {target!r}")
-                        input_semantics = normalize_independent_input(
-                            stmt.value, target_node, source=root_source, consts=active_compile_time.values,
-                        )
-                        if input_semantics.display_name in root_input_names:
-                            raise CompileError(f"input(): duplicate input label {input_semantics.display_name!r}")
-                        input_effects.authored = True
-                        root_input_targets.add(target)
-                        root_input_names.add(input_semantics.display_name)
-                        active_compile_time.discard(target)
-                    else:
-                        # Existing low-level IR fixtures bypass source capture; legacy
-                        # spellings are rejected by the original-AST source boundary.
-                        active_compile_time.discard(target)
-                        input_semantics = analyze_input_declaration_call(
-                            legacy_fixture_call, active_compile_time.values,
-                        )
+                if is_input_call(stmt.value) and not is_geometry_request(stmt.value):
+                    if not root or not allow_root_input:
+                        raise CompileError("input() requires an authorized root body")
+                    if target in root_input_targets:
+                        raise CompileError(f"input(): duplicate declaration target {target!r}")
+                    input_semantics = normalize_independent_input(
+                        stmt.value, target_node, source=root_source, consts=active_compile_time.values,
+                    )
+                    if input_semantics.display_name in root_input_names:
+                        raise CompileError(f"input(): duplicate input label {input_semantics.display_name!r}")
+                    input_effects.authored = True
+                    root_input_targets.add(target)
+                    root_input_names.add(input_semantics.display_name)
+                    active_compile_time.discard(target)
                     validate_repeat_state_rebinding(target, input_semantics.typ)
                     symbol = bind_input(active, target, input_semantics.typ)
                     declaration_id = identities.allocate_input_declaration_id(target)
@@ -2245,4 +2207,4 @@ def lower_basic_body(
     )
 
 
-__all__ = ["BasicBodyCompilation", "BodyOutputSummary", "lower_basic_body", "validate_input_declaration_placement"]
+__all__ = ["BasicBodyCompilation", "BodyOutputSummary", "lower_basic_body"]

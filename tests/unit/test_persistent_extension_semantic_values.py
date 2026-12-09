@@ -65,6 +65,7 @@ def _lower(tmp_path: Path, source: str, *, bindings=None, preprocess=False):
         reserved_name_labels={},
         callable_environment=_callables(by_name),
         owner_scope="scope",
+        allow_root_input=True,
         extension_registry=registry,
         **kwargs,
     )
@@ -607,7 +608,7 @@ def test_runtime_extension_runtime_rebind_transition_keeps_one_active_owner(tmp_
     """A name may move runtime -> extension -> runtime without stale semantic ownership affecting resolution."""
     result = _lower(
         tmp_path,
-        'x = make(x)\nx = input_int("Y", default=2)\nx = x + 1\n',
+        "x = make(x)\nx = input(2, name='Y')\nx = x + 1\n",
         bindings=dict([_binding("x", 0, NFType.INT)]),
     )
     assert any(statement.__class__.__name__ == "IRInputDeclaration" for statement in result.body.statements)

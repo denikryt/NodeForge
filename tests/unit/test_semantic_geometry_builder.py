@@ -144,7 +144,7 @@ def test_builder_only_repeat_uses_hidden_geometry_repeat_state():
 
 def test_repeat_runtime_if_merges_builder_hidden_geometry_state():
     result = _lower(
-        'builder = geometry_builder()\nflag = input_bool("Flag", default=True)\nfor i in repeat_range(2):\n    if flag:\n        builder.add(cube(1.0))\n    else:\n        x = 0.0\nreturn {\'Geometry\': builder.geometry}'
+        "builder = geometry_builder()\nflag = input(True, name='Flag')\nfor i in repeat_range(2):\n    if flag:\n        builder.add(cube(1.0))\n    else:\n        x = 0.0\nreturn {'Geometry': builder.geometry}"
     )
     repeat = next(statement for statement in result.body.statements if isinstance(statement, IRRepeat))
     branch = next(statement for statement in repeat.body.statements if isinstance(statement, IRIf))
@@ -154,13 +154,13 @@ def test_repeat_runtime_if_merges_builder_hidden_geometry_state():
 def test_top_level_runtime_if_rejects_mutation_of_inherited_builder():
     with pytest.raises(CompileError, match="supported only inside repeat_range"):
         _lower(
-            'builder = geometry_builder()\nflag = input_bool("Flag", default=True)\nif flag:\n    builder.add(cube(1.0))\n    value = 1.0\nelse:\n    value = 2.0\nreturn {\'out\': value}'
+            "builder = geometry_builder()\nflag = input(True, name='Flag')\nif flag:\n    builder.add(cube(1.0))\n    value = 1.0\nelse:\n    value = 2.0\nreturn {'out': value}"
         )
 
 
 def test_top_level_runtime_if_keeps_accepted_branch_local_builder_scope():
     result = _lower(
-        'flag = input_bool("Flag", default=True)\nif flag:\n    result = geometry_builder()\n    result.add(cube(1.0))\n    geometry = result.geometry\nelse:\n    geometry = cube(2.0)\nreturn {\'Geometry\': geometry}'
+        "flag = input(True, name='Flag')\nif flag:\n    result = geometry_builder()\n    result.add(cube(1.0))\n    geometry = result.geometry\nelse:\n    geometry = cube(2.0)\nreturn {'Geometry': geometry}"
     )
     branch = next(statement for statement in result.body.statements if isinstance(statement, IRIf))
     assert [merge.source_name for merge in branch.merges] == ["geometry"]
@@ -168,7 +168,7 @@ def test_top_level_runtime_if_keeps_accepted_branch_local_builder_scope():
 
 def test_top_level_runtime_if_accepts_false_only_branch_local_builder():
     result = _lower(
-        'flag = input_bool("Flag", default=True)\nif flag:\n    value = 1.0\nelse:\n    unused = geometry_builder()\n    unused.extend([cube(1.0), cube(2.0)])\n    snapshot = unused.geometry\n    value = 2.0\nreturn {\'out\': value}'
+        "flag = input(True, name='Flag')\nif flag:\n    value = 1.0\nelse:\n    unused = geometry_builder()\n    unused.extend([cube(1.0), cube(2.0)])\n    snapshot = unused.geometry\n    value = 2.0\nreturn {'out': value}"
     )
     assert result.body is not None
     branch = next(statement for statement in result.body.statements if isinstance(statement, IRIf))
@@ -178,41 +178,41 @@ def test_top_level_runtime_if_accepts_false_only_branch_local_builder():
 def test_new_branch_local_builder_does_not_escape_runtime_if():
     with pytest.raises(CompileError, match="Unknown name: local"):
         _lower(
-            'flag = input_bool("Flag", default=True)\nif flag:\n    local = geometry_builder()\n    value = 1.0\nelse:\n    value = 2.0\nreturn {\'Geometry\': local.geometry}'
+            "flag = input(True, name='Flag')\nif flag:\n    local = geometry_builder()\n    value = 1.0\nelse:\n    value = 2.0\nreturn {'Geometry': local.geometry}"
         )
 
 
 def test_runtime_if_replacement_vs_inherited_mutation_preserves_legacy_rejection():
     with pytest.raises(CompileError, match="supported only inside repeat_range"):
         _lower(
-            'builder = geometry_builder()\nflag = input_bool("Flag", default=True)\nif flag:\n    builder = geometry_builder()\n    value = 1.0\nelse:\n    builder.add(cube(1.0))\n    value = 2.0\nreturn {\'out\': value}'
+            "builder = geometry_builder()\nflag = input(True, name='Flag')\nif flag:\n    builder = geometry_builder()\n    value = 1.0\nelse:\n    builder.add(cube(1.0))\n    value = 2.0\nreturn {'out': value}"
         )
 
 
 def test_runtime_if_inside_repeat_rejects_branch_local_constructor_before_builder_state_escape():
     with pytest.raises(CompileError, match=r"geometry_builder\(\) must be assigned to a simple name"):
         _lower(
-            'value = input_float("Value", default=0.0)\nflag = input_bool("Flag", default=True)\nfor i in repeat_range(2):\n    if flag:\n        local = geometry_builder()\n        value = value + 1.0\n    else:\n        value = value\nreturn {\'out\': value}'
+            "value = input(0.0, name='Value')\nflag = input(True, name='Flag')\nfor i in repeat_range(2):\n    if flag:\n        local = geometry_builder()\n        value = value + 1.0\n    else:\n        value = value\nreturn {'out': value}"
         )
 
 
 def test_existing_builder_replacement_directly_inside_repeat_preserves_legacy_rejection():
     with pytest.raises(CompileError, match="Cannot assign over geometry_builder binding"):
         _lower(
-            'builder = geometry_builder()\nvalue = input_float("Value", default=0.0)\nfor i in repeat_range(2):\n    builder = geometry_builder()\n    value = value + 1.0\nreturn {\'out\': value}'
+            "builder = geometry_builder()\nvalue = input(0.0, name='Value')\nfor i in repeat_range(2):\n    builder = geometry_builder()\n    value = value + 1.0\nreturn {'out': value}"
         )
 
 
 def test_top_level_runtime_if_preserves_legacy_rejection_for_two_branch_builder_identity_merge():
     with pytest.raises(CompileError, match="geometry_builder cannot escape script scope"):
         _lower(
-            'flag = input_bool("Flag", default=True)\nif flag:\n    result = geometry_builder()\n    value = 1.0\nelse:\n    result = geometry_builder()\n    value = 2.0\nreturn {\'out\': value}'
+            "flag = input(True, name='Flag')\nif flag:\n    result = geometry_builder()\n    value = 1.0\nelse:\n    result = geometry_builder()\n    value = 2.0\nreturn {'out': value}"
         )
 
 
 def test_one_sided_builder_replacement_restores_parent_identity_after_runtime_if():
     result = _lower(
-        'builder = geometry_builder()\nbuilder.add(cube(0.5))\nbefore = builder.geometry\nflag = input_bool("Flag", default=True)\nif flag:\n    builder = geometry_builder()\n    builder.add(cube(1.0))\n    value = 1.0\nelse:\n    value = 2.0\nafter = builder.geometry\nreturn {\'Geometry\': after}'
+        "builder = geometry_builder()\nbuilder.add(cube(0.5))\nbefore = builder.geometry\nflag = input(True, name='Flag')\nif flag:\n    builder = geometry_builder()\n    builder.add(cube(1.0))\n    value = 1.0\nelse:\n    value = 2.0\nafter = builder.geometry\nreturn {'Geometry': after}"
     )
     assert result.body is not None
     branch = next(statement for statement in result.body.statements if isinstance(statement, IRIf))
@@ -222,7 +222,7 @@ def test_one_sided_builder_replacement_restores_parent_identity_after_runtime_if
 def test_builder_constructor_inside_repeat_preserves_legacy_rejection_contract():
     with pytest.raises(CompileError, match=r"geometry_builder\(\) must be assigned to a simple name"):
         _lower(
-            'value = input_float("Value", default=0.0)\nfor i in repeat_range(2):\n    value = value + 1.0\n    unused = geometry_builder()\nreturn {\'out\': value}'
+            "value = input(0.0, name='Value')\nfor i in repeat_range(2):\n    value = value + 1.0\n    unused = geometry_builder()\nreturn {'out': value}"
         )
 
 
@@ -346,7 +346,7 @@ def test_read_only_builder_inside_repeat_is_not_repeat_state():
 def test_branch_local_builder_runtime_if_identity_assignment_remains_merge_eligible():
     """Preserve the coordinator-approved legacy case where one branch assigns ``value = value``."""
     result = _lower(
-        'value = input_float("Value", default=0.0)\nflag = input_bool("Flag", default=True)\nif flag:\n    value = value + 1\n    unused = geometry_builder()\nelse:\n    value = value\nreturn {\'Value\': value}'
+        "value = input(0.0, name='Value')\nflag = input(True, name='Flag')\nif flag:\n    value = value + 1\n    unused = geometry_builder()\nelse:\n    value = value\nreturn {'Value': value}"
     )
     assert result.body is not None
     runtime_ifs = [statement for statement in result.body.statements if isinstance(statement, IRIf)]
@@ -358,7 +358,7 @@ def test_identity_assignments_without_branch_local_builder_keep_existing_runtime
     """The compatibility merge rule must not redefine identity assignment globally."""
     with pytest.raises(CompileError, match="runtime if branches must assign at least one common variable"):
         _lower(
-            'value = input_float("Value", default=0.0)\nflag = input_bool("Flag", default=True)\nif flag:\n    value = value\nelse:\n    value = value\nreturn {\'Value\': value}'
+            "value = input(0.0, name='Value')\nflag = input(True, name='Flag')\nif flag:\n    value = value\nelse:\n    value = value\nreturn {'Value': value}"
         )
 
 
@@ -366,5 +366,5 @@ def test_runtime_to_one_sided_builder_rebind_does_not_leave_stale_runtime_value(
     """A branch-local builder owner cannot leave the incoming ordinary runtime binding visible."""
     with pytest.raises(CompileError, match="Unknown name: t"):
         _lower(
-            't = 1.0\nx = 0.0\nflag = input_bool("Flag")\nif flag:\n    t = geometry_builder()\n    x = x + 1.0\nelse:\n    t = 2.0\n    x = x + 2.0\nreturn {\'out\': t}'
+            "t = 1.0\nx = 0.0\nflag = input(False, name='Flag')\nif flag:\n    t = geometry_builder()\n    x = x + 1.0\nelse:\n    t = 2.0\n    x = x + 2.0\nreturn {'out': t}"
         )

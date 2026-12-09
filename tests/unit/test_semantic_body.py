@@ -147,15 +147,13 @@ def test_const_state_is_detached_and_updated_without_mutating_input_mapping():
 @pytest.mark.parametrize(
     ("call", "typ"),
     [
-        ('input_geometry("G")', NFType.GEOMETRY),
-        ('input_float("F", default=1.5)', NFType.FLOAT),
-        ('input_int("I", default=2)', NFType.INT),
-        ('input_bool("B", default=True)', NFType.BOOL),
-        ('input_vector("V", default=(1, 2, 3))', NFType.VECTOR),
-        ('input_material("M")', NFType.MATERIAL),
-        ('input_object("O")', NFType.OBJECT),
-        ('input_string("S", default="x")', NFType.STRING),
-        ('input_bundle("U")', NFType.BUNDLE),
+        ('input(1.5, name="F")', NFType.FLOAT),
+        ('input(2, name="I")', NFType.INT),
+        ('input(True, name="B")', NFType.BOOL),
+        ('input(vector(1, 2, 3), name="V")', NFType.VECTOR),
+        ('input(Material, name="M")', NFType.MATERIAL),
+        ('input(Object, name="O")', NFType.OBJECT),
+        ('input("x", name="S")', NFType.STRING),
     ],
 )
 def test_direct_input_declarations_are_target_owned_body_effects(call, typ):
@@ -169,7 +167,7 @@ def test_direct_input_declarations_are_target_owned_body_effects(call, typ):
 
 def test_input_default_can_consume_compile_time_fact_without_making_input_value_compile_time():
     result = _lower(
-        'd = 1 / 2\nx = input_float("X", default=d)\nreturn {\'out\': x}'
+        "d = 1 / 2\nx = input((d) / 1.0, name='X')\nreturn {'out': x}"
     )
     declaration = next(
         statement for statement in result.body.statements
@@ -180,24 +178,24 @@ def test_input_default_can_consume_compile_time_fact_without_making_input_value_
     assert "d" in result.final_compile_time.values
 
 
-def test_duplicate_input_labels_create_distinct_target_bindings_and_preserve_defaults():
-    result = _lower(
-        'x = input_float("Scale", default=1.0)\ny = input_float("Scale", default=7.0)\nreturn {\'X\': x, \'Y\': y}'
-    )
+def test_distinct_input_labels_create_distinct_target_bindings_and_preserve_defaults():
+    """Distinct configurable declarations have independent identities and defaults."""
+    result = _lower("x=input(1.0,name='Scale')\ny=input(7.0,name='Other')\nreturn {'X': x, 'Y': y}")
     first, second = result.body.statements[:2]
     assert isinstance(first, IRInputDeclaration) and isinstance(second, IRInputDeclaration)
-    assert first.display_name == second.display_name == "Scale"
     assert first.target_binding_id != second.target_binding_id
     assert (first.default, second.default) == (1.0, 7.0)
+    with pytest.raises(CompileError, match="duplicate input label"):
+        _lower("x=input(1.0,name='Scale')\ny=input(7.0,name='Scale')")
 
 
 def test_input_declaration_ids_survive_unrelated_insertion_reorder_and_display_rename():
     """Durable input identity follows owner/target, not display label or global position."""
-    original = _lower('first = input_float("Scale")\nsecond = input_float("Scale")').body.statements
+    original = _lower("first = input(0.0, name='Scale')\nsecond = input(0.0, name='Second')").body.statements
     edited = _lower(
-        'second = input_float("Renamed")\n'
-        'inserted = input_float("Scale")\n'
-        'first = input_float("Scale")'
+        "second = input(0.0, name='Renamed')\n"
+        "inserted = input(0.0, name='Inserted')\n"
+        "first = input(0.0, name='Scale')"
     ).body.statements
     original_ids = {statement.target_name: statement.declaration_id for statement in original}
     edited_ids = {statement.target_name: statement.declaration_id for statement in edited}
@@ -206,18 +204,16 @@ def test_input_declaration_ids_survive_unrelated_insertion_reorder_and_display_r
     assert edited_ids["inserted"] == InputDeclarationId("scope", "inserted", 0)
 
 
-def test_repeated_input_declarations_for_one_target_get_per_target_ordinals():
-    """Rebinding one source target creates distinct durable interface declarations."""
-    statements = _lower('x = input_float("A")\nx = input_float("B")\nreturn {\'out\': x}').body.statements
-    declarations = [statement for statement in statements if isinstance(statement, IRInputDeclaration)]
-    assert [statement.declaration_id for statement in declarations] == [
-        InputDeclarationId("scope", "x", 0),
-        InputDeclarationId("scope", "x", 1),
-    ]
+def test_repeated_input_declarations_for_one_target_are_rejected():
+    """Ordinary rebinding is permitted, but a second declaration is not."""
+    with pytest.raises(CompileError, match="duplicate declaration target"):
+        _lower("x=input(0.0,name='A')\nx=input(0.0,name='B')")
+    body = _lower("x=input(0.0,name='A')\nx=x+1").body
+    assert len([statement for statement in body.statements if isinstance(statement, IRInputDeclaration)]) == 1
 
 
 def test_display_label_never_aliases_existing_runtime_binding():
-    result = _lower('a = 1.0\nx = input_float("a", default=7.0)\nreturn {\'out\': x}')
+    result = _lower("a = 1.0\nx = input(7.0, name='a')\nreturn {'out': x}")
     first, second = result.body.statements[:2]
     assert isinstance(first, IRAssign)
     assert isinstance(second, IRInputDeclaration)
@@ -226,12 +222,10 @@ def test_display_label_never_aliases_existing_runtime_binding():
     assert second.default == 7.0
 
 
-def test_same_label_different_input_types_are_independent():
-    result = _lower('x = input_float("Same")\ny = input_vector("Same")\ny')
-    first, second = result.body.statements[:2]
-    assert first.display_name == second.display_name == "Same"
-    assert first.typ is NFType.FLOAT
-    assert second.typ is NFType.VECTOR
+def test_same_label_different_input_types_are_rejected():
+    """Label uniqueness applies across native types."""
+    with pytest.raises(CompileError, match="duplicate input label"):
+        _lower("x=input(0.0,name='Same')\ny=input(vector(0,0,0),name='Same')")
 
 
 def test_late_unknown_call_error_does_not_mutate_input_semantic_state():
@@ -324,7 +318,7 @@ def test_migrated_arrays_and_loops_are_accepted_without_legacy_fallback():
         _lower("panel('P', a)", bindings=dict([_binding("a", 0)]))
     _lower("store('x', a)", bindings=dict([_binding("a", 0)]), geometry_mode=True)
     _lower("set_position(position())", geometry_mode=True)
-    with pytest.raises(CompileError, match=r"input_\*\(\) may only be used as the complete right-hand side of a simple assignment"):
+    with pytest.raises(CompileError, match=r"Unsupported legacy .nf interface"):
         _lower("x = input_float('X') + 1")
 
 @pytest.mark.parametrize(
@@ -342,7 +336,7 @@ def test_input_builtins_are_declaration_only_and_never_fallback(source):
     """Input resource creation is valid only as one direct simple assignment declaration."""
     with pytest.raises(
         CompileError,
-        match=r"input_\*\(\) may only be used as the complete right-hand side of a simple assignment",
+        match=r"Unsupported legacy .nf interface",
     ):
         _lower(source)
 
@@ -480,8 +474,8 @@ def test_imported_source_call_argument_slots_are_final_interface_positions():
 
 def test_direct_input_removes_target_const_before_evaluating_display_metadata():
     """Input declaration normalization preserves legacy assignment const-state ordering."""
-    with pytest.raises(CompileError, match="Expected a non-empty compile-time string for input_float\\(\\) name"):
-        _lower('x = input_float(x)', constants={"x": "Scale"})
+    with pytest.raises(CompileError, match="name= must be a literal string"):
+        _lower('x = input(0.0, name=x)', constants={"x": "Scale"})
 
 
 def test_fixed_tuple_assignment_projection_and_unpack_use_one_leaf_binding_ir():
@@ -536,7 +530,7 @@ def test_object_info_alias_configuration_is_frontend_owned_in_basic_body():
     from NodeForge.semantic.ir import IRAssign, IRDiscardExpression, IRObjectProperty, IROutput
 
     result = _lower(
-        'obj = input_object("Source")\nalias = obj\nobj.info(as_instance=False)\nreturn {\'Geometry\': alias.geometry}'
+        "obj = input(Object, name='Source')\nalias = obj\nobj.info(as_instance=False)\nreturn {'Geometry': alias.geometry}"
     )
     assert isinstance(result.body.statements[1], IRAssign)
     assert isinstance(result.body.statements[2], IRDiscardExpression)
@@ -553,7 +547,7 @@ def test_object_identity_survives_unary_plus_and_array_projection_and_locks_info
     for alias_expr in ("+obj", "[obj][0]"):
         with pytest.raises(CompileError, match=r"Object\.info\(\) cannot be changed after Object Info has been resolved"):
             _lower(
-                'obj = input_object("Source")\n'
+                "obj = input(Object, name='Source')\n"
                 f'alias = {alias_expr}\n'
                 'geometry = alias.geometry\n'
                 'obj.info(as_instance=False)\n'
@@ -563,7 +557,7 @@ def test_object_identity_survives_unary_plus_and_array_projection_and_locks_info
 
 def test_object_reassignment_to_scalar_does_not_fail_on_stale_semantic_state():
     result = _lower(
-        'obj = input_object("Source")\nobj = 1.0\nreturn {\'Value\': obj}'
+        "obj = input(Object, name='Source')\nobj = 1.0\nreturn {'Value': obj}"
     )
     assert isinstance(result.body.statements[-1], IROutput)
     assert result.body.statements[-1].value.result.typ is NFType.FLOAT
@@ -572,7 +566,7 @@ def test_object_reassignment_to_scalar_does_not_fail_on_stale_semantic_state():
 def test_standalone_object_info_is_discard_not_automatic_output():
     from NodeForge.semantic.ir import IRDiscardExpression, IRFinalExpression
 
-    result = _lower('obj = input_object("Source")\nobj.info(as_instance=False)')
+    result = _lower("obj = input(Object, name='Source')\nobj.info(as_instance=False)")
     assert isinstance(result.body.statements[-1], IRDiscardExpression)
     assert not any(isinstance(statement, IRFinalExpression) for statement in result.body.statements)
 
@@ -639,7 +633,7 @@ def test_partial_object_info_configuration_merges_before_resolution():
     from NodeForge.semantic.ir import IRObjectProperty
 
     result = _lower(
-        'obj = input_object("Source")\nobj.info(transform_space="RELATIVE")\nobj.info(as_instance=False)\nreturn {\'Location\': obj.location}'
+        'obj = input(Object, name=\'Source\')\nobj.info(transform_space="RELATIVE")\nobj.info(as_instance=False)\nreturn {\'Location\': obj.location}'
     )
     prop = result.body.statements[-1].value.operations[-1]
     assert isinstance(prop, IRObjectProperty)
@@ -649,7 +643,7 @@ def test_partial_object_info_configuration_merges_before_resolution():
 
 def test_rebinding_one_alias_does_not_change_surviving_object_alias_identity():
     result = _lower(
-        'obj = input_object("Source")\nalias = obj\nobj = 1.0\nreturn {\'Geometry\': alias.geometry}'
+        "obj = input(Object, name='Source')\nalias = obj\nobj = 1.0\nreturn {'Geometry': alias.geometry}"
     )
     assert result.body.statements[-1].value.result.typ is NFType.GEOMETRY
 
@@ -806,13 +800,13 @@ def test_structural_array_loop_rejects_invalid_unpacking(item, message):
 def test_runtime_range_keeps_repeat_range_guidance():
     """Ordinary range with runtime arguments stays rejected with the established guidance."""
     with pytest.raises(CompileError, match=r"range\(\.\.\.\) requires compile-time integer arguments; use repeat_range"):
-        _lower('count = input_int("Count")\nfor i in range(count):\n    x = i')
+        _lower("count = input(0, name='Count')\nfor i in range(count):\n    x = i")
 
 
 def test_read_only_array_and_nonmutating_unrolled_loop_are_allowed_inside_runtime_if():
     """Runtime branches may read structural arrays and unroll ordinary loops without merging arrays."""
     source = (
-        'items = [x]\nflag = input_bool("Flag")\ny = x\nif flag:\n    for item in items:\n        y = item + 1\nelse:\n    y = items[0] + 2\nreturn {\'out\': y}'
+        "items = [x]\nflag = input(False, name='Flag')\ny = x\nif flag:\n    for item in items:\n        y = item + 1\nelse:\n    y = items[0] + 2\nreturn {'out': y}"
     )
     result = _lower(source, bindings=dict([_binding("x", 0)]))
     branch = next(statement for statement in result.body.statements if isinstance(statement, IRIf))
@@ -824,7 +818,7 @@ def test_runtime_control_flow_array_mutation_and_rebind_have_permanent_diagnosti
     """Runtime structural-array mutation and rebinding fail directly instead of requesting fallback."""
     with pytest.raises(CompileError, match="Structural array append inside runtime control flow is not supported"):
         _lower(
-            'items = []\nflag = input_bool("Flag")\n'
+            "items = []\nflag = input(False, name='Flag')\n"
             'if flag:\n    items.append(1)\nelse:\n    items.append(2)'
         )
 
@@ -835,7 +829,7 @@ def test_runtime_control_flow_array_mutation_and_rebind_have_permanent_diagnosti
         )
     with pytest.raises(CompileError, match="Structural array rebinding inside runtime control flow is not supported"):
         _lower(
-            'items = []\nflag = input_bool("Flag")\n'
+            "items = []\nflag = input(False, name='Flag')\n"
             'if flag:\n    items = [x]\nelse:\n    items = [x]',
             bindings=dict([_binding("x", 0)]),
         )
@@ -863,7 +857,7 @@ def test_array_items_preserve_bundle_object_and_fixed_structural_shapes():
     assert bundle_state.items[0].typ is NFType.BUNDLE
 
     object_result = _lower(
-        'obj = input_object("Object")\nitems = [obj]\nalias = items[0]\nalias.info(as_instance=False)\nreturn {\'Geometry\': alias.geometry}'
+        "obj = input(Object, name='Object')\nitems = [obj]\nalias = items[0]\nalias.info(as_instance=False)\nreturn {'Geometry': alias.geometry}"
     )
     assert object_result.body.statements[-1].value.result.typ is NFType.GEOMETRY
 
@@ -882,7 +876,7 @@ def test_array_items_preserve_bundle_object_and_fixed_structural_shapes():
 def test_loop_target_restoration_preserves_object_provenance():
     """Shadowing an Object source name during unrolling restores its ObjectSemanticId mapping."""
     result = _lower(
-        'obj = input_object("Object")\nfor obj in [1, 2]:\n    temp = obj\nreturn {\'Geometry\': obj.geometry}'
+        "obj = input(Object, name='Object')\nfor obj in [1, 2]:\n    temp = obj\nreturn {'Geometry': obj.geometry}"
     )
     assert result.body.statements[-1].value.result.typ is NFType.GEOMETRY
 
@@ -947,19 +941,19 @@ def test_contextual_store_and_statement_set_position_lower_to_context_call_write
 def test_grid_context_is_available_in_traversal_order_across_runtime_if():
     """The one attempt-owned availability cursor advances true -> false -> post-if."""
     true_to_false = _lower(
-        'flag = input_bool("Flag")\nif flag:\n    geo = grid(2, 2)\n    result = 1\nelse:\n    uv = grid_uv()\n    result = 2\nreturn {\'out\': result}'
+        "flag = input(False, name='Flag')\nif flag:\n    geo = grid(2, 2)\n    result = 1\nelse:\n    uv = grid_uv()\n    result = 2\nreturn {'out': result}"
     )
     assert any(isinstance(stmt, IRIf) for stmt in true_to_false.body.statements)
 
     false_to_after = _lower(
-        'flag = input_bool("Flag")\nif flag:\n    result = 1\nelse:\n    geo = grid(2, 2)\n    result = 2\nuv = grid_uv()\nreturn {\'out\': uv}'
+        "flag = input(False, name='Flag')\nif flag:\n    result = 1\nelse:\n    geo = grid(2, 2)\n    result = 2\nuv = grid_uv()\nreturn {'out': uv}"
     )
     assert false_to_after.body is not None
 
 
 def test_grid_in_runtime_if_condition_makes_uv_available_in_true_branch():
     result = _lower(
-        'flag = input_bool("Flag")\nif (grid(2, 2), flag)[1]:\n    uv = grid_uv()\n    result = 1\nelse:\n    result = 2\nreturn {\'out\': result}'
+        "flag = input(False, name='Flag')\nif (grid(2, 2), flag)[1]:\n    uv = grid_uv()\n    result = 1\nelse:\n    result = 2\nreturn {'out': result}"
     )
     assert any(isinstance(stmt, IRIf) for stmt in result.body.statements)
 
@@ -1000,22 +994,22 @@ def test_panel_frontend_provenance_preserves_alias_and_rejects_nonphysical_resul
 
 def test_panel_omitted_collapsed_is_explicit_false_and_invalid_explicit_value_is_rejected():
     """Panel default ownership stays in body semantics rather than the interface helper."""
-    result = _lower('x = input_float("X")\npanel([x], name="P")')
+    result = _lower('x = input(0.0, name=\'X\')\npanel([x], name="P")')
     panel = result.body.statements[-1]
     assert isinstance(panel, IRPanelDeclaration)
     assert panel.collapsed is False
 
     with pytest.raises(CompileError, match=r"panel\(\) collapsed= must be a compile-time bool"):
-        _lower('x = input_float("X")\npanel([x], name="P", collapsed=1)')
+        _lower('x = input(0.0, name=\'X\')\npanel([x], name="P", collapsed=1)')
 
 
 def test_panel_explicit_input_uses_declaration_origin_and_rebinding_clears_stale_origin():
-    accepted = _lower('x = input_float("X")\npanel([x], name="P")')
+    accepted = _lower('x = input(0.0, name=\'X\')\npanel([x], name="P")')
     assert isinstance(accepted.body.statements[-1], IRPanelDeclaration)
     with pytest.raises(CompileError, match=r"panel\(\) item x is not a group input"):
-        _lower('x = input_float("X")\nx = x + 1\npanel([x], name="P")')
-    repeated = _lower('x = input_float("A")\nx = input_float("B")\npanel([x], name="P")')
-    assert isinstance(repeated.body.statements[-1], IRPanelDeclaration)
+        _lower('x = input(0.0, name=\'X\')\nx = x + 1\npanel([x], name="P")')
+    with pytest.raises(CompileError, match="duplicate declaration target"):
+        _lower("x=input(0.0,name='A')\nx=input(0.0,name='B')\npanel([x], name='P')")
 
 
 def test_panel_frontend_rejects_duplicate_name_membership_and_empty_name():
@@ -1115,7 +1109,7 @@ def test_grid_type_diagnostics_preserve_width_height_legacy_wording():
 def test_compile_time_loop_restores_physical_input_origin_after_shadowing():
     """A loop target shadowing a physical input restores its original panel provenance."""
     result = _lower(
-        'x = input_float("X")\nitems = [x]\nfor x in items:\n    y = x\npanel([x], name="P")\nreturn {\'X\': x}'
+        'x = input(0.0, name=\'X\')\nitems = [x]\nfor x in items:\n    y = x\npanel([x], name="P")\nreturn {\'X\': x}'
     )
     panels = [statement for statement in result.body.statements if isinstance(statement, IRPanelDeclaration)]
     assert len(panels) == 1
@@ -1124,7 +1118,7 @@ def test_compile_time_loop_restores_physical_input_origin_after_shadowing():
 def test_compile_time_loop_restores_alias_input_origin_after_shadowing():
     """An alias used as loop target regains the physical input origin it had before the loop."""
     result = _lower(
-        'x = input_float("X")\nalias = x\nitems = [x]\nfor alias in items:\n    y = alias\npanel([alias], name="P")'
+        'x = input(0.0, name=\'X\')\nalias = x\nitems = [x]\nfor alias in items:\n    y = alias\npanel([alias], name="P")'
     )
     assert isinstance(result.body.statements[-1], IRPanelDeclaration)
 
@@ -1133,7 +1127,7 @@ def test_compile_time_loop_does_not_leak_temporary_input_origin_to_prior_noninpu
     """Temporary loop-item provenance is cleared when a non-input target is restored."""
     with pytest.raises(CompileError) as exc_info:
         _lower(
-            'x = input_float("X")\ny = 1.0\nitems = [x]\nfor y in items:\n    z = y\npanel([y], name="P")'
+            'x = input(0.0, name=\'X\')\ny = 1.0\nitems = [x]\nfor y in items:\n    z = y\npanel([y], name="P")'
         )
     assert str(exc_info.value) == "panel() item y is not a group input"
 
@@ -1143,7 +1137,7 @@ def test_late_compile_time_owned_assignment_uses_runtime_if_joined_fact_without_
     from NodeForge.semantic.residualization import _preprocess_compile_time
 
     source = (
-        'n = 2\nflag = input_bool("Flag")\nif flag:\n    n = 2\nelse:\n    n = 2\nxs = range(n)\nfor i in xs:\n    y = i\nreturn {\'out\': y}\n'
+        "n = 2\nflag = input(False, name='Flag')\nif flag:\n    n = 2\nelse:\n    n = 2\nxs = range(n)\nfor i in xs:\n    y = i\nreturn {'out': y}\n"
     )
     preprocessed = _preprocess_compile_time(_stmts(source))
     retained = list(preprocessed.statements)
@@ -1195,7 +1189,7 @@ def test_late_compile_time_owned_root_family_consumes_after_runtime_if_join(
     from NodeForge.semantic.residualization import _preprocess_compile_time
 
     source = (
-        'flag = input_bool("Flag")\n'
+        "flag = input(False, name='Flag')\n"
         'if flag:\n'
         f'    {branch_assignment}\n'
         'else:\n'
@@ -1276,7 +1270,7 @@ def test_ordinary_assignment_runtime_rhs_reads_pre_assignment_compile_time_value
 def test_runtime_if_uses_erased_compile_time_seed_without_residual_seed_assignment():
     """Runtime branches materialize the source-ordered CT seed after seed-prescan removal."""
     preprocessed, result = _preprocessed_lower(
-        'x = 0.0\nflag = input_bool("Flag")\nif flag:\n    x = x + 1.0\nelse:\n    x = x + 2.0\nreturn {\'out\': x}\n'
+        "x = 0.0\nflag = input(False, name='Flag')\nif flag:\n    x = x + 1.0\nelse:\n    x = x + 2.0\nreturn {'out': x}\n"
     )
 
     assert not any(
@@ -1296,7 +1290,7 @@ def test_runtime_if_uses_erased_compile_time_seed_without_residual_seed_assignme
 def test_compile_time_owned_seed_is_visible_to_runtime_if_branches_in_source_order():
     """An erased len() seed reaches both runtime branches without prepublishing branch targets."""
     _preprocessed, result = _preprocessed_lower(
-        'x = len([1, 2, 3])\nflag = input_bool("Flag")\nif flag:\n    x = x + 1.0\nelse:\n    x = x + 2.0\nreturn {\'out\': x}\n'
+        "x = len([1, 2, 3])\nflag = input(False, name='Flag')\nif flag:\n    x = x + 1.0\nelse:\n    x = x + 2.0\nreturn {'out': x}\n"
     )
 
     runtime_if = next(stmt for stmt in result.body.statements if isinstance(stmt, IRIf))
@@ -1309,7 +1303,7 @@ def test_compile_time_owned_seed_is_visible_to_runtime_if_branches_in_source_ord
 def test_mutable_compile_time_effects_do_not_mutate_earlier_input_default():
     """A later erased append cannot change an earlier input declaration default."""
     _preprocessed, result = _preprocessed_lower(
-        'items = [1]\nx = input_float("X", default=len(items))\nitems.append(2)\nreturn {\'out\': x}\n'
+        "items = [1]\nx = input((len(items)) / 1.0, name='X')\nitems.append(2)\nreturn {'out': x}\n"
     )
 
     declaration = next(stmt for stmt in result.body.statements if isinstance(stmt, IRInputDeclaration))
@@ -1331,7 +1325,7 @@ def test_literal_ordinary_if_is_retained_and_uses_conservative_runtime_join():
 def test_erased_compile_time_for_replay_preserves_mutable_iteration_item_alias():
     """Loop-body mutation targets the exact object yielded by the replay-time iterable."""
     _preprocessed, result = _preprocessed_lower(
-        'items = [[1]]\nfor item in items:\n    item.append(2)\nx = input_int("X", default=len(items[0]))\nreturn {\'out\': x}\n'
+        "items = [[1]]\nfor item in items:\n    item.append(2)\nx = input(len(items[0]), name='X')\nreturn {'out': x}\n"
     )
 
     declaration = next(stmt for stmt in result.body.statements if isinstance(stmt, IRInputDeclaration))
@@ -1342,7 +1336,7 @@ def test_erased_compile_time_for_replay_preserves_mutable_iteration_item_alias()
 def test_erased_compile_time_for_replay_restores_exact_old_mutable_target_alias():
     """Loop target restoration keeps the exact pre-loop object rather than a copied value."""
     _preprocessed, result = _preprocessed_lower(
-        'item = [1]\nholder = [item]\nfor item in range(1):\n    scratch = 0\nitem.append(2)\nx = input_int("X", default=len(holder[0]))\nreturn {\'out\': x}\n'
+        "item = [1]\nholder = [item]\nfor item in range(1):\n    scratch = 0\nitem.append(2)\nx = input(len(holder[0]), name='X')\nreturn {'out': x}\n"
     )
 
     declaration = next(stmt for stmt in result.body.statements if isinstance(stmt, IRInputDeclaration))
@@ -1353,7 +1347,7 @@ def test_erased_compile_time_for_replay_restores_exact_old_mutable_target_alias(
 def test_erased_compile_time_for_replay_preserves_duplicate_aliases_in_iterable():
     """Repeated references in the iterable replay as repeated references to the same object."""
     _preprocessed, result = _preprocessed_lower(
-        'a = [1]\nitems = [a, a]\nfor item in items:\n    item.append(2)\nx = input_int("X", default=len(a))\nreturn {\'out\': x}\n'
+        "a = [1]\nitems = [a, a]\nfor item in items:\n    item.append(2)\nx = input(len(a), name='X')\nreturn {'out': x}\n"
     )
 
     declaration = next(stmt for stmt in result.body.statements if isinstance(stmt, IRInputDeclaration))
@@ -1364,7 +1358,7 @@ def test_erased_compile_time_for_replay_preserves_duplicate_aliases_in_iterable(
 def test_nested_erased_compile_time_for_replay_preserves_alias_identity():
     """Nested scoped loop effects preserve aliases without a separate replay stack."""
     _preprocessed, result = _preprocessed_lower(
-        'items = [[1]]\ngroups = [items]\nfor group in groups:\n    for item in group:\n        item.append(2)\nx = input_int("X", default=len(items[0]))\nreturn {\'out\': x}\n'
+        "items = [[1]]\ngroups = [items]\nfor group in groups:\n    for item in group:\n        item.append(2)\nx = input(len(items[0]), name='X')\nreturn {'out': x}\n"
     )
 
     declaration = next(stmt for stmt in result.body.statements if isinstance(stmt, IRInputDeclaration))
@@ -1375,7 +1369,7 @@ def test_nested_erased_compile_time_for_replay_preserves_alias_identity():
 def test_zero_iteration_erased_compile_time_for_restores_old_target_identity():
     """A zero-iteration loop still restores the exact pre-loop mutable target object."""
     _preprocessed, result = _preprocessed_lower(
-        'item = [1]\nholder = [item]\nfor item in range(0):\n    scratch = 0\nitem.append(2)\nx = input_int("X", default=len(holder[0]))\nreturn {\'out\': x}\n'
+        "item = [1]\nholder = [item]\nfor item in range(0):\n    scratch = 0\nitem.append(2)\nx = input(len(holder[0]), name='X')\nreturn {'out': x}\n"
     )
 
     declaration = next(stmt for stmt in result.body.statements if isinstance(stmt, IRInputDeclaration))
@@ -1386,7 +1380,7 @@ def test_zero_iteration_erased_compile_time_for_restores_old_target_identity():
 def test_compile_time_unrolled_for_keeps_nested_literal_ordinary_if_runtime():
     """Unrolling a structural for does not restore implicit static branching for nested ordinary if."""
     _preprocessed, result = _preprocessed_lower(
-        'x = input_float("X")\nfor i in [1, 2]:\n    if True:\n        x = x + 1\n    else:\n        x = x + 2\nx\n'
+        "x = input(0.0, name='X')\nfor i in [1, 2]:\n    if True:\n        x = x + 1\n    else:\n        x = x + 2\nx\n"
     )
 
     branches = [stmt for stmt in result.body.statements if isinstance(stmt, IRIf)]
@@ -1440,7 +1434,7 @@ def test_compile_time_for_effect_replay_rejects_more_iterations_than_preprocessi
 def test_runtime_control_flow_compile_time_owned_rebind_replaces_prior_runtime_owner_for_static_consumers():
     """A compile-time-owned source rebind owns the name instead of retaining the old runtime slot."""
     result = _lower(
-        'x = input_int("X", default=1)\n'
+        "x = input(1, name='X')\n"
         'x = [1, 2]\n'
         'for item in x:\n    y = item\n'
     )
@@ -1451,7 +1445,7 @@ def test_runtime_control_flow_compile_time_owned_rebind_cannot_fall_back_to_prio
     """A runtime consumer after a compile-time-owned rebind cannot read the stale pre-rebind socket."""
     with pytest.raises(CompileError, match=r"return element 1 must produce one runtime value"):
         _lower(
-            'x = input_int("X", default=1)\nx = [1, 2]\nreturn {\'out\': x}\n'
+            "x = input(1, name='X')\nx = [1, 2]\nreturn {'out': x}\n"
         )
 
 def test_runtime_if_survival_uses_exact_binding_identity_positive():

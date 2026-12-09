@@ -12,4 +12,5 @@ def lower_test_body(statements, **kwargs):
         fn = ast.FunctionDef(name="fixture", args=ast.arguments(posonlyargs=[], args=[], kwonlyargs=[],
                             kw_defaults=[], defaults=[]), body=list(statements), decorator_list=[])
         kwargs["terminal_return_shape"] = analyze_local_return_shape(fn)
+    kwargs["allow_root_input"] = True
     return lower_basic_body(statements, **kwargs)

@@ -1,6 +1,7 @@
 """Lexical authorization and detached metadata for root input declarations."""
 
 import ast
+from dataclasses import dataclass
 
 from ..errors import CompileError
 from ..nf_types import NFType
@@ -160,7 +161,7 @@ class RootInputExpressionEffects:
         self.pending = []
         self.pending_geometry = None
         self.promotions = {}
-        self.bulk_authored = False
+        self.bulk_calls = set()
 
     def geometry_binding(self):
         """Supply the same hidden Geometry binding throughout the body."""
@@ -208,7 +209,7 @@ class RootInputExpressionEffects:
         self.promotions[key] = declared
         return declared.target_binding_id
 
-    def commit(self, used_bindings, statements):
+    def commit(self, used_bindings, statements, accepted_nodes=()):
         """Publish only referenced declarations, in accepted semantic traversal order."""
         for declaration in self.pending:
             if declaration.target_binding_id not in used_bindings:
@@ -221,12 +222,19 @@ class RootInputExpressionEffects:
                 self.owner.labels.add(declaration.display_name)
             self.owner.authored = True
             statements.append(declaration)
-        if self.bulk_authored:
+        if self.bulk_calls.intersection(accepted_nodes):
             self.owner.authored = True
 
 
-def bind_root_source_arguments(parameters, call, name, effects):
-    """Bind existing source arguments, expanding only an exact typed bulk marker."""
+@dataclass(frozen=True)
+class BulkInputMarker:
+    """One typed parameter request from the original exact bulk marker."""
+
+    call: ast.Call
+
+
+def bind_root_source_arguments(parameters, call, name, effects, *, occurrence):
+    """Bind explicit operands before inserting typed requests for unbound parameters."""
     from .callable_contracts import bind_unified_source_arguments
     keywords = []
     bulk = None
@@ -241,12 +249,12 @@ def bind_root_source_arguments(parameters, call, name, effects):
         raise CompileError(f"{name}() does not support starred arguments")
     if bulk is None:
         return bind_unified_source_arguments(parameters, tuple(call.args), tuple(keywords), name)
-    effects.bulk_authored = True
-    public = tuple(p for p in parameters if p.public)
-    explicit = {p.source_name for p in public[:len(call.args)]}
-    explicit.update(key for key, _ in keywords)
-    for parameter in public:
-        if parameter.source_name not in explicit:
-            marker = ast.copy_location(ast.Call(func=ast.Name(id="input", ctx=ast.Load()), args=[], keywords=[]), bulk)
-            keywords.append((parameter.source_name, marker))
-    return bind_unified_source_arguments(parameters, tuple(call.args), tuple(keywords), name)
+
+    def missing_marker(_parameter):
+        """Represent a missing argument directly, never as a synthetic AST call."""
+        return BulkInputMarker(bulk)
+
+    bound = bind_unified_source_arguments(parameters, tuple(call.args), tuple(keywords), name,
+                                         fill_unbound=missing_marker)
+    effects.bulk_calls.add(occurrence)
+    return bound
