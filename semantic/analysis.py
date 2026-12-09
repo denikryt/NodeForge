@@ -1315,6 +1315,8 @@ def analyze_expression(expr, environment):
             return binding_id, declaration.typ, NOT_FOLDABLE
         child_fact = analyze(child)
         if child_fact.semantic_payload is not None:
+            if context == "module definition argument":
+                raise CompileError(f"{name}() arguments must have supported runtime types")
             raise CompileError(f"{name}() arguments cannot be package semantic values")
         if isinstance(child_fact.result_shape, ArrayResultShape):
             raise CompileError(f"{name}() arguments must have supported runtime types")

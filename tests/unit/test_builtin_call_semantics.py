@@ -10,8 +10,8 @@ from NodeForge.semantic.builtin_calls import (
     INPUT_DECLARATION_BUILTIN_NAMES,
     IR_CAPABLE_BUILTIN_NAMES,
     analyze_builtin_call,
-    analyze_input_declaration_call,
 )
+from NodeForge.semantic.root_inputs import normalize_independent_input
 from NodeForge.semantic.builtin_registry import BUILTIN_NAMES, CALLABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import (
     ContextReadCallResult, NamedOutputsCallResult, ProjectedCallResult, RuntimeCallResult, TupleCallResult,
@@ -869,10 +869,10 @@ def test_set_material_and_store_preserve_declared_static_or_runtime_contracts():
 
 def test_static_builtin_arguments_distinguish_unavailable_from_hard_ctfe_errors():
     """Static configuration maps only unavailability to contextual diagnostics."""
-    with pytest.raises(CompileError, match="input_float default= must be compile-time"):
-        analyze_input_declaration_call(_call('input_float("X", default=runtime_default)'), {})
+    with pytest.raises(CompileError, match="default must be a compile-time value"):
+        normalize_independent_input(_call('input(runtime_default,name="X")'), None, source=None, consts={})
     with pytest.raises(CompileError, match="not expects Bool"):
-        analyze_input_declaration_call(_call('input_float("X", default=not 1)'), {})
+        normalize_independent_input(_call('input(not 1,name="X")'), None, source=None, consts={})
 
     with pytest.raises(CompileError, match=r"node\(\.\.\.\) props= values must be compile-time literals"):
         _analyze(
@@ -902,9 +902,8 @@ def test_static_builtin_arguments_distinguish_unavailable_from_hard_ctfe_errors(
 
 
 def test_input_declaration_compile_time_only_acquisition_uses_known_fact():
-    analyzed = analyze_input_declaration_call(
-        _call('input_float("X", default=d)'),
-        {"d": 0.5},
+    analyzed = normalize_independent_input(
+        _call('input(d, name="X")'), None, source=None, consts={"d": 0.5},
     )
     assert analyzed.display_name == "X"
     assert analyzed.typ is TYPE_FLOAT

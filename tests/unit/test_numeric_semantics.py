@@ -589,36 +589,36 @@ def test_runtime_fold_keeps_all_required_numeric_roots_fail_closed():
         assert try_runtime_fold(ast.parse(source, mode="eval").body, {}) is NOT_FOLDABLE
 
 
-def test_input_defaults_keep_consumer_specific_numeric_conversion_rules():
-    from NodeForge.semantic.builtin_calls import analyze_input_declaration_call
+def test_input_defaults_keep_exact_numeric_inference_and_limits():
+    """Independent defaults infer exact typed carriers without legacy coercion."""
+    from NodeForge.semantic.root_inputs import normalize_independent_input
 
     def analyze(source):
-        return analyze_input_declaration_call(ast.parse(source, mode="eval").body, {})
+        return normalize_independent_input(ast.parse(source, mode="eval").body,
+                                           None, source=None, consts={})
 
-    float_input = analyze('input_float("X", default=1)')
+    float_input = analyze('input(1.0,name="X")')
     assert float_input.typ is TYPE_FLOAT
     assert type(float_input.default) is float and float_input.default == 1.0
 
-    int_input = analyze('input_int("X", default=1.9)')
+    int_input = analyze('input(1,name="X")')
     assert int_input.typ is TYPE_INT
     assert type(int_input.default) is int and int_input.default == 1
 
-    vector_input = analyze('input_vector("X", default=(1, 2.0, 3))')
+    vector_input = analyze('input(vector(1,2.0,3),name="X")')
     assert vector_input.typ is TYPE_VECTOR
     assert tuple(map(_bits, vector_input.default)) == tuple(
         map(_bits, map(normalize_float_constant, (1, 2.0, 3)))
     )
-
+    assert analyze('input(True,name="X")').typ is TYPE_BOOL
     with pytest.raises(CompileError):
-        analyze('input_float("X", default=True)')
+        analyze('input((1,2,3),name="X")')
     with pytest.raises(CompileError):
-        analyze('input_int("X", default=True)')
-    with pytest.raises(CompileError):
-        analyze('input_vector("X", default=(1, True, 3))')
+        analyze('input(vector(1,True,3),name="X")')
     with pytest.raises(CompileError, match="Numeric operation expects Int or Float operands"):
-        analyze('input_int("X", default=True + True)')
+        analyze('input(True + True,name="X")')
     with pytest.raises(CompileError, match="Numeric operation expects Int or Float operands"):
-        analyze('input_float("X", default=True + 1)')
+        analyze('input(True + 1,name="X")')
 
 
 @pytest.fixture(autouse=True)

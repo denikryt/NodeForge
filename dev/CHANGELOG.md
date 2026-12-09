@@ -952,3 +952,7 @@ lifecycle.
 ## 0.105.5
 
 - Integrate the Text Editor and catalog workflow with authored root geometry outputs, preserving both branches and their regression coverage.
+
+## 0.106.0
+
+- Add root `input()` declarations, shared incoming Geometry, and typed source-call parameter promotion via `input()` and `**input()`. Reconcile authored INPUT and OUTPUT independently through Core, retaining compatible socket identifiers, modifier overrides, and ordinary graph state for structural-only scripts.

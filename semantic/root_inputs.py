@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from ..errors import CompileError
 from ..nf_types import NFType
 from ..result_keys import validate_named_result_key
-from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, InputDeclarationSemantics
+from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES
 from .callable_contracts import canonicalize_group_input_default
 from .compile_time import ConstVector
 from .constants import TYPE_TOKEN_NAMES
@@ -21,6 +21,15 @@ _VALUE_TYPES = {
     bool: NFType.BOOL, int: NFType.INT, float: NFType.FLOAT,
     str: NFType.STRING, ConstVector: NFType.VECTOR,
 }
+
+
+@dataclass(frozen=True)
+class InputDeclarationSemantics:
+    """Detached configurable input label, runtime type, and optional default."""
+
+    display_name: str
+    typ: NFType
+    default: object | None
 
 
 def is_input_call(node):

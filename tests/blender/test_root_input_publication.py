@@ -289,3 +289,118 @@ def test_late_mixed_input_output_failure(tmp_path, monkeypatch):
     assert root_call.node_tree == root and child_call.node_tree == child
     assert {g.as_pointer() for g in bpy.data.node_groups} == groups
     assert {m.as_pointer() for m in bpy.data.meshes} == meshes
+
+
+@pytest.mark.parametrize("with_output", (False, True))
+def test_schema_failure_before_body_preserves_original(with_output, monkeypatch):
+    """The final input schema is staged before lowering and cannot mutate live users."""
+    from NodeForge.blender import direct_composition, group_backend
+
+    root = bpy.data.node_groups.new("Input schema fault", "GeometryNodeTree")
+    obj = bpy.data.objects.new("Input schema owner", bpy.data.meshes.new("Input schema owner"))
+    bpy.context.collection.objects.link(obj)
+    modifier = obj.modifiers.new("Nodes", "NODES")
+    modifier.node_group = root
+    root = _compile(root, 'size=input(2.0)\noutput(cube(size))').published_tree
+    identifier = _inputs(root)[0][1]
+    getattr(modifier.properties.inputs, identifier).value = 6.0
+    obj.update_tag()
+    before = _inputs(root), tuple(root.nodes), tuple(root.links)
+    inventory = {g.as_pointer() for g in bpy.data.node_groups}
+    assert _evaluated_width(obj) == pytest.approx(6.0)
+
+    def fail(prepared, target, *args, **kwargs):
+        """Inspect the final schema and fault before the body receives it."""
+        assert target != root
+        assert [(name, typ) for name, _, typ in _inputs(target)] == [("Other", "NodeSocketInt")]
+        assert identifier not in [i[1] for i in _inputs(target)]
+        assert kwargs["prebound_inputs"]
+        raise RuntimeError("before body fault")
+
+    monkeypatch.setattr(direct_composition, "lower_prepared_root_body", fail)
+    monkeypatch.setattr(group_backend.BlenderGroupBuildTransaction, "_remap_native",
+                        lambda *args: pytest.fail("unexpected native remap"))
+    source = 'other=input(3,name="Other")' + ('\noutput(cube(other))' if with_output else '')
+    with pytest.raises(RootUpdateError, match="before body fault") as error:
+        _compile(root, source)
+    assert not error.value.may_have_mutated
+    assert (_inputs(root), tuple(root.nodes), tuple(root.links)) == before
+    assert modifier.node_group == root
+    assert getattr(modifier.properties.inputs, identifier).value == 6.0
+    assert _evaluated_width(obj) == pytest.approx(6.0)
+    assert {g.as_pointer() for g in bpy.data.node_groups} == inventory
+    bpy.data.objects.remove(obj, do_unlink=True)
+    bpy.data.node_groups.remove(root)
+
+
+def test_native_partial_input_publication_does_not_reverse_remap(monkeypatch):
+    """An actual native remap followed by failure preserves the published copy for Undo."""
+    from NodeForge.blender import group_backend
+    root = bpy.data.node_groups.new("Input partial publication", "GeometryNodeTree")
+    caller = bpy.data.node_groups.new("Input partial caller", "GeometryNodeTree")
+    inst = caller.nodes.new("GeometryNodeGroup")
+    inst.node_tree = root
+    root = _compile(root, "size=input(2.0)\noutput(cube(size))").published_tree
+    remap = group_backend.BlenderGroupBuildTransaction._remap_native
+    attempted = []
+
+    def fail(self, original, working):
+        """Fault after the native forward publication has actually occurred."""
+        attempted.append((original, working))
+        remap(self, original, working)
+        raise RuntimeError("partial input remap")
+
+    monkeypatch.setattr(group_backend.BlenderGroupBuildTransaction, "_remap_native", fail)
+    with pytest.raises(RootUpdateError, match="partial input remap") as error:
+        _compile(root, 'size=input(4.0,name="Other")\noutput(cube(size))')
+    assert error.value.may_have_mutated
+    assert len(attempted) == 1
+    assert inst.node_tree == attempted[0][1]
+    assert [name for name, _, _ in _inputs(inst.node_tree)] == ["Other"]
+
+
+def test_input_schema_cleanup_failure_keeps_both_errors(monkeypatch):
+    """Unclean discard after INPUT staging retains both failures and Undo signal."""
+    from NodeForge.blender import direct_composition, group_backend
+    from NodeForge.errors import CompileRecoveryError
+    root = bpy.data.node_groups.new("Input cleanup fault", "GeometryNodeTree")
+    previous = _socket(root, "Old", "NodeSocketInt").identifier
+    staged = []
+    primary = RuntimeError("input body failed")
+    cleanup = RuntimeError("input discard failed")
+
+    def fail(prepared, target, *args, **kwargs):
+        """Fail only after final INPUT has been staged."""
+        staged.append(target)
+        assert _inputs(target)[0][0] == "size"
+        raise primary
+
+    def discard(group, *, failures=None):
+        """Simulate the native removal reporting a cleanup error."""
+        failures.append(cleanup)
+        return False
+
+    with monkeypatch.context() as patch:
+        patch.setattr(direct_composition, "lower_prepared_root_body", fail)
+        patch.setattr(group_backend, "_remove_node_group_if_live", discard)
+        with pytest.raises(RootUpdateError) as error:
+            _compile(root, "size=input(2.0)")
+    assert error.value.may_have_mutated
+    cause = error.value.__cause__
+    assert isinstance(cause, CompileRecoveryError)
+    assert cause.primary_error is primary and cleanup in cause.cleanup_errors
+    assert _inputs(root)[0][1] == previous
+    for group in staged:
+        bpy.data.node_groups.remove(group)
+    bpy.data.node_groups.remove(root)
+
+
+def test_empty_bulk_publishes_without_implicit_primary():
+    """An empty bulk request clears INPUT even when the graph has no exposed values."""
+    root = bpy.data.node_groups.new("Input empty bulk", "GeometryNodeTree")
+    _socket(root, "Old", "NodeSocketFloat")
+    result = _compile(root, "def f():\n    return cube(1)\noutput(f(**input()))")
+    root = result.published_tree
+    assert not _inputs(root)
+    assert result.outcome == "ROOT_REPLACEMENT"
+    bpy.data.node_groups.remove(root)

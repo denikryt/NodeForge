@@ -100,3 +100,37 @@ def test_file_backed_text_and_disk_module_have_distinct_reload_origins(text_edit
             assert any(text[TEXT_MODULE_CONTEXT_PROP] in origin for origin in origins)
         finally:
             bpy.data.texts.remove(text)
+
+
+@pytest.mark.parametrize('namespace', ['local', 'examples'])
+def test_catalog_and_text_root_input_exact_source(text_editor, tmp_path, monkeypatch, namespace):
+    """Disk and Text Compile author their respective INPUT and OUTPUT contracts."""
+    area, obj, _ = text_editor
+    path = tmp_path / 'root_inputs.nf'
+    path.write_text('size=input(2.0,name="Size")\noutput(cube(size))', encoding='utf-8')
+    if namespace == 'local':
+        monkeypatch.setattr(local_sources, '_catalog_input_paths', lambda: ((tmp_path,), ()))
+    else:
+        original = catalog.catalog_dir
+        monkeypatch.setattr(catalog, 'catalog_dir', lambda ns: tmp_path if ns == 'examples' else original(ns))
+    select_script(namespace, path)
+    with bpy.context.temp_override(area=area):
+        dirty = open_file_script(bpy.context, path)
+        try:
+            dirty.clear()
+            dirty.write('height=input(4.0,name="Height")\noutput(cube(height))')
+            for operator, expected in (
+                (lambda: bpy.ops.nodeforge.compile_catalog_script(namespace=namespace), "Size"),
+                (lambda: bpy.ops.gn_script_mvp.compile_expression(), "Height"),
+                (lambda: bpy.ops.nodeforge.compile_catalog_script(namespace=namespace), "Size"),
+            ):
+                assert operator() == {'FINISHED'}
+                modifier = obj.modifiers.active
+                root = modifier.node_group
+                inputs = [i for i in root.interface.items_tree if i.item_type == 'SOCKET' and i.in_out == 'INPUT']
+                assert [i.name for i in inputs] == [expected]
+                assert getattr(modifier.properties.inputs, inputs[0].identifier).value == (2.0 if expected == "Size" else 4.0)
+            assert 'Height' in dirty.as_string()
+            assert 'Size' in path.read_text()
+        finally:
+            bpy.data.texts.remove(dirty)

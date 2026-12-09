@@ -903,6 +903,50 @@ Raw-node declarations are validated before defaults, links, or result bindings a
 
 ### Base-tree Group Input
 
+Use `input()` at the top level to declare the base tree's input sockets. The returned value is a runtime graph value.
+
+```python
+size = input(2.0, name="Size")
+enabled = input(True)
+offset = input(vector(0, 0, 1))
+object = input(Object)
+material = input(Material)
+output(cube(size))
+```
+
+A direct single-variable assignment sets the socket label from the variable name, unless `name="Label"` is supplied. Compile-time values infer the exact type: Float, Int, Bool, String, or Vector. The type-token forms `input(Float)`, `input(Int)`, `input(Bool)`, `input(String)`, `input(Vector)`, `input(Color)`, `input(Rotation)`, `input(Object)`, and `input(Material)` declare sockets without a source default: new sockets use Blender's native defaults and retained sockets keep their existing defaults. Object and Material are selected in the modifier. Color and Rotation value constructors are not provided by this directive.
+
+#### Incoming geometry
+
+```python
+geometry = input(Geometry)
+output(geometry)
+```
+
+`input(Geometry)` reads the primary incoming Geometry socket of the modifier's base tree. It can appear directly in an unconditional expression, and all requests share the same socket. It accepts no label or default. The incoming geometry does not appear as a configurable modifier parameter.
+
+#### Promote function parameters
+
+```python
+def make_cube(size: Float["Size"] = 2.0) -> Geometry:
+    return cube(size)
+
+output(make_cube(size=input()))
+# Alternatively: output(make_cube(**input()))
+```
+
+In a typed source-function call, `input()` inherits the parameter type, declared label (or parameter name), and default. A required parameter without a default uses the same no-default rule. `input(3.0)` overrides the default using the parameter's type, and `input(name="Width")` overrides the label. Both overrides can be combined. Object and Material parameters accept no literal default override.
+
+`**input()` is a NodeForge call-site expansion, not general Python keyword unpacking. It promotes all parameters not explicitly supplied, in signature order. Supply Geometry with `input(Geometry)`; Geometry and unsupported runtime types cannot be promoted. If every parameter is supplied, the empty promotion still authors the INPUT interface. Markers work with typed local and imported source functions, including inline calls. They are not general expressions or arguments to raw nodes, built-ins, or Python extensions.
+
+#### Recompilation and scope
+
+Every compile that authors inputs replaces the complete INPUT direction with the declarations in source order (the incoming Geometry, if requested, comes first). Compatible, uniquely matched sockets keep their native identifiers and existing modifier or Group Node overrides. Removed or incompatible sockets lose their previous links. Labels must be unique, nonempty, and at most 63 UTF-8 bytes, without NUL. Without an authored input directive, the existing INPUT interface remains unchanged.
+
+Input declarations and promotions must execute unconditionally at the top level of the selected Text, Local, or Examples module. Function bodies and parameter defaults use ordinary typed function parameters. Import and selected-function Reload do not execute the defining module's top-level input directives. The INPUT and OUTPUT directions are authored independently.
+
+#### Read existing sockets
+
 Add an input socket to the main tree in Blender, then read it by name and type. For a Float input called **Radius**:
 
 ```python
@@ -918,7 +962,7 @@ On an existing **Group Input**, `props=` checks property values. Edit those prop
 
 Use `output(geometry)`, `output(a, b, ...)` or `output({"Label": geometry, ...})` as a standalone top-level statement of the script being compiled. Each argument must be one Geometry value. The first form uses **Geometry**, the second uses exact variable names, and the third uses the literal dictionary keys in insertion order. Multiple declarations accumulate in source order with unique labels; they do not return a value or terminate the script.
 
-The declared list replaces every old OUTPUT socket and incoming Group Output link not specified by this compile. Uniquely compatible Geometry sockets retain their native identifiers, and INPUT sockets and panels remain intact. NodeForge wires only the active Group Output; it creates one if absent. No geometry is joined automatically. Blender's modifier uses the first physical output as its primary result; additional sockets can be consumed through a Group Node.
+The declared list replaces every old OUTPUT socket and incoming Group Output link not specified by this compile. Uniquely compatible Geometry sockets retain their native identifiers, and INPUT sockets and panels remain intact unless authored separately with `input()`. NodeForge wires only the active Group Output; it creates one if absent. No geometry is joined automatically. Blender's modifier uses the first physical output as its primary result; additional sockets can be consumed through a Group Node.
 
 Without `output()`, the existing interface and compatible boundary connections remain subject to ordinary recompilation rules. A script that only reads existing Group Input sockets and publishes them preserves ordinary nodes. Function bodies use `return`, not `output()`; imported functions never execute their module's top-level output declarations.
 

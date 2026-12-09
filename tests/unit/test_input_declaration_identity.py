@@ -18,8 +18,8 @@ from NodeForge.blender import update
 from NodeForge.semantic.builtin_calls import (
     INPUT_DECLARATION_BUILTIN_NAMES,
     IR_CAPABLE_BUILTIN_NAMES,
-    analyze_input_declaration_call,
 )
+from NodeForge.semantic.root_inputs import normalize_independent_input
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
 from NodeForge.semantic.ir import IRIf, IRInputDeclaration
@@ -133,22 +133,11 @@ def test_malformed_or_unknown_declaration_metadata_is_rejected():
 
 
 
-def test_input_frontend_owns_existing_public_defaults_and_contract_requires_explicit_default():
-    """Input omission is normalized before the typed physical interface contract is created."""
-    cases = {
-        'input_float("X")': 0.0,
-        'input_int("X")': 0,
-        'input_bool("X")': False,
-        'input_vector("X")': (0.0, 0.0, 0.0),
-        'input_string("X")': "",
-        'input_geometry("X")': None,
-        'input_material("X")': None,
-        'input_object("X")': None,
-        'input_bundle("X")': None,
-    }
-    for source, expected in cases.items():
-        expr = ast.parse(source, mode="eval").body
-        assert analyze_input_declaration_call(expr, {}).default == expected
+def test_input_frontend_preserves_no_default_and_contract_requires_explicit_default():
+    """Typed input omission remains distinct from an explicitly declared zero."""
+    for type_name in ("Float", "Int", "Bool", "Vector", "String", "Object", "Material", "Color", "Rotation"):
+        expr = ast.parse(f'input({type_name},name="X")', mode="eval").body
+        assert normalize_independent_input(expr, None, source=None, consts={}).default is None
 
     from NodeForge.semantic.callable_contracts import GroupInputContract
     with pytest.raises(TypeError, match="default"):

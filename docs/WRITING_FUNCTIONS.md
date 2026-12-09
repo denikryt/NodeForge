@@ -4,6 +4,9 @@ Declare reusable functions with top-level `def` in a `.nf` module. Each paramete
 
 ## Parameters and sockets
 
+To expose parameters in the base-tree modifier, call the function from the top level with [input promotion](BUILTINS.md#promote-function-parameters). Function declarations and their defaults stay unchanged.
+
+
 ```python
 def move(
     geometry: Geometry,
