@@ -38,7 +38,6 @@ class RootInputPlan:
     """Final native input identities, removed identifiers and checked interface contract."""
 
     bindings: tuple
-    retained_ids: frozenset
     removed_ids: frozenset
     expected: tuple
     untouched: tuple
@@ -128,7 +127,7 @@ def reconcile_root_inputs(tree, body):
             [(label, identifier, socket_type_for_nf_type(typ)) for label, (_, identifier, typ) in zip(labels, bindings)]
             or any(not _is_root_interface_item(item) for item in actual)):
         raise CompileError("input(): native input schema disagrees with accepted declarations")
-    plan = RootInputPlan(tuple(bindings), frozenset(retained), frozenset(removed),
+    plan = RootInputPlan(tuple(bindings), frozenset(removed),
                          _signature(tree, inputs=True), untouched, panels)
     verify_root_input_schema(tree, plan)
     return plan

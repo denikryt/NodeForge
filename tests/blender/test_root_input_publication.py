@@ -4,7 +4,6 @@ import bpy
 import pytest
 
 from NodeForge import compiler
-from NodeForge.errors import CompileError
 from NodeForge.blender.root_update import RootUpdateError
 from NodeForge.tests.blender.test_root_input_schema import _inputs
 

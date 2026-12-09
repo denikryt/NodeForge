@@ -235,13 +235,6 @@ class RootInputExpressionEffects:
             self.owner.authored = True
 
 
-@dataclass(frozen=True)
-class BulkInputMarker:
-    """One typed parameter request from the original exact bulk marker."""
-
-    call: ast.Call
-
-
 def bind_root_source_arguments(parameters, call, name, effects, *, occurrence):
     """Bind explicit operands before inserting typed requests for unbound parameters."""
     from .callable_contracts import bind_unified_source_arguments
@@ -261,7 +254,7 @@ def bind_root_source_arguments(parameters, call, name, effects, *, occurrence):
 
     def missing_marker(_parameter):
         """Represent a missing argument directly, never as a synthetic AST call."""
-        return BulkInputMarker(bulk)
+        return bulk
 
     bound = bind_unified_source_arguments(parameters, tuple(call.args), tuple(keywords), name,
                                          fill_unbound=missing_marker)

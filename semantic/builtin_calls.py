@@ -28,7 +28,6 @@ from .constants import (
     TYPE_GEOMETRY,
     TYPE_INT,
     TYPE_MATERIAL,
-    TYPE_OBJECT,
     TYPE_STRING,
     TYPE_TOKEN_NAMES,
     TYPE_VECTOR,
@@ -55,7 +54,7 @@ from .evaluation_resolution import (
     resolve_argument_evaluation,
 )
 from ..nf_types import NFType, NUMERIC_NF_TYPES
-from .numeric_semantics import normalize_float_constant, normalize_int_constant
+from .numeric_semantics import normalize_int_constant
 from .group_context import GroupContextSlot
 
 

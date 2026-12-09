@@ -6,8 +6,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from NodeForge.semantic.compile_time import CompileTimeSnapshot
-
 sys.modules.setdefault("bpy", SimpleNamespace())
 
 from NodeForge.compiler_identities import InputDeclarationId
@@ -15,14 +13,7 @@ from NodeForge.errors import CompileError
 from NodeForge.nf_types import NFType
 from NodeForge.blender import interface
 from NodeForge.blender import update
-from NodeForge.semantic.builtin_calls import (
-    INPUT_DECLARATION_BUILTIN_NAMES,
-    IR_CAPABLE_BUILTIN_NAMES,
-)
 from NodeForge.semantic.root_inputs import normalize_independent_input
-from NodeForge.semantic.call_resolution import CallableEnvironment
-from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
-from NodeForge.semantic.ir import IRIf, IRInputDeclaration
 
 pytestmark = pytest.mark.unit
 

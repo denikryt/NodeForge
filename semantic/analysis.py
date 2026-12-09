@@ -1304,13 +1304,12 @@ def analyze_expression(expr, environment):
 
     def analyze_source_argument(child, declaration, name, *, context):
         """Resolve a typed marker directly to BindingId, or analyze an ordinary operand."""
-        from .root_inputs import BulkInputMarker, is_input_call, is_geometry_request
-        marker = child.call if isinstance(child, BulkInputMarker) else child
-        if is_input_call(marker) and not is_geometry_request(marker):
+        from .root_inputs import is_input_call, is_geometry_request
+        if is_input_call(child) and not is_geometry_request(child):
             effects = environment.root_input_effects
             if effects is None:
                 raise CompileError("input() promotion requires an authorized root body")
-            binding_id = effects.promote(marker, declaration, environment.const_eval_values)
+            binding_id = effects.promote(child, declaration, environment.const_eval_values)
             return binding_id, declaration.typ, NOT_FOLDABLE
         child_fact = analyze(child)
         if child_fact.semantic_payload is not None:

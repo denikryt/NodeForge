@@ -976,3 +976,7 @@ lifecycle.
 ## 0.106.5
 
 - Share typed source argument binding, type validation and physical call construction between module and local definitions, preserving their separate preparation and identity rules. Cover logical promotion order and physical panel positions in both paths.
+
+## 0.106.6
+
+- Remove unused root input imports, unreachable Repeat validation, redundant retained-ID plan metadata and the bulk input marker wrapper. Verify retained socket IDs and defaults directly through the native interface.

@@ -154,8 +154,11 @@ def test_retained_typed_no_default_keeps_native_default():
         x = tree.interface.new_socket(name="x", in_out="INPUT", socket_type="NodeSocketFloat")
         x.default_value = 7.25
         identifier = x.identifier
-        plan = reconcile_root_inputs(tree, _prepare("x=input(Float)").body)
-        assert identifier in plan.retained_ids and x.default_value == 7.25
+        reconcile_root_inputs(tree, _prepare("x=input(Float)").body)
+        assert _inputs(tree) == [("x", identifier, "NodeSocketFloat")]
+        [x] = [item for item in tree.interface.items_tree
+               if item.item_type == "SOCKET" and item.in_out == "INPUT"]
+        assert x.default_value == 7.25
         x.min_value = 0
         x.max_value = 10
         with pytest.raises(CompileError, match="bounds"):

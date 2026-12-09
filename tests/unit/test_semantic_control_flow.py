@@ -8,12 +8,12 @@ from NodeForge.semantic.compile_time import CompileTimeSnapshot
 
 from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment
-from NodeForge.compiler_identities import BindingId, InputDeclarationId
+from NodeForge.compiler_identities import BindingId
 from NodeForge.errors import CompileError
 from NodeForge.nf_types import NFType
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
 from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
-from NodeForge.semantic.ir import IRBranchMerge, IRIf, IRInputDeclaration, IRRepeat
+from NodeForge.semantic.ir import IRBranchMerge, IRIf, IRRepeat
 
 
 def _callables():

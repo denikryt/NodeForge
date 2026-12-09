@@ -1338,7 +1338,7 @@ def lower_basic_body(
 
         def validate_repeat_state_rebinding(
             name: str,
-            assigned: NFType | SemanticResultShape,
+            assigned: SemanticResultShape,
         ) -> None:
             """Reject type or binding-category changes before mutating a Repeat carried state."""
             current = active.runtime_bindings.get(name)
@@ -1346,9 +1346,6 @@ def lower_basic_body(
                 return
             expected_type = repeat_type_by_binding_id.get(current.binding_id)
             if expected_type is None:
-                return
-            if isinstance(assigned, NFType):
-                require_repeat_state_assignment(name, expected_type, assigned)
                 return
             if isinstance(assigned, RuntimeResultShape):
                 require_repeat_state_assignment(name, expected_type, assigned.typ)
@@ -1851,7 +1848,6 @@ def lower_basic_body(
                     root_input_targets.add(target)
                     root_input_names.add(input_semantics.display_name)
                     active_compile_time.discard(target)
-                    validate_repeat_state_rebinding(target, input_semantics.typ)
                     symbol = bind_input(active, target, input_semantics.typ)
                     declaration_id = identities.allocate_input_declaration_id(target)
                     active.interface_input_origins[symbol.binding_id] = declaration_id
