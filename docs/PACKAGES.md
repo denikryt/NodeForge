@@ -174,16 +174,13 @@ geo = shapes.scale_cube(1.5, factor=3.0)
 
 Keywords use the function's exact parameter identifiers; display labels may be set with `Type["Label"]`. See [Writing Functions](WRITING_FUNCTIONS.md#parameters-and-sockets).
 
-Under **Library → Functions**, select a source-backed definition by its
-full path and click **Add Node Group**. Reload uses that definition's module
-and function identity. Native Python-backed Functions are listed but cannot be
-added as standalone groups.
+To place a package function in a graph, import and call it in a `.nf` module, then compile that module. Source-backed functions retain their module and definition identity for Reload. Native Python-backed functions are callable through their package import.
 
 For source function materialization, see [Shared and Unique Groups](SYNTAX.md#shared-and-unique-groups) and [Inline Compilation](SYNTAX.md#inline-compilation).
 
 ## Examples
 
-The `examples` root contains complete scripts shown in **Library → Examples**. Store a source example directly as `.nf`/`.nodeforge`, or place `source.nf` inside a named example directory.
+The `examples` root contains complete scripts shown in **Library → Examples**. Store a source example as a `.nf` file, or place `source.nf` inside a named example directory. **Compile** runs the selected complete module; **Open Script** opens an independent working copy in the Text Editor.
 
 ```text
 examples/

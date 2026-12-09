@@ -514,6 +514,40 @@ def load_library_entry_source_for_record(record: LibraryEntryRecord) -> str:
     return record.source_path.read_text(encoding="utf-8")
 
 
+def exact_catalog_record(records, namespace: str, source_origin: str, package_id: str = ""):
+    """Select one canonical physical origin and, for Examples, its exact package owner."""
+    if namespace not in {"local", "examples"} or not source_origin:
+        raise CompileError("Expected a selected Local or Examples source")
+    if _path_key(source_origin) != source_origin:
+        raise CompileError(f"Selected {namespace} source changed identity: {source_origin}")
+    matches = {record for record in records
+               if record.namespace == namespace and record.source_origin == source_origin
+               and (namespace != "examples" or record.package_id == package_id)}
+    if len(matches) != 1:
+        raise CompileError(f"Current {namespace} source is unavailable or ambiguous: {source_origin}")
+    return next(iter(matches))
+
+
+def read_selected_nf_script(record: LibraryEntryRecord) -> str:
+    """Read an eligible live .nf script, checking that its frozen origin still agrees."""
+    path = record.source_path
+    if (record.kind != "script" or path is None or path.suffix != ".nf"
+            or _path_key(path) != record.source_origin or not path.is_file()):
+        raise CompileError(f"Current {record.namespace} .nf script is unavailable: {record.source_origin}")
+    try:
+        return load_library_entry_source_for_record(record)
+    except (OSError, UnicodeError) as exc:
+        raise CompileError(f"Could not read script {path}: {exc}") from exc
+
+
+def structural_examples_records():
+    """Browse structurally installed Examples without executing extension declarations."""
+    manifests = packages.active_package_manifest_snapshot()
+    roots = packages.library_roots_from_manifests("examples", manifests)
+    records = candidate_records_from_inputs("examples", package_roots=roots)
+    return tuple(sorted(set(records), key=lambda record: (record.name.lower(), record.source_origin, record.package_id)))
+
+
 __all__ = [
     "CATALOGS",
     "LibraryCatalog",

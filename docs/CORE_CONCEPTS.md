@@ -23,7 +23,7 @@ A call normally creates a Group Node. With `__inline__=True`, the nodes go direc
 
 A `.nf` file is a module. It can define functions and build nodes at the top level. Importing functions from another module skips that module's top-level node-building code.
 
-**Compile Script** has two modes.
+**Compile Script** in the Text Editor and **Compile** in Local or Examples use the same two modes. The active Geometry Nodes modifier supplies the target when compiling from Text; compiling from the Geometry Nodes editor uses its explicit base tree.
 
 - If the top-level code builds nodes, NodeForge replaces the ordinary nodes in the main tree, including nodes you added by hand. It keeps the tree's Group Input and Group Output nodes and its interface.
 - If the script builds no nodes at the top level, existing nodes stay in place.

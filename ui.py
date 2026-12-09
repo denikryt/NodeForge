@@ -5,19 +5,14 @@ import traceback
 from pathlib import Path
 from bpy.types import Operator, Panel, PropertyGroup, UIList, AddonPreferences
 from bpy.props import StringProperty, PointerProperty, CollectionProperty, IntProperty, BoolProperty
+from bpy_extras.io_utils import ImportHelper
 
 from .compiler import (
-    create_selected_library_group_auto,
     update_mesh_compute_modifier,
-    create_library_catalog_group,
-    create_package_function_group,
     update_library_catalog_group,
 )
-from .blender.update import _apply_group_defaults_to_node
 from .blender.storage import (
     _extract_group_source,
-    _get_or_create_scratch_text,
-    _replace_text_contents,
 )
 from .local_sources import (
     local_browser_records,
@@ -32,16 +27,15 @@ from .local_sources import (
     save_local_source,
     delete_local_source,
 )
-from .blender.library_groups import apply_function_node_display_name
-from .environment_resolution import resolve_environment, _make_compilation_environment
+from .catalog import structural_examples_records
 from . import packages
 from .blender import generated_resources
 
-def _source_from_props(props):
-    """Return source code from the selected Blender Text datablock only."""
-    if props and props.text_block:
-        return props.text_block.as_string()
-    return ""
+from .blender.source_workflow import (
+    resolve_editor_text, current_text_or_none, read_editor_source, capture_editor_source,
+    capture_catalog_source, SourceInput,
+)
+from .blender.compile_workflow import compile_to_target, resolve_compile_target
 
 
 def _active_gn_tree(context):
@@ -62,21 +56,6 @@ def _base_gn_tree(context):
     target = getattr(space, "node_tree", None)
     return target if getattr(target, "bl_idname", None) == 'GeometryNodeTree' else None
 
-
-
-def _eligible_base_gn_tree(context):
-    """Validate the currently opened editable base, excluding nested edit mode."""
-    from .blender.root_update import validate_base_target
-    from .errors import CompileError
-
-    target = _base_gn_tree(context)
-    space = getattr(context, 'space_data', None)
-    if target is None:
-        raise CompileError('Open a base Geometry Nodes tree in the Node Editor')
-    edited = getattr(space, 'edit_tree', None)
-    if edited is not None and edited.as_pointer() != target.as_pointer():
-        raise CompileError('Return to the base Geometry Nodes tree before running Compile or Update')
-    return validate_base_target(target)
 
 
 def _selected_group_node(context):
@@ -132,8 +111,6 @@ class NODEFORGE_FunctionItem(PropertyGroup):
     package_name: StringProperty(name="Package", default="")
     root_path: StringProperty(name="Source Root", default="")
     source_label: StringProperty(name="Source", default="")
-    member_path: StringProperty(name="Canonical Member", default="")
-    materializable: BoolProperty(name="Source-backed Add", default=True)
     managed: BoolProperty(name="Managed", default=False)
 
 
@@ -192,13 +169,11 @@ class NODEFORGE_UL_packages(UIList):
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
         """Draw one installed package or invalid package diagnostic."""
         row = layout.row(align=True)
-        label = item.id or item.package_id or item.name
+        label = (item.id or item.package_id or item.name).removeprefix("nodeforge.")
         if item.version:
             label = f"{label} {item.version}"
         icon_name = 'ERROR' if item.invalid_reason else 'INFO' if item.compatibility_warning else 'PACKAGE'
         row.label(text=label, icon=icon_name)
-        if item.origin:
-            row.label(text=item.origin)
 
 
 
@@ -254,8 +229,6 @@ def _selected_package_item(props):
 
 def _items_for_namespace(props, namespace: str):
     """Return the UI collection/index pair for a library namespace."""
-    if namespace == "functions":
-        return props.function_items, "function_index"
     if namespace == "examples":
         return props.example_items, "example_index"
     if namespace == "local":
@@ -276,38 +249,12 @@ def _refresh_catalog_items(props, namespace: str):
         old_path = getattr(items[old_index], "path", "")
         old_kind = getattr(items[old_index], "kind", "")
         old_package_id = getattr(items[old_index], "package_id", "")
-    old_member_path = ""
-    if 0 <= old_index < len(items):
-        old_member_path = getattr(items[old_index], "member_path", "")
     items.clear()
     if namespace == "local":
         records = local_browser_records(getattr(props, "local_browser_path", ""))
+        props.local_browser_managed = _managed_local_browser_directory(props) is not None
     else:
-        # The Examples UI does not resolve Local sources. Avoid eagerly walking
-        # every Local root (including Python AST parsing) for an unrelated catalog.
-        environment = (_make_compilation_environment() if namespace == "examples"
-                       else resolve_environment())
-        if namespace == "functions":
-            # Library rows use the canonical per-definition index. A single .nf
-            # module can export several named functions and different modules
-            # may legitimately export the same leaf.
-            records = []
-            for package in sorted(environment.package_namespaces.values(),
-                                  key=lambda owner: (owner.import_name.lower(), owner.package_id)):
-                # A broken package retains its import reservation, while other
-                # installed packages remain browsable in Library.
-                if package.failure is not None:
-                    continue
-                for export in package.canonical_records():
-                    if export.record is None:  # Systems are separate from Functions.
-                        continue
-                    record = export.record.as_dict()
-                    record.update(name=export.name, member_path=export.qualified_name,
-                                  source_label=export.qualified_name,
-                                  materializable=export.definition is not None)
-                    records.append(record)
-        else:
-            records = [record.as_dict() for record in environment.catalog(namespace).records()]
+        records = [record.as_dict() for record in structural_examples_records()]
     from collections import Counter
     duplicate_names = Counter(record.get("name", "") for record in records) if namespace == "examples" else {}
     for record in records:
@@ -316,16 +263,13 @@ def _refresh_catalog_items(props, namespace: str):
         item.kind = record.get("kind", "")
         item.path = record.get("path", "")
         item.folder_path = record.get("folder_path", "")
-        if namespace == "functions":
-            item.member_path = record["member_path"]
-            item.materializable = record["materializable"]
         if hasattr(item, "package_id"):
             item.package_id = record.get("package_id", "")
             item.package_name = record.get("package_name", "")
         if hasattr(item, "root_path"):
             item.root_path = str(record.get("root_path", ""))
             # File rows show their own names; qualify duplicate Examples only.
-            label = record.get("source_label", "") if namespace == "functions" else ""
+            label = ""
             if namespace == "examples" and duplicate_names[record.get("name", "")] > 1:
                 label = "/".join(part for part in (record.get("folder_path", ""), record.get("name", "")) if part)
             item.source_label = label
@@ -335,11 +279,6 @@ def _refresh_catalog_items(props, namespace: str):
         for index, item in enumerate(items):
             if namespace == "local":
                 if item.name == old_name and item.path == old_path and item.kind == old_kind:
-                    setattr(props, index_prop, index)
-                    break
-            elif namespace == "functions":
-                if (getattr(item, "package_id", "") == old_package_id
-                        and item.member_path == old_member_path):
                     setattr(props, index_prop, index)
                     break
             elif (item.name == old_name and item.path == old_path
@@ -362,13 +301,6 @@ def _selected_catalog_item(props, namespace: str):
 
 class GNSCRIPT_MVP_Properties(PropertyGroup):
     """Properties stored on the current Scene for NodeForge UI state."""
-    text_block: PointerProperty(
-        name="Text Script",
-        description="Blender Text datablock used as the NodeForge source script.",
-        type=bpy.types.Text,
-    )
-    function_items: CollectionProperty(type=NODEFORGE_FunctionItem)
-    function_index: IntProperty(name="Function", default=0)
     example_items: CollectionProperty(type=NODEFORGE_FunctionItem)
     example_index: IntProperty(name="Example", default=0)
     local_items: CollectionProperty(type=NODEFORGE_FunctionItem)
@@ -377,14 +309,16 @@ class GNSCRIPT_MVP_Properties(PropertyGroup):
     package_index: IntProperty(name="Package", default=0)
     package_archive_path: StringProperty(name="Package Archive", default="", subtype="FILE_PATH")
     local_browser_path: StringProperty(name="Local Browser Path", default="", options={'HIDDEN'})
+    local_browser_managed: BoolProperty(name="Managed browser directory", default=False,
+                                        options={'HIDDEN', 'SKIP_SAVE'})
     local_script_name: StringProperty(name="Script Name", default="")
     local_overwrite: BoolProperty(name="Overwrite", default=False)
 
 class GNSCRIPT_MVP_OT_compile_expression(Operator):
-    """Compile a selected Text into the current base using one semantic route."""
+    """Compile the current Text into its exact editor or active modifier target."""
     bl_idname = "gn_script_mvp.compile_expression"
     bl_label = "Compile Script"
-    bl_description = "Build the root graph or place and update function groups from the selected script"
+    bl_description = "Compile the current script; graph-building statements can replace ordinary nodes in the target (Undo available)"
     bl_options = {'REGISTER', 'UNDO'}
 
     expression: StringProperty(default="")
@@ -392,59 +326,48 @@ class GNSCRIPT_MVP_OT_compile_expression(Operator):
     @classmethod
     def poll(cls, context):
         """Provide a precise target diagnostic during execute."""
-        return getattr(context, 'scene', None) is not None
+        space = getattr(context, 'space_data', None)
+        return (getattr(space, 'type', None) == 'TEXT_EDITOR'
+                or (getattr(space, 'type', None) == 'NODE_EDITOR'
+                    and getattr(space, 'tree_type', None) == 'GeometryNodeTree'))
 
     def execute(self, context):
-        """Use one Compile route, retaining Undo when cleanup may be incomplete."""
-        from .compiler import ensure_source_text_context, prepare_direct_source, publish_prepared_source
-        from .compiler_identities import TEXT_MODULE_CONTEXT_PROP
-        from .blender.root_update import RootUpdateError
-
-        text = None
-        context_added = False
-        module_context = None
+        """Compile through the one prepare/provision/publish service."""
         try:
-            target = _eligible_base_gn_tree(context)
-            props = getattr(context.scene, 'gn_script_mvp', None)
-            text = None if self.expression else getattr(props, 'text_block', None)
-            source = self.expression or _source_from_props(props)
-            if not isinstance(source, str) or not source.strip():
-                raise ValueError('Compile Script requires a nonblank selected Text source')
-            if text is not None:
-                module_context = ensure_source_text_context(text, persist=False)
-            attempt = prepare_direct_source(source, target, module_context=module_context)
-            if text is not None and TEXT_MODULE_CONTEXT_PROP not in text:
-                context_added = True
-                text[TEXT_MODULE_CONTEXT_PROP] = module_context
-            result = publish_prepared_source(attempt, target)
+            target = resolve_compile_target(context)
+            if self.expression:
+                if getattr(context.space_data, 'type', None) != 'NODE_EDITOR':
+                    raise ValueError('Explicit expression compilation requires a Geometry Nodes editor')
+                source = SourceInput(self.expression)
+            else:
+                source = capture_editor_source(context)
+            outcome = compile_to_target(source, target)
         except Exception as exc:
-            traceback.print_exc()
-            might_have_changed = isinstance(exc, RootUpdateError) and exc.may_have_mutated
-            message = str(exc)
-            if not might_have_changed and context_added and text is not None:
-                try:
-                    if module_context is None or text.get(TEXT_MODULE_CONTEXT_PROP) == module_context:
-                        del text[TEXT_MODULE_CONTEXT_PROP]
-                except Exception as cleanup_error:
-                    might_have_changed = True
-                    message += f'; Text identity cleanup: {cleanup_error}'
-            self.report({'ERROR'}, message)
-            return {'FINISHED'} if might_have_changed else {'CANCELLED'}
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return _report_compile_outcome(self, outcome)
 
-        target = result.published_tree
-        from .blender.editor_history import remember_compiled_root
-        remember_compiled_root(target)
-        if result.skipped_boundary_links:
-            self.report({'WARNING'},
-                        f'Compiled {target.name}; skipped {result.skipped_boundary_links} incompatible or ambiguous boundary link(s)')
-        elif result.placed_function_groups:
-            names = ', '.join(result.placed_function_groups)
-            self.report({'INFO'}, f'Placed in {target.name}: {names}')
-        elif result.outcome == 'GROUPS_ONLY':
-            self.report({'INFO'}, f'Updated function groups in: {target.name}')
-        else:
-            self.report({'INFO'}, f'Compiled root graph in: {target.name}')
-        return {'FINISHED'}
+
+def _report_compile_outcome(operator, outcome):
+    """Report the actual live Core result and retain Undo for durable failure state."""
+    if outcome.error is not None:
+        operator.report({'ERROR'}, outcome.error)
+        return {'FINISHED'} if outcome.may_have_mutated else {'CANCELLED'}
+    result = outcome.result
+    target = result.published_tree
+    from .blender.editor_history import remember_compiled_root
+    remember_compiled_root(target)
+    if result.skipped_boundary_links:
+        operator.report({'WARNING'},
+                    f'Compiled {target.name}; skipped {result.skipped_boundary_links} incompatible or ambiguous boundary link(s)')
+    elif result.placed_function_groups:
+        names = ', '.join(result.placed_function_groups)
+        operator.report({'INFO'}, f'Placed in {target.name}: {names}')
+    elif result.outcome == 'GROUPS_ONLY':
+        operator.report({'INFO'}, f'Updated function groups in: {target.name}')
+    else:
+        operator.report({'INFO'}, f'Compiled root graph in: {target.name}')
+    return {'FINISHED'}
 
 
 def _report_mesh_compute_evaluation(operator, context, group):
@@ -470,16 +393,15 @@ class NODEFORGE_OT_install_mesh_compute_modifier(Operator):
     @classmethod
     def poll(cls, context):
         owner = getattr(context, "active_object", None)
-        props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
         return bool(owner is not None and owner.type == "MESH"
-                    and props is not None and props.text_block is not None)
+                    and current_text_or_none(context) is not None)
 
     def execute(self, context):
         from .compiler import create_mesh_compute_modifier
 
         try:
             group = create_mesh_compute_modifier(
-                _source_from_props(context.scene.gn_script_mvp), context.active_object,
+                read_editor_source(context)[1], context.active_object,
             )
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
@@ -502,8 +424,7 @@ class NODEFORGE_OT_reload_mesh_compute_modifier(Operator):
         from .blender.mesh_compute_runtime import get_modifier_binding, saved_runtime_status
 
         owner = getattr(context, "active_object", None)
-        props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
-        if owner is None or owner.type != 'MESH' or props is None or props.text_block is None:
+        if owner is None or owner.type != 'MESH' or current_text_or_none(context) is None:
             return False
         if saved_runtime_status(owner) == 'MISSING_RUNTIME':
             return True
@@ -518,7 +439,7 @@ class NODEFORGE_OT_reload_mesh_compute_modifier(Operator):
 
         owner = context.active_object
         try:
-            group = update_mesh_compute_modifier(_source_from_props(context.scene.gn_script_mvp), owner)
+            group = update_mesh_compute_modifier(read_editor_source(context)[1], owner)
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
             return {'FINISHED'} if getattr(exc, 'may_have_mutated', False) else {'CANCELLED'}
@@ -608,7 +529,7 @@ class GNSCRIPT_MVP_OT_load_selected_group_source(Operator):
     """Class `GNSCRIPT_MVP_OT_load_selected_group_source` used by the NodeForge addon."""
     bl_idname = "gn_script_mvp.load_selected_group_source"
     bl_label = "Load Script From Selected NodeGroup"
-    bl_description = "Load the embedded NodeForge source from the selected Geometry Node Group into the selected Text datablock"
+    bl_description = "Open the embedded NodeForge source from the selected Geometry Node Group as a new Text"
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
@@ -619,7 +540,7 @@ class GNSCRIPT_MVP_OT_load_selected_group_source(Operator):
 
     def execute(self, context):
         """Function `execute` used by the NodeForge addon."""
-        props = getattr(context.scene, "gn_script_mvp", None)
+        from .blender.source_workflow import open_internal_script
         node = _selected_group_node(context)
         if node is None:
             self.report({'ERROR'}, "Select exactly one Geometry Node Group node")
@@ -628,13 +549,58 @@ class GNSCRIPT_MVP_OT_load_selected_group_source(Operator):
         if not source:
             self.report({'ERROR'}, "Selected node group has no embedded NodeForge source")
             return {'CANCELLED'}
-        if props is None:
-            self.report({'ERROR'}, "NodeForge properties are not available")
+        name = node.node_tree.name
+        try:
+            open_internal_script(context, name + ".nf", source)
+        except Exception as exc:
+            self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
-        text = props.text_block or _get_or_create_scratch_text()
-        _replace_text_contents(text, source)
-        props.text_block = text
-        self.report({'INFO'}, f"Loaded script from: {node.node_tree.name}")
+        self.report({'INFO'}, f"Loaded script from: {name}")
+        return {'FINISHED'}
+
+
+class NODEFORGE_OT_open_catalog_script(Operator):
+    """Open the selected ordinary script without compiling it."""
+
+    bl_idname = "nodeforge.open_catalog_script"
+    bl_label = "Open Script"
+    bl_options = {'REGISTER', 'UNDO'}
+    namespace: StringProperty(default="local")
+
+    def execute(self, context):
+        """Read the exact current catalog selection and reveal its Text."""
+        from .blender.source_workflow import open_catalog_script
+        try:
+            item = _selected_script_item(context, self.namespace)
+            open_catalog_script(context, self.namespace, item.path, item.package_id)
+        except Exception as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class NODEFORGE_OT_open_nf_file(Operator, ImportHelper):
+    """Open a NodeForge .nf file through its dedicated file filter."""
+
+    bl_idname = "nodeforge.open_nf_file"
+    bl_label = "Open NodeForge Script..."
+    bl_options = {'REGISTER', 'UNDO'}
+    filename_ext = ".nf"
+    filter_glob: StringProperty(default="*.nf", options={'HIDDEN'})
+
+    @classmethod
+    def poll(cls, context):
+        """Limit the file-browser action to the Text Editor."""
+        return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
+
+    def execute(self, context):
+        """Validate and open the selected file without executing it."""
+        from .blender.source_workflow import open_file_script
+        try:
+            open_file_script(context, self.filepath)
+        except Exception as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
         return {'FINISHED'}
 
 
@@ -645,7 +611,7 @@ class NODEFORGE_OT_refresh_function_library(Operator):
     bl_description = "Reload available catalog entries"
     bl_options = {'REGISTER'}
 
-    namespace: StringProperty(default="functions")
+    namespace: StringProperty(default="local")
 
     def execute(self, context):
         """Reload catalog entries into the N-panel list."""
@@ -714,7 +680,6 @@ class NODEFORGE_OT_import_package(Operator):
             if props is not None:
                 props.package_archive_path = self.filepath
                 _refresh_package_items(props)
-                _refresh_catalog_items(props, "functions")
                 _refresh_catalog_items(props, "examples")
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
@@ -745,7 +710,6 @@ class NODEFORGE_OT_uninstall_package(Operator):
             packages.uninstall_package(package_id)
             if props is not None:
                 _refresh_package_items(props)
-                _refresh_catalog_items(props, "functions")
                 _refresh_catalog_items(props, "examples")
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
@@ -754,75 +718,77 @@ class NODEFORGE_OT_uninstall_package(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_create_function_group(Operator):
-    """Insert the selected catalog entry into the active Geometry Nodes editor."""
-    bl_idname = "nodeforge.create_function_group"
-    bl_label = "Add Library Node Group"
-    bl_description = "Add the selected Node Group or install a selected Mesh Compute root modifier"
+def _is_catalog_script(item):
+    """Check row eligibility without reading files or resolving package environments."""
+    return bool(item is not None and item.kind in {"script", "linked_script"}
+                and item.path.endswith(".nf"))
+
+
+def _selected_script_item(context, namespace):
+    """Require an ordinary Local/Examples row before exact disk admission."""
+    if namespace not in {"local", "examples"}:
+        raise ValueError("Select a Local or Examples .nf script")
+    props = getattr(getattr(context, 'scene', None), 'gn_script_mvp', None)
+    item = _selected_catalog_item(props, namespace)
+    if not _is_catalog_script(item):
+        raise ValueError("Select a Local or Examples .nf script")
+    return item
+
+
+class NODEFORGE_OT_compile_catalog_script(Operator):
+    """Compile every statement and eligible definition in an exact selected disk module."""
+
+    bl_idname = "nodeforge.compile_catalog_script"
+    bl_label = "Compile"
+    bl_description = "Compile the selected .nf file; graph-building statements can replace ordinary nodes (Undo available)"
     bl_options = {'REGISTER', 'UNDO'}
-
-    namespace: StringProperty(default="functions")
-
-    @classmethod
-    def poll(cls, context):
-        """Enable whenever NodeForge scene properties exist."""
-        return getattr(context.scene, "gn_script_mvp", None) is not None
+    namespace: StringProperty(default="local")
 
     def execute(self, context):
-        """Materialize the selected catalog entry and insert it as a group node."""
-        props = getattr(context.scene, "gn_script_mvp", None)
-        item = _selected_catalog_item(props, self.namespace)
-        if item is None:
-            self.report({'ERROR'}, f"Select a {self.namespace} entry from the list")
-            return {'CANCELLED'}
-        if self.namespace == "examples" and getattr(item, "kind", "") == "runtime":
-            self.report({'ERROR'}, "Executable Examples Python can only run inside a root modifier")
-            return {'CANCELLED'}
-        if self.namespace == "local" and getattr(item, "kind", "") not in {"script", "linked_script"}:
-            self.report({'ERROR'}, "Select a Local script, not a folder")
-            return {'CANCELLED'}
-        if self.namespace == "functions" and not getattr(item, "materializable", False):
-            self.report({'ERROR'},
-                "Native Extension API v2 callables are used in .nf scripts; "
-                "Library Add requires a source-backed .nf definition")
-            return {'CANCELLED'}
-
-        tree = _active_gn_tree(context)
-        if tree is None and self.namespace not in {"local", "examples"}:
-            self.report({'ERROR'}, "Open a Geometry Nodes editor to add a library node group")
-            return {'CANCELLED'}
-
+        """Use the same ordinary compilation service as Compile Script."""
         try:
-            if self.namespace == "functions":
-                group = create_package_function_group(item.package_id, item.member_path)
-                installed_modifier = False
-            elif self.namespace in {"local", "examples"}:
-                group, installed_modifier = create_selected_library_group_auto(
-                    self.namespace, item.path, context.active_object, item.package_id,
-                    editor_available=tree is not None,
-                )
-            else:
-                group = create_library_catalog_group(self.namespace, item.name)
-                installed_modifier = False
+            item = _selected_script_item(context, self.namespace)
+            source = capture_catalog_source(self.namespace, item.path, item.package_id)
+            target = resolve_compile_target(context)
+            outcome = compile_to_target(source, target)
+        except Exception as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return _report_compile_outcome(self, outcome)
+
+
+class NODEFORGE_OT_install_catalog_mesh_compute(Operator):
+    """Explicitly install the selected disk script through Mesh Compute's runtime contract."""
+
+    bl_idname = "nodeforge.install_catalog_mesh_compute"
+    bl_label = "Install Mesh Compute"
+    bl_description = "Install a trusted selected .nf Mesh Compute entry as a private modifier"
+    bl_options = {'REGISTER', 'UNDO'}
+    namespace: StringProperty(default="local")
+
+    def execute(self, context):
+        """Resolve only the selected script, then use the existing runtime installation."""
+        from .compiler import resolve_catalog_script, create_mesh_compute_modifier
+        try:
+            item = _selected_script_item(context, self.namespace)
+            record, source, environment = resolve_catalog_script(self.namespace, item.path, item.package_id)
+            owner = getattr(context, 'active_object', None)
+            if (owner is None or owner.type != 'MESH'
+                    or not owner.select_get() or owner.mode != 'OBJECT' or not owner.is_editable or owner.library):
+                raise ValueError('Select an editable Mesh Object in Object Mode')
+            group = create_mesh_compute_modifier(source, owner, name=record.name,
+                                                 resolved_environment=environment)
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
             return {'FINISHED'} if getattr(exc, 'may_have_mutated', False) else {'CANCELLED'}
-
-        if installed_modifier:
-            _report_mesh_compute_evaluation(self, context, group)
-            return {'FINISHED'}
-
-        node = tree.nodes.new("GeometryNodeGroup")
-        node.node_tree = group
-        apply_function_node_display_name(node, group)
-        _apply_group_defaults_to_node(node)
-        node.location = (0, 0)
-        tree.nodes.active = node
-        for other in tree.nodes:
-            other.select = False
-        node.select = True
-        self.report({'INFO'}, f"Added library node group: {group.name}")
+        _report_mesh_compute_evaluation(self, context, group)
         return {'FINISHED'}
+
+
+def _managed_local_browser_poll(props):
+    """Use the refreshed browser state for UI eligibility; execute revalidates ownership."""
+    return props is not None and (not getattr(props, "local_browser_path", "")
+                                  or getattr(props, "local_browser_managed", False))
 
 
 def _managed_local_browser_directory(props) -> Path | None:
@@ -1024,7 +990,7 @@ class NODEFORGE_OT_create_local_folder(Operator):
     @classmethod
     def poll(cls, context):
         props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
-        return _managed_local_browser_directory(props) is not None
+        return _managed_local_browser_poll(props)
 
     def invoke(self, context, event):
         return context.window_manager.invoke_props_dialog(self)
@@ -1063,20 +1029,21 @@ class NODEFORGE_OT_save_to_local(Operator):
     @classmethod
     def poll(cls, context):
         props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
-        return props is not None and props.text_block is not None and _managed_local_browser_directory(props) is not None
+        return current_text_or_none(context) is not None and _managed_local_browser_poll(props)
 
     def invoke(self, context, event):
         props = context.scene.gn_script_mvp
-        if not self.script_name and props.text_block is not None:
-            text_name = Path(props.text_block.name).name
+        text = current_text_or_none(context)
+        if not self.script_name and text is not None:
+            text_name = Path(text.name).name
             self.script_name = Path(text_name).stem if text_name.lower().endswith(".nf") else text_name
         self.overwrite = bool(getattr(props, "local_overwrite", False))
         return context.window_manager.invoke_props_dialog(self)
 
     def execute(self, context):
         props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
-        if props is None or props.text_block is None:
-            self.report({'ERROR'}, "Select a Text Block to save")
+        if props is None:
+            self.report({'ERROR'}, "NodeForge properties are unavailable")
             return {'CANCELLED'}
         current = _managed_local_browser_directory(props)
         if current is None:
@@ -1084,10 +1051,7 @@ class NODEFORGE_OT_save_to_local(Operator):
             return {'CANCELLED'}
         root = ensure_local_catalog_dir().resolve()
         try:
-            source = props.text_block.as_string()
-            if not source.strip():
-                self.report({'ERROR'}, "The selected Text Block is empty")
-                return {'CANCELLED'}
+            _, source = read_editor_source(context)
             rel = current.relative_to(root)
             folder_path = str(rel) if rel.parts else ""
             path = save_local_source(self.script_name, source, folder_path=folder_path, overwrite=self.overwrite)
@@ -1143,23 +1107,96 @@ def _draw_library_catalog_panel(layout, context, namespace: str, collection_name
         rows=rows,
     )
     item = _selected_catalog_item(props, namespace)
+    selected_script = _is_catalog_script(item)
     row = layout.row(align=True)
-    editor_ready = _active_gn_tree(context) is not None
-    selected_script = (item is not None and namespace in {"local", "examples"}
-                       and item.kind in {"script", "linked_script"}
-                       and item.path.endswith(".nf"))
-    row.enabled = (item is not None and (editor_ready or selected_script)
-                   and not (namespace in {"local", "examples"} and
-                            (item.kind == "runtime" or item.path.endswith(".py")))
-                   and not (namespace == "functions" and not getattr(item, "materializable", False)))
-    if namespace == "functions" and item is not None and not item.materializable:
-        layout.label(text="Native callable: use it from an .nf script", icon='INFO')
-    op = row.operator(NODEFORGE_OT_create_function_group.bl_idname, text="Add Node Group", icon='NODETREE')
+    row.enabled = selected_script
+    op = row.operator(NODEFORGE_OT_compile_catalog_script.bl_idname, text="Compile", icon='NODETREE')
+    op.namespace = namespace
+    open_row = layout.row()
+    open_row.enabled = selected_script
+    op = open_row.operator(NODEFORGE_OT_open_catalog_script.bl_idname, text="Open Script", icon='FILE_FOLDER')
+    op.namespace = namespace
+    runtime_row = layout.row()
+    owner = getattr(context, 'active_object', None)
+    runtime_row.enabled = selected_script and getattr(owner, 'type', None) == 'MESH'
+    op = runtime_row.operator(NODEFORGE_OT_install_catalog_mesh_compute.bl_idname,
+                              text="Install Mesh Compute", icon='NODETREE')
     op.namespace = namespace
     if namespace == "local":
         _draw_local_selected_action(layout, item)
-    if not editor_ready:
-        layout.label(text="Ordinary groups require an open Geometry Nodes editor", icon='INFO')
+
+
+def _draw_compile_panel(layout, context):
+    """Draw the current Text, exact target preview and ordinary/runtime actions."""
+    try:
+        text = resolve_editor_text(context)
+        layout.label(text=f"Source: {text.name}", icon='TEXT')
+    except Exception as exc:
+        text = None
+        layout.label(text=str(exc), icon='INFO')
+    try:
+        target = resolve_compile_target(context)
+        if target.owner is not None:
+            layout.label(text=f"Object: {target.owner.name}", icon='OBJECT_DATA')
+            if target.modifier is not None:
+                layout.label(text=f"Modifier: {target.modifier.name}", icon='MODIFIER')
+        if target.tree is not None:
+            layout.label(text=f"Tree: {target.tree.name}", icon='NODETREE')
+        else:
+            action = "Create Geometry Nodes tree" if target.modifier is not None else "Create Geometry Nodes modifier/tree"
+            layout.label(text=action, icon='NODETREE')
+    except Exception as exc:
+        layout.label(text=str(exc), icon='ERROR')
+    layout.label(text="Graph-building statements can replace ordinary nodes", icon='INFO')
+    row = layout.row(align=True)
+    row.enabled = text is not None
+    op = row.operator(GNSCRIPT_MVP_OT_compile_expression.bl_idname, text="Compile Script")
+    op.expression = ""
+    owner = getattr(context, "active_object", None)
+    if owner is not None and getattr(owner, "type", None) == "MESH":
+        row = layout.row()
+        row.enabled = text is not None
+        row.operator(NODEFORGE_OT_install_mesh_compute_modifier.bl_idname,
+                     text="Install Mesh Compute", icon='NODETREE')
+    if owner is not None and getattr(owner, "type", None) == "MESH" and owner.modifiers:
+        from .blender.mesh_compute_runtime import get_modifier_binding
+        try:
+            stage = get_modifier_binding(owner)
+        except ValueError:
+            stage = None
+        if stage is None:
+            from .blender.mesh_compute_runtime import saved_runtime_status
+            saved = saved_runtime_status(owner)
+            if saved:
+                layout.label(text=f"Mesh Compute: {saved}", icon='ERROR')
+                layout.label(text='Python callback requires trusted Reload', icon='INFO')
+                layout.operator(NODEFORGE_OT_reload_mesh_compute_modifier.bl_idname,
+                                text='Reload Compute', icon='FILE_REFRESH')
+        if stage is not None:
+            layout.label(text=f"Mesh Compute: {stage.status}", icon='CHECKMARK' if stage.status == 'READY' else 'ERROR')
+            layout.operator(NODEFORGE_OT_reload_mesh_compute_modifier.bl_idname,
+                            text="Reload Compute", icon='FILE_REFRESH')
+            if stage.last_error:
+                layout.label(text=stage.last_error[:100], icon='ERROR')
+
+
+def _draw_selected_group_tools(layout, context):
+    """Keep source ownership, Reload and recovery actions exclusive to Geometry Nodes."""
+    selected_group = _selected_group_node(context)
+    row = layout.row()
+    row.enabled = selected_group is not None
+    row.operator(NODEFORGE_OT_reload_selected_library_group.bl_idname, text="Reload Function from Source", icon='FILE_REFRESH')
+    embedded_source = _extract_group_source(selected_group.node_tree) if selected_group is not None else ""
+    row = layout.row()
+    row.enabled = bool(embedded_source)
+    row.operator(GNSCRIPT_MVP_OT_load_selected_group_source.bl_idname, text="Load Script From Selected NodeGroup")
+    row = layout.row()
+    row.enabled = selected_group is not None
+    row.operator(NODEFORGE_OT_detach_selected_source_owner.bl_idname, text="Detach Source Ownership")
+    if selected_group is None:
+        layout.label(text="Select a Group node to update/load", icon='INFO')
+    elif not embedded_source:
+        layout.label(text="Selected Group has no embedded NodeForge source", icon='INFO')
 
 
 class GNSCRIPT_MVP_PT_panel(Panel):
@@ -1173,57 +1210,60 @@ class GNSCRIPT_MVP_PT_panel(Panel):
     def poll(cls, context):
         """Function `poll` used by the NodeForge addon."""
         space = getattr(context, "space_data", None)
-        return bool(space and getattr(space, "type", None) == 'NODE_EDITOR')
+        return bool(space and getattr(space, "type", None) == 'NODE_EDITOR'
+                    and getattr(space, 'tree_type', None) == 'GeometryNodeTree')
 
     def draw(self, context):
-        """Function `draw` used by the NodeForge addon."""
-        layout = self.layout
-        props = context.scene.gn_script_mvp
-        layout.label(text="Scripts → base Geometry Nodes tree")
-        layout.prop(props, "text_block")
-        if props.text_block is None:
-            layout.label(text="Select a Blender Text datablock", icon='INFO')
-        row = layout.row(align=True)
-        op = row.operator(GNSCRIPT_MVP_OT_compile_expression.bl_idname, text="Compile Script")
-        op.expression = ""
-        owner = getattr(context, "active_object", None)
-        if owner is not None and getattr(owner, "type", None) == "MESH":
-            row = layout.row()
-            row.enabled = props.text_block is not None
-            row.operator(NODEFORGE_OT_install_mesh_compute_modifier.bl_idname,
-                         text="Install Mesh Compute", icon='NODETREE')
-        if owner is not None and getattr(owner, "type", None) == "MESH" and owner.modifiers:
-            from .blender.mesh_compute_runtime import get_modifier_binding
-            try:
-                stage = get_modifier_binding(owner)
-            except ValueError:
-                stage = None
-            if stage is None:
-                from .blender.mesh_compute_runtime import saved_runtime_status
-                saved = saved_runtime_status(owner)
-                if saved:
-                    layout.label(text=f"Mesh Compute: {saved}", icon='ERROR')
-                    layout.label(text='Python callback requires trusted Reload', icon='INFO')
-                    layout.operator(NODEFORGE_OT_reload_mesh_compute_modifier.bl_idname,
-                                    text='Reload Compute', icon='FILE_REFRESH')
-            if stage is not None:
-                layout.label(text=f"Mesh Compute: {stage.status}", icon='CHECKMARK' if stage.status == 'READY' else 'ERROR')
-                layout.operator(NODEFORGE_OT_reload_mesh_compute_modifier.bl_idname,
-                                text="Reload Compute", icon='FILE_REFRESH')
-                if stage.last_error:
-                    layout.label(text=stage.last_error[:100], icon='ERROR')
-        selected_group = _selected_group_node(context)
-        row = layout.row()
-        row.enabled = selected_group is not None
-        row.operator(NODEFORGE_OT_reload_selected_library_group.bl_idname, text="Reload Function from Source", icon='FILE_REFRESH')
-        embedded_source = _extract_group_source(selected_group.node_tree) if selected_group is not None else ""
-        row = layout.row()
-        row.enabled = bool(embedded_source)
-        row.operator(GNSCRIPT_MVP_OT_load_selected_group_source.bl_idname, text="Load Script From Selected NodeGroup")
-        if selected_group is None:
-            layout.label(text="Select a Group node to update/load", icon='INFO')
-        elif not embedded_source:
-            layout.label(text="Selected Group has no embedded NodeForge source", icon='INFO')
+        """Draw both shared compilation and GN-specific selected-group controls."""
+        _draw_compile_panel(self.layout, context)
+        _draw_selected_group_tools(self.layout, context)
+
+
+def _draw_library_header(layout, context):
+    """Describe the shared script catalog workflow."""
+    layout.label(text="Browse, open, and compile scripts.", icon='ASSET_MANAGER')
+
+
+def _draw_local_panel(layout, context):
+    """Draw Local navigation and its ownership-aware actions."""
+    props = context.scene.gn_script_mvp
+    nav = layout.row(align=True)
+    back = nav.operator(NODEFORGE_OT_local_browser_back.bl_idname, text="", icon='BACK')
+    nav.enabled = bool(props.local_browser_path)
+    current = Path(props.local_browser_path).name if props.local_browser_path else "Local"
+    nav.label(text=current, icon='FILE_FOLDER')
+    row = layout.row(align=True)
+    row.operator(NODEFORGE_OT_create_local_folder.bl_idname, text="New Folder", icon='NEWFOLDER')
+    row.operator(NODEFORGE_OT_save_to_local.bl_idname, text="Save", icon='FILE_TICK')
+    row.operator(NODEFORGE_OT_import_local.bl_idname, text="Add Folder...", icon='NEWFOLDER')
+    _draw_library_catalog_panel(layout, context, "local", "local_items", "local_index", rows=7)
+
+
+def _draw_examples_panel(layout, context):
+    """Draw installed and bundled examples."""
+    _draw_library_catalog_panel(layout, context, "examples", "example_items", "example_index", rows=3)
+
+
+def _draw_packages_panel(layout, context):
+    """Draw package inventory and canonical management actions."""
+    props = getattr(context.scene, "gn_script_mvp", None)
+    if props is None:
+        layout.label(text="NodeForge properties unavailable", icon='ERROR')
+        return
+    row = layout.row(align=True)
+    row.operator(NODEFORGE_OT_refresh_packages.bl_idname, text="Refresh", icon='FILE_REFRESH')
+    row.operator(NODEFORGE_OT_import_package.bl_idname, text="Import", icon='IMPORT')
+    layout.template_list(NODEFORGE_UL_packages.__name__, "", props, "package_items", props, "package_index", rows=3)
+    if _PACKAGE_BOOTSTRAP_ERRORS:
+        layout.label(text="Package initialization failed; see console", icon='ERROR')
+    selected = _selected_package_item(props)
+    if selected is not None and selected.invalid_reason:
+        layout.label(text=selected.invalid_reason, icon='ERROR')
+    if selected is not None and selected.compatibility_warning:
+        layout.label(text=selected.compatibility_warning, icon='INFO')
+    row = layout.row(align=True)
+    op = row.operator(NODEFORGE_OT_uninstall_package.bl_idname, text="Uninstall", icon='TRASH')
+    op.package_id = selected.package_id if selected is not None else ""
 
 
 class NODEFORGE_PT_library(Panel):
@@ -1239,7 +1279,7 @@ class NODEFORGE_PT_library(Panel):
         return GNSCRIPT_MVP_PT_panel.poll(context)
 
     def draw(self, context):
-        self.layout.label(text="Save, browse, and add catalog node groups.", icon='ASSET_MANAGER')
+        _draw_library_header(self.layout, context)
 
 
 
@@ -1259,24 +1299,14 @@ class NODEFORGE_PT_library_local(Panel):
         return GNSCRIPT_MVP_PT_panel.poll(context)
 
     def draw(self, context):
-        layout = self.layout
-        props = context.scene.gn_script_mvp
-        nav = layout.row(align=True)
-        back = nav.operator(NODEFORGE_OT_local_browser_back.bl_idname, text="", icon='BACK')
-        nav.enabled = bool(props.local_browser_path)
-        current = Path(props.local_browser_path).name if props.local_browser_path else "Local"
-        nav.label(text=current, icon='FILE_FOLDER')
-        row = layout.row(align=True)
-        row.operator(NODEFORGE_OT_create_local_folder.bl_idname, text="New Folder", icon='NEWFOLDER')
-        row.operator(NODEFORGE_OT_save_to_local.bl_idname, text="Save", icon='FILE_TICK')
-        row.operator(NODEFORGE_OT_import_local.bl_idname, text="Add Folder...", icon='NEWFOLDER')
-        _draw_library_catalog_panel(layout, context, "local", "local_items", "local_index", rows=7)
+        """Draw the shared Local browser."""
+        _draw_local_panel(self.layout, context)
 
 
 
-class NODEFORGE_PT_library_functions(Panel):
-    """Collapsible Functions catalog panel."""
-    bl_label = "Functions"
+class NODEFORGE_PT_library_examples(Panel):
+    """Collapsible Examples catalog panel."""
+    bl_label = "Examples"
     bl_space_type = 'NODE_EDITOR'
     bl_region_type = 'UI'
     bl_category = "NodeForge"
@@ -1289,12 +1319,14 @@ class NODEFORGE_PT_library_functions(Panel):
         return GNSCRIPT_MVP_PT_panel.poll(context)
 
     def draw(self, context):
-        _draw_library_catalog_panel(self.layout, context, "functions", "function_items", "function_index", rows=4)
+        _draw_examples_panel(self.layout, context)
 
 
-class NODEFORGE_PT_library_examples(Panel):
-    """Collapsible Examples catalog panel."""
-    bl_label = "Examples"
+
+class NODEFORGE_PT_library_packages(Panel):
+    """Collapsible installed packages panel."""
+
+    bl_label = "Packages"
     bl_space_type = 'NODE_EDITOR'
     bl_region_type = 'UI'
     bl_category = "NodeForge"
@@ -1307,43 +1339,114 @@ class NODEFORGE_PT_library_examples(Panel):
         return GNSCRIPT_MVP_PT_panel.poll(context)
 
     def draw(self, context):
-        _draw_library_catalog_panel(self.layout, context, "examples", "example_items", "example_index", rows=3)
+        """Draw the shared package manager."""
+        _draw_packages_panel(self.layout, context)
 
 
+class NODEFORGE_PT_text_compile(Panel):
+    """Expose NodeForge in the Text Editor sidebar."""
 
-class NODEFORGE_PT_library_packages(Panel):
-    """Collapsible installed packages panel."""
-
-    bl_label = "Packages"
-    bl_space_type = 'NODE_EDITOR'
+    bl_label = "NodeForge"
+    bl_space_type = 'TEXT_EDITOR'
     bl_region_type = 'UI'
     bl_category = "NodeForge"
-    bl_parent_id = "NODEFORGE_PT_library"
-    bl_order = 3
-    bl_options = {'DEFAULT_CLOSED'}
+    bl_order = 0
+
 
     @classmethod
     def poll(cls, context):
-        return GNSCRIPT_MVP_PT_panel.poll(context)
+        """Restrict the shared panel to the Text Editor."""
+        return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
 
     def draw(self, context):
-        props = getattr(context.scene, "gn_script_mvp", None)
-        layout = self.layout
-        if props is None:
-            layout.label(text="NodeForge properties unavailable", icon='ERROR')
-            return
-        row = layout.row(align=True)
-        row.operator(NODEFORGE_OT_refresh_packages.bl_idname, text="Refresh", icon='FILE_REFRESH')
-        row.operator(NODEFORGE_OT_import_package.bl_idname, text="Import", icon='IMPORT')
-        layout.template_list(NODEFORGE_UL_packages.__name__, "", props, "package_items", props, "package_index", rows=3)
-        if _PACKAGE_BOOTSTRAP_ERRORS:
-            layout.label(text="Package initialization failed; see console", icon='ERROR')
-        selected = _selected_package_item(props)
-        if selected is not None and selected.compatibility_warning:
-            layout.label(text=selected.compatibility_warning, icon='INFO')
-        row = layout.row(align=True)
-        op = row.operator(NODEFORGE_OT_uninstall_package.bl_idname, text="Uninstall", icon='TRASH')
-        op.package_id = selected.package_id if selected is not None else ""
+        """Reuse the same content as the Geometry Nodes sidebar."""
+        _draw_compile_panel(self.layout, context)
+
+
+class NODEFORGE_PT_text_library(Panel):
+    """Expose Library in the Text Editor sidebar."""
+
+    bl_label = "Library"
+    bl_space_type = 'TEXT_EDITOR'
+    bl_region_type = 'UI'
+    bl_category = "NodeForge"
+    bl_order = 10
+
+
+    @classmethod
+    def poll(cls, context):
+        """Restrict the shared panel to the Text Editor."""
+        return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
+
+    def draw(self, context):
+        """Reuse the same content as the Geometry Nodes sidebar."""
+        _draw_library_header(self.layout, context)
+
+
+class NODEFORGE_PT_text_library_local(Panel):
+    """Expose Local in the Text Editor sidebar."""
+
+    bl_label = "Local"
+    bl_space_type = 'TEXT_EDITOR'
+    bl_region_type = 'UI'
+    bl_category = "NodeForge"
+    bl_order = 0
+    bl_parent_id = "NODEFORGE_PT_text_library"
+    bl_options = {'DEFAULT_CLOSED'}
+
+
+    @classmethod
+    def poll(cls, context):
+        """Restrict the shared panel to the Text Editor."""
+        return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
+
+    def draw(self, context):
+        """Reuse the same content as the Geometry Nodes sidebar."""
+        _draw_local_panel(self.layout, context)
+
+
+class NODEFORGE_PT_text_library_examples(Panel):
+    """Expose Examples in the Text Editor sidebar."""
+
+    bl_label = "Examples"
+    bl_space_type = 'TEXT_EDITOR'
+    bl_region_type = 'UI'
+    bl_category = "NodeForge"
+    bl_order = 1
+    bl_parent_id = "NODEFORGE_PT_text_library"
+    bl_options = {'DEFAULT_CLOSED'}
+
+
+    @classmethod
+    def poll(cls, context):
+        """Restrict the shared panel to the Text Editor."""
+        return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
+
+    def draw(self, context):
+        """Reuse the same content as the Geometry Nodes sidebar."""
+        _draw_examples_panel(self.layout, context)
+
+
+class NODEFORGE_PT_text_library_packages(Panel):
+    """Expose Packages in the Text Editor sidebar."""
+
+    bl_label = "Packages"
+    bl_space_type = 'TEXT_EDITOR'
+    bl_region_type = 'UI'
+    bl_category = "NodeForge"
+    bl_order = 2
+    bl_parent_id = "NODEFORGE_PT_text_library"
+    bl_options = {'DEFAULT_CLOSED'}
+
+
+    @classmethod
+    def poll(cls, context):
+        """Restrict the shared panel to the Text Editor."""
+        return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
+
+    def draw(self, context):
+        """Reuse the same content as the Geometry Nodes sidebar."""
+        _draw_packages_panel(self.layout, context)
 
 
 def menu_func(self, context):
@@ -1369,11 +1472,14 @@ classes = (
     NODEFORGE_OT_detach_selected_source_owner,
     NODEFORGE_OT_reload_selected_library_group,
     GNSCRIPT_MVP_OT_load_selected_group_source,
+    NODEFORGE_OT_open_catalog_script,
+    NODEFORGE_OT_open_nf_file,
     NODEFORGE_OT_refresh_function_library,
     NODEFORGE_OT_refresh_packages,
     NODEFORGE_OT_import_package,
     NODEFORGE_OT_uninstall_package,
-    NODEFORGE_OT_create_function_group,
+    NODEFORGE_OT_compile_catalog_script,
+    NODEFORGE_OT_install_catalog_mesh_compute,
     NODEFORGE_OT_open_local_folder,
     NODEFORGE_OT_local_browser_back,
     NODEFORGE_OT_import_local,
@@ -1386,8 +1492,12 @@ classes = (
     NODEFORGE_PT_library,
     NODEFORGE_PT_library_packages,
     NODEFORGE_PT_library_local,
-    NODEFORGE_PT_library_functions,
     NODEFORGE_PT_library_examples,
+    NODEFORGE_PT_text_compile,
+    NODEFORGE_PT_text_library,
+    NODEFORGE_PT_text_library_local,
+    NODEFORGE_PT_text_library_examples,
+    NODEFORGE_PT_text_library_packages,
 )
 
 _PACKAGE_BOOTSTRAP_ERRORS: tuple[str, ...] = ()
@@ -1399,7 +1509,7 @@ def _refresh_startup_browser_items():
         props = getattr(scene, "gn_script_mvp", None)
         if props is None:
             continue
-        for namespace in ("packages", "functions", "examples"):
+        for namespace in ("packages", "examples"):
             try:
                 if namespace == "packages":
                     _refresh_package_items(props)

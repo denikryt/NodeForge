@@ -52,7 +52,9 @@ def _run_history():
     other.use_fake_user = True
     text = bpy.data.texts.new('NF_Root_Update_History.nf')
     text.from_string('a = cube(2)\nb = cube(3)')
-    bpy.context.scene.gn_script_mvp.text_block = text
+    text_area = next(candidate for candidate in screen.areas if candidate not in (area, second, unrelated) and candidate.type not in {'TOPBAR', 'STATUSBAR'})
+    text_area.type = 'TEXT_EDITOR'
+    text_area.spaces.active.text = text
     for editor, target in ((area, root), (second, root), (unrelated, other)):
         editor.type = 'NODE_EDITOR'
         editor.ui_type = 'GeometryNodeTree'

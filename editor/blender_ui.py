@@ -380,14 +380,26 @@ class NODEFORGE_OT_refresh_editor_symbols(bpy.types.Operator):
 def _draw_header(self, context):
     """Expose one window-manager toggle and explicit catalog refresh."""
     layout = self.layout
+    row = layout.row()
+    row.enabled = getattr(context.space_data, 'text', None) is not None
+    row.operator('gn_script_mvp.compile_expression', text='Compile Script').expression = ''
     layout.prop(context.window_manager, 'nodeforge_assist_enabled', text='NodeForge', toggle=True)
     if context.window_manager.nodeforge_assist_enabled:
         layout.operator('nodeforge.refresh_editor_symbols', text='', icon='FILE_REFRESH')
 
 
+def _draw_text_menu(self, context):
+    """Expose the dedicated .nf browser without altering native Text Open."""
+    self.layout.operator('nodeforge.open_nf_file', text='Open NodeForge Script...')
+
+
+_TEXT_MENU_REGISTERED = False
+_COMPILE_KEYMAP_ITEMS = []
+
+
 def register():
     """Register only NodeForge-owned editor UI, rolling back partial setups."""
-    global _ENABLED, _DRAW_HANDLE, _HEADER_REGISTERED, _PROPERTY_REGISTERED
+    global _ENABLED, _DRAW_HANDLE, _HEADER_REGISTERED, _PROPERTY_REGISTERED, _TEXT_MENU_REGISTERED
     if _ENABLED:
         return
     try:
@@ -404,6 +416,14 @@ def register():
         if not _HEADER_REGISTERED:
             bpy.types.TEXT_HT_header.append(_draw_header)
             _HEADER_REGISTERED = True
+        if not _TEXT_MENU_REGISTERED:
+            bpy.types.TEXT_MT_text.append(_draw_text_menu)
+            _TEXT_MENU_REGISTERED = True
+        keyconfig = bpy.context.window_manager.keyconfigs.addon
+        if keyconfig is not None and not _COMPILE_KEYMAP_ITEMS:
+            keymap = keyconfig.keymaps.new(name='Text', space_type='TEXT_EDITOR', region_type='WINDOW')
+            item = keymap.keymap_items.new('gn_script_mvp.compile_expression', 'RET', 'PRESS', ctrl=True, shift=True)
+            _COMPILE_KEYMAP_ITEMS.append((keymap, item))
         if _DRAW_HANDLE is None:
             _DRAW_HANDLE = bpy.types.SpaceTextEditor.draw_handler_add(
                 _draw_overlay, (), 'WINDOW', 'POST_PIXEL',
@@ -418,13 +438,19 @@ def register():
 
 def unregister():
     """Undo only the editor registrations this module successfully owns."""
-    global _ENABLED, _DRAW_HANDLE, _SYMBOLS, _HEADER_REGISTERED, _PROPERTY_REGISTERED
+    global _ENABLED, _DRAW_HANDLE, _SYMBOLS, _HEADER_REGISTERED, _PROPERTY_REGISTERED, _TEXT_MENU_REGISTERED
     _ENABLED = False
     if bpy.app.timers.is_registered(_editor_tick):
         bpy.app.timers.unregister(_editor_tick)
     if _DRAW_HANDLE is not None:
         bpy.types.SpaceTextEditor.draw_handler_remove(_DRAW_HANDLE, 'WINDOW')
         _DRAW_HANDLE = None
+    while _COMPILE_KEYMAP_ITEMS:
+        keymap, item = _COMPILE_KEYMAP_ITEMS.pop()
+        keymap.keymap_items.remove(item)
+    if _TEXT_MENU_REGISTERED:
+        bpy.types.TEXT_MT_text.remove(_draw_text_menu)
+        _TEXT_MENU_REGISTERED = False
     if _HEADER_REGISTERED:
         bpy.types.TEXT_HT_header.remove(_draw_header)
         _HEADER_REGISTERED = False

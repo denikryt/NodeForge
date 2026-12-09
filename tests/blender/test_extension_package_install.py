@@ -75,29 +75,25 @@ def test_browser_lists_populate_when_startup_refresh_runs():
             item.name == Path(example_name).stem
             for item in props.example_items
         )
-    assert len(props.function_items) > 0
+    assert not hasattr(props, 'function_items')
 
 
 def test_startup_catalog_error_does_not_block_other_lists(monkeypatch, capsys):
-    """A failed Functions catalog cannot prevent Examples and Packages refreshing."""
+    """An Examples refresh failure leaves Packages populated."""
     extension = _installed_extension()
     ui = importlib.import_module(extension.__name__ + ".ui")
     bundled = importlib.import_module(extension.__name__ + ".bundled_packages")
-    original = ui._refresh_catalog_items
     props = bpy.context.scene.gn_script_mvp
-    props.example_items.clear()
+    props.package_items.clear()
 
-    def fail_functions(scene_props, namespace):
-        """Inject a failure in one independent startup catalog."""
-        if namespace == "functions":
-            raise RuntimeError("simulated Functions failure")
-        return original(scene_props, namespace)
+    def fail_examples(scene_props, namespace):
+        """Inject a failure in the remaining source catalog."""
+        assert namespace == "examples"
+        raise RuntimeError("simulated Examples failure")
 
-    monkeypatch.setattr(ui, "_refresh_catalog_items", fail_functions)
+    monkeypatch.setattr(ui, "_refresh_catalog_items", fail_examples)
     assert ui._refresh_startup_browser_items() is None
-    assert "simulated Functions failure" in capsys.readouterr().out
-    example_names = {Path(example).stem for example in SMOKE_EXAMPLES.values()}
-    assert {item.name for item in props.example_items} >= example_names
+    assert "simulated Examples failure" in capsys.readouterr().out
     assert len(props.package_items) >= len(bundled.BUNDLED_PACKAGES)
 
 
@@ -228,7 +224,8 @@ def entry(radius: Float):
         ui._refresh_catalog_items(props, 'local')
         props.local_index = next(i for i, item in enumerate(props.local_items) if item.path == str(script))
         with bpy.context.temp_override(area=area):
-            assert bpy.ops.nodeforge.create_function_group(namespace='local') == {'FINISHED'}
+            assert bpy.ops.nodeforge.compile_catalog_script(namespace='local') == {'FINISHED'}
+        tree = area.spaces.active.node_tree
         assert len(tree.nodes) == 1
         group_node = tree.nodes[0]
         assert group_node.bl_idname == 'GeometryNodeGroup'

@@ -273,8 +273,8 @@ def test_addon_execute_validates_exact_new_leaves(storage):
     tree = ast.parse((root / 'ui.py').read_text())
     managed, _ = storage
     (managed / 'My Geometry').mkdir()
-    props = SimpleNamespace(text_block=SimpleNamespace(as_string=lambda: 'output(1.0)'), local_browser_path=str(managed / 'My Geometry'))
-    context = SimpleNamespace(scene=SimpleNamespace(gn_script_mvp=props))
+    props = SimpleNamespace(local_browser_path=str(managed / 'My Geometry'))
+    context = SimpleNamespace(scene=SimpleNamespace(gn_script_mvp=props), space_data=SimpleNamespace(type='TEXT_EDITOR', text=SimpleNamespace(as_string=lambda: 'output(1.0)')))
     refreshes = []
     namespace = {
         '_managed_local_browser_directory': lambda props: Path(props.local_browser_path),
@@ -282,6 +282,7 @@ def test_addon_execute_validates_exact_new_leaves(storage):
         'validate_new_local_name': local_sources.validate_new_local_name,
         'create_local_folder': local_sources.create_local_folder,
         'save_local_source': local_sources.save_local_source,
+        'read_editor_source': lambda ctx: (ctx.space_data.text, ctx.space_data.text.as_string()),
         '_refresh_catalog_items': lambda *args: refreshes.append(args),
     }
     for class_name, attribute in [('NODEFORGE_OT_create_local_folder', 'folder_name'), ('NODEFORGE_OT_save_to_local', 'script_name')]:

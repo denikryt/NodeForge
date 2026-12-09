@@ -356,8 +356,9 @@ def test_single_compile_operator_preserves_undo_and_selected_text_origin(monkeyp
     text.write('def make() -> Geometry:\n    return cube(1)\n')
     reports = []
     operator = SimpleNamespace(expression='', report=lambda kind, msg: reports.append((kind, msg)))
-    ctx = SimpleNamespace(scene=SimpleNamespace(gn_script_mvp=SimpleNamespace(text_block=text)))
-    monkeypatch.setattr(ui, '_eligible_base_gn_tree', lambda context: bpy.data.node_groups['PR1_operator'])
+    ctx = SimpleNamespace(space_data=SimpleNamespace(type='TEXT_EDITOR', text=text))
+    from NodeForge.blender.compile_workflow import TargetPlan
+    monkeypatch.setattr(ui, 'resolve_compile_target', lambda context: TargetPlan(tree=bpy.data.node_groups['PR1_operator']))
     assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, ctx) == {'FINISHED'}
     origin = text.get(TEXT_MODULE_CONTEXT_PROP)
     assert isinstance(origin, str) and origin
@@ -429,8 +430,9 @@ def test_compile_operator_retains_undo_on_real_postcommit_cleanup_exception(monk
     text.write('def calc(v: Float) -> Float:\n    return v + 1.0\n')
     reports = []
     operator = SimpleNamespace(expression='', report=lambda kind, msg: reports.append((kind, msg)))
-    context = SimpleNamespace(scene=SimpleNamespace(gn_script_mvp=SimpleNamespace(text_block=text)))
-    monkeypatch.setattr(ui, '_eligible_base_gn_tree', lambda _context: bpy.data.node_groups[name])
+    context = SimpleNamespace(space_data=SimpleNamespace(type='TEXT_EDITOR', text=text))
+    from NodeForge.blender.compile_workflow import TargetPlan
+    monkeypatch.setattr(ui, 'resolve_compile_target', lambda _context: TargetPlan(tree=bpy.data.node_groups[name]))
     assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, context) == {'FINISHED'}
     text.clear()
     text.write('def calc(v: Float) -> Float:\n    return v * 2.0\n')

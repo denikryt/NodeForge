@@ -28,12 +28,17 @@ def root_editor():
     area.ui_type = 'GeometryNodeTree'
     area.spaces.active.node_tree = root
     text = bpy.data.texts.new('NFR5UI_a.nf')
-    bpy.context.scene.gn_script_mvp.text_block = text
+    text_area = next(candidate for candidate in bpy.context.screen.areas
+                     if candidate != area and candidate.type not in {'TOPBAR', 'STATUSBAR'})
+    old_text_type, old_text_ui = text_area.type, text_area.ui_type
+    text_area.type = 'TEXT_EDITOR'
+    text_area.spaces.active.text = text
     root_name = root.name
     try:
         yield area, root, text
     finally:
-        bpy.context.scene.gn_script_mvp.text_block = None
+        text_area.type = old_text_type
+        text_area.ui_type = old_text_ui
         area.type = previous
         bpy.data.objects.remove(obj, do_unlink=True)
         if root_name in bpy.data.node_groups:
@@ -57,7 +62,7 @@ def test_operator_switches_selected_text_and_preserves_pinned_root(root_editor):
         root = bpy.data.node_groups[name]
         assert area.spaces.active.node_tree == root
         assert sum(n.bl_idname == 'GeometryNodeMeshCube' for n in root.nodes) == 1
-        bpy.context.scene.gn_script_mvp.text_block = text_b
+        next(a for a in bpy.context.screen.areas if a.type == "TEXT_EDITOR").spaces.active.text = text_b
         text_b.write('a = cube(3)\nb = cube(4)\n')
         with bpy.context.temp_override(area=area):
             assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
@@ -78,9 +83,9 @@ def test_operator_rejects_missing_or_blank_text_without_editing_root(root_editor
     old = root.nodes.new('GeometryNodeMeshCube')
     pointer = old.as_pointer()
     for selected in (None, text):
-        bpy.context.scene.gn_script_mvp.text_block = selected
+        next(a for a in bpy.context.screen.areas if a.type == "TEXT_EDITOR").spaces.active.text = selected
         with bpy.context.temp_override(area=area):
-            with pytest.raises(RuntimeError, match='Compile Script requires a nonblank selected Text source'):
+            with pytest.raises(RuntimeError, match='Compile from the Text Editor|nonblank Text source'):
                 bpy.ops.gn_script_mvp.compile_expression()
         assert {node.as_pointer() for node in root.nodes} == {pointer}
 
@@ -92,11 +97,11 @@ def test_compile_and_update_both_reject_nested_edit_context(root_editor):
 
     area, root, text = root_editor
     nested = bpy.data.node_groups.new('NFR5UI_nested', 'GeometryNodeTree')
-    fake = SimpleNamespace(space_data=SimpleNamespace(type='NODE_EDITOR', node_tree=root, edit_tree=nested))
+    fake = SimpleNamespace(space_data=SimpleNamespace(type='NODE_EDITOR', tree_type='GeometryNodeTree', node_tree=root, edit_tree=nested))
     with pytest.raises(CompileError, match='base Geometry Nodes tree'):
-        ui._eligible_base_gn_tree(fake)
+        ui.resolve_compile_target(fake).tree
     fake.space_data.edit_tree = root
-    assert ui._eligible_base_gn_tree(fake) is root
+    assert ui.resolve_compile_target(fake).tree is root
 
 
 def test_operator_late_error_retains_undo_compatible_finished(root_editor, monkeypatch):
@@ -152,18 +157,24 @@ def test_wrong_node_editor_type_is_not_eligible(root_editor):
         type='NODE_EDITOR', tree_type='ShaderNodeTree', node_tree=root, edit_tree=root,
     ))
     with pytest.raises(CompileError, match='Open a base Geometry Nodes tree'):
-        ui._eligible_base_gn_tree(fake)
+        ui.resolve_compile_target(fake).tree
 
 
-def test_panel_does_not_show_detach_but_recovery_and_reload_are_registered():
-    """Only the Detach panel row disappears; the recovery operator remains callable."""
+def test_gn_panel_exposes_selected_group_actions_exclusively():
+    """Shared Compile is in both editors; selected-group actions stay in GN."""
     import inspect
 
-    draw = inspect.getsource(ui.GNSCRIPT_MVP_PT_panel.draw)
-    assert 'NODEFORGE_OT_detach_selected_source_owner.bl_idname' not in draw
-    assert 'GNSCRIPT_MVP_OT_update_expression.bl_idname' not in draw
-    assert 'GNSCRIPT_MVP_OT_compile_expression.bl_idname' in draw
-    assert 'NODEFORGE_OT_reload_selected_library_group.bl_idname' in draw
+    gn = inspect.getsource(ui.GNSCRIPT_MVP_PT_panel.draw)
+    text = inspect.getsource(ui.NODEFORGE_PT_text_compile.draw)
+    shared = inspect.getsource(ui._draw_compile_panel)
+    selected = inspect.getsource(ui._draw_selected_group_tools)
+    assert '_draw_compile_panel' in gn and '_draw_compile_panel' in text
+    assert '_draw_selected_group_tools' in gn and '_draw_selected_group_tools' not in text
+    assert 'GNSCRIPT_MVP_OT_compile_expression.bl_idname' in shared
+    assert 'GNSCRIPT_MVP_OT_update_expression.bl_idname' not in shared
+    for action in ('NODEFORGE_OT_detach_selected_source_owner', 'NODEFORGE_OT_reload_selected_library_group',
+                   'GNSCRIPT_MVP_OT_load_selected_group_source'):
+        assert action + '.bl_idname' in selected
     assert ui.NODEFORGE_OT_detach_selected_source_owner in ui.classes
 
 

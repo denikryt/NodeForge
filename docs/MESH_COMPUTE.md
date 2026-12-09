@@ -45,9 +45,9 @@ To run it:
 
 1. Select a Mesh object with no modifiers, or with one empty Geometry Nodes modifier (no node group or Blender's unedited default pass-through group).
 2. Open **Library → Local** and select `move_up.nf`.
-3. Click **Add Node Group**. NodeForge creates a Mesh Compute modifier or uses the empty modifier already on the object. Change **Amount** on the modifier to recalculate the Mesh.
+3. Click **Install Mesh Compute**. NodeForge creates a Mesh Compute modifier or uses the empty modifier already on the object. Change **Amount** on the modifier to recalculate the Mesh.
 
-You do not need to create a Geometry Nodes tree before using the Library action. You can also open `move_up.nf` in a Blender Text datablock, select it under **Text Script**, and click **Install Mesh Compute**. **Compile Script** composes ordinary scripts into an open base tree; it does not install a Mesh Compute modifier.
+You do not need to create a Geometry Nodes tree before using the Library action. You can also open `move_up.nf` in a Blender Text Editor and click **Install Mesh Compute** in its NodeForge sidebar. **Compile Script** and catalog **Compile** are for ordinary scripts. Use **Install Mesh Compute** for a root callback.
 
 ## Write the Python function
 
@@ -92,6 +92,6 @@ Use callbacks from registered Local sources, bundled Examples, or installed pack
 
 Call Mesh Compute once in the selected entry function. Its first parameter must be a required `Geometry` input, and it must return one `Geometry` value. The `.nf` module must have exactly one entry function and no executable top-level statements. Pass a nonempty Mesh; the callback can read positions and declared POINT FLOAT inputs and accept uniform `float`/`int`/`bool` parameters. Keep the same vertices and faces in its result. A modified Geometry Nodes group or additional modifier cannot be replaced by Mesh Compute.
 
-For a larger example, select `mesh_compute_erosion/erosion_numpy.nf` under **Library → Examples** and click **Add Node Group**. This example also requires NumPy in Blender's Python and the NodeForge Math package.
+For a larger example, select `mesh_compute_erosion/erosion_numpy.nf` under **Library → Examples** and click **Install Mesh Compute**. This example also requires NumPy in Blender's Python and the NodeForge Math package.
 
-After editing the `.nf` or `.py` source, reopening a `.blend` file, or using Undo or Redo, select the current root `.nf` source in a Blender Text datablock under **Text Script** and click **Reload Compute** on the selected object. If the Python file is removed, its Local source is unregistered, or its Examples package is uninstalled, the calculation becomes unavailable. For interactive rendering, enable **Render Properties → Lock Interface**.
+After editing the `.nf` or `.py` source, reopening a `.blend` file, or using Undo or Redo, open the current root `.nf` source in the Text Editor and click **Reload Compute** on the selected object. If the Python file is removed, its Local source is unregistered, or its Examples package is uninstalled, the calculation becomes unavailable. For interactive rendering, enable **Render Properties → Lock Interface**.

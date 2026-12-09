@@ -85,10 +85,11 @@ def save_setup(tmp_path, monkeypatch):
     text.write('  output("Text", 1.0)\n\n')
     selected_group = bpy.data.node_groups.new("NFTest_SelectedSaveGroup", "GeometryNodeTree")
     selected_group[storage.SOURCE_PROP] = 'output("Group", 2.0)'
-    props = SimpleNamespace(text_block=text, local_browser_path="", local_overwrite=False)
+    props = SimpleNamespace(local_browser_path="", local_overwrite=False)
     dialogs = []
     context = SimpleNamespace(
         scene=SimpleNamespace(gn_script_mvp=props),
+        space_data=SimpleNamespace(type='TEXT_EDITOR', text=text),
         active_node=SimpleNamespace(node_tree=selected_group),
         window_manager=SimpleNamespace(invoke_props_dialog=lambda op: dialogs.append(op) or {'RUNNING_MODAL'}),
     )
@@ -102,7 +103,7 @@ def save_setup(tmp_path, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("Save to Local queried an implicit or group source")
 
-    for name in ('_selected_group_node', '_extract_group_source', '_source_from_props'):
+    for name in ('_selected_group_node', '_extract_group_source'):
         monkeypatch.setattr(ui, name, forbidden)
     try:
         yield SimpleNamespace(text=text, props=props, context=context, operator=operator,
@@ -125,7 +126,7 @@ def test_save_to_local_writes_exact_text_even_when_group_is_selected(save_setup)
 def test_save_to_local_rejects_missing_or_empty_text_without_group_fallback(save_setup, source):
     setup = save_setup
     if source is None:
-        setup.props.text_block = None
+        setup.context.space_data.text = None
         assert not ui.NODEFORGE_OT_save_to_local.poll(setup.context)
     else:
         setup.text.clear()
@@ -159,7 +160,7 @@ def test_save_to_local_preserves_existing_file_when_text_is_missing(save_setup):
     setup = save_setup
     setup.path.write_text('original contents')
     setup.operator.overwrite = True
-    setup.props.text_block = None
+    setup.context.space_data.text = None
     assert ui.NODEFORGE_OT_save_to_local.execute(setup.operator, setup.context) == {'CANCELLED'}
     assert setup.path.read_text() == 'original contents'
 

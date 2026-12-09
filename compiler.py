@@ -360,6 +360,28 @@ def _materialize_standalone_module_definition(snapshot, definition, backend):
     return materialized.group
 
 
+def _resolve_selected_catalog_record(namespace, source_origin, package_id="", *, resolved_environment=None):
+    """Resolve the exact selection in one admitted environment, never by display name."""
+    from .catalog import exact_catalog_record
+    if namespace not in {"local", "examples"}:
+        raise CompileError("Expected a selected Local or Examples source")
+    environment = resolved_environment if resolved_environment is not None else _make_compilation_environment()
+    selected = environment.catalog(namespace)
+    selected._raise_if_failed()
+    index = selected.local_index if namespace == "local" else selected.examples_index
+    record = exact_catalog_record(() if index is None else index.all_records(),
+                                  namespace, source_origin, package_id)
+    return record, environment
+
+
+def resolve_catalog_script(namespace, source_origin, package_id="", *, resolved_environment=None):
+    """Capture one admitted ordinary .nf source plus its exact environment."""
+    from .catalog import read_selected_nf_script
+    record, environment = _resolve_selected_catalog_record(
+        namespace, source_origin, package_id, resolved_environment=resolved_environment)
+    return record, read_selected_nf_script(record), environment
+
+
 def create_selected_library_group_auto(namespace: str, source_origin: str, owner=None,
                                        package_id: str = "", *, editor_available: bool = True,
                                        resolved_environment=None):
@@ -368,25 +390,15 @@ def create_selected_library_group_auto(namespace: str, source_origin: str, owner
     Ordinary catalog entries keep their existing reusable materialization path;
     an explicitly used Python callback installs the root modifier instead.
     """
-    if namespace not in {"local", "examples"}:
-        raise CompileError("Automatic library routing supports Local and Examples only")
-    from .catalog import _path_key, load_library_entry_source_for_record
-    environment = resolved_environment if resolved_environment is not None else _make_compilation_environment()
-    catalog = environment.catalog(namespace)
-    catalog._raise_if_failed()
-    origin = _path_key(source_origin)
-    index = catalog.local_index if namespace == "local" else catalog.examples_index
-    record = None if index is None else index.find_origin(origin)
-    if record is None or (namespace == "examples" and record.package_id != package_id):
-        raise CompileError(f"Current {namespace} source is unavailable: {source_origin}")
+    from .catalog import read_selected_nf_script
+    record, environment = _resolve_selected_catalog_record(
+        namespace, source_origin, package_id, resolved_environment=resolved_environment)
     if (record.source_path is not None and record.source_path.suffix == ".nf"
             and record.kind == "script"):
-        if _path_key(record.source_path) != record.source_origin:
-            raise CompileError(f"Selected {namespace} module changed identity during compilation")
         from .semantic.source_modules import parse_source_module, resolve_source_module, resolve_source_call_graph
         from .compiler_identities import ModuleId
 
-        source = load_library_entry_source_for_record(record)
+        source = read_selected_nf_script(record)
         module_id = ModuleId(namespace.upper(), record.source_origin)
         snapshot = parse_source_module(source, module_id)
         graph = resolve_source_call_graph(resolve_source_module(snapshot))
@@ -472,19 +484,7 @@ def create_examples_source_group(source_origin: str, package_id: str = ""):
 
 def create_examples_mesh_compute_modifier(source_origin: str, package_id: str, owner):
     """Compile an exact Examples .nf source as a root Mesh Compute modifier."""
-    environment = _make_compilation_environment()
-    selected = environment.catalog("examples")
-    selected._raise_if_failed()
-    from .catalog import _path_key, load_library_entry_source_for_record
-    origin = _path_key(source_origin)
-    record = None if selected.examples_index is None else selected.examples_index.find_origin(origin)
-    if (record is None or record.package_id != package_id or record.kind != "script"
-            or record.source_path is None or record.source_path.suffix != ".nf"):
-        raise CompileError(f"Current Examples .nf root is unavailable: {source_origin}")
-    # The selected record's physical source path must still agree with the frozen origin.
-    if _path_key(record.source_path) != record.source_origin:
-        raise CompileError("Selected Examples root changed identity during compilation")
-    source = load_library_entry_source_for_record(record)
+    record, source, environment = resolve_catalog_script("examples", source_origin, package_id)
     return create_mesh_compute_modifier(source, owner, resolved_environment=environment)
 
 

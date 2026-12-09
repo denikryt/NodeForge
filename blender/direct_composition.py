@@ -19,7 +19,7 @@ def validate_prepared_direct(prepared):
     if any(owner and owner[0] in {'local-runtime', 'examples-runtime'}
            for owner, _fingerprint in prepared.extension_dependencies):
         raise CompileError('Mesh Compute requires a supported root modifier contract; '
-                           'direct base-tree installation is unavailable')
+                           'direct base-tree installation is unavailable; use Install Mesh Compute')
 
 
 def lower_prepared_root_body(prepared, target, backend, session, *,

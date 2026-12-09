@@ -32,12 +32,17 @@ def editor_context():
     area.ui_type = 'GeometryNodeTree'
     area.spaces.active.node_tree = group
     text = bpy.data.texts.new('NFUI_source.nf')
-    bpy.context.scene.gn_script_mvp.text_block = text
+    text_area = next(candidate for candidate in bpy.context.screen.areas
+                     if candidate != area and candidate.type not in {'TOPBAR', 'STATUSBAR'})
+    old_text_type, old_text_ui = text_area.type, text_area.ui_type
+    text_area.type = 'TEXT_EDITOR'
+    text_area.spaces.active.text = text
     name = group.name
     try:
         yield area, group, text
     finally:
-        bpy.context.scene.gn_script_mvp.text_block = None
+        text_area.type = old_text_type
+        text_area.ui_type = old_text_ui
         bpy.data.texts.remove(text)
         area.type = previous_type
         bpy.data.objects.remove(obj, do_unlink=True)
@@ -165,7 +170,8 @@ def entry(radius: Float):
         ui._refresh_catalog_items(props, 'local')
         props.local_index = next(i for i, item in enumerate(props.local_items) if item.path == str(script))
         with bpy.context.temp_override(area=area):
-            assert bpy.ops.nodeforge.create_function_group(namespace='local') == {'FINISHED'}
+            assert bpy.ops.nodeforge.compile_catalog_script(namespace='local') == {'FINISHED'}
+        tree = area.spaces.active.node_tree
         assert len(tree.nodes) == 1
         node = tree.nodes[0]
         assert node.bl_idname == 'GeometryNodeGroup'

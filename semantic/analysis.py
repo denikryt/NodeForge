@@ -2176,7 +2176,7 @@ def analyze_expression(expr, environment):
                         and resolved.target.owner[0] in {"local-runtime", "examples-runtime"}):
                     raise CompileError(
                         f"{name}() is a root-only Mesh Compute callback "
-                        "and cannot run inside a nested function group"
+                        "and cannot run inside a nested function group; use Install Mesh Compute for a modifier entry"
                     )
                 extension_fact = _analyze_extension_call(
                     node,
