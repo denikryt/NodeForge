@@ -5,6 +5,8 @@ import ast
 from ..errors import CompileError
 from ..nf_types import NFType
 from .inline_arguments import inline_parameter_specs, inline_parameter_is_direct_single_sink
+from .value_materialization import (join_is_identity, named_vector_requires_output,
+                                    vector_components_are_deferred)
 from ..result_keys import validate_named_result_key
 from .ir import (IRAssign, IRBindLeaves, IRBinding, IRCall, IRCallableKind,
                  IRDiscardExpression, IRFinalExpression, IROutput, IRInputDeclaration,
@@ -137,10 +139,18 @@ def _structural_body(body, session, *, deferred_bindings=(), inline=False):
             if isinstance(op, (IRLiteral, IRVectorLiteral)):
                 deferred_values.add(op.result.id)
                 continue
-            if (isinstance(op, IRCall) and op.target.kind is IRCallableKind.BUILTIN
-                    and op.target.name == "node" and dict(op.options).get("bl_idname") == "NodeGroupInput"
-                    and not op.arguments):
-                continue
+            if isinstance(op, IRCall) and op.target.kind is IRCallableKind.BUILTIN:
+                if (op.target.name == "node" and dict(op.options).get("bl_idname") == "NodeGroupInput"
+                        and not op.arguments):
+                    continue
+                if op.target.name == "vector" and vector_components_are_deferred(
+                    op, lambda index: op.arguments[index].value.id in deferred_values
+                ):
+                    deferred_values.add(op.results[0].id)
+                    continue
+                if op.target.name == "join" and join_is_identity(len(op.arguments)):
+                    # Geometry is already a physical socket, including incoming Geometry.
+                    continue
             if (session is not None and isinstance(op, IRCall) and op.materialization is not None
                     and op.materialization.mode is IRFunctionMaterializationMode.INLINE
                     and _structural_inline_call(op, session, deferred_values)):
@@ -150,8 +160,7 @@ def _structural_body(body, session, *, deferred_bindings=(), inline=False):
 
         if isinstance(statement, IRAssign):
             auto_deferred = program.result.id in deferred_values
-            if (auto_deferred and program.result.typ is NFType.VECTOR
-                    and any(isinstance(op, IRVectorLiteral) for op in program.operations)):
+            if auto_deferred and named_vector_requires_output(program):
                 # Named vector construction intentionally realizes its identity.
                 return False
             deferred_bindings.discard(statement.binding_id)

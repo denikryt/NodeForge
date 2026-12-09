@@ -13,6 +13,7 @@ from ..errors import CompileError
 from ..compiler_identities import BindingId
 from ..semantic.group_context import GroupContextSlot
 from ..semantic.inline_arguments import inline_parameter_specs, inline_parameter_is_direct_single_sink
+from ..semantic.value_materialization import named_vector_requires_output, vector_components_are_deferred
 from .nodes import _boolean_math, _combine_xyz_mixed, _compare, _integer_math, _math, _new_node, _separate_xyz, _switch, _vector_math
 from .geometry import (
     _capture_attribute_geometry,
@@ -404,8 +405,9 @@ def _lower_builtin_call(context, operation, operands, x, y):
         return _field_id(group, x, y)
     if name == "vector":
         components = [_slot_value(slot, operands) for slot in options["components"]]
-        if all(type(component) in {int, float} or isinstance(component, DeferredConstant)
-               and component.typ in {TYPE_FLOAT, TYPE_INT} for component in components):
+        if vector_components_are_deferred(
+            operation, lambda index: isinstance(operands[index], DeferredConstant)
+        ):
             return DeferredConstant(TYPE_VECTOR, tuple(
                 component.value if isinstance(component, DeferredConstant) else component
                 for component in components
@@ -939,12 +941,9 @@ def _lower_body_internal(
                 _lower_program_result(context, statement.value, runtime_bindings, base_depth),
                 statement.value.result.typ,
             )
-            if statement.value.result.typ is TYPE_VECTOR and isinstance(value, DeferredConstant):
+            if isinstance(value, DeferredConstant) and named_vector_requires_output(statement.value):
                 # A named Vector constructor is an intentional source identity (#50).
-                if any(isinstance(op, IRVectorLiteral) or
-                       isinstance(op, IRCall) and op.target.name == "vector"
-                       for op in statement.value.operations):
-                    value = require_output(context.group, value, context="named Vector")
+                value = require_output(context.group, value, context="named Vector")
             runtime_bindings[statement.binding_id] = value
             auto_output = (statement.source_name, value)
             continue

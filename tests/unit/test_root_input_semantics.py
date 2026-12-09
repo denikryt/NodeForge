@@ -260,6 +260,19 @@ def test_promotions_reject_label_collisions():
     ('def inner(g: Geometry, x: Float, __inline__=True):\n    return g\ndef outer(g: Geometry, x: Float=2.0, __inline__=True):\n    return inner(g, x)\noutput(outer(input(Geometry)))', 'ROOT_REPLACEMENT'),
     ('def inner(g: Geometry, x: String, __inline__=True):\n    return g\ndef outer(g: Geometry, x: String="text", __inline__=True):\n    return inner(g, x)\noutput(outer(input(Geometry)))', 'GROUPS_ONLY'),
     ('def f(__inline__=True):\n    return 2.0\ns=input(1.0)\na=f()', 'ROOT_REPLACEMENT'),
+    ('def f(g: Geometry, v: Vector, __inline__=True):\n    return g\noutput(f(input(Geometry), vector(2.0, 0, 0)))', 'GROUPS_ONLY'),
+    ('def inner(g: Geometry, v: Vector, __inline__=True):\n    return g\ndef outer(g: Geometry, x: Float = 2.0, __inline__=True):\n    return inner(g, vector(x, 0, 0))\noutput(outer(input(Geometry)))', 'GROUPS_ONLY'),
+    ('def f(g: Geometry, v: Vector, __inline__=True):\n    return g\nx=input(2.0)\noutput(f(input(Geometry), vector(x, 0, 0)))', 'ROOT_REPLACEMENT'),
+    ('def inner(g: Geometry, v: Vector, __inline__=True):\n    return g\ndef outer(g: Geometry, x: Float, __inline__=True):\n    return inner(g, vector(x, 0, 0))\noutput(outer(input(Geometry), input()))', 'ROOT_REPLACEMENT'),
+    ('def f(x: Float=2.0, __inline__=True):\n    return vector(x, 0, 0)\ns=input(1.0)\na=f()', 'ROOT_REPLACEMENT'),
+    ('def f(g: Geometry, x: Float=2.0, __inline__=True):\n    unused=vector(x, 0, 0)\n    return g\noutput(f(input(Geometry)))', 'ROOT_REPLACEMENT'),
+    ('def f(g: Geometry, v: Vector, __inline__=True):\n    return g\noutput(f(input(Geometry), vector(z=0, x=2, y=0)))', 'GROUPS_ONLY'),
+    ('def f(g: Geometry, v: Vector=vector(2, 0, 0), __inline__=True):\n    return g\noutput(f(input(Geometry)))', 'GROUPS_ONLY'),
+    ('output(join(input(Geometry)))', 'GROUPS_ONLY'),
+    ('output(join([input(Geometry)]))', 'GROUPS_ONLY'),
+    ('def f(g: Geometry, __inline__=True):\n    return join(g)\noutput(f(input(Geometry)))', 'GROUPS_ONLY'),
+    ('g=input(Geometry)\noutput(join(g, g))', 'ROOT_REPLACEMENT'),
+    ('g=input(Geometry)\noutput(join([]))', 'ROOT_REPLACEMENT'),
 ])
 def test_inline_root_mode_matches_argument_and_return_materialization(source, mode):
     """Prepared ownership follows actual inline delivery, not argument presence."""

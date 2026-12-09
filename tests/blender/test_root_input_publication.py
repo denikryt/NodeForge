@@ -432,6 +432,19 @@ def test_empty_bulk_publishes_without_implicit_primary():
     ('def inner(g: Geometry, x: Float, __inline__=True):\n    return g\ndef outer(g: Geometry, x: Float=2.0, __inline__=True):\n    return inner(g, x)\noutput(outer(input(Geometry)))', 'ROOT_REPLACEMENT', 'ShaderNodeValue'),
     ('def inner(g: Geometry, x: String, __inline__=True):\n    return g\ndef outer(g: Geometry, x: String="text", __inline__=True):\n    return inner(g, x)\noutput(outer(input(Geometry)))', 'GROUPS_ONLY', None),
     ('def f(__inline__=True):\n    return 2.0\ns=input(1.0)\na=f()', 'ROOT_REPLACEMENT', 'ShaderNodeValue'),
+    ('def f(g: Geometry, v: Vector, __inline__=True):\n    return g\noutput(f(input(Geometry), vector(2.0, 0, 0)))', 'GROUPS_ONLY', None),
+    ('def inner(g: Geometry, v: Vector, __inline__=True):\n    return g\ndef outer(g: Geometry, x: Float = 2.0, __inline__=True):\n    return inner(g, vector(x, 0, 0))\noutput(outer(input(Geometry)))', 'GROUPS_ONLY', None),
+    ('def f(g: Geometry, v: Vector, __inline__=True):\n    return g\nx=input(2.0)\noutput(f(input(Geometry), vector(x, 0, 0)))', 'ROOT_REPLACEMENT', 'ShaderNodeCombineXYZ'),
+    ('def inner(g: Geometry, v: Vector, __inline__=True):\n    return g\ndef outer(g: Geometry, x: Float, __inline__=True):\n    return inner(g, vector(x, 0, 0))\noutput(outer(input(Geometry), input()))', 'ROOT_REPLACEMENT', 'ShaderNodeCombineXYZ'),
+    ('def f(x: Float=2.0, __inline__=True):\n    return vector(x, 0, 0)\ns=input(1.0)\na=f()', 'ROOT_REPLACEMENT', 'ShaderNodeCombineXYZ'),
+    ('def f(g: Geometry, x: Float=2.0, __inline__=True):\n    unused=vector(x, 0, 0)\n    return g\noutput(f(input(Geometry)))', 'ROOT_REPLACEMENT', 'ShaderNodeCombineXYZ'),
+    ('def f(g: Geometry, v: Vector, __inline__=True):\n    return g\noutput(f(input(Geometry), vector(z=0, x=2, y=0)))', 'GROUPS_ONLY', None),
+    ('def f(g: Geometry, v: Vector=vector(2, 0, 0), __inline__=True):\n    return g\noutput(f(input(Geometry)))', 'GROUPS_ONLY', None),
+    ('output(join(input(Geometry)))', 'GROUPS_ONLY', None),
+    ('output(join([input(Geometry)]))', 'GROUPS_ONLY', None),
+    ('def f(g: Geometry, __inline__=True):\n    return join(g)\noutput(f(input(Geometry)))', 'GROUPS_ONLY', None),
+    ('g=input(Geometry)\noutput(join(g, g))', 'ROOT_REPLACEMENT', 'GeometryNodeJoinGeometry'),
+    ('g=input(Geometry)\noutput(join([]))', 'ROOT_REPLACEMENT', 'GeometryNodeMeshLine'),
 ])
 def test_inline_root_ownership_and_native_materialization(source, mode, node_type):
     """Real inline compilation preserves manual graph only when no ordinary node is built."""
@@ -459,10 +472,23 @@ def test_inline_root_ownership_and_native_materialization(source, mode, node_typ
             assert [node.bl_idname for node in ordinary] == [node_type]
             if node_type == "ShaderNodeValue":
                 assert ordinary[0].outputs[0].default_value == pytest.approx(2.0)
+            if node_type == "ShaderNodeCombineXYZ":
+                combine = ordinary[0]
+                if "x=input(" in source or "outer(input(Geometry), input())" in source:
+                    assert combine.inputs[0].is_linked
+                    assert combine.inputs[0].links[0].from_node.bl_idname == "NodeGroupInput"
+                else:
+                    assert not combine.inputs[0].is_linked
+                    assert combine.inputs[0].default_value == pytest.approx(2.0)
+                assert tuple(socket.default_value for socket in combine.inputs[1:]) == (0.0, 0.0)
         if "output(" in source:
             edges = [link for link in root.links if link.to_node.bl_idname == "NodeGroupOutput"]
-            assert len(edges) == 1 and edges[0].from_socket.identifier == geo
-            assert edges[0].to_socket.identifier == out
+            assert len(edges) == 1 and edges[0].to_socket.identifier == out
+            if node_type in {"GeometryNodeJoinGeometry", "GeometryNodeMeshLine"}:
+                assert edges[0].from_node == ordinary[0]
+            else:
+                assert edges[0].from_socket.identifier == geo
+                assert edges[0].from_node.bl_idname == "NodeGroupInput"
     finally:
         bpy.data.node_groups.remove(root)
 

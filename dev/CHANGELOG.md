@@ -960,3 +960,7 @@ lifecycle.
 ## 0.106.1
 
 - Fix root compilation mode for inline calls with unused static arguments, realized defaults and nested argument delivery. Preserve existing ordinary nodes for structural-only calls; classify actual constant producers and runtime widening as graph-building operations. Add native resource-union and ownership regressions.
+
+## 0.106.2
+
+- Share Vector constructor and single-Geometry join materialization decisions between root ownership analysis and Blender lowering. Preserve manual root nodes when unused constant vectors or identity joins create no ordinary nodes; retain replacement for physical Vector producers and zero- or multi-operand joins. Add semantic and native ownership regressions.
