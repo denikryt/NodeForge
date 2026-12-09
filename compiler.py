@@ -203,7 +203,7 @@ def prepare_direct_source(source: str, target=None, *, module_context: str | Non
         source, compilation_identity=identity,
         resolved_environment=session.resolved_environment,
         source_callable_session=session, source_module=snapshot,
-        direct_composition=True,
+        direct_composition=True, allow_root_input=True,
     )
     validate_prepared_direct(prepared)
     entries = prepare_definition_entries(prepared, session, snapshot)

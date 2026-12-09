@@ -1,0 +1,187 @@
+"""End-to-end root input compilation through the ordinary native publisher."""
+
+import bpy
+import pytest
+
+from NodeForge import compiler
+from NodeForge.errors import CompileError
+from NodeForge.blender.root_update import RootUpdateError
+from NodeForge.tests.blender.test_root_input_schema import _inputs
+
+
+def _compile(tree, source):
+    """Execute the ordinary root compiler, returning Core's authoritative tree."""
+    return compiler.compile_source_in_tree(source, tree, module_context="root-input-tests")
+
+
+def _socket(tree, name, typ="NodeSocketGeometry", direction="INPUT"):
+    """Create an interface item for an existing manual root."""
+    return tree.interface.new_socket(name=name, socket_type=typ, in_out=direction)
+
+
+def _evaluated_width(obj):
+    """Read the real evaluated mesh's width through Blender's depsgraph."""
+    bpy.context.view_layer.update()
+    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = evaluated.to_mesh()
+    try:
+        values = [vertex.co.x for vertex in mesh.vertices]
+        return max(values)-min(values)
+    finally:
+        evaluated.to_mesh_clear()
+
+
+def test_declared_modifier_default_and_compatible_override():
+    """Publish a new configurable value; retained native modifier overrides survive."""
+    root = bpy.data.node_groups.new("RootInputModifier", "GeometryNodeTree")
+    obj = bpy.data.objects.new("RootInputModifier", bpy.data.meshes.new("RootInputModifier"))
+    bpy.context.collection.objects.link(obj)
+    modifier = obj.modifiers.new("Nodes", "NODES")
+    modifier.node_group = root
+    try:
+        _socket(root, "Geometry")
+        result = _compile(root, 'size=input(2.0,name="Size")\noutput(cube(size))')
+        root = result.published_tree
+        assert modifier.node_group == root
+        assert result.outcome == "ROOT_REPLACEMENT"
+        [(name, identifier, kind)] = _inputs(root)
+        assert (name, kind) == ("Size", "NodeSocketFloat")
+        assert getattr(modifier.properties.inputs, identifier).value == pytest.approx(2.0)
+        assert _evaluated_width(obj) == pytest.approx(2.0)
+        getattr(modifier.properties.inputs, identifier).value = 5.0
+        obj.update_tag()
+        assert _evaluated_width(obj) == pytest.approx(5.0)
+        root = _compile(root, 's=input(3.0,name="Size")\noutput(cube(s))').published_tree
+        assert _inputs(root)[0][1] == identifier
+        assert getattr(modifier.properties.inputs, identifier).value == pytest.approx(5.0)
+        assert _evaluated_width(obj) == pytest.approx(5.0)
+    finally:
+        bpy.data.objects.remove(obj, do_unlink=True)
+        if root.name in bpy.data.node_groups:
+            bpy.data.node_groups.remove(root)
+
+
+def test_structural_input_output_and_manual_graph():
+    """Passive declarations and direct incoming Geometry retain ordinary topology."""
+    root = bpy.data.node_groups.new("RootInputStructural", "GeometryNodeTree")
+    geo = _socket(root, "Incoming").identifier
+    gone = _socket(root, "Old", "NodeSocketFloat").identifier
+    out_id = _socket(root, "Geometry", direction="OUTPUT").identifier
+    inlet = root.nodes.new("NodeGroupInput")
+    outlet = root.nodes.new("NodeGroupOutput")
+    manual = root.nodes.new("GeometryNodeTransform")
+    manual.name = "Manual"
+    manual.location = (120, 170)
+    root.links.new(inlet.outputs[geo], manual.inputs["Geometry"]).is_muted = True
+    root.links.new(manual.outputs[0], outlet.inputs[out_id])
+    result = _compile(root, "g=input(Geometry)\nsize=input(2.0)\noutput(g)")
+    root = result.published_tree
+    try:
+        assert result.outcome == "GROUPS_ONLY"
+        assert root.nodes["Manual"].location[:] == (120, 170)
+        assert _inputs(root)[0][:2] == ("Incoming", geo)
+        assert gone not in {item[1] for item in _inputs(root)}
+        assert any(link.is_muted for link in root.links if link.to_node.name == "Manual")
+        edges = [link for link in root.links if link.to_node.bl_idname == "NodeGroupOutput"]
+        assert len(edges) == 1 and edges[0].from_socket.identifier == geo
+        assert edges[0].to_socket.identifier == out_id
+        # Inactive INPUT direction remains intact.
+        before = _inputs(root)
+        root = _compile(root, "output(cube(1.0))").published_tree
+        assert _inputs(root) == before
+    finally:
+        bpy.data.node_groups.remove(root)
+
+
+@pytest.mark.parametrize("inline", [False,True])
+def test_typed_promotion_grouped_and_inline(inline):
+    """Bulk promotion follows logical signature labels and evaluated default."""
+    root = bpy.data.node_groups.new("RootInputPromotion", "GeometryNodeTree")
+    obj = bpy.data.objects.new("RootInputPromotion", bpy.data.meshes.new("RootInputPromotion"))
+    bpy.context.collection.objects.link(obj)
+    modifier = obj.modifiers.new("Nodes", "NODES")
+    modifier.node_group = root
+    try:
+        source = f'def f(size: Float["Size"]=2.0, count: Int=3, __inline__={inline}):\n    return cube(size)\noutput(f(**input()))'
+        root = _compile(root, source).published_tree
+        assert [item[0] for item in _inputs(root)] == ["Size","count"]
+        assert _evaluated_width(obj) == pytest.approx(2.0)
+    finally:
+        bpy.data.objects.remove(obj, do_unlink=True)
+        bpy.data.node_groups.remove(root)
+
+
+def test_invalid_removed_id_fails_without_publishing():
+    """A removed identifier cannot resolve in the final working schema."""
+    root = bpy.data.node_groups.new("RootInputRollback", "GeometryNodeTree")
+    old = _socket(root, "Size", "NodeSocketInt").identifier
+    old_schema = _inputs(root)
+    inventory = {tree.as_pointer() for tree in bpy.data.node_groups}
+    try:
+        with pytest.raises(RootUpdateError) as caught:
+            _compile(root, f'size=input(2.0,name="Size")\nold=node("NodeGroupInput",output=ID({old!r}),typ=Int)')
+        assert not caught.value.may_have_mutated
+        assert _inputs(root) == old_schema
+        assert {tree.as_pointer() for tree in bpy.data.node_groups} == inventory
+    finally:
+        bpy.data.node_groups.remove(root)
+
+
+def test_native_external_instance_and_modifier_attribute_mode():
+    """Compatible external users and field settings follow the retained native ID."""
+    root = bpy.data.node_groups.new("RootInputExternal", "GeometryNodeTree")
+    obj = bpy.data.objects.new("RootInputExternal", bpy.data.meshes.new("RootInputExternal"))
+    bpy.context.collection.objects.link(obj)
+    mod = obj.modifiers.new("Nodes", "NODES")
+    mod.node_group = root
+    caller = bpy.data.node_groups.new("RootInputExternalCaller", "GeometryNodeTree")
+    try:
+        src = 'size=input(2.0,name="Size")\nheight=input(1.0,name="Height")\noutput(cube(size))'
+        root = _compile(root, src).published_tree
+        size_id, height_id = [item[1] for item in _inputs(root)]
+        inst = caller.nodes.new("GeometryNodeGroup")
+        inst.node_tree = root
+        inst.inputs[size_id].default_value = 9.0
+        value = caller.nodes.new("ShaderNodeValue")
+        caller.links.new(value.outputs[0], inst.inputs[height_id])
+        prop = getattr(mod.properties.inputs, height_id)
+        prop.attribute_name = "custom_height"
+        prop.type = "ATTRIBUTE"
+        root = _compile(root, src.replace('2.0','4.0').replace('1.0','3.0')).published_tree
+        assert inst.node_tree == root
+        assert inst.inputs[size_id].default_value == pytest.approx(9.0)
+        assert inst.inputs[height_id].is_linked
+        assert getattr(mod.properties.inputs, height_id).type == "ATTRIBUTE"
+        assert getattr(mod.properties.inputs, height_id).attribute_name == "custom_height"
+        new = caller.nodes.new("GeometryNodeGroup")
+        new.node_tree = root
+        assert new.inputs[size_id].default_value == pytest.approx(4.0)
+    finally:
+        bpy.data.objects.remove(obj, do_unlink=True)
+        bpy.data.node_groups.remove(caller)
+        bpy.data.node_groups.remove(root)
+
+
+def test_incoming_geometry_passthrough_removal_and_recreation():
+    """Evaluate actual incoming mesh, then omit and re-request the primary."""
+    root = bpy.data.node_groups.new("RootInputPassthrough", "GeometryNodeTree")
+    mesh = bpy.data.meshes.new("RootInputPassthroughMesh")
+    mesh.from_pydata([(-3,0,0),(3,0,0),(0,1,0)], [], [(0,1,2)])
+    obj = bpy.data.objects.new("RootInputPassthrough", mesh)
+    bpy.context.collection.objects.link(obj)
+    mod = obj.modifiers.new("Nodes", "NODES")
+    mod.node_group = root
+    try:
+        old = _socket(root, "Renamed").identifier
+        root = _compile(root, "output(input(Geometry))").published_tree
+        assert _inputs(root)[0][:2] == ("Renamed", old)
+        assert _evaluated_width(obj) == pytest.approx(6.0)
+        root = _compile(root, "size=input(2.0)\noutput(cube(size))").published_tree
+        assert _evaluated_width(obj) == pytest.approx(2.0)
+        assert old not in [item[1] for item in _inputs(root)]
+        root = _compile(root, "output(input(Geometry))").published_tree
+        assert _inputs(root)[0][0] == "Geometry"
+        assert _evaluated_width(obj) == pytest.approx(6.0)
+    finally:
+        bpy.data.objects.remove(obj, do_unlink=True)
+        bpy.data.node_groups.remove(root)

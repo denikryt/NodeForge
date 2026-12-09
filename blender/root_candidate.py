@@ -13,6 +13,7 @@ def build_working_root(prepared, original, backend, session, *, transaction,
     from .direct_composition import lower_prepared_root_body
 
     from .root_outputs import reconcile_root_outputs
+    from .root_inputs import reconcile_root_inputs, bind_root_inputs, verify_root_input_schema
 
     working = transaction.allocate_working(
         original=original, resource_transaction=resource_transaction,
@@ -23,6 +24,7 @@ def build_working_root(prepared, original, backend, session, *, transaction,
                 working.nodes.remove(node)
     preserved_ordinary = {node.as_pointer() for node in working.nodes
                           if node.bl_idname not in {"NodeGroupInput", "NodeGroupOutput"}}
+    input_plan = reconcile_root_inputs(working, prepared.body)
     output_plan = reconcile_root_outputs(working, prepared.body)
     signature = _interface_signature(working)
     structural = {node.as_pointer() for node in working.nodes
@@ -30,10 +32,11 @@ def build_working_root(prepared, original, backend, session, *, transaction,
     endpoint = RootInputEndpoint(node=next(
         (node for node in working.nodes if node.bl_idname == "NodeGroupInput"), None,
     ))
+    prebound = bind_root_inputs(working, input_plan, endpoint)
     result, context = lower_prepared_root_body(
         prepared, working, backend, session, transaction=transaction,
         root_input_endpoint=endpoint,
-        generated_resource_transaction=resource_transaction,
+        generated_resource_transaction=resource_transaction, prebound_inputs=prebound,
     )
     expected_structural = structural
     if endpoint.created_by_attempt:
@@ -50,4 +53,6 @@ def build_working_root(prepared, original, backend, session, *, transaction,
         raise CompileError("Working root body modified the native interface")
     if mode == "ROOT_REPLACEMENT" or resource_transaction.resources:
         working[COMPOSITION_ROOT_ID_PROP] = root_owner_uuid
-    return working, context, output_plan, result.explicit_outputs
+    if input_plan is not None:
+        verify_root_input_schema(working, input_plan, output_authored=output_plan is not None)
+    return working, context, output_plan, result.explicit_outputs, input_plan
