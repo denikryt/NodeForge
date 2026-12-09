@@ -404,3 +404,136 @@ def test_empty_bulk_publishes_without_implicit_primary():
     assert not _inputs(root)
     assert result.outcome == "ROOT_REPLACEMENT"
     bpy.data.node_groups.remove(root)
+
+
+@pytest.mark.parametrize("source,mode,node_type", [
+    ("def f(g: Geometry, x: Float, __inline__=True):\n    return g\n"
+     "output(f(input(Geometry), 2.0, **input()))", "GROUPS_ONLY", None),
+    ("def f(g: Geometry, x: Float=2.0, __inline__=True):\n    return g\n"
+     "output(f(input(Geometry)))", "GROUPS_ONLY", None),
+    ("def f(x: Float=2.0, __inline__=True):\n    return x\n"
+     "s=input(1.0)\na=f()", "ROOT_REPLACEMENT", "ShaderNodeValue"),
+    ("def f(x: Float=2.0, __inline__=True):\n    return x\n"
+     "s=input(1.0)\na=f(**input(), x=2.0)", "ROOT_REPLACEMENT", "ShaderNodeValue"),
+    ("def f(g: Geometry, x: Float, __inline__=True):\n    return g\n"
+     "s=input(1)\noutput(f(input(Geometry), s))", "ROOT_REPLACEMENT", "ShaderNodeMath"),
+    ("def f(g: Geometry, x: Float, __inline__=True):\n    return g\n"
+     "s=input(1.0)\noutput(f(input(Geometry), s))", "GROUPS_ONLY", None),
+    ("def inner(g: Geometry, __inline__=True):\n    return g\n"
+     "def outer(g: Geometry, x: Float=2.0, __inline__=True):\n    return inner(g)\n"
+     "output(outer(input(Geometry)))", "GROUPS_ONLY", None),
+    ("def inner(x: Float=2.0, __inline__=True):\n    return x\n"
+     "def outer(__inline__=True):\n    return inner()\n"
+     "s=input(1.0)\na=outer()", "ROOT_REPLACEMENT", "ShaderNodeValue"),
+    ("def f(x: String='text', __inline__=True):\n    return x\n"
+     "s=input(1.0)\na=f()", "ROOT_REPLACEMENT", "FunctionNodeInputString"),
+    ("def f(g: Geometry, x: String='text', __inline__=True):\n    unused=x\n    return g\n"
+     "output(f(input(Geometry)))", "GROUPS_ONLY", None),
+    ('def inner(g: Geometry, x: Float, __inline__=True):\n    return g\ndef outer(g: Geometry, x: Float=2.0, __inline__=True):\n    return inner(g, x)\noutput(outer(input(Geometry)))', 'ROOT_REPLACEMENT', 'ShaderNodeValue'),
+    ('def inner(g: Geometry, x: String, __inline__=True):\n    return g\ndef outer(g: Geometry, x: String="text", __inline__=True):\n    return inner(g, x)\noutput(outer(input(Geometry)))', 'GROUPS_ONLY', None),
+    ('def f(__inline__=True):\n    return 2.0\ns=input(1.0)\na=f()', 'ROOT_REPLACEMENT', 'ShaderNodeValue'),
+])
+def test_inline_root_ownership_and_native_materialization(source, mode, node_type):
+    """Real inline compilation preserves manual graph only when no ordinary node is built."""
+    root = bpy.data.node_groups.new("Root inline ownership", "GeometryNodeTree")
+    try:
+        geo = _socket(root, "Geometry").identifier
+        out = _socket(root, "Geometry", direction="OUTPUT").identifier
+        inlet = root.nodes.new("NodeGroupInput")
+        outlet = root.nodes.new("NodeGroupOutput")
+        manual = root.nodes.new("GeometryNodeTransform")
+        manual.name = "ManualKeep"
+        manual.location = (123, 456)
+        root.links.new(inlet.outputs[geo], manual.inputs["Geometry"]).is_muted = True
+        root.links.new(manual.outputs[0], outlet.inputs[out])
+        result = _compile(root, source)
+        root = result.published_tree
+        assert result.outcome == mode
+        ordinary = [node for node in root.nodes if node.bl_idname not in {"NodeGroupInput", "NodeGroupOutput"}]
+        if mode == "GROUPS_ONLY":
+            assert [node.name for node in ordinary] == ["ManualKeep"]
+            assert tuple(root.nodes["ManualKeep"].location) == (123, 456)
+            assert any(link.is_muted for link in root.links if link.to_node.name == "ManualKeep")
+        else:
+            assert root.nodes.get("ManualKeep") is None
+            assert [node.bl_idname for node in ordinary] == [node_type]
+            if node_type == "ShaderNodeValue":
+                assert ordinary[0].outputs[0].default_value == pytest.approx(2.0)
+        if "output(" in source:
+            edges = [link for link in root.links if link.to_node.bl_idname == "NodeGroupOutput"]
+            assert len(edges) == 1 and edges[0].from_socket.identifier == geo
+            assert edges[0].to_socket.identifier == out
+    finally:
+        bpy.data.node_groups.remove(root)
+
+
+def test_structural_input_publication_unions_native_resource_generations(monkeypatch):
+    """Retain old and newly registered root IDs through one actual GROUPS_ONLY cutover."""
+    from NodeForge.blender import direct_composition
+    from NodeForge.blender.generated_resources import read_group_manifest, read_id_metadata
+
+    root = bpy.data.node_groups.new("Input resource generations", "GeometryNodeTree")
+    real_lower = direct_composition.lower_prepared_root_body
+    registered = []
+
+    def register_linked_resources(context, tx, node, label):
+        """Register real IDs and give the owning graph exact physical provenance."""
+        mesh = bpy.data.meshes.new(label)
+        obj = bpy.data.objects.new(label, mesh)
+        node.inputs["Object"].default_value = obj
+        for id_obj, kind in ((mesh, "MESH"), (obj, "OBJECT")):
+            ref = tx.add(id_obj, kind, "structural-test")
+            registered.append((ref, id_obj.as_pointer()))
+
+    def lower_with_old_registration(*args, **kwargs):
+        """Seed one linked generation and one empty existing Object Info slot."""
+        result, context = real_lower(*args, **kwargs)
+        tx = kwargs["generated_resource_transaction"]
+        old_node = context.group.nodes.new("GeometryNodeObjectInfo")
+        old_node.name = "Old resource owner"
+        context.group.nodes.new("GeometryNodeObjectInfo").name = "New resource owner"
+        register_linked_resources(context, tx, old_node, "Input old generation")
+        return result, context
+
+    with monkeypatch.context() as patch:
+        patch.setattr(direct_composition, "lower_prepared_root_body", lower_with_old_registration)
+        root = _compile(root, "size=input(2.0)\noutput(cube(size))").published_tree
+    previous = read_group_manifest(root)
+    assert previous["resources"] == [ref.to_dict() for ref, _ in registered]
+    nodes = {n.name for n in root.nodes if n.bl_idname not in {"NodeGroupInput", "NodeGroupOutput"}}
+
+    def lower_with_new_registration(*args, **kwargs):
+        """Exercise the live transaction without creating any ordinary node.
+
+        The structural DSL has no resource-producing operation; use the
+        normal native registration boundary and an existing socket instead.
+        """
+        result, context = real_lower(*args, **kwargs)
+        register_linked_resources(context, kwargs["generated_resource_transaction"],
+                                  context.group.nodes["New resource owner"], "Input new generation")
+        return result, context
+
+    with monkeypatch.context() as patch:
+        patch.setattr(direct_composition, "lower_prepared_root_body", lower_with_new_registration)
+        result = _compile(root, "size=input(4.0)\noutput(input(Geometry))")
+    root = result.published_tree
+    assert result.outcome == "GROUPS_ONLY"
+    assert len(registered) == 4
+    assert registered[2][0].generation_uuid != registered[0][0].generation_uuid
+    manifest = read_group_manifest(root)
+    assert manifest["owner_group_uuid"] == previous["owner_group_uuid"]
+    assert manifest["generation_uuid"] == previous["generation_uuid"]
+    assert manifest["resources"] == [ref.to_dict() for ref, _ in registered]
+    collections = {"MESH": bpy.data.meshes, "OBJECT": bpy.data.objects}
+    for ref, pointer in registered:
+        id_obj = collections[ref.kind][ref.name]
+        assert id_obj.as_pointer() == pointer
+        assert read_id_metadata(id_obj) == ref
+    assert root.nodes["Old resource owner"].inputs["Object"].default_value.name == registered[1][0].name
+    assert root.nodes["New resource owner"].inputs["Object"].default_value.name == registered[3][0].name
+    assert nodes == {n.name for n in root.nodes if n.bl_idname not in {"NodeGroupInput", "NodeGroupOutput"}}
+
+    root = _compile(root, "size=input(2.0)\noutput(cube(size))").published_tree
+    assert not read_group_manifest(root)["resources"]
+    for ref, _ in registered:
+        assert collections[ref.kind].get(ref.name) is None

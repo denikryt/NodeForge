@@ -10,8 +10,9 @@ from ..semantic.constants import TYPE_BOOL, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT,
 from ..nf_types import NFType
 from ..type_capabilities import REPEAT_ITEM_TYPES
 from ..errors import CompileError
-from ..compiler_identities import BindingId, InputDeclarationId
+from ..compiler_identities import BindingId
 from ..semantic.group_context import GroupContextSlot
+from ..semantic.inline_arguments import inline_parameter_specs, inline_parameter_is_direct_single_sink
 from .nodes import _boolean_math, _combine_xyz_mixed, _compare, _integer_math, _math, _new_node, _separate_xyz, _switch, _vector_math
 from .geometry import (
     _capture_attribute_geometry,
@@ -595,110 +596,23 @@ def _inline_runtime_value(context, expected, actual, x, y):
     return actual
 
 
-def _inline_parameter_is_direct_single_sink(body, declaration_id):
-    """Prove one parameter reaches at most one supported, immediate IR consumer.
-
-    Only the prepared typed body is inspected. Loops/branches, nested source
-    forwarding, output-only values, and multiple uses retain one shared physical
-    producer per invocation (#59). This does not build a new flattened IR pass.
-    """
-    declarations = (stmt for stmt in body.statements if isinstance(stmt, IRInputDeclaration))
-    binding_id = next((stmt.target_binding_id for stmt in declarations
-                       if stmt.declaration_id == declaration_id), None)
-    if binding_id is None:
-        return False
-    consumers = 0
-    for stmt in body.statements:
-        if isinstance(stmt, (IRIf, IRRepeat)):
-            return False
-        program = getattr(stmt, "value", None)
-        if program is None or not hasattr(program, "operations"):
-            continue
-        refs = [op.result.id for op in program.operations
-                if isinstance(op, IRBinding) and op.binding_id == binding_id]
-        if not refs:
-            continue
-        if len(refs) > 1 or getattr(program.result, "id", None) in refs:
-            return False
-        ref = refs[0]
-        used = 0
-        for op in program.operations:
-            if isinstance(op, IRBinding):
-                continue
-            if isinstance(op, IRCall):
-                hits = [index for index, arg in enumerate(op.arguments) if arg.value.id == ref]
-                if hits:
-                    if op.target.kind is not IRCallableKind.BUILTIN or len(hits) != 1:
-                        return False
-                    if op.target.name not in {
-                        "node", "vector", "cube", "points", "point", "line", "grid",
-                        "set_position", "transform", "instance_on_points", "bundle",
-                        "bundle_get", "bundle_set", "store_named_attribute", "sample_index",
-                    } and "vector_operation" not in dict(op.options):
-                        return False
-                    if op.target.name == "node":
-                        raw = dict(op.options).get("inputs", ())
-                        if sum(spec == ("runtime", hits[0]) for _selector, spec in raw) != 1:
-                            return False
-                    used += 1
-                continue
-            for attribute in ("operand", "left", "right", "condition", "true_value", "false_value", "value"):
-                if getattr(getattr(op, attribute, None), "id", None) == ref:
-                    if not isinstance(op, (IRUnary, IRBinary, IRBoolBinary, IRCompare,
-                                           IRConditional, IRVectorComponent)):
-                        return False
-                    used += 1
-        # A reference without an admitted consumer may be part of a structural
-        # expression; avoid assuming that such a value is unused.
-        if used != 1:
-            return False
-        consumers += used
-        if consumers > 1:
-            return False
-    return consumers <= 1
-
-
 def _inline_parameter_bindings(context, operation, operands, prepared, x, y):
     """Bind physical interface positions to exact declaration identities once."""
-    contract = prepared.contract
-    interface = prepared.group.interface
-    by_position = {}
-    for parameter in contract.parameters:
-        position = parameter.input_index
-        if position >= len(interface.inputs) or position in by_position:
-            raise CompileError("Internal error: inline callable has an invalid physical input index")
-        origin = interface.inputs[position].interface_origin
-        if origin is None or not isinstance(origin, InputDeclarationId):
-            raise CompileError("Internal error: inline parameter lacks a declaration identity")
-        if parameter.interface_origin is not None and parameter.interface_origin != origin:
-            raise CompileError("Internal error: inline callable parameter declaration identity mismatch")
-        by_position[position] = (parameter, interface.inputs[position], origin)
-
-    specified = {}
     if len(operation.arguments) != len(operands):
         raise CompileError("Internal error: inline call runtime operand count changed")
-    for arg, value in zip(operation.arguments, operands):
-        position = arg.parameter_index
-        if position not in by_position or position in specified:
-            raise CompileError("Internal error: inline call has invalid or duplicated runtime input position")
-        specified[position] = ("runtime", value)
-    for arg in operation.static_arguments:
-        position = arg.parameter_index
-        if position not in by_position or position in specified:
-            raise CompileError("Internal error: inline call has invalid or duplicated static input position")
-        specified[position] = ("static", arg.value)
+    runtime_operands = {arg.parameter_index: value for arg, value in zip(operation.arguments, operands)}
 
     bound = {}
-    for position, (parameter, interface_input, origin) in by_position.items():
-        mode, arg = specified.get(position, ("default", interface_input.default))
-        if mode == "default" and not interface_input.has_default:
-            raise CompileError(f"Internal error: missing required inline input {parameter.display_name!r}")
+    for parameter, origin, mode, arg in inline_parameter_specs(operation, prepared):
+        position = parameter.input_index
+        if mode == "runtime":
+            arg = runtime_operands[position]
         offset = position * 75
         if mode == "runtime":
             value = _inline_runtime_value(context, parameter.typ, arg, x - 180, y - offset)
         else:
             value = DeferredConstant(parameter.typ, arg)
-        if isinstance(value, DeferredConstant) and not _inline_parameter_is_direct_single_sink(
+        if isinstance(value, DeferredConstant) and not inline_parameter_is_direct_single_sink(
             prepared.group.body, origin
         ):
             if value.typ is TYPE_STRING:

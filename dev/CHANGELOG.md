@@ -956,3 +956,7 @@ lifecycle.
 ## 0.106.0
 
 - Add root `input()` declarations, shared incoming Geometry, and typed source-call parameter promotion via `input()` and `**input()`. Reconcile authored INPUT and OUTPUT independently through Core, retaining compatible socket identifiers, modifier overrides, and ordinary graph state for structural-only scripts.
+
+## 0.106.1
+
+- Fix root compilation mode for inline calls with unused static arguments, realized defaults and nested argument delivery. Preserve existing ordinary nodes for structural-only calls; classify actual constant producers and runtime widening as graph-building operations. Add native resource-union and ownership regressions.

@@ -232,3 +232,37 @@ def test_promotions_reject_label_collisions():
         _prepare_module(prefix + 's=input(1.0,name="Size")\noutput(f(input()))')
     result = _prepare_module(prefix + 's=input(1.0,name="Size")\noutput(join(f(s),f(s)))')[0]
     assert len([s for s in result.body.statements if isinstance(s,IRInputDeclaration)]) == 1
+
+
+@pytest.mark.parametrize("source,mode", [
+    ("def f(g: Geometry, x: Float, __inline__=True):\n    return g\n"
+     "output(f(input(Geometry), 2.0, **input()))", "GROUPS_ONLY"),
+    ("def f(g: Geometry, x: Float=2.0, __inline__=True):\n    return g\n"
+     "output(f(input(Geometry)))", "GROUPS_ONLY"),
+    ("def f(x: Float=2.0, __inline__=True):\n    return x\n"
+     "s=input(1.0)\na=f()", "ROOT_REPLACEMENT"),
+    ("def f(x: Float=2.0, __inline__=True):\n    return x\n"
+     "s=input(1.0)\na=f(**input(), x=2.0)", "ROOT_REPLACEMENT"),
+    ("def f(g: Geometry, x: Float, __inline__=True):\n    return g\n"
+     "s=input(1)\noutput(f(input(Geometry), s))", "ROOT_REPLACEMENT"),
+    ("def f(g: Geometry, x: Float, __inline__=True):\n    return g\n"
+     "s=input(1.0)\noutput(f(input(Geometry), s))", "GROUPS_ONLY"),
+    ("def inner(g: Geometry, __inline__=True):\n    return g\n"
+     "def outer(g: Geometry, x: Float=2.0, __inline__=True):\n    return inner(g)\n"
+     "output(outer(input(Geometry)))", "GROUPS_ONLY"),
+    ("def inner(x: Float=2.0, __inline__=True):\n    return x\n"
+     "def outer(__inline__=True):\n    return inner()\n"
+     "s=input(1.0)\na=outer()", "ROOT_REPLACEMENT"),
+    ("def f(x: String='text', __inline__=True):\n    return x\n"
+     "s=input(1.0)\na=f()", "ROOT_REPLACEMENT"),
+    ("def f(g: Geometry, x: String='text', __inline__=True):\n    unused=x\n    return g\n"
+     "output(f(input(Geometry)))", "GROUPS_ONLY"),
+    ('def inner(g: Geometry, x: Float, __inline__=True):\n    return g\ndef outer(g: Geometry, x: Float=2.0, __inline__=True):\n    return inner(g, x)\noutput(outer(input(Geometry)))', 'ROOT_REPLACEMENT'),
+    ('def inner(g: Geometry, x: String, __inline__=True):\n    return g\ndef outer(g: Geometry, x: String="text", __inline__=True):\n    return inner(g, x)\noutput(outer(input(Geometry)))', 'GROUPS_ONLY'),
+    ('def f(__inline__=True):\n    return 2.0\ns=input(1.0)\na=f()', 'ROOT_REPLACEMENT'),
+])
+def test_inline_root_mode_matches_argument_and_return_materialization(source, mode):
+    """Prepared ownership follows actual inline delivery, not argument presence."""
+    from NodeForge.semantic.root_outputs import root_compile_mode
+    prepared, session = _prepare_module(source)
+    assert root_compile_mode(prepared.body, session) == mode

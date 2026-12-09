@@ -3,9 +3,12 @@
 import ast
 
 from ..errors import CompileError
+from ..nf_types import NFType
+from .inline_arguments import inline_parameter_specs, inline_parameter_is_direct_single_sink
 from ..result_keys import validate_named_result_key
 from .ir import (IRAssign, IRBindLeaves, IRBinding, IRCall, IRCallableKind,
-                 IRDiscardExpression, IRFinalExpression, IROutput, IRInputDeclaration, IRFunctionMaterializationMode)
+                 IRDiscardExpression, IRFinalExpression, IROutput, IRInputDeclaration,
+                 IRFunctionMaterializationMode, IRLiteral, IRVectorLiteral, IRPanelDeclaration)
 
 
 def is_output_call(node):
@@ -78,16 +81,61 @@ def has_root_outputs(body):
     return any(isinstance(statement, IROutput) for statement in body.statements)
 
 
-def _structural_body(body, session):
-    """Check whether a body contains only declarations and structural reads."""
+def _structural_inline_call(operation, session, deferred_values):
+    """Check argument delivery and return realization in the exact inline occurrence."""
+    prepared = session.get_inline_prepared(operation.materialization)
+    body = prepared.group.body
+    deferred_origins = set()
+    for parameter, origin, mode, operand in inline_parameter_specs(operation, prepared):
+        deferred = mode != "runtime" or operand.id in deferred_values
+        if not deferred:
+            # The physical inline binder widens an Int socket via Math, even
+            # when no statement subsequently reads the parameter.
+            if parameter.typ is NFType.FLOAT and operand.typ is NFType.INT:
+                return False
+            continue
+        if (parameter.typ is not NFType.STRING
+                and not inline_parameter_is_direct_single_sink(body, origin)):
+            return False
+        deferred_origins.add(origin)
+    deferred_bindings = {
+        statement.target_binding_id for statement in body.statements
+        if isinstance(statement, IRInputDeclaration)
+        and statement.declaration_id in deferred_origins
+    }
+    return _structural_body(body, session, deferred_bindings=deferred_bindings, inline=True)
+
+
+def _structural_body(body, session, *, deferred_bindings=(), inline=False):
+    """Prove the structural subset creates no ordinary physical node.
+
+    Track only deferred-versus-physical values; this is not constant evaluation
+    or a second lowering pass. A nonstructural operation immediately ends the
+    proof. Inline calls materialize their returned values, including defaults.
+    """
+    deferred_bindings = set(deferred_bindings)
+    explicit_deferred = []
+    auto_deferred = False
     for statement in body.statements:
         if isinstance(statement, IRInputDeclaration):
+            if statement.target_name is not None:
+                auto_deferred = statement.target_binding_id in deferred_bindings
+            continue
+        if isinstance(statement, IRPanelDeclaration):
+            auto_deferred = False
             continue
         if not isinstance(statement, (IRAssign, IRBindLeaves, IRDiscardExpression,
                                       IRFinalExpression, IROutput)):
             return False
-        for op in statement.value.operations:
+        deferred_values = set()
+        program = statement.value
+        for op in program.operations:
             if isinstance(op, IRBinding):
+                if op.binding_id in deferred_bindings:
+                    deferred_values.add(op.result.id)
+                continue
+            if isinstance(op, (IRLiteral, IRVectorLiteral)):
+                deferred_values.add(op.result.id)
                 continue
             if (isinstance(op, IRCall) and op.target.kind is IRCallableKind.BUILTIN
                     and op.target.name == "node" and dict(op.options).get("bl_idname") == "NodeGroupInput"
@@ -95,12 +143,37 @@ def _structural_body(body, session):
                 continue
             if (session is not None and isinstance(op, IRCall) and op.materialization is not None
                     and op.materialization.mode is IRFunctionMaterializationMode.INLINE
-                    and not op.static_arguments):
-                prepared = session.get_inline_prepared(op.materialization)
-                if _structural_body(prepared.group.body, session):
-                    continue
+                    and _structural_inline_call(op, session, deferred_values)):
+                # A successful inline call always returns physical outputs.
+                continue
             return False
-    return True
+
+        if isinstance(statement, IRAssign):
+            auto_deferred = program.result.id in deferred_values
+            if (auto_deferred and program.result.typ is NFType.VECTOR
+                    and any(isinstance(op, IRVectorLiteral) for op in program.operations)):
+                # Named vector construction intentionally realizes its identity.
+                return False
+            deferred_bindings.discard(statement.binding_id)
+            if auto_deferred:
+                deferred_bindings.add(statement.binding_id)
+        elif isinstance(statement, IRBindLeaves):
+            for binding in statement.bindings:
+                deferred_bindings.discard(binding.destination)
+                if binding.source.id in deferred_values:
+                    deferred_bindings.add(binding.destination)
+            auto_deferred = False
+        elif isinstance(statement, IROutput):
+            explicit_deferred.append(program.result.id in deferred_values)
+            auto_deferred = False
+        elif isinstance(statement, IRFinalExpression):
+            auto_deferred = program.result.id in deferred_values
+        else:
+            auto_deferred = False
+
+    # Inline returns prefer explicit results. Root lower_body realizes both
+    # explicit outputs and the final automatic result.
+    return not any(explicit_deferred) and (not auto_deferred or (inline and bool(explicit_deferred)))
 
 
 def root_compile_mode(body, session=None):
