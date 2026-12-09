@@ -200,6 +200,12 @@ if count is not None:
 
 Omit the keyword in `.nf` calls to use this behavior. Explicit `.nf` arguments such as `count=None` and direct parameter annotations such as `Int | None` are unsupported. Supplied values retain their declared type and evaluation-mode checks.
 
+### Caller-side input promotion
+
+In an authorized top-level `.nf` expression, callers can use `input()` for a fixed typed runtime-only or compile-time-or-runtime parameter, or `**input()` to expose missing configurable parameters. See [Base-tree Group Input](BUILTINS.md#promote-extension-parameters) for supported socket types, overrides, union selection and bulk rules.
+
+Promotion supplies an ordinary runtime argument regardless of its declared default or evaluation mode's static alternative. A backend-only implementation receives an `ExtensionBackendValue` with a real output socket; a semantic implementation receives a `RuntimeRef`. Dynamic result resolvers receive `ResultRuntimeArg` with the selected NFType. Existing omission behavior applies when a parameter is omitted without promotion.
+
 ### Structured parameters
 
 For a fixed parameter of a backend-only callable, use `Annotated[dict[str, T], mode]` or `Annotated[list[T], mode]`. Choose a direct type or a union of direct types for `T`. The evaluation mode applies to each value.

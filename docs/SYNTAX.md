@@ -342,7 +342,7 @@ def move(
 
 Each parameter requires an explicit type annotation. A single return annotation is optional; when supplied, it specifies the output type and can set its label. See [Writing Functions](WRITING_FUNCTIONS.md) for supported defaults and output naming.
 
-Declare base-tree inputs with `input(default)` or `input(Type)`. Read the modifier's incoming geometry with `input(Geometry)`, or expose a typed function's parameters with `f(size=input())` and `f(**input())`. See [Base-tree Group Input](BUILTINS.md#base-tree-group-input) for argument rules, defaults, and recompilation.
+Declare base-tree inputs with `input(default)` or `input(Type)`. Read the modifier's incoming geometry with `input(Geometry)`, or expose a typed source function's or runtime-capable Python extension's parameters with `f(size=input())` and `f(**input())`. See [Base-tree Group Input](BUILTINS.md#base-tree-group-input) for argument rules, defaults, and recompilation.
 
 Top-level statements can create nodes in the base tree. Use `output()` to connect the declared Geometry results to its **Group Output**:
 
