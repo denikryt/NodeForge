@@ -467,13 +467,13 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
             create_definition_entries(working, groups, created_nodes=created)
             if output_plan is not None:
                 bind_root_outputs(working, output_plan, output_values)
-                skipped = reconcile_working_root(target, working, mode, explicit_inputs, created,
-                                                 authored_output=True)
+            elif _interface_signature(working) != _interface_signature(target):
+                raise CompileError("Native working root changed the existing interface")
+
+            skipped = reconcile_working_root(target, working, mode, explicit_inputs, created,
+                                             authored_output=output_plan is not None)
+            if output_plan is not None:
                 verify_root_outputs(working, output_plan, output_values)
-            else:
-                if _interface_signature(working) != _interface_signature(target):
-                    raise CompileError("Native working root changed the existing interface")
-                skipped = reconcile_working_root(target, working, mode, explicit_inputs, created)
             transaction.complete_working(working, new_manifest=manifest)
         transaction.commit()
         return RootUpdateResult(working, skipped, tuple(node.node_tree.name for node in created))

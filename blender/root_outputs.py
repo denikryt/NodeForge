@@ -1,5 +1,6 @@
 """Reconcile and wire the authored OUTPUT direction on a private working root."""
 
+from collections import Counter
 from dataclasses import dataclass
 
 from ..errors import CompileError
@@ -120,24 +121,30 @@ def _source(tree, name, value):
     return socket
 
 
+def _output_sources(tree, plan, values):
+    """Match ordered declarations to their validated physical Geometry sources."""
+    values = tuple(values)
+    if tuple(name for name, _ in values) != tuple(name for name, _ in plan.destinations):
+        raise CompileError("output(): lowered outputs do not match declarations")
+    return tuple((identifier, _source(tree, name, value))
+                 for (_, identifier), (name, value) in zip(plan.destinations, values))
+
+
 def bind_root_outputs(tree, plan, values):
     """Wire each declared source to the unique active destination without conversion."""
     verify_root_output_schema(tree, plan)
     values = tuple(values)
-    if tuple(name for name, _ in values) != tuple(name for name, _ in plan.destinations):
-        raise CompileError("output(): lowered outputs do not match declarations")
-    sources = tuple(_source(tree, name, value) for name, value in values)
-    destinations = []
-    for _, identifier in plan.destinations:
+    pairs = []
+    for identifier, source in _output_sources(tree, plan, values):
         matches = tuple(socket for socket in plan.active.inputs if socket.identifier == identifier
                         and socket.bl_idname == "NodeSocketGeometry")
         if len(matches) != 1:
             raise CompileError("output(): missing or ambiguous destination socket")
-        destinations.append(matches[0])
+        pairs.append((source, matches[0]))
     for edge in tuple(tree.links):
         if edge.to_node.bl_idname == "NodeGroupOutput":
             tree.links.remove(edge)
-    for source, destination in zip(sources, destinations):
+    for source, destination in pairs:
         tree.links.new(source, destination)
     verify_root_outputs(tree, plan, values)
 
@@ -145,14 +152,10 @@ def bind_root_outputs(tree, plan, values):
 def verify_root_outputs(tree, plan, values):
     """Verify exact active wiring and absence of every other Group Output edge."""
     verify_root_output_schema(tree, plan)
-    values = tuple(values)
-    if tuple(name for name, _ in values) != tuple(name for name, _ in plan.destinations):
-        raise CompileError("output(): lowered outputs do not match declarations")
-    expected = {(identifier, _source(tree, name, value).as_pointer())
-                for (name, identifier), (actual, value) in zip(plan.destinations, values)
-                if name == actual}
+    expected = Counter((identifier, source.as_pointer())
+                       for identifier, source in _output_sources(tree, plan, values))
     links = tuple(edge for edge in tree.links if edge.to_node.bl_idname == "NodeGroupOutput")
-    actual = {(edge.to_socket.identifier, edge.from_socket.as_pointer()) for edge in links
-              if edge.to_node == plan.active and edge.is_valid and not edge.is_muted}
-    if len(expected) != len(plan.destinations) or len(links) != len(expected) or actual != expected:
+    if (any(edge.to_node != plan.active or not edge.is_valid or edge.is_muted for edge in links)
+            or Counter((edge.to_socket.identifier, edge.from_socket.as_pointer())
+                       for edge in links) != expected):
         raise CompileError("output(): native Group Output links do not match declarations")

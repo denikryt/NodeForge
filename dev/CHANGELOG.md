@@ -935,3 +935,7 @@ lifecycle.
 ## 0.105.2
 
 - Preserve authored Unicode spelling for positional root `output()` labels independently of Python identifier normalization, with exact-label and allocation-failure regression coverage.
+
+## 0.105.3
+
+- Share physical source matching for root output binding and verification, compare exact link multiplicities, and unify working-root reconciliation without changing publication behavior.

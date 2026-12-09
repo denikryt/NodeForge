@@ -90,6 +90,48 @@ def test_create_endpoint_and_reject_invalid_sources(tree):
     verify_root_outputs(tree, plan, (("Geometry", value),))
 
 
+@pytest.mark.parametrize("change", ["missing", "muted", "wrong_source"])
+def test_exact_output_links_reject_native_changes(tree, change):
+    """Reject changed physical links even when the output schema is unchanged."""
+    plan = reconcile_root_outputs(tree, _body("First", "Second"))
+    first = tree.nodes.new("GeometryNodeMeshCube")
+    second = tree.nodes.new("GeometryNodeMeshCube")
+    values = (("First", Value(first.outputs[0], NFType.GEOMETRY)),
+              ("Second", Value(second.outputs[0], NFType.GEOMETRY)))
+    bind_root_outputs(tree, plan, iter(values))
+    link = next(edge for edge in tree.links
+                if edge.to_socket.identifier == plan.destinations[0][1])
+    if change == "missing":
+        tree.links.remove(link)
+    elif change == "muted":
+        link.is_muted = True
+    else:
+        tree.links.new(second.outputs[0], link.to_socket)
+    with pytest.raises(CompileError, match="links"):
+        verify_root_outputs(tree, plan, iter(values))
+
+
+@pytest.mark.parametrize("change", ["duplicate", "invalid"])
+def test_exact_output_links_reject_injected_changes(tree, monkeypatch, change):
+    """Exercise malformed link states that native socket limits normally prevent."""
+    from NodeForge.blender import root_outputs
+
+    plan = reconcile_root_outputs(tree, _body("Geometry"))
+    cube = tree.nodes.new("GeometryNodeMeshCube")
+    values = (("Geometry", Value(cube.outputs[0], NFType.GEOMETRY)),)
+    bind_root_outputs(tree, plan, values)
+    link = tree.links[0]
+    if change == "duplicate":
+        links = (link, link)
+    else:
+        links = (SimpleNamespace(to_node=link.to_node, is_valid=False, is_muted=False),)
+    view = SimpleNamespace(nodes=tree.nodes, interface=tree.interface, links=links)
+    source = root_outputs._source
+    monkeypatch.setattr(root_outputs, "_source", lambda _, name, value: source(tree, name, value))
+    with pytest.raises(CompileError, match="links"):
+        verify_root_outputs(view, plan, values)
+
+
 def test_no_directive_is_noop(tree):
     """No authored OUTPUT direction means no native changes."""
     identifier = _socket(tree, "Old").identifier

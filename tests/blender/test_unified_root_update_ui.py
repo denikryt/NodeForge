@@ -191,7 +191,7 @@ def test_operator_clean_build_error_cancels(root_editor, monkeypatch):
     output.parent = frame
     root.nodes.new('GeometryNodeMeshCube')
 
-    def fail_position(*args):
+    def fail_position(*args, **kwargs):
         """Stop after I/O is detached, and fail to restore its position."""
         raise RuntimeError('NFR5 UI detach failure')
 
