@@ -246,3 +246,152 @@ def _result_types_sample(arguments):
     assert len(seen) == 1
     assert seen[0]["optional"] == ResultRuntimeArg(NFType.INT)
     assert seen[0]["runtime_optional"] == ResultRuntimeArg(NFType.FLOAT)
+
+
+_SEMANTIC_INTERFACE = '''from dataclasses import dataclass
+from typing import Annotated
+from NodeForge import Float, Int, DynamicResults, EvaluationMode
+EXTENSION_API = 2
+EXTENSIONS = {"make_part": None, "consume": None, "drop": None,
+              "render": ".backend:render", "direct": ".backend:direct",
+              "physical": ".backend:physical", "make_list": None,
+              "take_list": None, "take_star": None, "fail": None}
+F = Annotated[Float, EvaluationMode.COMPILE_TIME_OR_RUNTIME]
+@dataclass(frozen=True)
+class Part:
+    base: Float
+    size: Float
+@dataclass(frozen=True)
+class _State:
+    part: Part
+def make_part(base: F, size: F = 0.5) -> Part: ...
+def consume(p: Part) -> Part: ...
+def drop(p: Part) -> Part: ...
+def render(p: Part, scale: F = 1.0) -> DynamicResults: ...
+def direct(value: F = 1.0) -> Float: ...
+def physical(value: F = 1.0) -> Float: ...
+def make_list(size: F = 0.5) -> list[Part]: ...
+def take_list(parts: list[Part]) -> Part: ...
+def take_star(*parts: Part) -> Part: ...
+def fail(size: F = 1.0) -> Part: ...
+'''
+
+_SEMANTIC_IMPL = '''from .interface import Part, _State
+from NodeForge.nf_types import NFType
+from NodeForge.extension_semantic_api import RuntimeRef
+from NodeForge.extension_result_api import ResultRuntimeArg
+SEEN=[]
+def make_part(base, size) -> Part: return Part(base, size)
+def consume(p) -> Part: return p
+def drop(p) -> Part: return Part(1.0, 2.0)
+def render(p, scale) -> _State:
+    return _State(Part(p.base, scale))
+def _result_types_render(arguments):
+    SEEN.append(arguments["scale"])
+    return {"result": NFType.FLOAT}
+def physical(value) -> _State: return _State(Part(value, 1.0))
+def make_list(size) -> list[Part]: return [Part(1.0, size)]
+def take_list(parts) -> Part: return parts[0]
+def take_star(*parts) -> Part: return parts[0]
+def fail(size) -> Part: raise ValueError("rejected invocation")
+'''
+
+
+def _semantic_fixture(tmp_path):
+    """Build the actual registry for semantic-only and mixed execution tests."""
+    from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
+    from NodeForge.tests.unit.test_persistent_extension_semantic_values import _callables
+
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "interface.py").write_text(_SEMANTIC_INTERFACE)
+    (tmp_path / "semantic.py").write_text(_SEMANTIC_IMPL)
+    (tmp_path / "backend.py").write_text("def render(context, state): pass\ndef direct(context, value): pass\ndef physical(context, state): pass\n")
+    owner = ExtensionOwnerSession(capture_owner_code_snapshot(("system", "vendor.semantic", "promotion"), tmp_path))
+    registry = ExtensionRegistry((owner,))
+    by_name = {cid.name: cid for cid in owner.normalize_interface()[0]}
+    return owner, registry, _callables(by_name)
+
+
+def _semantic_body(tmp_path, source, *, authorized=True):
+    """Lower a root body with a real semantic extension owner."""
+    from NodeForge.semantic.body import lower_basic_body
+    from NodeForge.semantic.compile_time import CompileTimeSnapshot
+
+    owner, registry, calls = _semantic_fixture(tmp_path)
+    result = lower_basic_body(
+        ast.parse(source).body, initial_runtime_bindings={},
+        initial_compile_time=CompileTimeSnapshot({}), reserved_name_labels={},
+        owner_scope="scope", callable_environment=calls, extension_registry=registry,
+        allow_root_input=authorized, allow_root_output=True, root_source=source,
+    )
+    return owner, result.body
+
+
+@pytest.mark.parametrize("source,labels,authority", [
+    ("p = make_part(1.0, input())", ["size"], True),
+    ("p = make_part(input(), input())", ["base", "size"], True),
+    ("p = drop(consume(make_part(1.0, input())))", [], False),
+    ("p = drop(consume(make_part(1.0, **input())))", [], True),
+    ("p = make_part(1.0, 2.0, **input())", [], True),
+    ("p = drop(make_part(direct(**input()), 2.0))", [], False),
+    ("p = drop(make_part(physical(**input()), 2.0))", [], False),
+    ("p = drop(take_list(make_list(**input())))", [], True),
+    ("p = drop(take_star(*make_list(**input())))", [], True),
+    ("p = take_list(make_list(input()))", ["size"], True),
+    ("p = take_star(*make_list(input()))", ["size"], True),
+])
+def test_semantic_dependency_compaction_and_bulk_authority(tmp_path, source, labels, authority):
+    """Semantic authority survives pruning; physical authority and explicit inputs do not."""
+    from NodeForge.semantic.ir import IRInputDeclaration
+
+    _, body = _semantic_body(tmp_path, source)
+    assert body.root_input_authored is authority
+    assert all(isinstance(stmt, IRInputDeclaration) for stmt in body.statements)
+    assert [stmt.display_name for stmt in body.statements] == labels
+
+
+def test_promoted_persistent_dependency_and_dynamic_result(tmp_path):
+    """Record assignment transports the real promoted BindingId to mixed backend IR."""
+    from NodeForge.semantic.ir import IRInputDeclaration, IRBinding, IRCall
+    from NodeForge.extension_result_api import ResultRuntimeArg
+
+    owner, body = _semantic_body(tmp_path, "p = make_part(input(), 2.0)\nr = render(p, scale=input())\nv = r.result")
+    base, scale, *stmts = body.statements
+    assert isinstance(base, IRInputDeclaration) and isinstance(scale, IRInputDeclaration)
+    assert (base.display_name, scale.display_name) == ("base", "scale")
+    operations = [op for stmt in stmts if hasattr(stmt, "value") for op in stmt.value.operations]
+    assert {base.target_binding_id, scale.target_binding_id} <= {op.binding_id for op in operations if isinstance(op, IRBinding)}
+    assert any(isinstance(op, IRCall) for op in operations)
+    assert owner._phase_modules["SEMANTIC"]["semantic"].SEEN == [ResultRuntimeArg(NFType.FLOAT)]
+
+
+@pytest.mark.parametrize("source", [
+    "p = make_part(input(), input(name='base'))",
+    "p = make_part(input()) if True else make_part(1.0)",
+    "p = make_part(input(), __inline__=False)",
+    "p = make_part(1.0, **input())\nv = p.size",
+    "p = make_list(**input())\nv = p[0]",
+    "p = consume(**input())",
+    "p = fail(**input())",
+    "p = consume(make_part(1.0, **input()), 3)",
+])
+def test_semantic_promotion_rejections(tmp_path, source):
+    """Invalid markers, unsupported projections and rejected expressions fail before publication."""
+    with pytest.raises(CompileError):
+        _semantic_body(tmp_path, source)
+
+
+def test_semantic_failed_invocation_does_not_author_effect(tmp_path):
+    """An invocation that fails before packing does not register bulk authority."""
+    from NodeForge.semantic.analysis import SemanticEnvironment, analyze_expression
+    from NodeForge.semantic.body import _BodyIdentityAllocator
+    from NodeForge.semantic.root_inputs import RootInputEffects
+
+    _, registry, calls = _semantic_fixture(tmp_path)
+    ids = _BodyIdentityAllocator("scope", "scope", 0, {}, {}, {}, {})
+    buffer = RootInputEffects(ids).expression()
+    env = SemanticEnvironment({}, {}, {}, {}, calls, extension_registry=registry, root_input_effects=buffer)
+    with pytest.raises(CompileError):
+        analyze_expression(ast.parse("fail(**input())", mode="eval").body, env)
+    buffer.commit(set(), [])
+    assert not buffer.owner.authored and not buffer.semantic_bulk_authored

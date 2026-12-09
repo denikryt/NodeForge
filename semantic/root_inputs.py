@@ -206,6 +206,7 @@ class RootInputExpressionEffects:
         self.pending_geometry = None
         self.promotions = {}
         self.bulk_calls = set()
+        self.semantic_bulk_authored = False
 
     def geometry_binding(self):
         """Supply the same hidden Geometry binding throughout the body."""
@@ -272,7 +273,7 @@ class RootInputExpressionEffects:
                 self.owner.labels.add(declaration.display_name)
             self.owner.authored = True
             statements.append(declaration)
-        if self.bulk_calls.intersection(accepted_nodes):
+        if self.semantic_bulk_authored or self.bulk_calls.intersection(accepted_nodes):
             self.owner.authored = True
 
 

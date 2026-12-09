@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 import inspect
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Mapping
 
@@ -887,8 +887,10 @@ def _analyze_extension_semantic_call(
     name = resolved.source_name
     if execution_form is ExtensionExecutionForm.SEMANTIC_ONLY:
         reject_unsupported_modifiers(name, modifiers)
-    if any(keyword.arg is None for keyword in cleaned_call.keywords):
-        raise CompileError(f"{name}() does not support caller-side ** argument expansion")
+    effects = environment.root_input_effects
+    arguments = prepare_extension_arguments(
+        cleaned_call.args, cleaned_call.keywords, name, effects, environment.const_eval_values,
+    )
 
     normalized_args: list[ast.expr | ExtensionSemanticPayload] = []
     for argument in cleaned_call.args:
@@ -909,17 +911,11 @@ def _analyze_extension_semantic_call(
             )
             normalized_args.append(child)
 
-    keyword_values: dict[str, ast.expr] = {}
-    for keyword in cleaned_call.keywords:
-        if keyword.arg in keyword_values:
-            raise CompileError(f"{name}() got multiple values for keyword argument {keyword.arg!r}")
-        keyword_values[keyword.arg] = keyword.value
-    signature = spec.python_signature()
+    arguments = replace(arguments, args=tuple(normalized_args))
     try:
-        bound = signature.bind(*normalized_args, **keyword_values)
+        bound = bind_extension_candidate(spec, arguments, name)
     except TypeError as exc:
         raise CompileError(f"{name}() arguments do not match its declared extension signature") from exc
-    bound.apply_defaults()
 
     registry = environment.extension_registry
     if registry is None:
@@ -936,6 +932,12 @@ def _analyze_extension_semantic_call(
         acquired_items: list[object] = []
         type_spec = parameter.type_spec
         for occurrence in occurrences:
+            if isinstance(occurrence, PromotedArgument):
+                declaration = occurrence.declaration
+                binding = effects.allocate_promotion(occurrence.marker, parameter.name, declaration)
+                source = ExtensionDependencySource(binding, declaration.typ)
+                acquired_items.append(invocation.runtime_ref_for_source(source))
+                continue
             if occurrence is None:
                 if type_spec.kind != "NF_SET" or parameter.default is not None:
                     raise CompileError("Internal error: semantic extension binding lost fixed parameter")
@@ -1036,10 +1038,15 @@ def _analyze_extension_semantic_call(
     dependencies = semantic_payload.dependencies
 
     if execution_form is ExtensionExecutionForm.SEMANTIC_ONLY:
-        return ExpressionFact(
+        fact = ExpressionFact(
             _semantic_result_shape(spec.result, packed),
             semantic_payload=semantic_payload,
         )
+        # Semantic-only calls may vanish during dependency compaction. Authority
+        # belongs to the accepted expression, not to its retained runtime leaves.
+        if arguments.bulk is not None:
+            effects.semantic_bulk_authored = True
+        return fact
 
     if execution_form is not ExtensionExecutionForm.SEMANTIC_THEN_BACKEND:
         raise CompileError("Internal error: semantic extension call has unexpected execution form")
@@ -1054,6 +1061,8 @@ def _analyze_extension_semantic_call(
         extension_state=packed,
         extension_materialization=extension_materialization,
     )
+    if arguments.bulk is not None:
+        effects.bulk_calls.add(node)
     return ExpressionFact(
         call_result_shape(result_spec),
         analyzed_call=analyzed_call,
