@@ -342,7 +342,9 @@ def move(
 
 Each parameter requires an explicit type annotation. A single return annotation is optional; when supplied, it specifies the output type and can set its label. See [Writing Functions](WRITING_FUNCTIONS.md) for supported defaults and output naming.
 
-Top-level statements create nodes in the base tree. Use `output()` to connect the declared Geometry results to its **Group Output**:
+Declare base-tree inputs with `input(default)` or `input(Type)`. Read the modifier's incoming geometry with `input(Geometry)`, or expose a typed function's parameters with `f(size=input())` and `f(**input())`. See [Base-tree Group Input](BUILTINS.md#base-tree-group-input) for argument rules, defaults, and recompilation.
+
+Top-level statements can create nodes in the base tree. Use `output()` to connect the declared Geometry results to its **Group Output**:
 
 ```python
 body = cube(2)
@@ -352,7 +354,7 @@ output({"Body": body, "Wheels": wheels})
 
 A single Geometry expression uses the label **Geometry**. Multiple bare variables use their exact variable names: `output(body, wheels)`. A nonempty dictionary with literal string keys supplies custom labels. Labels must be unique across the whole script, nonempty and valid Blender socket names (at most 63 UTF-8 bytes, without NUL). Calls accumulate in source order; each expression is captured when its declaration executes. Tuples, keyword arguments and non-Geometry results are not supported. `output()` is a standalone top-level statement, not a function return or expression.
 
-When present, it replaces the entire OUTPUT interface and all incoming Group Output links on every compile. Without it, the interface and compatible existing links are preserved. Only the first physical output is used as the modifier's primary geometry; extra outputs are available to Group Node consumers. Top-level `input_*()` declarations and implicit inputs remain unsupported. See [Base-tree Group Output](BUILTINS.md#base-tree-group-output).
+When present, it replaces the entire OUTPUT interface and all incoming Group Output links on every compile. Without it, the interface and compatible existing links are preserved. Only the first physical output is used as the modifier's primary geometry; extra outputs are available to Group Node consumers. Legacy `input_*()` declarations and implicit inputs remain unsupported. See [Base-tree Group Output](BUILTINS.md#base-tree-group-output).
 
 ### Interface Panels
 

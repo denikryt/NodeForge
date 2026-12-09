@@ -101,7 +101,7 @@ class _IRBuilder:
         return IRProgram(tuple(self._operations), result)
 
 
-def lower_analyzed_expression(expr, analysis, *, dependency_sources=None):
+def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accepted_nodes=None):
     """Emit one ordered IRProgram from analyzed facts or selected runtime dependency roots."""
     if not isinstance(analysis, ExpressionAnalysis) or analysis.root is not expr:
         raise CompileError("Internal error: invalid Semantic IR expression analysis")
@@ -182,6 +182,8 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None):
         return value
 
     def emit(node, depth):
+        if accepted_nodes is not None:
+            accepted_nodes.add(node)
         node_fact = fact(node)
 
         if isinstance(node, ast.Constant):
@@ -288,6 +290,9 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None):
             return builder.emit(IRVectorComponent(result, depth, base, node_fact.operation))
 
         if isinstance(node, ast.Call):
+            resolved = node_fact.resolved_name
+            if resolved is not None and resolved.kind == "runtime_binding":
+                return emit_runtime_source(resolved.binding_id, runtime_type(node_fact), depth)
             analyzed = node_fact.analyzed_call
             if analyzed is None:
                 raise CompileError("Internal error: semantic call fact has no normalized call payload")
@@ -490,11 +495,11 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None):
     return builder.finish(result)
 
 
-def lower_analyzed_dependency_sources(analysis, sources):
+def lower_analyzed_dependency_sources(analysis, sources, *, accepted_nodes=None):
     """Lower dependency roots and return their carrier plus ordered exact result leaves."""
     if not isinstance(analysis, ExpressionAnalysis):
         raise TypeError("analysis must be an ExpressionAnalysis")
-    carrier = lower_analyzed_expression(analysis.root, analysis, dependency_sources=tuple(sources))
+    carrier = lower_analyzed_expression(analysis.root, analysis, dependency_sources=tuple(sources), accepted_nodes=accepted_nodes)
     result = carrier.result
     if isinstance(result, IRValue):
         leaves = (result,)

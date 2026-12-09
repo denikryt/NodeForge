@@ -25,10 +25,10 @@ A `.nf` file is a module. It can define functions and build nodes at the top lev
 
 **Compile Script** in the Text Editor and **Compile** in Local or Examples use the same two modes. The active Geometry Nodes modifier supplies the target when compiling from Text; compiling from the Geometry Nodes editor uses its explicit base tree.
 
-- If the top-level code builds nodes, NodeForge replaces the ordinary nodes in the main tree, including nodes you added by hand. It keeps the tree's Group Input and Group Output nodes and INPUT interface. An authored `output()` replaces the OUTPUT interface and all incoming links; without it, compatible connections are kept.
-- If the script builds no nodes at the top level, existing nodes stay in place. Directly forwarding existing Group Input geometry through `output()` also keeps ordinary nodes in place.
+- If the top-level code builds nodes, NodeForge replaces the ordinary nodes in the main tree, including nodes you added by hand. It keeps the tree's Group Input and Group Output nodes and their interfaces unless explicitly authored. An authored `input()` replaces the INPUT direction; an authored `output()` replaces the OUTPUT direction and all incoming links. Unauthored directions retain compatible connections.
+- If the script builds no nodes at the top level, existing nodes stay in place. Input declarations and direct forwarding of incoming geometry through `output()` also keep ordinary nodes in place, including inline calls that only forward existing sockets. An inline call that creates a constant Value or a conversion node counts as node-building code. For example, an unused constant `vector(2, 0, 0)` argument needs no node, while a Vector with a runtime component or a named Vector construction creates a Combine XYZ node. Joining a single incoming Geometry value also preserves ordinary nodes.
 
-The top-level `output()` directive accepts Geometry only, with one or more named sockets. Blender evaluates the first physical output as the modifier result; additional outputs are not automatically joined.
+The top-level [`input()` directive](BUILTINS.md#base-tree-group-input) exposes runtime values and reads incoming Geometry. The top-level `output()` directive accepts Geometry only, with one or more named sockets. Blender evaluates the first physical output as the modifier result; additional outputs are not automatically joined.
 
 In both modes, a function that neither the top-level code nor another function in the module calls gets its own Group Node in the main tree.
 

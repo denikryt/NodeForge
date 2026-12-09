@@ -1,0 +1,5 @@
+{
+  "exception": "CompileError",
+  "kind": "compile_error",
+  "message": "input(): requires an authorized top-level expression at line 2, column 12"
+}

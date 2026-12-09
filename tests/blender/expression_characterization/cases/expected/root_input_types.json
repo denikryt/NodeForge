@@ -1,0 +1,127 @@
+{
+  "graph": {
+    "interface": [
+      {
+        "in_out": "OUTPUT",
+        "name": "Geometry",
+        "socket_type": "NodeSocketGeometry"
+      },
+      {
+        "in_out": "INPUT",
+        "name": "Geometry",
+        "socket_type": "NodeSocketGeometry"
+      },
+      {
+        "default": 2.5,
+        "in_out": "INPUT",
+        "name": "Size",
+        "socket_type": "NodeSocketFloat"
+      },
+      {
+        "default": 3,
+        "in_out": "INPUT",
+        "name": "count",
+        "socket_type": "NodeSocketInt"
+      },
+      {
+        "default": true,
+        "in_out": "INPUT",
+        "name": "enabled",
+        "socket_type": "NodeSocketBool"
+      },
+      {
+        "default": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "in_out": "INPUT",
+        "name": "offset",
+        "socket_type": "NodeSocketVector"
+      },
+      {
+        "default": "Text",
+        "in_out": "INPUT",
+        "name": "text",
+        "socket_type": "NodeSocketString"
+      },
+      {
+        "default": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "in_out": "INPUT",
+        "name": "color",
+        "socket_type": "NodeSocketColor"
+      },
+      {
+        "in_out": "INPUT",
+        "name": "rotation",
+        "socket_type": "NodeSocketRotation"
+      },
+      {
+        "default": null,
+        "in_out": "INPUT",
+        "name": "obj",
+        "socket_type": "NodeSocketObject"
+      },
+      {
+        "default": null,
+        "in_out": "INPUT",
+        "name": "material",
+        "socket_type": "NodeSocketMaterial"
+      }
+    ],
+    "links": [
+      {
+        "from": [
+          "n0",
+          "Value"
+        ],
+        "to": [
+          "n1",
+          "Value"
+        ]
+      },
+      {
+        "from": [
+          "n3",
+          "Socket_0"
+        ],
+        "to": [
+          "n2",
+          "Socket_10"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "bl_idname": "ShaderNodeMath",
+        "id": "n0",
+        "properties": {
+          "operation": "ADD"
+        }
+      },
+      {
+        "bl_idname": "ShaderNodeMath",
+        "id": "n1",
+        "properties": {
+          "operation": "ADD"
+        }
+      },
+      {
+        "bl_idname": "NodeGroupOutput",
+        "id": "n2",
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeGroupInput",
+        "id": "n3",
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

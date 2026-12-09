@@ -114,6 +114,12 @@ def _popup_rows(hint: Assistance, selection: int, region_height: int):
                     for signature in hint.signatures)
         rows.append(("Top-level only · Geometry values", False, "muted"))
         rows.append(("Replaces all root outputs; no return value", False, "muted"))
+    elif hint.signatures and hint.signatures[0].result_kind == "root_input":
+        rows.extend((label, False, "heading") for label in (
+            'input(value, name="Label")', 'input(Geometry)', 'input(Type)', 'input() / **input()',
+        ))
+        rows.append(("Root-only declaration or typed parameter promotion", False, "muted"))
+        rows.append(("Replaces all root inputs", False, "muted"))
     elif hint.signatures:
         signature = hint.signatures[0]
         outputs = signature.outputs

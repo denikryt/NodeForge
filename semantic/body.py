@@ -12,9 +12,6 @@ from dataclasses import dataclass, field, fields, is_dataclass, replace
 from typing import Mapping
 
 from .builtin_calls import (
-    INPUT_DECLARATION_BUILTIN_NAMES,
-    INPUT_DECLARATION_PLACEMENT_ERROR,
-    analyze_input_declaration_call,
     analyze_contextual_store_call,
     analyze_contextual_set_position_call,
     _kw_dict,
@@ -136,7 +133,8 @@ def _summarize_body_outputs(body: IRBody, *, clear_auto_final_output: bool) -> B
     auto_output: tuple[str, NFType] | None = None
     for statement in body.statements:
         if isinstance(statement, IRInputDeclaration):
-            auto_output = (statement.target_name, statement.typ)
+            if statement.target_name is not None:
+                auto_output = (statement.target_name, statement.typ)
         elif isinstance(statement, IRAssign):
             auto_output = (statement.source_name, statement.value.result.typ)
         elif isinstance(statement, (IRBindLeaves, IRDiscardExpression, IRPanelDeclaration)):
@@ -189,6 +187,7 @@ class _AnalyzedBodyExpression:
     object_semantics: ObjectSemanticSnapshot
     analysis: object | None = None
     semantic_payload: ExtensionSemanticPayload | None = None
+    root_input_effects: object | None = None
 
     def __post_init__(self) -> None:
         """Require exactly one root representation: executable IR or package semantic payload."""
@@ -207,33 +206,6 @@ def _top_level_simple_call(stmt):
     if not isinstance(call.func, ast.Name):
         return None
     return call
-
-
-def _direct_input_call(expr):
-    """Return a direct explicit-input call or None."""
-    if not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name):
-        return None
-    return expr if expr.func.id in INPUT_DECLARATION_BUILTIN_NAMES else None
-
-
-def validate_input_declaration_placement(stmts) -> None:
-    """Reject input builtins outside the complete RHS of a simple assignment."""
-    module = ast.Module(body=list(stmts), type_ignores=[])
-    allowed_call_ids = set()
-    for node in ast.walk(module):
-        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
-            continue
-        if not isinstance(node.targets[0], ast.Name):
-            continue
-        call = _direct_input_call(node.value)
-        if call is not None:
-            allowed_call_ids.add(id(call))
-
-    for node in ast.walk(module):
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
-            continue
-        if node.func.id in INPUT_DECLARATION_BUILTIN_NAMES and id(node) not in allowed_call_ids:
-            raise CompileError(INPUT_DECLARATION_PLACEMENT_ERROR)
 
 
 def _tuple_target_names(target_node: ast.Tuple | ast.List) -> list[str]:
@@ -515,10 +487,13 @@ def lower_basic_body(
     lexical_owned_names=frozenset(),
     lexical_callable_aliases=frozenset(),
     allow_root_output=False,
+    allow_root_input=False,
     root_source: str | None = None,
 ):
     """Lower one whole eligible source body to compiler-owned structured Semantic IR."""
-    validate_input_declaration_placement(stmts)
+    from .root_inputs import (RootInputEffects, is_input_call, is_geometry_request,
+                              normalize_independent_input, validate_root_inputs)
+    validate_root_inputs(stmts, allowed=allow_root_input, source=root_source)
     if any(symbol.binding_id.owner_scope != owner_scope for symbol in initial_runtime_bindings.values()):
         raise CompileError("Internal error: body runtime binding owner scope mismatch")
     local_ids = [symbol.binding_id.local_id for symbol in initial_runtime_bindings.values()]
@@ -541,6 +516,7 @@ def lower_basic_body(
         call_occurrence_ordinals={},
         physical_owner_scope=physical_owner_scope or owner_scope,
     )
+    input_effects = RootInputEffects(identities) if allow_root_input else None
     if not isinstance(initial_compile_time, CompileTimeSnapshot):
         raise TypeError("initial_compile_time must be a CompileTimeSnapshot")
     compile_time = CompileTimeState(initial_compile_time.values)
@@ -582,6 +558,8 @@ def lower_basic_body(
             state.object_states[object_id] = ObjectInfoState()
 
     output_names: set[str] = set()
+    root_input_names: set[str] = input_effects.labels if input_effects else set()
+    root_input_targets: set[str] = set()
 
     def bind_compile_time_name(
         active: _BodySemanticState,
@@ -1166,6 +1144,7 @@ def lower_basic_body(
     def analyze_runtime_expression(expr, active: _BodySemanticState, active_compile_time: CompileTimeState, statement_sink: list):
         for builder_name in _builder_read_names(expr, active):
             ensure_builder_current(active, builder_name, statement_sink)
+        expression_inputs = input_effects.expression() if input_effects is not None else None
         environment = build_semantic_environment(
             runtime_bindings=active.runtime_bindings,
             structural_bindings=active.structural_bindings,
@@ -1188,6 +1167,7 @@ def lower_basic_body(
             runtime_role=runtime_role,
             lexical_owned_names=lexical_owned_names,
             lexical_callable_aliases=lexical_callable_aliases,
+            root_input_effects=expression_inputs,
         )
         analysis = analyze_expression(expr, environment)
         if analysis.object_semantics is None:
@@ -1208,8 +1188,15 @@ def lower_basic_body(
                 analysis.object_semantics,
                 analysis,
                 root_fact.semantic_payload,
+                expression_inputs,
             )
-        program = lower_analyzed_expression(expr, analysis)
+        accepted_nodes = set() if expression_inputs is not None else None
+        program = lower_analyzed_expression(expr, analysis, accepted_nodes=accepted_nodes)
+        if expression_inputs is not None:
+            expression_inputs.commit(
+                {op.binding_id for op in program.operations if isinstance(op, IRBinding)},
+                statement_sink, accepted_nodes)
+
         return _AnalyzedBodyExpression(
             program,
             root_fact.result_shape,
@@ -1220,6 +1207,7 @@ def lower_basic_body(
     def persist_extension_payload(
         analyzed: _AnalyzedBodyExpression,
         active: _BodySemanticState,
+        statements: list,
 ) -> tuple[ExtensionSemanticPayload, IRBindLeaves | None]:
         """Snapshot live transient semantic dependencies into fresh hidden body bindings."""
         payload = analyzed.semantic_payload
@@ -1232,14 +1220,21 @@ def lower_basic_body(
         ]
         carrier = None
         carrier_values: tuple[IRValue, ...] = ()
+        accepted_nodes = set() if analyzed.root_input_effects is not None else None
         if transient:
             carrier, carrier_values = lower_analyzed_dependency_sources(
                 analyzed.analysis,
                 tuple((dependency.source, dependency.typ) for dependency in transient),
+                accepted_nodes=accepted_nodes,
             )
             if len(carrier_values) != len(transient):
                 raise CompileError("Internal error: extension dependency carrier result count changed")
 
+        if analyzed.root_input_effects is not None:
+            used = {dependency.source for dependency in payload.dependencies if dependency.is_persistent}
+            if carrier is not None:
+                used.update(op.binding_id for op in carrier.operations if isinstance(op, IRBinding))
+            analyzed.root_input_effects.commit(used, statements, accepted_nodes)
         transient_values = iter(carrier_values)
         normalized: list[ExtensionDependencySource] = []
         leaf_bindings: list[IRLeafBinding] = []
@@ -1343,7 +1338,7 @@ def lower_basic_body(
 
         def validate_repeat_state_rebinding(
             name: str,
-            assigned: NFType | SemanticResultShape,
+            assigned: SemanticResultShape,
         ) -> None:
             """Reject type or binding-category changes before mutating a Repeat carried state."""
             current = active.runtime_bindings.get(name)
@@ -1351,9 +1346,6 @@ def lower_basic_body(
                 return
             expected_type = repeat_type_by_binding_id.get(current.binding_id)
             if expected_type is None:
-                return
-            if isinstance(assigned, NFType):
-                require_repeat_state_assignment(name, expected_type, assigned)
                 return
             if isinstance(assigned, RuntimeResultShape):
                 require_repeat_state_assignment(name, expected_type, assigned.typ)
@@ -1842,32 +1834,30 @@ def lower_basic_body(
                 if target in active.builder_states and not is_builder_constructor:
                     raise CompileError("Cannot assign over geometry_builder binding")
 
-                input_call = _direct_input_call(stmt.value)
-                if input_call is not None:
+                if is_input_call(stmt.value) and not is_geometry_request(stmt.value):
+                    if not root or not allow_root_input:
+                        raise CompileError("input() requires an authorized root body")
+                    if target in root_input_targets:
+                        raise CompileError(f"input(): duplicate declaration target {target!r}")
+                    input_semantics = normalize_independent_input(
+                        stmt.value, target_node, source=root_source, consts=active_compile_time.values,
+                    )
+                    if input_semantics.display_name in root_input_names:
+                        raise CompileError(f"input(): duplicate input label {input_semantics.display_name!r}")
+                    input_effects.authored = True
+                    root_input_targets.add(target)
+                    root_input_names.add(input_semantics.display_name)
                     active_compile_time.discard(target)
-                    try:
-                        input_semantics = analyze_input_declaration_call(input_call, active_compile_time.values)
-                    except ValueError:
-                        input_semantics = None
-                    if input_semantics is not None:
-                        validate_repeat_state_rebinding(target, input_semantics.typ)
-                        symbol = bind_input(active, target, input_semantics.typ)
-                        declaration_id = identities.allocate_input_declaration_id(target)
-                        active.interface_input_origins[symbol.binding_id] = declaration_id
-                        emit(
-                            IRInputDeclaration(
-                                target_binding_id=symbol.binding_id,
-                                declaration_id=declaration_id,
-                                target_name=target,
-                                display_name=input_semantics.display_name,
-                                typ=input_semantics.typ,
-                                default=input_semantics.default,
-                                has_default=input_semantics.typ in {
-                                    NFType.FLOAT, NFType.INT, NFType.BOOL, NFType.VECTOR, NFType.STRING,
-                                },
-                            )
-                        )
-                        continue
+                    symbol = bind_input(active, target, input_semantics.typ)
+                    declaration_id = identities.allocate_input_declaration_id(target)
+                    active.interface_input_origins[symbol.binding_id] = declaration_id
+                    emit(IRInputDeclaration(
+                        target_binding_id=symbol.binding_id, declaration_id=declaration_id,
+                        target_name=target, display_name=input_semantics.display_name,
+                        typ=input_semantics.typ, default=input_semantics.default,
+                        has_default=input_semantics.default is not None,
+                    ))
+                    continue
 
                 if is_builder_constructor:
                     validate_geometry_builder_constructor(stmt.value)
@@ -1906,7 +1896,7 @@ def lower_basic_body(
                 validate_repeat_extension_rebinding(target, analyzed)
                 if analyzed.semantic_payload is not None:
                     active.adopt_object_snapshot(analyzed.object_semantics)
-                    persistent_payload, persistence_statement = persist_extension_payload(analyzed, active)
+                    persistent_payload, persistence_statement = persist_extension_payload(analyzed, active, statements)
                     _clear_nonbuilder_name_ownership(active, target)
                     active_compile_time.discard(target)
                     active.extension_bindings[target] = persistent_payload
@@ -2200,7 +2190,7 @@ def lower_basic_body(
             raise CompileError("Unsupported statement")
         if root:
             replay_compile_time_effects(trailing_compile_time_effects, active, active_compile_time)
-        return IRBody(tuple(statements))
+        return IRBody(tuple(statements), root_input_authored=root and bool(input_effects and input_effects.authored))
 
     body = lower_statements(stmts, state, compile_time, root=True)
     output_summary = _summarize_body_outputs(body, clear_auto_final_output=state.clear_auto_final_output)
@@ -2213,4 +2203,4 @@ def lower_basic_body(
     )
 
 
-__all__ = ["BasicBodyCompilation", "BodyOutputSummary", "lower_basic_body", "validate_input_declaration_placement"]
+__all__ = ["BasicBodyCompilation", "BodyOutputSummary", "lower_basic_body"]

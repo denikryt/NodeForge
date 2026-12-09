@@ -952,3 +952,31 @@ lifecycle.
 ## 0.105.5
 
 - Integrate the Text Editor and catalog workflow with authored root geometry outputs, preserving both branches and their regression coverage.
+
+## 0.106.0
+
+- Add root `input()` declarations, shared incoming Geometry, and typed source-call parameter promotion via `input()` and `**input()`. Reconcile authored INPUT and OUTPUT independently through Core, retaining compatible socket identifiers, modifier overrides, and ordinary graph state for structural-only scripts.
+
+## 0.106.1
+
+- Fix root compilation mode for inline calls with unused static arguments, realized defaults and nested argument delivery. Preserve existing ordinary nodes for structural-only calls; classify actual constant producers and runtime widening as graph-building operations. Add native resource-union and ownership regressions.
+
+## 0.106.2
+
+- Share Vector constructor and single-Geometry join materialization decisions between root ownership analysis and Blender lowering. Preserve manual root nodes when unused constant vectors or identity joins create no ordinary nodes; retain replacement for physical Vector producers and zero- or multi-operand joins. Add semantic and native ownership regressions.
+
+## 0.106.3
+
+- Add 15 source-to-Blender root input characterization cases with recorded graph and diagnostic baselines for configurable types, shared incoming Geometry, parameter promotion, inline materialization and preservation of existing ordinary nodes. Pin interface and ownership invariants against accidental baseline re-recording.
+
+## 0.106.4
+
+- Verify the explicit unlinked Group Node argument and evaluated mesh width across recompiles with empty root input promotion, without changing characterization snapshots or compiler behavior.
+
+## 0.106.5
+
+- Share typed source argument binding, type validation and physical call construction between module and local definitions, preserving their separate preparation and identity rules. Cover logical promotion order and physical panel positions in both paths.
+
+## 0.106.6
+
+- Remove unused root input imports, unreachable Repeat validation, redundant retained-ID plan metadata and the bulk input marker wrapper. Verify retained socket IDs and defaults directly through the native interface.

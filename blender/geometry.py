@@ -9,6 +9,7 @@ from .input_delivery import deliver_input
 from .nodes import _new_node, _combine_xyz, _combine_xyz_mixed, _is_number_type
 from ..semantic.compile_time import _as_float_const, _is_const_number, _is_const_vector, _is_const_vector_like
 from ..semantic.numeric_semantics import normalize_int_constant
+from ..semantic.value_materialization import join_is_identity
 
 
 
@@ -284,7 +285,7 @@ def _join_geometry(group, geos, x=0, y=0):
     for geo in geos:
         if not isinstance(geo, Value) or geo.typ != TYPE_GEOMETRY:
             raise CompileError("join() expects Geometry arguments")
-    if len(geos) == 1:
+    if join_is_identity(len(geos)):
         return geos[0]
     node = _new_node(group, "GeometryNodeJoinGeometry", x, y)
     for geo in geos:

@@ -126,6 +126,16 @@ def _root_output_signatures():
     )
 
 
+def _root_input_signatures():
+    """Describe root input declarations, incoming geometry, and typed promotion."""
+    return (
+        Signature("input", (Parameter("value", "Compile-time value or type token"),
+                            Parameter("name", "String", None, "name")), result_kind="root_input"),
+        Signature("input", (Parameter("Geometry", "Incoming geometry"),), (Output("Geometry", "Geometry"),)),
+        Signature("input", (), result_kind="root_input"),
+    )
+
+
 def _socket_selector_name(expr: ast.expr) -> str | None:
     """Return a literal raw-node socket selector label, never evaluating DSL code."""
     if isinstance(expr, ast.Constant) and isinstance(expr.value, str) and expr.value:
@@ -538,6 +548,7 @@ class SymbolIndex:
         top = {name: (_core_signature(name),) for name in BUILTIN_NAMES
                if not name.startswith('input_')}
         top.update(_def_signatures(source))
+        top["input"] = _root_input_signatures()
         namespaces: dict[str, dict[str, tuple[Signature, ...]]] = {"": top}
         local_index = env.catalog("local").local_index
         # One-line imports are valid even if the expression at the caret isn't.
@@ -902,6 +913,8 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex) -
     def bare_signatures(name):
         """Share one declaration environment across bare calls in this cursor snapshot."""
         nonlocal lookup
+        if name == "input":
+            return _root_input_signatures()
         if lookup is None:
             lookup = _bare_signature_lookup(source, names, index)
         return lookup(name)

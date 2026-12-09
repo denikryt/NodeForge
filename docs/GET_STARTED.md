@@ -43,7 +43,7 @@ geometry = cube(2.0)
 output(geometry)
 ```
 
-**Compile Script** replaces all ordinary nodes in the target base tree with this script's nodes, including the Group Node from the previous example. The `output(geometry)` declaration connects Cube to the active **Group Output** and makes the object visible. Each compile with `output()` replaces the entire OUTPUT direction with the new declarations.
+**Compile Script** replaces all ordinary nodes in the target base tree with this script's nodes, including the Group Node from the previous example. The `output(geometry)` declaration connects Cube to the active **Group Output** and makes the object visible. Each compile with `output()` replaces the entire OUTPUT direction with the new declarations. To expose the cube size in the modifier, write `size = input(2.0)` and use `cube(size)`. See [Base-tree Group Input](BUILTINS.md#base-tree-group-input).
 
 ## Update a script
 

@@ -276,7 +276,7 @@ def _reconcile_local_defaults(old, new, explicit):
             raise CompileError("Could not reconcile compatible local function input")
 
 
-def reconcile_working_root(original, working, mode, explicit_inputs, created_entries, *, authored_output=False):
+def reconcile_working_root(original, working, mode, explicit_inputs, created_entries, *, authored_output=False, obsolete_input_ids=frozenset()):
     """Reconcile only eligible local state from the intact original before remap."""
     from .node_selection import select_new_nodes
 
@@ -302,6 +302,8 @@ def reconcile_working_root(original, working, mode, explicit_inputs, created_ent
     restored_multi = {}
     for link in original.links:
         old_src, old_dst = link.from_node, link.to_node
+        if old_src.bl_idname == "NodeGroupInput" and link.from_socket.identifier in obsolete_input_ids:
+            continue
         if authored_output and old_dst.bl_idname == "NodeGroupOutput":
             continue
         src, dst = matched.get(old_src.as_pointer()), matched.get(old_dst.as_pointer())
@@ -335,6 +337,8 @@ def reconcile_working_root(original, working, mode, explicit_inputs, created_ent
     for old_input, new_input in restored_multi.values():
         desired = []
         for edge in sorted(old_input.links, key=lambda link: link.multi_input_sort_id):
+            if edge.from_node.bl_idname == "NodeGroupInput" and edge.from_socket.identifier in obsolete_input_ids:
+                continue
             src = matched.get(edge.from_node.as_pointer())
             if src is None:
                 continue
@@ -402,6 +406,7 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
     from .root_candidate import build_working_root
     from ..semantic.root_outputs import has_root_outputs
     from .root_outputs import bind_root_outputs, verify_root_outputs
+    from .root_inputs import verify_root_input_schema
     from .generated_resources import (
         GeneratedResourceTransaction, read_group_manifest, write_group_manifest,
     )
@@ -418,11 +423,12 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
     manifest = read_group_manifest(target)
     authored_output = has_root_outputs(prepared.body)
     output_plan = None
+    input_plan = None
     output_values = ()
     try:
-        if mode == "ROOT_REPLACEMENT" or authored_output:
+        if mode == "ROOT_REPLACEMENT" or authored_output or prepared.body.root_input_authored:
             resources = GeneratedResourceTransaction(owner_group_uuid=root_owner_uuid)
-            working, context, output_plan, output_values = build_working_root(
+            working, context, output_plan, output_values, input_plan = build_working_root(
                 prepared, target, backend, session, transaction=transaction,
                 root_owner_uuid=root_owner_uuid, resource_transaction=resources, mode=mode,
             )
@@ -467,11 +473,14 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
             create_definition_entries(working, groups, created_nodes=created)
             if output_plan is not None:
                 bind_root_outputs(working, output_plan, output_values)
-            elif _interface_signature(working) != _interface_signature(target):
+            elif input_plan is None and _interface_signature(working) != _interface_signature(target):
                 raise CompileError("Native working root changed the existing interface")
 
             skipped = reconcile_working_root(target, working, mode, explicit_inputs, created,
-                                             authored_output=output_plan is not None)
+                                             authored_output=output_plan is not None,
+                                             obsolete_input_ids=input_plan.removed_ids if input_plan else frozenset())
+            if input_plan is not None:
+                verify_root_input_schema(working, input_plan, output_authored=output_plan is not None)
             if output_plan is not None:
                 verify_root_outputs(working, output_plan, output_values)
             transaction.complete_working(working, new_manifest=manifest)

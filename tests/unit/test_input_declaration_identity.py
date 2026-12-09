@@ -6,8 +6,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from NodeForge.semantic.compile_time import CompileTimeSnapshot
-
 sys.modules.setdefault("bpy", SimpleNamespace())
 
 from NodeForge.compiler_identities import InputDeclarationId
@@ -15,14 +13,7 @@ from NodeForge.errors import CompileError
 from NodeForge.nf_types import NFType
 from NodeForge.blender import interface
 from NodeForge.blender import update
-from NodeForge.semantic.builtin_calls import (
-    INPUT_DECLARATION_BUILTIN_NAMES,
-    IR_CAPABLE_BUILTIN_NAMES,
-    analyze_input_declaration_call,
-)
-from NodeForge.semantic.call_resolution import CallableEnvironment
-from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
-from NodeForge.semantic.ir import IRIf, IRInputDeclaration
+from NodeForge.semantic.root_inputs import normalize_independent_input
 
 pytestmark = pytest.mark.unit
 
@@ -133,22 +124,11 @@ def test_malformed_or_unknown_declaration_metadata_is_rejected():
 
 
 
-def test_input_frontend_owns_existing_public_defaults_and_contract_requires_explicit_default():
-    """Input omission is normalized before the typed physical interface contract is created."""
-    cases = {
-        'input_float("X")': 0.0,
-        'input_int("X")': 0,
-        'input_bool("X")': False,
-        'input_vector("X")': (0.0, 0.0, 0.0),
-        'input_string("X")': "",
-        'input_geometry("X")': None,
-        'input_material("X")': None,
-        'input_object("X")': None,
-        'input_bundle("X")': None,
-    }
-    for source, expected in cases.items():
-        expr = ast.parse(source, mode="eval").body
-        assert analyze_input_declaration_call(expr, {}).default == expected
+def test_input_frontend_preserves_no_default_and_contract_requires_explicit_default():
+    """Typed input omission remains distinct from an explicitly declared zero."""
+    for type_name in ("Float", "Int", "Bool", "Vector", "String", "Object", "Material", "Color", "Rotation"):
+        expr = ast.parse(f'input({type_name},name="X")', mode="eval").body
+        assert normalize_independent_input(expr, None, source=None, consts={}).default is None
 
     from NodeForge.semantic.callable_contracts import GroupInputContract
     with pytest.raises(TypeError, match="default"):
@@ -160,52 +140,11 @@ def test_panel_interface_helper_requires_explicit_collapsed_state():
     with pytest.raises(TypeError, match="collapsed"):
         interface._create_interface_panel(object(), (), "P")
 
-def _control_flow_declaration_keys(source):
-    """Return deterministic declaration stable keys from one pure root-body analysis."""
-    callables = CallableEnvironment(
-        callable_builtins=frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES),
-        local_functions={},
-        imported_functions={},
-    )
-    result = lower_basic_body(
-        ast.parse(source, mode="exec").body,
-        initial_runtime_bindings={},
-        initial_compile_time=CompileTimeSnapshot({}),
-        reserved_name_labels={},
-        callable_environment=callables,
-        owner_scope="owner",
-        declaration_owner="owner",
-    )
-    branch = next(statement for statement in result.body.statements if isinstance(statement, IRIf))
-    declarations = [
-        statement
-        for body in (branch.true_body, branch.false_body)
-        for statement in body.statements
-        if isinstance(statement, IRInputDeclaration)
-    ]
-    return [statement.declaration_id.stable_key() for statement in declarations]
-
-
-def test_control_flow_input_declaration_ordinals_are_monotonic_and_rebuild_stable():
-    """Opposite branches share one non-rewinding declaration allocator per root analysis."""
-    source = (
-        'flag = input_bool("Flag")\nif flag:\n    x = input_float("A")\nelse:\n    x = input_float("B")\nreturn {\'out\': x}'
-    )
-    first = _control_flow_declaration_keys(source)
-    second = _control_flow_declaration_keys(source)
-    assert first == second
-    assert first == [
-        InputDeclarationId("owner", "x", 0).stable_key(),
-        InputDeclarationId("owner", "x", 1).stable_key(),
-    ]
-
-
-def test_literal_condition_input_declaration_ordinals_visit_both_runtime_branches():
-    """Literal conditions allocate declarations exactly like dynamic runtime branches."""
-    source = (
-        'if True:\n    x = input_float("A")\nelse:\n    x = input_float("B")\nx'
-    )
-    assert _control_flow_declaration_keys(source) == [
-        InputDeclarationId("owner", "x", 0).stable_key(),
-        InputDeclarationId("owner", "x", 1).stable_key(),
-    ]
+@pytest.mark.parametrize("condition", ["True", "False", "flag"])
+def test_nested_input_declarations_do_not_allocate_ids(condition):
+    """Both literal and runtime branching reject root input authoring lexically."""
+    source = f"flag=input(False)\nif {condition}:\n    x=input(1.0)\nelse:\n    x=input(2.0)"
+    from NodeForge.semantic.source_modules import parse_source_module
+    from NodeForge.compiler_identities import ModuleId
+    with pytest.raises(CompileError, match="authorized top-level"):
+        parse_source_module(source, ModuleId("ROOT_TEXT", "test"))

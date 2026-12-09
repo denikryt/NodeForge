@@ -750,7 +750,7 @@ class IRInputDeclaration:
 
     target_binding_id: BindingId
     declaration_id: InputDeclarationId
-    target_name: str
+    target_name: str | None
     display_name: str
     typ: NFType
     default: object | None = None
@@ -762,8 +762,8 @@ class IRInputDeclaration:
             raise TypeError("target_binding_id must be a BindingId")
         if not isinstance(self.declaration_id, InputDeclarationId):
             raise TypeError("declaration_id must be an InputDeclarationId")
-        if not isinstance(self.target_name, str) or not self.target_name:
-            raise ValueError("target_name must be a non-empty string")
+        if self.target_name is not None and (not isinstance(self.target_name, str) or not self.target_name):
+            raise ValueError("target_name must be None or a non-empty string")
         if not isinstance(self.display_name, str) or not self.display_name:
             raise ValueError("display_name must be a non-empty string")
         if not isinstance(self.typ, NFType):
@@ -1019,6 +1019,7 @@ class IRBody:
     """Store one ordered compiler-owned straight-line executable body."""
 
     statements: tuple[IRBodyStatement, ...]
+    root_input_authored: bool = False
 
     def __post_init__(self) -> None:
         """Freeze statement order and reject non-body records."""

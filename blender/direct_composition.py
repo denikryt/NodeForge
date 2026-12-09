@@ -24,7 +24,7 @@ def validate_prepared_direct(prepared):
 
 def lower_prepared_root_body(prepared, target, backend, session, *,
                              transaction, root_input_endpoint,
-                             generated_resource_transaction=None):
+                             generated_resource_transaction=None, prebound_inputs=None):
     """Lower only prepared root IR; the calling updater owns the attempt.
 
     The transaction and canonical input endpoint belong to the same outer root
@@ -51,7 +51,7 @@ def lower_prepared_root_body(prepared, target, backend, session, *,
         root_input_endpoint=root_input_endpoint,
         generated_resource_transaction=generated_resource_transaction,
     )
-    return lower_body(context, prepared.body, {}, base_depth=1), context
+    return lower_body(context, prepared.body, prebound_inputs or {}, base_depth=1), context
 
 
 @dataclass(frozen=True)
