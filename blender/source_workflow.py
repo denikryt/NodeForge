@@ -88,24 +88,29 @@ def _text_reveal_area(context):
     raise CompileError('Open Script requires a Text or Geometry Nodes editor')
 
 
-def reveal_text(context, text):
+def reveal_text(context, text, *, reset_view=False):
     """Reveal a Text, restoring the old editor and its display if assignment fails."""
     area = _text_reveal_area(context)
     old_type, old_ui_type = area.type, area.ui_type
     old_text_space = next((space for space in area.spaces if space.type == 'TEXT_EDITOR'), None)
     old_text = old_text_space.text if old_text_space is not None else None
     old_live_edit = old_text_space.use_live_edit if old_text_space is not None else False
+    old_top = old_text_space.top if old_text_space is not None else 0
     try:
         if area.type != 'TEXT_EDITOR':
             area.type = 'TEXT_EDITOR'
         space = area.spaces.active
         space.use_live_edit = False
         space.text = text
+        if reset_view:
+            space.top = 0
+        area.tag_redraw()
     except Exception:
         try:
             if area.type == 'TEXT_EDITOR':
                 area.spaces.active.text = old_text
                 area.spaces.active.use_live_edit = old_live_edit
+                area.spaces.active.top = old_top
             if area.type != old_type:
                 area.type = old_type
                 area.ui_type = old_ui_type
@@ -114,12 +119,16 @@ def reveal_text(context, text):
     return text
 
 
-def _reveal_created_text(context, text):
+def _reveal_created_text(context, text, *, name=None):
     """Keep an imported Text on success and remove only that new ID on failure."""
     import bpy
     try:
         text.use_fake_user = True
-        return reveal_text(context, text)
+        if name is not None:
+            # Native syntax highlighting uses the Text name, not its filepath.
+            text.name = name
+        text.cursor_set(0, character=0)
+        return reveal_text(context, text, reset_view=True)
     except Exception:
         bpy.data.texts.remove(text)
         raise
@@ -129,7 +138,7 @@ def open_internal_script(context, name, source):
     """Create an independent internal working copy without modifying other Texts."""
     import bpy
     _text_reveal_area(context)
-    text = bpy.data.texts.new(name)
+    text = bpy.data.texts.new(name.removesuffix(".nf"))
     try:
         text.write(source)
     except Exception:
@@ -171,7 +180,7 @@ def open_file_script(context, path):
         text = bpy.data.texts.load(str(path), internal=False)
     except (OSError, UnicodeError) as exc:
         raise CompileError(f'Could not open script {path}: {exc}') from exc
-    return _reveal_created_text(context, text)
+    return _reveal_created_text(context, text, name=path.stem)
 
 
 def resolve_structural_catalog_script(namespace: str, source_origin: str, package_id: str = ""):

@@ -39,11 +39,15 @@ def test_managed_file_reuses_dirty_text_and_native_save(editor, tmp_path, monkey
     with bpy.context.temp_override(area=area):
         text = wf.open_catalog_script(bpy.context, 'local', str(path))
         assert text.filepath == str(path) and not text.is_in_memory
+        assert text.name == 'managed' and area.spaces.active.is_syntax_highlight_supported()
+        assert text.current_line_index == 0 and area.spaces.active.top == 0
         assert text.as_string() == 'x = cube(1)' and not text.use_module
         text.clear()
         text.write('x = cube(2)')
+        position = (text.current_line_index, text.current_character)
         assert wf.open_catalog_script(bpy.context, 'local', str(path)) == text
         assert text.as_string() == 'x = cube(2)' and path.read_text() == 'x = cube(1)'
+        assert (text.current_line_index, text.current_character) == position
         assert bpy.ops.text.save() == {'FINISHED'}
     assert path.read_text() == 'x = cube(2)'
     assert previous.as_string() == 'original'
@@ -149,7 +153,7 @@ def test_reveal_failure_removes_only_new_text(editor, monkeypatch):
     """A failed reveal preserves prior Text IDs and contents."""
     area, previous = editor
     before = {text.as_pointer() for text in bpy.data.texts}
-    def fail(*_args):
+    def fail(*_args, **_kwargs):
         """Inject reveal failure after new Text creation."""
         raise RuntimeError('injected reveal failure')
     monkeypatch.setattr(wf, 'reveal_text', fail)
@@ -205,5 +209,44 @@ def test_selected_group_source_recovery_opens_new_text_without_rebinding(editor,
         gn.ui_type = old_ui
         bpy.data.node_groups.remove(root)
         bpy.data.node_groups.remove(group)
+        if owns:
+            ui.unregister()
+
+
+
+def test_new_internal_script_starts_at_top_and_has_native_highlighting(editor):
+    """Writing a long source must not reveal its final line at the top."""
+    area, previous = editor
+    source = 'x = cube(1)\n' * 100
+    with bpy.context.temp_override(area=area):
+        first = wf.open_internal_script(bpy.context, 'airship.nf', source)
+        second = wf.open_internal_script(bpy.context, 'airship.nf', source)
+    assert first.name == 'airship' and second.name == 'airship.001'
+    assert second.as_string() == source and not second.filepath
+    assert second.current_line_index == second.current_character == 0
+    assert area.spaces.active.top == 0 and area.spaces.active.is_syntax_highlight_supported()
+    assert previous.as_string() == 'original'
+
+
+def test_nf_save_as_delegates_to_native_file_binding(editor, tmp_path):
+    """Save As appends .nf, binds the Text to disk and allows subsequent native Save."""
+    area, _previous = editor
+    owns = not hasattr(bpy.types.Scene, 'gn_script_mvp')
+    if owns:
+        ui.register()
+    try:
+        with bpy.context.temp_override(area=area):
+            text = wf.open_internal_script(bpy.context, 'airship.nf', 'x = cube(1)')
+            dest = tmp_path / 'saved.nf'
+            assert bpy.ops.nodeforge.save_nf_file(filepath=str(dest.with_suffix(''))) == {'FINISHED'}
+            assert text.filepath == str(dest) and not text.is_in_memory
+            assert dest.read_text() == 'x = cube(1)'
+            assert area.spaces.active.is_syntax_highlight_supported()
+            text.clear()
+            text.write('x = cube(2)')
+            assert bpy.ops.text.save() == {'FINISHED'}
+        assert dest.read_text() == 'x = cube(2)'
+        assert bpy.ops.nodeforge.save_nf_file.get_rna_type().properties['filter_glob'].default == '*.nf'
+    finally:
         if owns:
             ui.unregister()

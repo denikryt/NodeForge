@@ -1810,7 +1810,8 @@ def analyze_expression(expr, environment):
                     and receiver_root.id not in environment.runtime_bindings
                     and receiver_root.id not in environment.const_eval_values
                 ):
-                    raise CompileError("Nested Local namespace calls are unsupported; use a direct nested import or an explicit directory alias")
+                    namespace = environment.callable_environment.local_namespaces[receiver_root.id].namespace
+                    raise CompileError(f"Nested {namespace.title()} namespace calls are unsupported; use a direct nested import or an explicit directory alias")
                 if (
                     isinstance(node.func.value, ast.Name)
                     and node.func.value.id in environment.callable_environment.local_namespaces
@@ -1841,6 +1842,25 @@ def analyze_expression(expr, environment):
                         node, name, environment.const_eval_values
                     )
                 else:
+                    if (isinstance(receiver_root, ast.Name)
+                            and receiver_root.id in {"local", "examples", "packages"}
+                            and receiver_root.id not in environment.lexical_owned_names
+                            and receiver_root.id not in environment.reserved_name_labels
+                            and not has_source_value_binding(
+                                receiver_root.id,
+                                runtime_bindings=environment.runtime_bindings,
+                                compile_time_values=environment.const_eval_values,
+                                structural_binding_names=environment.structural_bindings,
+                                structural_array_names=environment.structural_arrays.bindings,
+                                builder_binding_names=environment.builder_bindings,
+                                extension_binding_names=environment.extension_bindings,
+                            )):
+                        namespace = receiver_root.id
+                        member = attribute_path[-1]
+                        raise CompileError(
+                            f"Namespace {namespace!r} is not imported; use "
+                            f"'from {namespace} import {member}' and call its declared function."
+                        )
                     if node.func.attr != "info":
                         raise CompileError("Object values support only the .info() method")
                     require_body_object_semantics()
@@ -1919,9 +1939,21 @@ def analyze_expression(expr, environment):
                 if (name in environment.callable_environment.local_namespaces
                         and name not in environment.runtime_bindings
                         and name not in environment.const_eval_values):
+                    from .source_bindings import SourceModuleNamespaceBinding
+                    binding = environment.callable_environment.local_namespaces[name]
+                    namespace = binding.namespace.title()
+                    if isinstance(binding, SourceModuleNamespaceBinding):
+                        definitions = binding.snapshot.definitions
+                        member = binding.record.name
+                        if member not in definitions and len(definitions) == 1:
+                            member = next(iter(definitions))
+                        hint = (f"call {name}.{member}(...) or import the function directly"
+                                if member in definitions else
+                                "import a declared function directly or call a module member")
+                        raise CompileError(f"{namespace} module {name!r} is not callable; {hint}.")
                     raise CompileError(
-                        f"Local module/directory {name!r} is not callable; "
-                        "import its .nf definition or call module.definition(...)"
+                        f"{namespace} directory {name!r} is not callable; "
+                        "import a function from a specific .nf file."
                     )
                 if name in environment.callable_environment.package_namespaces:
                     raise CompileError(

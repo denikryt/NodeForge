@@ -980,3 +980,7 @@ lifecycle.
 ## 0.106.6
 
 - Remove unused root input imports, unreachable Repeat validation, redundant retained-ID plan metadata and the bulk input marker wrapper. Verify retained socket IDs and defaults directly through the native interface.
+
+## 0.106.7
+
+- Open .nf Texts at the first line with native syntax highlighting, add a filtered Save NodeForge Script As action, simplify compile and package controls, and clarify module import diagnostics without changing import syntax.

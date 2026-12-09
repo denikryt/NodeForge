@@ -5,7 +5,7 @@ import traceback
 from pathlib import Path
 from bpy.types import Operator, Panel, PropertyGroup, UIList, AddonPreferences
 from bpy.props import StringProperty, PointerProperty, CollectionProperty, IntProperty, BoolProperty
-from bpy_extras.io_utils import ImportHelper
+from bpy_extras.io_utils import ImportHelper, ExportHelper
 
 from .compiler import (
     update_mesh_compute_modifier,
@@ -32,7 +32,7 @@ from . import packages
 from .blender import generated_resources
 
 from .blender.source_workflow import (
-    resolve_editor_text, current_text_or_none, read_editor_source, capture_editor_source,
+    current_text_or_none, read_editor_source, capture_editor_source,
     capture_catalog_source, SourceInput,
 )
 from .blender.compile_workflow import compile_to_target, resolve_compile_target
@@ -130,6 +130,11 @@ class NODEFORGE_PackageItem(PropertyGroup):
     compatibility_warning: StringProperty(name="Compatibility Warning", default="")
 
 
+def _package_display_name(identifier):
+    """Remove only the NodeForge vendor prefix from a displayed package ID."""
+    return identifier.removeprefix("nodeforge.")
+
+
 class NODEFORGE_UL_function_library(UIList):
     """Draw available function-library entries in the N-panel."""
 
@@ -158,7 +163,7 @@ class NODEFORGE_UL_function_library(UIList):
             icon='CONSOLE' if kind in {'runtime', 'extension', 'native'} or item.path.endswith('.py') else 'NODETREE',
         )
         if getattr(item, "package_id", ""):
-            row.label(text=item.package_id)
+            row.label(text=_package_display_name(item.package_id))
 
 
 
@@ -169,11 +174,10 @@ class NODEFORGE_UL_packages(UIList):
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
         """Draw one installed package or invalid package diagnostic."""
         row = layout.row(align=True)
-        label = (item.id or item.package_id or item.name).removeprefix("nodeforge.")
-        if item.version:
-            label = f"{label} {item.version}"
+        label = _package_display_name(item.id or item.package_id or item.name)
         icon_name = 'ERROR' if item.invalid_reason else 'INFO' if item.compatibility_warning else 'PACKAGE'
         row.label(text=label, icon=icon_name)
+        row.label(text=item.version)
 
 
 
@@ -602,6 +606,43 @@ class NODEFORGE_OT_open_nf_file(Operator, ImportHelper):
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
         return {'FINISHED'}
+
+
+class NODEFORGE_OT_save_nf_file(Operator, ExportHelper):
+    """Save the active Text as an .nf file using Blender's native text writer."""
+
+    bl_idname = "nodeforge.save_nf_file"
+    bl_label = "Save NodeForge Script As..."
+    filename_ext = ".nf"
+    filter_glob: StringProperty(default="*.nf", options={'HIDDEN'})
+
+    @classmethod
+    def poll(cls, context):
+        """Require an editable Text in the invoking editor."""
+        space = getattr(context, 'space_data', None)
+        text = getattr(space, 'text', None)
+        return getattr(space, 'type', None) == 'TEXT_EDITOR' and text is not None and text.is_editable
+
+    def invoke(self, context, event):
+        """Suggest the current path, or the Text name with an .nf extension."""
+        text = context.space_data.text
+        if not self.filepath:
+            self.filepath = text.filepath or text.name
+            self.filepath = bpy.path.ensure_ext(self.filepath, self.filename_ext)
+        return ExportHelper.invoke(self, context, event)
+
+    def execute(self, context):
+        """Delegate saving, file binding and dirty-state changes to native Save As."""
+        if not self.filepath:
+            self.report({'ERROR'}, "Choose an .nf destination")
+            return {'CANCELLED'}
+        path = bpy.path.ensure_ext(self.filepath, self.filename_ext)
+        try:
+            result = bpy.ops.text.save_as(filepath=path, check_existing=self.check_existing)
+        except RuntimeError as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return result
 
 
 class NODEFORGE_OT_refresh_function_library(Operator):
@@ -1127,27 +1168,8 @@ def _draw_library_catalog_panel(layout, context, namespace: str, collection_name
 
 
 def _draw_compile_panel(layout, context):
-    """Draw the current Text, exact target preview and ordinary/runtime actions."""
-    try:
-        text = resolve_editor_text(context)
-        layout.label(text=f"Source: {text.name}", icon='TEXT')
-    except Exception as exc:
-        text = None
-        layout.label(text=str(exc), icon='INFO')
-    try:
-        target = resolve_compile_target(context)
-        if target.owner is not None:
-            layout.label(text=f"Object: {target.owner.name}", icon='OBJECT_DATA')
-            if target.modifier is not None:
-                layout.label(text=f"Modifier: {target.modifier.name}", icon='MODIFIER')
-        if target.tree is not None:
-            layout.label(text=f"Tree: {target.tree.name}", icon='NODETREE')
-        else:
-            action = "Create Geometry Nodes tree" if target.modifier is not None else "Create Geometry Nodes modifier/tree"
-            layout.label(text=action, icon='NODETREE')
-    except Exception as exc:
-        layout.label(text=str(exc), icon='ERROR')
-    layout.label(text="Graph-building statements can replace ordinary nodes", icon='INFO')
+    """Draw ordinary compilation and Mesh Compute installation actions."""
+    text = current_text_or_none(context)
     row = layout.row(align=True)
     row.enabled = text is not None
     op = row.operator(GNSCRIPT_MVP_OT_compile_expression.bl_idname, text="Compile Script")
@@ -1158,6 +1180,11 @@ def _draw_compile_panel(layout, context):
         row.enabled = text is not None
         row.operator(NODEFORGE_OT_install_mesh_compute_modifier.bl_idname,
                      text="Install Mesh Compute", icon='NODETREE')
+
+
+def _draw_mesh_compute_status(layout, context):
+    """Draw status and Reload only for an installed Mesh Compute binding."""
+    owner = getattr(context, "active_object", None)
     if owner is not None and getattr(owner, "type", None) == "MESH" and owner.modifiers:
         from .blender.mesh_compute_runtime import get_modifier_binding
         try:
@@ -1168,11 +1195,13 @@ def _draw_compile_panel(layout, context):
             from .blender.mesh_compute_runtime import saved_runtime_status
             saved = saved_runtime_status(owner)
             if saved:
+                layout = layout.box()
                 layout.label(text=f"Mesh Compute: {saved}", icon='ERROR')
                 layout.label(text='Python callback requires trusted Reload', icon='INFO')
                 layout.operator(NODEFORGE_OT_reload_mesh_compute_modifier.bl_idname,
                                 text='Reload Compute', icon='FILE_REFRESH')
         if stage is not None:
+            layout = layout.box()
             layout.label(text=f"Mesh Compute: {stage.status}", icon='CHECKMARK' if stage.status == 'READY' else 'ERROR')
             layout.operator(NODEFORGE_OT_reload_mesh_compute_modifier.bl_idname,
                             text="Reload Compute", icon='FILE_REFRESH')
@@ -1216,6 +1245,7 @@ class GNSCRIPT_MVP_PT_panel(Panel):
     def draw(self, context):
         """Draw both shared compilation and GN-specific selected-group controls."""
         _draw_compile_panel(self.layout, context)
+        _draw_mesh_compute_status(self.layout, context)
         _draw_selected_group_tools(self.layout, context)
 
 
@@ -1361,6 +1391,7 @@ class NODEFORGE_PT_text_compile(Panel):
     def draw(self, context):
         """Reuse the same content as the Geometry Nodes sidebar."""
         _draw_compile_panel(self.layout, context)
+        _draw_mesh_compute_status(self.layout, context)
 
 
 class NODEFORGE_PT_text_library(Panel):
@@ -1474,6 +1505,7 @@ classes = (
     GNSCRIPT_MVP_OT_load_selected_group_source,
     NODEFORGE_OT_open_catalog_script,
     NODEFORGE_OT_open_nf_file,
+    NODEFORGE_OT_save_nf_file,
     NODEFORGE_OT_refresh_function_library,
     NODEFORGE_OT_refresh_packages,
     NODEFORGE_OT_import_package,

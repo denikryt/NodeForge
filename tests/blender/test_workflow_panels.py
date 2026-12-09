@@ -58,9 +58,10 @@ def test_shared_text_and_gn_panels_registered_and_poll_context(text_editor, monk
     with bpy.context.temp_override(area=area):
         layout = RecordedLayout()
         ui.NODEFORGE_PT_text_compile.draw(SimpleNamespace(layout=layout), bpy.context)
-        assert ('label', 'Source: Unsaved') in layout.calls
-        assert ('label', 'Create Geometry Nodes modifier/tree') in layout.calls
-        assert ('gn_script_mvp.compile_expression', 'Compile Script') in layout.calls
+        assert layout.calls == [
+            ('gn_script_mvp.compile_expression', 'Compile Script'),
+            ('nodeforge.install_mesh_compute_modifier', 'Install Mesh Compute'),
+        ]
         assert not any('selected' in name for name, _ in layout.calls)
 
 
@@ -90,8 +91,8 @@ def test_both_catalogs_draw_three_distinct_actions(text_editor, monkeypatch):
 
 
 @pytest.mark.parametrize('identifier,version,display', [
-    ('nodeforge.nodes', '1.8.0', 'nodes 1.8.0'),
-    ('vendor.nodes', '2.0', 'vendor.nodes 2.0'),
+    ('nodeforge.nodes', '1.8.0', 'nodes'),
+    ('vendor.nodes', '2.0', 'vendor.nodes'),
     ('nodeforge.nodeforge.extra', '', 'nodeforge.extra'),
 ])
 def test_package_rows_are_compact_without_changing_identity(identifier, version, display):
@@ -100,7 +101,7 @@ def test_package_rows_are_compact_without_changing_identity(identifier, version,
                            origin='user', invalid_reason='', compatibility_warning='')
     layout = RecordedLayout()
     ui.NODEFORGE_UL_packages.draw_item(None, None, layout, None, item, None, None, None, 0)
-    assert layout.calls == [('label', display)]
+    assert layout.calls == [('label', display), ('label', version)]
     assert item.package_id == identifier and item.origin == 'user'
 
 
@@ -125,3 +126,28 @@ def test_local_action_polls_use_only_refreshed_browser_state(text_editor, monkey
     finally:
         props.local_browser_path = old_path
         props.local_browser_managed = old_managed
+
+
+
+@pytest.mark.parametrize('identifier,display', [
+    ('nodeforge.modeling', 'modeling'), ('vendor.math', 'vendor.math'),
+    ('nodeforge.nodeforge.extra', 'nodeforge.extra'),
+])
+def test_example_package_display_keeps_canonical_id(identifier, display):
+    """Examples and Packages use the same display-only prefix removal."""
+    item = SimpleNamespace(name='airship', source_label='', kind='script',
+                           path='/example.nf', package_id=identifier)
+    layout = RecordedLayout()
+    ui.NODEFORGE_UL_function_library.draw_item(None, None, layout, None, item, None, None, None, 0)
+    assert layout.calls == [('label', 'airship'), ('label', display)]
+    assert item.package_id == identifier
+
+
+def test_editor_header_retains_intellisense_and_refresh_only():
+    """Compile remains in the sidebar/keymap; the header has only assistance controls."""
+    from NodeForge.editor import blender_ui
+    layout = RecordedLayout()
+    layout.prop = lambda _owner, _name, **kwargs: layout.calls.append(('prop', kwargs['text']))
+    context = SimpleNamespace(window_manager=SimpleNamespace(nodeforge_assist_enabled=True))
+    blender_ui._draw_header(SimpleNamespace(layout=layout), context)
+    assert layout.calls == [('prop', 'NodeForge IntelliSense'), ('nodeforge.refresh_editor_symbols', '')]

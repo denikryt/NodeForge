@@ -32,7 +32,7 @@ def make_cube(size: Float["Size"] = 2.0) -> Geometry:
     return cube(size)
 ```
 
-3. Click **Compile Script** in the Text Editor header or press `Ctrl+Shift+Enter` with the cursor in the Text Editor.
+3. Click **Compile Script** in the Text Editor’s NodeForge sidebar or press `Ctrl+Shift+Enter` with the cursor in the Text Editor.
 
 **Compile Script** creates a Geometry Nodes modifier and base tree if needed, then adds a Group Node for `make_cube`. Open the Geometry Nodes editor and connect its output to the base tree's **Group Output** Geometry input to display the cube. Change **Size** on the Group Node to see Blender reevaluate it.
 
@@ -84,7 +84,7 @@ Select a Local or Examples `.nf` file and choose an action:
 - **Open Script** displays the source in the Text Editor. Managed Local files open as file-backed Texts; if that file is already open, its current buffer is preserved. Linked Local files and Examples open as independent internal copies.
 - **Install Mesh Compute** installs a trusted [Mesh Compute](MESH_COMPUTE.md) entry as a modifier on the selected Mesh.
 
-Use the Text menu's **Open NodeForge Script...** to open any `.nf` file. Use Blender's native **Save** to write an edited file-backed Text, or **Save As** to choose a new `.nf` file for an internal copy. Compiling a Text uses its current buffer, including unsaved edits; compiling a catalog script reads the disk file.
+Use the Text menu’s **Open NodeForge Script...** and **Save NodeForge Script As...** to open or save files with the `.nf` filter. Blender’s native **Save** writes an edited file-backed Text. Native Open and Save As also accept `.nf`; disable File Browser filtering to display these files. Newly opened NodeForge Texts start at the first line and omit `.nf` from the datablock name for native syntax highlighting. File-backed Texts retain their full file path. Compiling a Text uses its current buffer, including unsaved edits; compiling a catalog script reads the disk file.
 
 Open Script in the Geometry Nodes editor uses the sole Text Editor on the same screen, or changes the invoking area to a Text Editor if there is no unique destination.
 
@@ -94,13 +94,13 @@ Open Script in the Geometry Nodes editor uses the sole Text Editor on the same s
 2. Open **Library → Local** and browse to a NodeForge-managed folder.
 3. Click **Save**, enter a file name, and confirm. Enable **Overwrite** to replace an existing file.
 
-Use **Add Folder...** to register an existing directory of `.nf` files without copying it. Linked Local catalog files open as internal working copies; use Save As to save a copy to a destination you choose. The catalog does not write back to linked folders. **Remove from Local** removes the registration but keeps the external files. In managed Local storage, **Delete File** removes a selected file and **Delete Folder** removes an empty folder.
+Use **Add Folder...** to register an existing directory of `.nf` files without copying it. Linked Local catalog files open as internal working copies; use **Save NodeForge Script As...** to save a copy to a destination you choose. The catalog does not write back to linked folders. **Remove from Local** removes the registration but keeps the external files. In managed Local storage, **Delete File** removes a selected file and **Delete Folder** removes an empty folder.
 
 To call functions saved in Local from another script, see [Import functions](MODULES.md#import-functions).
 
 ## Text Editor completion (prototype)
 
-Text Editor completion suggests Core DSL functions, Local and package imports, imported members, and functions declared in the current Text. Call hints show parameter names, types, and defaults, plus available output names and types in return order.
+Enable **NodeForge IntelliSense** in the Text Editor header. Completion suggests Core DSL functions, Local and package imports, imported members, and functions declared in the current Text. Call hints show parameter names, types, and defaults, plus available output names and types in return order.
 
 ## What to read next
 

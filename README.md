@@ -30,7 +30,7 @@ def make_cube(size: Float["Size"] = 2.0) -> Geometry:
     return cube(size)
 ```
 
-3. Click **Compile Script** in the Text Editor header or press `Ctrl+Shift+Enter`. NodeForge creates a Geometry Nodes modifier and tree if needed and places a Group Node for `make_cube`.
+3. Click **Compile Script** in the Text Editor’s NodeForge sidebar or press `Ctrl+Shift+Enter`. NodeForge creates a Geometry Nodes modifier and tree if needed and places a Group Node for `make_cube`.
 4. To display the cube, open the Geometry Nodes editor and connect the Group Node's **Value** output to **Group Output**.
 
 See the [Get Started guide](https://denikryt.github.io/NodeForge/docs/latest/GET_STARTED/) for the complete beginner workflow.

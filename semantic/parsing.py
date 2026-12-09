@@ -95,6 +95,12 @@ def _parse_source_tree(source: str) -> ast.Module:
         tree = ast.parse(source, mode="exec")
     except SyntaxError as exc:
         raise CompileError(str(exc)) from exc
+    for statement in tree.body:
+        if isinstance(statement, ast.Import):
+            raise CompileError(
+                "Direct 'import' statements are unsupported; use "
+                "'from examples import name' or the corresponding local/package import instead."
+            )
     allowed = (ast.Assign, ast.AugAssign, ast.Expr, ast.For, ast.If, ast.FunctionDef, ast.ImportFrom)
     if not tree.body or any(not isinstance(stmt, allowed) for stmt in tree.body):
         raise CompileError("Only function imports, assignments, function definitions, for/if blocks, and expression/call statements are supported")

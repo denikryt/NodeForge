@@ -543,9 +543,9 @@ def resolve_local_callable(alias, member, environment):
     if record is None:
         raise CompileError(f"{binding.namespace.title()} directory {binding.directory.physical_directory_origin!r} has no callable member {member!r}")
     if isinstance(record, LocalDirectoryCandidate):
-        raise CompileError(f"Local directory {member!r} is not callable; import a specific .nf file and function")
+        raise CompileError(f"{binding.namespace.title()} directory {member!r} is not callable; import a specific .nf file and function")
     if getattr(record, "source_path", None) is not None and record.source_path.suffix == ".nf":
-        raise CompileError(f"Local file {member!r} is a module, not a callable; import a function from that file")
+        raise CompileError(f"{binding.namespace.title()} file {member!r} is a module, not a callable; import a function from that file")
     return _resolved_from_library_binding(f"{alias}.{member}", LibraryBinding(binding.namespace, record.name, record))
 
 

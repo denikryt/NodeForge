@@ -391,17 +391,15 @@ class NODEFORGE_OT_refresh_editor_symbols(bpy.types.Operator):
 def _draw_header(self, context):
     """Expose one window-manager toggle and explicit catalog refresh."""
     layout = self.layout
-    row = layout.row()
-    row.enabled = getattr(context.space_data, 'text', None) is not None
-    row.operator('gn_script_mvp.compile_expression', text='Compile Script').expression = ''
-    layout.prop(context.window_manager, 'nodeforge_assist_enabled', text='NodeForge', toggle=True)
+    layout.prop(context.window_manager, 'nodeforge_assist_enabled', text='NodeForge IntelliSense', toggle=True)
     if context.window_manager.nodeforge_assist_enabled:
         layout.operator('nodeforge.refresh_editor_symbols', text='', icon='FILE_REFRESH')
 
 
 def _draw_text_menu(self, context):
-    """Expose the dedicated .nf browser without altering native Text Open."""
+    """Expose dedicated .nf file filters alongside native Text operations."""
     self.layout.operator('nodeforge.open_nf_file', text='Open NodeForge Script...')
+    self.layout.operator('nodeforge.save_nf_file', text='Save NodeForge Script As...')
 
 
 _TEXT_MENU_REGISTERED = False
