@@ -45,7 +45,7 @@ def _assert_prepared_interface_parity(group, prepared: SemanticGroupCompilation)
         socket_type = getattr(physical, "socket_type", "") or getattr(physical, "bl_socket_idname", "")
         if socket_type != _socket_type_for(contract.typ):
             raise CompileError("Internal error: physical input type disagrees with semantic interface")
-        if contract.has_default:
+        if contract.default is not None:
             if not hasattr(physical, "default_value"):
                 raise CompileError("Internal error: semantic input default has no physical default")
             # Blender reads Rotation defaults as Euler; semantic defaults are numeric triples.
