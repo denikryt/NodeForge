@@ -1020,3 +1020,7 @@ lifecycle.
 ## 0.109.0
 
 - Integrate optional typed source parameters and typed extension input promotion, preserving both features and their cleanup commits.
+
+## 0.109.1
+
+- Streamline the documentation for compilation, root inputs and outputs, and optional parameters.

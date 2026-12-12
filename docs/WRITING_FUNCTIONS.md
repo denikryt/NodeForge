@@ -6,7 +6,6 @@ Declare reusable functions with top-level `def` in a `.nf` module. Each paramete
 
 To expose parameters in the base-tree modifier, call the function from the top level with [input promotion](BUILTINS.md#promote-function-parameters). Function declarations and their defaults stay unchanged.
 
-
 ```python
 def move(
     geometry: Geometry,
@@ -68,25 +67,19 @@ Constants in the calling module do not replace defaults in an imported function.
 
 ### Optional inputs without a default value
 
-Declare a typed parameter with `= None` to allow calls that leave its input unconnected. All supported runtime types accept this declaration.
+Use `= None` on a typed parameter to let callers leave its socket unconnected. This works with any runtime type, including Geometry, Object, and Material.
 
 ```python
 def plant(leaf: Geometry = None, stem: Geometry = None):
     return join(leaf, stem)
 
-empty = plant()
 with_stem = plant(stem=cube())
 flat = plant(leaf=None, stem=cube(), __inline__=True)
 ```
 
-A grouped call creates a Group Node with the complete typed interface. Omitted inputs use their native interface defaults; for Geometry and Bundle this means an unlinked socket, and for Object and Material the default is an empty reference. Internal connections and outputs stay intact.
+Omit the argument or pass `None`. On a Group Node, the input stays unlinked and uses Blender's default. With an inline call, each node that uses the input falls back to its own socket default. If an inline function returns an omitted Geometry input directly, its `output()` socket stays unlinked. Recompiling with an argument omitted leaves the input unlinked.
 
-An inline call leaves every consuming input of the omitted parameter unlinked. Each operation still creates its usual nodes and outputs. Aliases, direct returns, and forwarding to another typed function preserve the absence. Different consuming sockets can have different native defaults, so grouped and inline results may differ.
-
-Use either omission or an explicit `None` for parameters declared with `= None`. Required parameters and parameters with concrete defaults reject a literal `None`. Forwarding a typed parameter is valid even when it has no physical source. `None` is an omission marker in these declarations and calls, not a runtime value.
-
-When recompiling, an omitted input stays unlinked; previous incoming links are not restored. Compatible manually adjusted Group Node defaults can be retained. Supplying an actual argument takes precedence over previous manual input values.
-
+Python extensions have their own [optional argument rules](EXTENSION_API.md#optional-typed-parameters).
 
 Use `panel([geometry, offset], name="Transform", collapsed=True)` at the start of a function body to group its inputs in Blender's interface. Panels change socket layout while positional arguments continue to follow the function declaration. See [Interface Panels](BUILTINS.md#interface-panels).
 
@@ -152,9 +145,9 @@ Edit the function in its original source, select its Group Node, and click **Rel
 
 The original Text must still exist and have a unique source binding. Opening another Text does not change the source used by this action. **Load Script From Selected NodeGroup** opens the stored module source as a new internal Text without changing the function's source binding.
 
-Reload publishes the rebuilt function group for all Group Nodes using that shared group. A `__unique__` group retains its separate instance. Compatible sockets retain their native identifiers, so Blender can preserve existing links and input values. Existing instances in other trees keep their compatible input values rather than receiving new defaults.
+Reload updates all instances of the group, keeping compatible links and input values. A `__unique__` group stays separate.
 
-Reload also updates inline bodies embedded in the selected grouped function. Inline calls in a base tree are refreshed by **Compile Script** on their calling script. Explicit standalone compiler APIs and compilation of uncalled independent declarations produce editable groups from definitions with `__inline__=True`.
+Use **Compile Script** to refresh inline calls in the main tree. Reload includes inline calls inside the selected group.
 
 The function name, parameter names, order, and types must match the compiled definition. Removing or renaming the definition, changing those parameters, or losing its source prevents Reload. To compile a changed signature, update the calling script and use **Compile Script**. For replacement of the base graph, see [Update a script](GET_STARTED.md#update-a-script).
 

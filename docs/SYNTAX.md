@@ -328,33 +328,7 @@ size = 2.0
 
 ## Group Inputs and Outputs
 
-A function's typed parameters define its group input sockets. Its final `return` defines its output socket or sockets.
-
-```python
-def move(
-    geometry: Geometry,
-    offset: Vector["Translation"] = vector(0, 0, 1)
-) -> Geometry["Moved Geometry"]:
-    return transform(geometry, translation=offset)
-```
-
-`geometry` is required in an explicit call, and `offset` has a compile-time default. The `Type["Label"]` form sets the displayed socket label. Keyword arguments use the source parameter name, such as `offset=...`.
-
-Each parameter requires an explicit type annotation. A single return annotation is optional; when supplied, it specifies the output type and can set its label. See [Writing Functions](WRITING_FUNCTIONS.md) for supported defaults and output naming.
-
-Declare base-tree inputs with `input(default)` or `input(Type)`. Read the modifier's incoming geometry with `input(Geometry)`, or expose a typed source function's or runtime-capable Python extension's parameters with `f(size=input())` and `f(**input())`. See [Base-tree Group Input](BUILTINS.md#base-tree-group-input) for argument rules, defaults, and recompilation.
-
-Top-level statements can create nodes in the base tree. Use `output()` to connect the declared Geometry results to its **Group Output**:
-
-```python
-body = cube(2)
-wheels = cube(1)
-output({"Body": body, "Wheels": wheels})
-```
-
-A single Geometry expression uses the label **Geometry**. Multiple bare variables use their exact variable names: `output(body, wheels)`. A nonempty dictionary with literal string keys supplies custom labels. Labels must be unique across the whole script, nonempty and valid Blender socket names (at most 63 UTF-8 bytes, without NUL). Calls accumulate in source order; each expression is captured when its declaration executes. Tuples, keyword arguments and non-Geometry results are not supported. `output()` is a standalone top-level statement, not a function return or expression.
-
-When present, it replaces the entire OUTPUT interface and all incoming Group Output links on every compile. Without it, the interface and compatible existing links are preserved. Only the first physical output is used as the modifier's primary geometry; extra outputs are available to Group Node consumers. Legacy `input_*()` declarations and implicit inputs remain unsupported. See [Base-tree Group Output](BUILTINS.md#base-tree-group-output).
+Use [typed parameters and `return`](WRITING_FUNCTIONS.md#parameters-and-sockets) to define the sockets of a function group. At the top level, use [`input()`](BUILTINS.md#base-tree-group-input) and [`output()`](BUILTINS.md#base-tree-group-output) to define the sockets of the main tree.
 
 ### Interface Panels
 
@@ -450,7 +424,7 @@ separate = merge_by_distance(base, __inline__=False, __unique__=True)
 
 An effective `__inline__=True` with `__unique__=True` is an error. `__inline__` is supported for source-backed functions defined in the current module or imported from Local, Examples, or packages, including nested package functions. Core built-ins and raw `node(...)` do not accept this modifier. Python-backed extensions use the rules below.
 
-An inline call emits nodes directly into its immediate caller's tree. A grouped caller contains its inline callee's native nodes inside the caller's group; nested calls independently select their own inline or grouped mode. Inputs and flat-tuple returns retain the normal typed function contract. An optional parameter declared with `= None` leaves its consuming sockets unlinked when omitted, without creating a placeholder node.
+An inline call emits nodes directly into its immediate caller's tree. A grouped caller contains its inline callee's native nodes inside the caller's group; nested calls independently select their own inline or grouped mode. The same [parameter and return rules](WRITING_FUNCTIONS.md) apply to inline calls.
 
 **Compile Script** compiles inline calls in a base tree. **Reload Function from Source** recompiles inline callees embedded in a selected grouped function. Independent entry group placement and standalone function creation continue to create editable groups, even for definitions declaring `__inline__=True`.
 
@@ -472,7 +446,7 @@ grouped = math.mix(0.0, 1.0, 0.75, __inline__=False)
 
 Both modes work at module level in the base tree and inside `.nf` functions, including inline functions. Each nested call selects its own mode. **Compile Script** with top-level extension calls follows the [base-tree replacement rules](MODULES.md#compose-the-base-tree).
 
-An inline Python extension needs an actual physical source for every runtime operand. To pass an absent typed source parameter into an extension, select `__inline__=False` explicitly: the grouped extension receives normal Group Input sockets while the caller leaves the omitted input unlinked. Existing extension-specific defaults and omission rules are unchanged.
+To forward an [omitted source-function input](WRITING_FUNCTIONS.md#optional-inputs-without-a-default-value) to a Python extension, call the extension with `__inline__=False`. An inline extension needs a connected value.
 
 Each grouped call has a separate editable node group, including calls with identical arguments. Recompiling the same call updates its existing group; manually placed instances using that group receive the changes too.
 

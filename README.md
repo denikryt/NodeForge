@@ -40,43 +40,46 @@ See the [Get Started guide](https://denikryt.github.io/NodeForge/docs/latest/GET
 A module can mix function definitions, imports and ordinary executable statements:
 
 ```python
-def move_x(
-    geometry: Geometry,
-    x_shift: Float["X Shift"] = 0.0
-) -> Geometry["Geometry"]:
-    
-    return transform(
-            geometry, 
-            translation=vector(x_shift, 0, 0)
-            )
+from packages import nodes, math
 
-def cube_pair(
-    left: Float["Left"] = -1.0,
-    right: Float["Right"] = 1.0
-) -> Geometry['Cube Pair']:
-    
-    left_cube = move_x(cube(1.0), left)
-    right_cube = move_x(cube(1.0), right)
 
-    pair = join([left_cube, right_cube])
-    
-    return pair
+def orbit(
+    frame: Float["Frame"],
+    radius: Float["Orbit Radius"] = 5.0,
+    speed: Float["Speed"] = 0.025,
+    size: Float["Body Radius"] = 0.6,
+):
+    angle = frame * speed
+    location = vector(
+        math.cos(angle) * radius,
+        math.sin(angle) * radius,
+        0,
+    )
 
-pair = cube_pair()
+    sphere = nodes.ico_sphere(
+        radius=size,
+        subdivisions=4
+    ).mesh
+    body = transform(sphere, translation=location)
 
-sub_pair = node(
-    "GeometryNodeSubdivisionSurface",
-    inputs={"Mesh": pair, "Level": 2},
-    output="Mesh",
-    typ=Geometry,
-)
+    return {"body": body, "location": location}
 
-center = cube(0.5)
-combined = join([sub_pair, center])
+
+frame = nodes.scene_time().frame
+
+sun_radius = input(1.5)
+
+sun = nodes.ico_sphere(radius=sun_radius, subdivisions=4).mesh
+
+earth = orbit(frame)
+moon = orbit(frame, radius=1.5, speed=0.15, size=0.2)
+
+moon_body = transform(moon.body, translation=earth.location)
+
+result = join(sun, earth.body, moon_body)
+
+output(result)
 ```
-
-
-`node(...)` is the universal low-level form for Blender nodes without a dedicated NodeForge wrapper. It creates an ordinary Blender node, which can be combined with typed function calls and other expressions.
 
 NodeForge scripts can call reusable functions and can be extended through installable third-party packages. This allows project-specific operations and larger procedural components to become part of the language used by other scripts.
 

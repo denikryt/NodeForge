@@ -161,7 +161,7 @@ Use compile-time data for configuration that changes graph shape or node propert
 
 ### Optional typed parameters
 
-Use `= None` in `interface.py` to allow omission of a direct typed argument. All three evaluation modes support it.
+Use `= None` in `interface.py` to make a direct typed parameter optional. This works with Geometry, Object, and Material parameters as well as scalar types. All three evaluation modes support optional parameters.
 
 | Declaration | Omitted argument |
 | --- | --- |
@@ -202,9 +202,7 @@ Omit the keyword in `.nf` calls to use this behavior. Explicit `.nf` arguments s
 
 ### Caller-side input promotion
 
-In an authorized top-level `.nf` expression, callers can use `input()` for a fixed typed runtime-only or compile-time-or-runtime parameter, or `**input()` to expose missing configurable parameters. See [Base-tree Group Input](BUILTINS.md#promote-extension-parameters) for supported socket types, overrides, union selection and bulk rules.
-
-Promotion supplies an ordinary runtime argument regardless of its declared default or evaluation mode's static alternative. A backend-only implementation receives an `ExtensionBackendValue` with a real output socket; a semantic implementation receives a `RuntimeRef`. Dynamic result resolvers receive `ResultRuntimeArg` with the selected NFType. Existing omission behavior applies when a parameter is omitted without promotion.
+A caller can [expose runtime-capable parameters in the modifier](BUILTINS.md#promote-extension-parameters). A promoted argument arrives as an `ExtensionBackendValue` in the backend, a `RuntimeRef` in semantic code, and a `ResultRuntimeArg` in a dynamic result resolver. If a semantic implementation drops the argument, its modifier input is omitted.
 
 ### Structured parameters
 
@@ -539,7 +537,7 @@ Do not construct compiler values or depend on compiler internals. Use the suppli
 
 ### `ExtensionBackendContext`
 
-`context.group` is the attempt-owned working Geometry Nodes group for this compilation. Direct root compilation exposes the copied existing interface and structural Group Input/Output nodes, not the original graph. Backends may read these nodes and create links in the working graph; they must not add, remove or replace structural I/O nodes or change the existing root interface. Invalid structural mutations reject the attempt before publication.
+`context.group` is the working Geometry Nodes tree. In a main-tree call, a backend can read **Group Input** and **Group Output** and link to their sockets. Changes to the main tree's interface or its Group Input and Group Output nodes are unsupported.
 
 `context.location` is the `(x, y)` placement anchor for the extension call.
 

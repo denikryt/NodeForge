@@ -47,29 +47,19 @@ Functions can be called before their declarations appear in the file. Function b
 
 ## Compose the base tree
 
-1. Select an object and open the script in a **Text Editor**.
-2. Click **Compile Script** or press `Ctrl+Shift+Enter`. The active Geometry Nodes modifier supplies the target tree; NodeForge creates a modifier/tree if needed.
-3. Declare `output(geometry)` in the top-level script, or open the Geometry Nodes editor and connect geometry manually when there is no output declaration.
+Use [**Compile Script** in the Text Editor](GET_STARTED.md#compile-your-first-script) to build into the active Geometry Nodes modifier. To choose a tree directly, open it in the **Geometry Nodes Editor**, keep one script visible in a Text Editor on the same screen, and click **Compile Script** in the Geometry Nodes sidebar. This also works with a pinned tree. Return to its main tree before compiling.
 
-For a Local or Examples file, **Compile** reads the entire module directly from disk. Both actions follow the same compilation rules. See [Get Started](GET_STARTED.md#update-a-script) for choosing a target and using a pinned Geometry Nodes editor.
+To add groups to a tree you built by hand, keep the node-building code inside functions. A script that only declares inputs or passes existing geometry to `output()` also keeps ordinary nodes. To rebuild the main graph from source, write code that creates nodes at the top level. This replaces the ordinary nodes in the tree.
 
-To add groups to a tree you built by hand, keep the node-building code inside functions. **Compile Script** adds missing groups and keeps the nodes already in the tree.
-
-To build the main tree from your script, write node-building code at the top level. **Compile Script** replaces the ordinary nodes in that tree, including any you added by hand. It keeps **Group Input** and **Group Output**. The script can author the INPUT direction with [`input()`](BUILTINS.md#base-tree-group-input) and the OUTPUT direction with `output()`; each unauthored direction is kept. A script that only declares inputs and forwards geometry keeps ordinary nodes in place.
-
-In either case, each function the module never calls appears as a separate Group Node. For example, the declarations above add two groups, `small_cube` and `large_cube`.
+In either case, each function the module never calls appears as a separate Group Node. The declarations above add groups for `small_cube` and `large_cube`.
 
 ### Recompile the base tree
 
-Edit the same Text and click **Compile Script** again. When the top-level code builds no nodes, existing groups with the same function name and parameter signature are updated for all their users. Missing groups appear in a row starting at (0, 0), regardless of where previous nodes are placed. New groups are selected; if no new nodes are needed, the current selection stays unchanged. Compatible interface sockets keep their native identifiers. Check connections if you remove sockets or change their types.
+Use the same Text or catalog file to update its groups. Compiling an open Text and compiling its file from the catalog can create separate groups, even when they contain the same code.
 
-After rebuilding the main tree, NodeForge restores eligible links to **Group Input** and, without an authored `output()`, **Group Output** when it can match the sockets. With `output()`, only the newly declared sources are connected to the active Group Output. For declaring or reading inputs in your script, see [Base-tree Group Input](BUILTINS.md#base-tree-group-input).
+After rebuilding a tree, check the links to **Group Input** and **Group Output**. NodeForge restores compatible links when it can match the sockets. The [`output()` statement](BUILTINS.md#base-tree-group-output) sets its own output links.
 
-In the current base tree, compatible manually edited and unlinked Group Node inputs keep their values unless the script supplies a new argument. Untouched inputs follow the new function defaults. Other trees retain their compatible socket values and connections through Blender.
-
-Use an editable base tree. Compilation validates the module before creating a modifier or building a graph. A newly created modifier starts with a Geometry input connected to a Geometry output. When graph construction fails, a successfully created pass-through tree remains attached. Undo can remove it. Animation and drivers are not supported by compilation.
-
-A compiled Text has its own stable source identity. Compiling the same file directly from Local or Examples uses the file's registered path instead. Even a file-backed Text and its corresponding disk file have separate identities, so compiling both can add distinct function groups. Reload continues to use each group's original source.
+Compatible values you changed on unlinked Group Node inputs in the main tree are kept unless the script supplies a new argument. Inputs you haven't changed follow the new defaults. Use an editable tree and check its connections after removing sockets or changing their types.
 
 ## Import functions
 

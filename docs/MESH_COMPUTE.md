@@ -47,7 +47,7 @@ To run it:
 2. Open **Library → Local** and select `move_up.nf`.
 3. Click **Install Mesh Compute**. NodeForge creates a Mesh Compute modifier or uses the empty modifier already on the object. Change **Amount** on the modifier to recalculate the Mesh.
 
-You do not need to create a Geometry Nodes tree before using the Library action. You can also open `move_up.nf` in a Blender Text Editor and click **Install Mesh Compute** in its NodeForge sidebar. **Compile Script** and catalog **Compile** are for ordinary scripts. Use **Install Mesh Compute** for a root callback.
+You can also open `move_up.nf` in the Text Editor and click **Install Mesh Compute** in its **NodeForge** sidebar.
 
 ## Write the Python function
 

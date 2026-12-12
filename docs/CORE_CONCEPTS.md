@@ -15,24 +15,15 @@ Think of a node as a function. Its arguments are input sockets. Its results come
 
 ## Group inputs and outputs
 
-A function defined with `def` describes a node group. The typed parameters become its inputs, the body describes the nodes and links inside, and `return` defines the outputs.
+A function's typed parameters become its group inputs, and `return` defines its outputs. The main tree has its own sockets. Use [`input()`](BUILTINS.md#base-tree-group-input) and [`output()`](BUILTINS.md#base-tree-group-output) at the top level to set them.
 
-A call normally creates a Group Node. With `__inline__=True`, the nodes go directly into the caller's tree. That can be the main tree or another group. See [Writing Functions](WRITING_FUNCTIONS.md).
+A call normally creates a Group Node. With `__inline__=True`, the nodes go into the caller's tree. See [Writing Functions](WRITING_FUNCTIONS.md).
 
 ## Modules and functions
 
-A `.nf` file is a module. It can define functions and build nodes at the top level. Importing functions from another module skips that module's top-level node-building code.
+A `.nf` file is a module. It can define functions and build nodes at the top level. Importing a function skips its module's top-level code.
 
-**Compile Script** in the Text Editor and **Compile** in Local or Examples use the same two modes. The active Geometry Nodes modifier supplies the target when compiling from Text; compiling from the Geometry Nodes editor uses its explicit base tree.
-
-- If the top-level code builds nodes, NodeForge replaces the ordinary nodes in the main tree, including nodes you added by hand. It keeps the tree's Group Input and Group Output nodes and their interfaces unless explicitly authored. An authored `input()` replaces the INPUT direction; an authored `output()` replaces the OUTPUT direction and all incoming links. Unauthored directions retain compatible connections.
-- If the script builds no nodes at the top level, existing nodes stay in place. Input declarations and direct forwarding of incoming geometry through `output()` also keep ordinary nodes in place, including inline calls that only forward existing sockets. An inline call that creates a constant Value or a conversion node counts as node-building code. For example, an unused constant `vector(2, 0, 0)` argument needs no node, while a Vector with a runtime component or a named Vector construction creates a Combine XYZ node. Joining a single incoming Geometry value also preserves ordinary nodes.
-
-The top-level [`input()` directive](BUILTINS.md#base-tree-group-input) exposes runtime values and reads incoming Geometry. The top-level `output()` directive accepts Geometry only, with one or more named sockets. Blender evaluates the first physical output as the modifier result; additional outputs are not automatically joined.
-
-In both modes, a function that neither the top-level code nor another function in the module calls gets its own Group Node in the main tree.
-
-When NodeForge updates a group, it keeps links to its sockets where it can match compatible sockets. See [Modules](MODULES.md#compose-the-base-tree) and [Updating a script](GET_STARTED.md#update-a-script).
+If the top-level code builds nodes, **Compile Script** replaces the ordinary nodes in the main tree, including those you added by hand. Otherwise the existing nodes stay in place. In either case, functions the module never calls appear as separate Group Nodes. See [Compose the base tree](MODULES.md#compose-the-base-tree).
 
 ## Libraries
 
