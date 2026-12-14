@@ -119,13 +119,82 @@ def test_keyword_accounting_and_string_context(editor_index):
     assert not hint.signatures and not hint.candidates
 
 
-def test_ambiguous_local_file_omitted(editor_index):
-    """An ambiguous flat Local name must not be presented as a callable."""
+def test_exact_local_path_does_not_confuse_nested_same_name(editor_index):
+    """Root Local imports select an exact physical owner, not a flat-name collision."""
     index, tmp_path = editor_index
-    (tmp_path / 'local' / 'terrain' / 'simple.nf').write_text('output("x", 1.0)\n', encoding='utf-8')
+    (tmp_path / 'local' / 'terrain' / 'simple.nf').write_text('def other() -> Float:\n    return 1.0\n')
     index = SymbolIndex(resolve_environment())
-    hint = help_at_caret('from local import sim|', index)
-    assert 'simple' not in [item.label for item in hint.candidates]
+    assert [c.insert for c in help_at_caret('from local import sim|', index).candidates] == ['simple']
+    assert [c.insert for c in help_at_caret('from local.simple import |', index).candidates] == ['radius']
+    assert not help_at_caret('from local.missing import |', index).candidates
+
+
+def test_local_module_path_and_definition_completion(editor_index):
+    """Qualified paths, definitions and multiple imports use the right namespace."""
+    index, _ = editor_index
+    for source, expected in (
+        ('from ex|', ['examples']),
+        ('from local.|', ['simple', 'terrain']),
+        ('from local.te|', ['terrain']),
+        ('from local.terrain.|', ['move']),
+        ('from local.simple import |', ['radius']),
+        ('from local import simple, |', ['terrain']),
+        ('from local.simple.|', []),
+        ('from packages.|', []),
+    ):
+        assert [c.insert for c in help_at_caret(source, index).candidates] == expected
+
+
+def test_examples_paths_and_direct_definition_imports(tmp_path):
+    """Examples import assistance follows the compiler's directory and file rules."""
+    from NodeForge.tests.unit.test_examples_directory_index import selected
+    for name in ('airship', 'propeller'):
+        (tmp_path / (name + '.nf')).write_text(
+            f'def {name}(radius: Float = 1.0) -> Geometry:\n    return cube(radius)\n')
+    (tmp_path / 'vehicles').mkdir()
+    (tmp_path / 'vehicles' / 'frame.nf').write_text('def build(x: Float) -> Float:\n    return x\n')
+    index = SymbolIndex(selected(tmp_path))
+    for source, expected in (
+        ('from examples.|', ['airship', 'propeller', 'vehicles']),
+        ('from examples.ai|', ['airship']),
+        ('from examples.vehicles.|', ['frame']),
+        ('from examples.airship import |', ['airship']),
+        ('from examples import airship, pr|', ['propeller']),
+        ('from examples.vehicles.frame import |', ['build']),
+        ('from examples.airship.|', []),
+        ('from examples.unknown import |', []),
+    ):
+        assert [c.insert for c in help_at_caret(source, index).candidates] == expected
+    for source, name in (
+        ('from examples.airship import airship as ship\na = ship(|', 'ship'),
+        ('from examples import airship as a\nx = a.airship(|', 'airship'),
+        ('from examples.vehicles.frame import build\nx = build(|', 'build'),
+    ):
+        assert help_at_caret(source, index).signatures[0].name == name
+
+
+def test_completion_replaces_right_suffix_and_existing_keyword_equals(editor_index):
+    """Middle-of-token and partially written keyword completion never duplicates text."""
+    index, _ = editor_index
+    for source, expected, result in (
+        ('x = cu|be(1)', 'cube', 'x = cube(1)'),
+        ('x = cube(si|ze =1)', 'size=', 'x = cube(size=1)'),
+        ('from local.si|mple import radius', 'simple', 'from local.simple import radius'),
+    ):
+        hint = help_at_caret(source, index)
+        selected = next(c for c in hint.candidates if c.insert == expected)
+        text = source.replace('|', '')
+        assert text[:hint.replace_start] + selected.insert + text[hint.replace_end:] == result
+
+
+def test_manual_completion_and_definition_context(editor_index):
+    """Manual invocation can show names at an empty caret; declarations are not calls."""
+    index, _ = editor_index
+    assert not cursor_assistance('', 0, 0, index).candidates
+    assert 'cube' in [c.insert for c in cursor_assistance('', 0, 0, index, manual=True).candidates]
+    source = 'def build(x: Float, y: Float = 2.0):\n    return x'
+    hint = cursor_assistance(source, 0, len('def build(x: Float, '), index)
+    assert not hint.signatures
 
 
 def test_typed_single_and_multiple_local_outputs(editor_index):
@@ -659,3 +728,32 @@ def test_structured_nodes_signature_and_compiler_resolved_completion(editor_inde
     hint = help_at_caret(prefix + 'x = n.capture_attribute(elements={"x":1.0, "y":2.0}, dom|', index)
     assert [c.insert for c in hint.candidates] == ['domain=']
     assert not help_at_caret(prefix + 'n = 2\nx = n.capture_attribute(elements={"x":1.0}).|', index).candidates
+
+
+def test_root_output_completion_and_signatures(editor_index):
+    """The root directive is suggested only as a top-level statement."""
+    from NodeForge.semantic.builtin_registry import BUILTIN_NAMES
+
+    index, _ = editor_index
+    assert "output" not in BUILTIN_NAMES
+    assert "output" not in index.symbols("")[""]
+    hint = help_at_caret("out|", index)
+    assert "output" in [candidate.insert for candidate in hint.candidates]
+    hint = help_at_caret("output(|", index)
+    assert len(hint.signatures) == 3 and not hint.candidates
+    assert all(not signature.outputs and signature.result_kind == "root_output"
+               for signature in hint.signatures)
+    assert all(parameter.keyword is None for signature in hint.signatures
+               for parameter in signature.parameters)
+    for source in ("def f():\n    out|", "x = out|", "cube(out|",
+                   "def f():\n    output(|", "x = output(|", "cube(output(|"):
+        hint = help_at_caret(source, index)
+        assert "output" not in [candidate.insert for candidate in hint.candidates]
+        assert all(signature.name != "output" for signature in hint.signatures)
+
+
+def test_optional_none_signature(editor_index):
+    """Editor distinguishes a literal None default from a required parameter."""
+    index, _ = editor_index
+    signature = help_at_caret('def f(x: Geometry, y: Object=None):\n    return x\na=f(|', index).signatures[0]
+    assert [parameter.default for parameter in signature.parameters] == [None, 'None']

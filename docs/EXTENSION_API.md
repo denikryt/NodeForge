@@ -161,7 +161,7 @@ Use compile-time data for configuration that changes graph shape or node propert
 
 ### Optional typed parameters
 
-Use `= None` in `interface.py` to allow omission of a direct typed argument. All three evaluation modes support it.
+Use `= None` in `interface.py` to make a direct typed parameter optional. This works with Geometry, Object, and Material parameters as well as scalar types. All three evaluation modes support optional parameters.
 
 | Declaration | Omitted argument |
 | --- | --- |
@@ -199,6 +199,10 @@ if count is not None:
 ```
 
 Omit the keyword in `.nf` calls to use this behavior. Explicit `.nf` arguments such as `count=None` and direct parameter annotations such as `Int | None` are unsupported. Supplied values retain their declared type and evaluation-mode checks.
+
+### Caller-side input promotion
+
+A caller can [expose runtime-capable parameters in the modifier](BUILTINS.md#promote-extension-parameters). A promoted argument arrives as an `ExtensionBackendValue` in the backend, a `RuntimeRef` in semantic code, and a `ResultRuntimeArg` in a dynamic result resolver. If a semantic implementation drops the argument, its modifier input is omitted.
 
 ### Structured parameters
 
@@ -533,7 +537,7 @@ Do not construct compiler values or depend on compiler internals. Use the suppli
 
 ### `ExtensionBackendContext`
 
-`context.group` is the candidate Geometry Nodes group for this compilation.
+`context.group` is the working Geometry Nodes tree. In a main-tree call, a backend can read **Group Input** and **Group Output** and link to their sockets. Changes to the main tree's interface or its Group Input and Group Output nodes are unsupported.
 
 `context.location` is the `(x, y)` placement anchor for the extension call.
 

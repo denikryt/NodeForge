@@ -56,12 +56,12 @@ def test_direct_physical_extension_can_modify_only_private_root_candidate(tmp_pa
     b = group.nodes.new('GeometryNodeTransform')
     group.links.new(a.outputs['Mesh'], b.inputs['Geometry'])
     before = {node.as_pointer() for node in group.nodes}
-    compile_root('''from packages import danger
+    group = compile_root('''from packages import danger
 first = cube(1)
 result = unsafe_wipe(1.0)
-''', group)
+''', group).published_tree
     assert builtins._nodeforge_direct_danger_hits == 1
-    assert builtins._nodeforge_direct_danger_root_pointer != group.as_pointer()
+    assert builtins._nodeforge_direct_danger_root_pointer == group.as_pointer()
     assert not before.intersection(n.as_pointer() for n in group.nodes)
     assert len(group.nodes) == 1 and group.nodes[0].bl_idname == 'ShaderNodeValue'
     assert not group.links
@@ -73,11 +73,11 @@ def test_physical_extension_inside_nested_function_uses_own_group_transaction(tm
     builtins._nodeforge_nested_safe_hits = 0
     group = bpy.data.node_groups.new('NFTest_nested_extension_supported', 'GeometryNodeTree')
     previous = group.nodes.new('GeometryNodeMeshCube')
-    compile_root('''from packages import danger
+    group = compile_root('''from packages import danger
 def nested_safe(x: Float) -> Float:
     return safe_add(x)
 value = nested_safe(1.0)
-''', group)
+''', group).published_tree
     assert builtins._nodeforge_nested_safe_hits == 1
     assert all(node.as_pointer() != previous.as_pointer() for node in group.nodes)
     nested = [node.node_tree for node in group.nodes if node.bl_idname == 'GeometryNodeGroup']
@@ -93,14 +93,14 @@ def test_physical_extension_in_transitively_inline_root_uses_private_stage(tmp_p
     root = bpy.data.node_groups.new('NFTest_inline_extension_root_forbidden', 'GeometryNodeTree')
     manual = root.nodes.new('GeometryNodeMeshCube')
     before = {node.as_pointer() for node in root.nodes}
-    compile_root('''from packages import danger
+    root = compile_root('''from packages import danger
 
 def inline_unsafe(value: Float, __inline__=True) -> Float:
     return unsafe_wipe(value)
 
 result = inline_unsafe(1.0)
-''', root)
+''', root).published_tree
     assert builtins._nodeforge_direct_danger_hits == 1
-    assert builtins._nodeforge_direct_danger_root_pointer != root.as_pointer()
+    assert builtins._nodeforge_direct_danger_root_pointer == root.as_pointer()
     assert not before.intersection(n.as_pointer() for n in root.nodes)
     assert any(n.bl_idname == 'ShaderNodeValue' for n in root.nodes)

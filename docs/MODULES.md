@@ -47,23 +47,19 @@ Functions can be called before their declarations appear in the file. Function b
 
 ## Compose the base tree
 
-1. Open the main tree in the **Geometry Node Editor**.
-2. In the **NodeForge** sidebar, select your Text under **Text Script** and click **Compile Script**.
-3. Connect the geometry you want to display to **Group Output**.
+Use [**Compile Script** in the Text Editor](GET_STARTED.md#compile-your-first-script) to build into the active Geometry Nodes modifier. To choose a tree directly, open it in the **Geometry Nodes Editor**, keep one script visible in a Text Editor on the same screen, and click **Compile Script** in the Geometry Nodes sidebar. This also works with a pinned tree. Return to its main tree before compiling.
 
-To add groups to a tree you built by hand, keep the node-building code inside functions. **Compile Script** adds missing groups and keeps the nodes already in the tree.
+To add groups to a tree you built by hand, keep the node-building code inside functions. A script that only declares inputs or passes existing geometry to `output()` also keeps ordinary nodes. To rebuild the main graph from source, write code that creates nodes at the top level. This replaces the ordinary nodes in the tree.
 
-To build the main tree from your script, write node-building code at the top level. **Compile Script** replaces the ordinary nodes in that tree, including any you added by hand. It keeps **Group Input**, **Group Output**, and the tree's interface.
-
-In either case, each function the module never calls appears as a separate Group Node. For example, the declarations above add two groups, `small_cube` and `large_cube`.
+In either case, each function the module never calls appears as a separate Group Node. The declarations above add groups for `small_cube` and `large_cube`.
 
 ### Recompile the base tree
 
-Edit the same Text and click **Compile Script** again. When the top-level code builds no nodes, groups with the same function name and parameter signature update in place. Check their connections if you change their sockets.
+Use the same Text or catalog file to update its groups. Compiling an open Text and compiling its file from the catalog can create separate groups, even when they contain the same code.
 
-After rebuilding the main tree, check the links to **Group Input** and **Group Output**. NodeForge restores those links when it can match the sockets. For reading existing inputs in your script, see [Base-tree Group Input](BUILTINS.md#base-tree-group-input).
+After rebuilding a tree, check the links to **Group Input** and **Group Output**. NodeForge restores compatible links when it can match the sockets. The [`output()` statement](BUILTINS.md#base-tree-group-output) sets its own output links.
 
-Use an editable base tree. Rebuilding it requires the ordinary nodes to be free of animation and drivers.
+Compatible values you changed on unlinked Group Node inputs in the main tree are kept unless the script supplies a new argument. Inputs you haven't changed follow the new defaults. Use an editable tree and check its connections after removing sockets or changing their types.
 
 ## Import functions
 

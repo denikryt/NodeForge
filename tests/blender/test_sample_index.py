@@ -128,14 +128,14 @@ def nf_fixture():
 def test_sample_index_inline_default_index_uses_direct_default_and_rejects_wrong_type():
     """Deferred inline Int reaches Index without accidental int(DeferredConstant)."""
     group = bpy.data.node_groups.new("NFTest_sample_index_inline_default_index", "GeometryNodeTree")
-    compile_root(
+    group = compile_root(
         '''def sampled(geometry: Geometry, value: Float, at: Int = 3, __inline__=True) -> Float:
     return sample_index(geometry, value, at)
 
 geo = grid(3, 3)
 result = sampled(geo, position().x)
 ''', group,
-    )
+    ).published_tree
     sample, = _sample_nodes(group)
     assert not sample.inputs["Index"].is_linked
     assert sample.inputs["Index"].default_value == 3
@@ -143,7 +143,7 @@ result = sampled(geo, position().x)
 
     bad_group = bpy.data.node_groups.new("NFTest_sample_index_inline_bad_index", "GeometryNodeTree")
     with __import__("pytest").raises(Exception):
-        compile_root(
+        bad_group = compile_root(
         '''def sampled(geometry: Geometry, value: Float, at: Bool = True, __inline__=True) -> Float:
     return sample_index(geometry, value, at)
 
@@ -152,4 +152,4 @@ def nf_fixture():
     value = sampled(geo, position().x)
     return (value,)
 ''', bad_group,
-        )
+        ).published_tree

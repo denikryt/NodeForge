@@ -1,6 +1,8 @@
 """Public compiler facade and root build orchestration."""
 
-from dataclasses import dataclass
+from __future__ import annotations
+
+from dataclasses import dataclass, field
 
 from .errors import CompileError
 from .blender.library_groups import (
@@ -9,7 +11,10 @@ from .blender.library_groups import (
     update_materialized_library_entry_group_for_record,
 )
 from .semantic.source_callable_session import SourceCallableSession
-from .semantic.group import analyze_group_source
+from .semantic.group import SemanticGroupCompilation, analyze_group_source
+from .semantic.source_modules import SourceModuleSnapshot
+from .blender.direct_composition import PreparedDefinitionEntry
+from .compiler_identities import ModuleId
 from .blender.group_assembly import _populate_group
 from .blender.group_backend import BlenderGroupBackend
 from .blender.group_build_request import BlenderGroupBuildRequest
@@ -28,14 +33,6 @@ class _ResolvedEnvironmentBoundBackend(BlenderGroupBackend):
     def new_source_callable_session(self):
         """Create one root-attempt source/preparation session over the bound environment."""
         return SourceCallableSession(resolved_environment=self._resolved_environment_for_session())
-
-    def compile_group_callback(self, source: str, name: str = "NodeForge Group", **kwargs):
-        """Reject the removed raw-source backend entry point."""
-        raise CompileError(
-            'Raw-source backend compilation is unsupported; '
-            'supply prepared typed IR via BlenderGroupBuildRequest'
-        )
-
 
 def _new_group_backend(resolved_environment: ResolvedEnvironment | None = None):
     """Build a root environment per session, or reuse a supplied eager snapshot."""
@@ -142,52 +139,91 @@ def create_expression_group(source: str, name: str = "NodeForge Group"):
     return group
 
 
-def _prepare_direct_source(source: str, target, *, resolved_environment=None,
-                           module_context: str | None = None,
-                           physical_root_id: str | None = None):
-    """Prepare typed root statements once, without materializing Blender nodes."""
-    from .compiler_identities import GroupCompilationIdentity, ModuleId
-    from .function_instances import function_group_owner_scope
-    from .semantic.source_modules import parse_source_module
-    from .blender.direct_composition import validate_prepared_direct
+@dataclass(frozen=True)
+class PreparedDirectSource:
+    """One exact, single-use direct-source compilation attempt."""
 
-    if getattr(target, "bl_idname", None) != "GeometryNodeTree":
-        raise CompileError("Direct composition requires an existing base GeometryNodeTree")
+    prepared: SemanticGroupCompilation
+    backend: BlenderGroupBackend
+    session: SourceCallableSession
+    snapshot: SourceModuleSnapshot
+    entries: tuple[PreparedDefinitionEntry, ...]
+    physical_root_id: str
+    expected_target: object | None
+    original_root_id: str | None
+    mode: str
+    _consumed: bool = field(default=False, init=False, repr=False, compare=False)
+
+
+def prepare_direct_source(source: str, target=None, *, module_context: str | None = None,
+                          source_module_id: ModuleId | None = None, resolved_environment=None) -> PreparedDirectSource:
+    """Validate the root and required entries before any physical graph construction."""
+    from .compiler_identities import GroupCompilationIdentity, ModuleId
+    from .function_instances import (COMPOSITION_ROOT_ID_PROP, function_group_owner_scope,
+                                     new_root_owner_id, validate_root_owner_id)
+    from .semantic.source_modules import parse_source_module
+    from .blender.direct_composition import validate_prepared_direct, prepare_definition_entries
+    from .blender.root_update import validate_base_target
+    from .catalog import _path_key
+
+    if not isinstance(source, str) or not source.strip():
+        raise CompileError('Compile Script requires a nonblank selected Text source')
+    if target is not None:
+        validate_base_target(target)
+    if source_module_id is not None:
+        if module_context is not None:
+            raise CompileError('Text and disk source identities are mutually exclusive')
+        if (not isinstance(source_module_id, ModuleId)
+                or source_module_id.kind not in {'LOCAL', 'EXAMPLES'}
+                or _path_key(source_module_id.origin) != source_module_id.origin):
+            raise CompileError('Direct source requires a canonical LOCAL or EXAMPLES module identity')
+        module_id = source_module_id
+        anchored = True
+    else:
+        anchored = (isinstance(module_context, str) and bool(module_context.strip())
+                    and module_context == module_context.strip())
+        if not anchored and target is None:
+            raise CompileError('Targetless preparation requires a stable module_context')
+        module_id = ModuleId('ROOT_TEXT', module_context if anchored else f'base-tree:{target.name}')
+    snapshot = parse_source_module(source, module_id)
+    if snapshot.definitions and not anchored:
+        raise CompileError('Source definitions require a stable module_context')
+
+    stored_root_id = target.get(COMPOSITION_ROOT_ID_PROP) if target is not None else None
+    original_root_id = validate_root_owner_id(stored_root_id) if stored_root_id else None
+    physical_root_id = original_root_id or new_root_owner_id()
     backend = _new_group_backend(resolved_environment)
     session = backend.new_source_callable_session()
-    module_id = ModuleId("ROOT_TEXT", module_context if isinstance(module_context, str) and module_context.strip() else f"base-tree:{target.name}")
-    snapshot = parse_source_module(source, module_id)
-    if snapshot.definitions and (
-        not isinstance(module_context, str)
-        or not module_context.strip()
-        or module_context != module_context.strip()
-    ):
-        raise CompileError("Source definitions require a stable module_context")
-    owner_scope = function_group_owner_scope("COMPOSITION", module_id.stable_key())
-    physical_scope = (function_group_owner_scope("ROOT", physical_root_id)
-                      if physical_root_id else owner_scope)
+    owner_scope = function_group_owner_scope('COMPOSITION', module_id.stable_key())
     identity = GroupCompilationIdentity(
         None, owner_scope, owner_scope, owner_scope,
-        physical_owner_scope=physical_scope,
+        physical_owner_scope=function_group_owner_scope('ROOT', physical_root_id),
     )
     prepared = analyze_group_source(
         source, compilation_identity=identity,
         resolved_environment=session.resolved_environment,
         source_callable_session=session, source_module=snapshot,
-        direct_composition=True,
+        direct_composition=True, allow_root_input=True,
     )
-    validate_prepared_direct(prepared, target)
-    return prepared, backend, session, snapshot
+    validate_prepared_direct(prepared)
+    entries = prepare_definition_entries(prepared, session, snapshot)
+    from .semantic.root_outputs import root_compile_mode
+    mode = root_compile_mode(prepared.body, session)
+    if target is not None and mode == 'ROOT_REPLACEMENT':
+        _validate_composition_root_owner_id(target, physical_root_id)
+    return PreparedDirectSource(prepared, backend, session, snapshot, entries,
+                                physical_root_id, target, original_root_id, mode)
 
 
 def _validate_composition_root_owner_id(target, root_id: str) -> None:
     """Reject a copied live composition ID before any root-producing publication."""
     import bpy
     from .function_instances import COMPOSITION_ROOT_ID_PROP, validate_root_owner_id
+    from .blender.group_authority import is_authority_ineligible_group
 
     root_id = validate_root_owner_id(root_id)
     for candidate in bpy.data.node_groups:
-        if candidate.as_pointer() == target.as_pointer():
+        if candidate.as_pointer() == target.as_pointer() or is_authority_ineligible_group(candidate):
             continue
         stored = candidate.get(COMPOSITION_ROOT_ID_PROP)
         if stored and validate_root_owner_id(stored) == root_id:
@@ -203,6 +239,11 @@ class RootCompileResult:
     skipped_boundary_links: int = 0
     placed_function_groups: tuple[str, ...] = ()
 
+    @property
+    def published_tree(self):
+        """Return the actual live authoritative root, including on a no-op."""
+        return self.target
+
 
 def compile_source_in_tree(source: str, target, *, module_context: str | None = None,
                            resolved_environment=None) -> RootCompileResult:
@@ -211,78 +252,36 @@ def compile_source_in_tree(source: str, target, *, module_context: str | None = 
     The semantic body is the sole mode selector; no source text or historical
     root state decides which physical graph owns this invocation.
     """
-    from .blender.root_update import (
-        RootUpdateError, reject_node_local_animation, replace_prepared_root, validate_base_target,
-    )
-    from .blender.direct_composition import materialize_definition_entries, place_definition_entries
-    from .blender.function_materializer import FunctionMaterializationContext, FunctionMaterializer
-    from .blender.group_backend import BlenderGroupBuildTransaction
-    from .function_instances import (
-        COMPOSITION_ROOT_ID_PROP, FunctionCompilationTrace,
-        new_root_owner_id, validate_root_owner_id,
-    )
-
+    from .blender.root_update import validate_base_target
     validate_base_target(target)
-    if not isinstance(source, str) or not source.strip():
-        raise CompileError('Compile Script requires a nonblank selected Text source')
-    # A tentative physical owner may affect semantic occurrence IDs, but is never
-    # persisted until successful root publication (checkpoint 07).
-    stored_root_id = target.get(COMPOSITION_ROOT_ID_PROP)
-    physical_root_id = (
-        validate_root_owner_id(stored_root_id)
-        if stored_root_id else new_root_owner_id()
-    )
-    prepared, backend, session, snapshot = _prepare_direct_source(
-        source, target, resolved_environment=resolved_environment,
-        module_context=module_context, physical_root_id=physical_root_id,
-    )
-    if prepared.body.statements:
-        _validate_composition_root_owner_id(target, physical_root_id)
-        reject_node_local_animation(target)
-        updated = replace_prepared_root(prepared, target, backend, session,
-                                       root_owner_uuid=physical_root_id, snapshot=snapshot)
-        return RootCompileResult(target, 'ROOT_REPLACEMENT', updated.skipped_boundary_links)
+    attempt = prepare_direct_source(source, target, module_context=module_context,
+                                     resolved_environment=resolved_environment)
+    return publish_prepared_source(attempt, target)
 
-    transaction = BlenderGroupBuildTransaction()
-    context = FunctionMaterializationContext(
-        function_group_cache={}, function_group_transaction=transaction,
-        function_compilation_trace=FunctionCompilationTrace(),
-        source_callable_session=session,
+
+def publish_prepared_source(attempt: PreparedDirectSource, target) -> RootCompileResult:
+    """Consume the exact prepared attempt against its admitted base tree."""
+    from .blender.root_update import publish_prepared_root, validate_base_target
+    from .function_instances import COMPOSITION_ROOT_ID_PROP, validate_root_owner_id
+
+    if not isinstance(attempt, PreparedDirectSource) or attempt._consumed:
+        raise CompileError('Prepared direct source must be used exactly once')
+    object.__setattr__(attempt, '_consumed', True)
+    validate_base_target(target)
+    if attempt.expected_target is not None and attempt.expected_target != target:
+        raise CompileError('Prepared direct source target changed')
+    stored = target.get(COMPOSITION_ROOT_ID_PROP)
+    current_root_id = validate_root_owner_id(stored) if stored else None
+    if current_root_id != attempt.original_root_id:
+        raise CompileError('Prepared direct source root owner changed')
+    if attempt.mode == 'ROOT_REPLACEMENT':
+        _validate_composition_root_owner_id(target, attempt.physical_root_id)
+    updated = publish_prepared_root(
+        attempt.prepared, target, attempt.backend, attempt.session,
+        entries=attempt.entries, root_owner_uuid=attempt.physical_root_id, mode=attempt.mode,
     )
-    created_nodes = []
-    try:
-        groups = materialize_definition_entries(
-            prepared, FunctionMaterializer(group_backend=backend), context, snapshot,
-        )
-        place_definition_entries(target, groups, created_nodes)
-        placed_groups = tuple(node.node_tree.name for node in created_nodes)
-        transaction.commit()
-    except Exception as original_error:
-        if transaction._closed:
-            # Commit has crossed the point of no return. A cleanup warning
-            # promoted to an exception cannot be repaired by rollback.
-            raise RootUpdateError(
-                f"Function groups were committed, but postcommit cleanup failed: {original_error}",
-                may_have_mutated=True,
-            ) from original_error
-        rollback_failures = []
-        for node in reversed(created_nodes):
-            try:
-                target.nodes.remove(node)
-            except Exception as rollback_error:
-                rollback_failures.append(rollback_error)
-        try:
-            transaction.rollback()
-        except Exception as rollback_error:
-            rollback_failures.append(rollback_error)
-        if rollback_failures:
-            details = ", ".join(str(error) for error in rollback_failures)
-            raise RootUpdateError(
-                f"Function-group rollback failed after {original_error}: {details}",
-                may_have_mutated=True,
-            ) from rollback_failures[0]
-        raise
-    return RootCompileResult(target, 'GROUPS_ONLY', placed_function_groups=placed_groups)
+    return RootCompileResult(updated.target, attempt.mode, updated.skipped_boundary_links,
+                             updated.placed_function_groups)
 
 
 def _requires_mesh_compute(prepared) -> bool:
@@ -304,8 +303,8 @@ def compile_script_auto(source: str, owner=None, name: str = "NodeForge Group",
             'Unified Compile Script requires an existing base GeometryNodeTree; '
             'generated-root and modifier compilation are unsupported'
         )
-    compile_source_in_tree(source, owner, module_context=module_context)
-    return owner, False
+    result = compile_source_in_tree(source, owner, module_context=module_context)
+    return result.published_tree, False
 
 
 def _materialize_standalone_module_definition(snapshot, definition, backend):
@@ -362,6 +361,28 @@ def _materialize_standalone_module_definition(snapshot, definition, backend):
     return materialized.group
 
 
+def _resolve_selected_catalog_record(namespace, source_origin, package_id="", *, resolved_environment=None):
+    """Resolve the exact selection in one admitted environment, never by display name."""
+    from .catalog import exact_catalog_record
+    if namespace not in {"local", "examples"}:
+        raise CompileError("Expected a selected Local or Examples source")
+    environment = resolved_environment if resolved_environment is not None else _make_compilation_environment()
+    selected = environment.catalog(namespace)
+    selected._raise_if_failed()
+    index = selected.local_index if namespace == "local" else selected.examples_index
+    record = exact_catalog_record(() if index is None else index.all_records(),
+                                  namespace, source_origin, package_id)
+    return record, environment
+
+
+def resolve_catalog_script(namespace, source_origin, package_id="", *, resolved_environment=None):
+    """Capture one admitted ordinary .nf source plus its exact environment."""
+    from .catalog import read_selected_nf_script
+    record, environment = _resolve_selected_catalog_record(
+        namespace, source_origin, package_id, resolved_environment=resolved_environment)
+    return record, read_selected_nf_script(record), environment
+
+
 def create_selected_library_group_auto(namespace: str, source_origin: str, owner=None,
                                        package_id: str = "", *, editor_available: bool = True,
                                        resolved_environment=None):
@@ -370,25 +391,15 @@ def create_selected_library_group_auto(namespace: str, source_origin: str, owner
     Ordinary catalog entries keep their existing reusable materialization path;
     an explicitly used Python callback installs the root modifier instead.
     """
-    if namespace not in {"local", "examples"}:
-        raise CompileError("Automatic library routing supports Local and Examples only")
-    from .catalog import _path_key, load_library_entry_source_for_record
-    environment = resolved_environment if resolved_environment is not None else _make_compilation_environment()
-    catalog = environment.catalog(namespace)
-    catalog._raise_if_failed()
-    origin = _path_key(source_origin)
-    index = catalog.local_index if namespace == "local" else catalog.examples_index
-    record = None if index is None else index.find_origin(origin)
-    if record is None or (namespace == "examples" and record.package_id != package_id):
-        raise CompileError(f"Current {namespace} source is unavailable: {source_origin}")
+    from .catalog import read_selected_nf_script
+    record, environment = _resolve_selected_catalog_record(
+        namespace, source_origin, package_id, resolved_environment=resolved_environment)
     if (record.source_path is not None and record.source_path.suffix == ".nf"
             and record.kind == "script"):
-        if _path_key(record.source_path) != record.source_origin:
-            raise CompileError(f"Selected {namespace} module changed identity during compilation")
         from .semantic.source_modules import parse_source_module, resolve_source_module, resolve_source_call_graph
         from .compiler_identities import ModuleId
 
-        source = load_library_entry_source_for_record(record)
+        source = read_selected_nf_script(record)
         module_id = ModuleId(namespace.upper(), record.source_origin)
         snapshot = parse_source_module(source, module_id)
         graph = resolve_source_call_graph(resolve_source_module(snapshot))
@@ -474,19 +485,7 @@ def create_examples_source_group(source_origin: str, package_id: str = ""):
 
 def create_examples_mesh_compute_modifier(source_origin: str, package_id: str, owner):
     """Compile an exact Examples .nf source as a root Mesh Compute modifier."""
-    environment = _make_compilation_environment()
-    selected = environment.catalog("examples")
-    selected._raise_if_failed()
-    from .catalog import _path_key, load_library_entry_source_for_record
-    origin = _path_key(source_origin)
-    record = None if selected.examples_index is None else selected.examples_index.find_origin(origin)
-    if (record is None or record.package_id != package_id or record.kind != "script"
-            or record.source_path is None or record.source_path.suffix != ".nf"):
-        raise CompileError(f"Current Examples .nf root is unavailable: {source_origin}")
-    # The selected record's physical source path must still agree with the frozen origin.
-    if _path_key(record.source_path) != record.source_origin:
-        raise CompileError("Selected Examples root changed identity during compilation")
-    source = load_library_entry_source_for_record(record)
+    record, source, environment = resolve_catalog_script("examples", source_origin, package_id)
     return create_mesh_compute_modifier(source, owner, resolved_environment=environment)
 
 
@@ -530,7 +529,7 @@ def create_package_function_group(package_id: str, name: str):
     )
 
 
-def ensure_source_text_context(text) -> str:
+def ensure_source_text_context(text, *, persist=True) -> str:
     """Return one save/reopen-stable live Text origin for new source definitions.
 
     The Text ID owns the binding, not the user-managed base node tree. Copied
@@ -543,14 +542,16 @@ def ensure_source_text_context(text) -> str:
     if text is None or not any(item is text for item in bpy.data.texts):
         raise CompileError('A live Blender Text is required for source binding')
     identity = str(text.get(TEXT_MODULE_CONTEXT_PROP) or '')
-    if not identity:
+    existing = bool(identity)
+    if not existing:
         identity = 'text:' + uuid.uuid4().hex
-        text[TEXT_MODULE_CONTEXT_PROP] = identity
     if not identity.startswith('text:') or sum(
         str(candidate.get(TEXT_MODULE_CONTEXT_PROP) or '') == identity
         for candidate in bpy.data.texts
-    ) != 1:
+    ) != int(existing):
         raise CompileError('Source Text identity is duplicated or invalid')
+    if persist and not existing:
+        text[TEXT_MODULE_CONTEXT_PROP] = identity
     return identity
 
 
@@ -634,18 +635,18 @@ def _reload_selected_module_definition(
             prepared, materialization, context,
             selected_group=group, selected_instance_key=instance_key,
         )
-        if result.group is not group or result.owner_scope != owner_scope:
+        if result.group is not transaction.working_for(group) or result.owner_scope != owner_scope:
             raise CompileError('Selected module Reload changed physical group ownership')
         transaction.commit()
     except Exception:
         transaction.rollback()
         raise
-    return group
+    return result.group
 
 
 def update_library_catalog_group(group, namespace: str | None = None, name: str | None = None,
                                  *, source: str | None = None, module_context: str | None = None):
-    """Reload the exact selected source function, retaining its physical identity."""
+    """Reload the exact selected source function and return its live native group."""
     environment = resolve_environment()
     if str(group.get('nodeforge_module_definition') or ''):
         if namespace is not None or name is not None:
@@ -747,9 +748,9 @@ def _install_prepared_mesh_compute_modifier(backend, prepared, session, owner, *
 
     def finalize(group):
         """Complete the modifier/runtime candidate and register exact rollback."""
-        candidates = [resource_tx for candidate, resource_tx in build_tx.created_groups
-                      if candidate is group and resource_tx.mesh_compute_stage is not None]
-        if len(candidates) != 1 or owner.type != "MESH":
+        resources = build_tx.resources_for(group)
+        stage = getattr(resources, "mesh_compute_stage", None)
+        if stage is None or owner.type != "MESH":
             raise CompileError("Mesh Compute target or generated stage changed before finalization")
         # Revalidate after compilation: a user may have edited the target meanwhile.
         current = _blank_mesh_compute_modifier(owner)
@@ -757,7 +758,6 @@ def _install_prepared_mesh_compute_modifier(backend, prepared, session, owner, *
                 target_modifier is not None and (current is None or
                 current.as_pointer() != target_modifier.as_pointer())):
             raise CompileError("Mesh Compute target modifier changed before finalization")
-        stage = candidates[0].mesh_compute_stage
         created = current is None
         modifier = owner.modifiers.new(name, "NODES") if created else current
         previous_group = None if created else modifier.node_group
@@ -880,15 +880,15 @@ def update_mesh_compute_modifier(source: str, owner):
             if (modifier.node_group is None or modifier.node_group.as_pointer() != old_group.as_pointer() or
                     owner.modifiers[0].as_pointer() != modifier.as_pointer()):
                 raise CompileError("Mesh Compute modifier was replaced during Reload")
-            stages = [tx.mesh_compute_stage for group, tx in build_tx.created_groups
-                      if group is new_group and tx.mesh_compute_stage is not None]
-            if len(stages) != 1:
+            resources = build_tx.resources_for(new_group)
+            stage = getattr(resources, "mesh_compute_stage", None)
+            if stage is None:
                 raise CompileError("Reload Compute requires one candidate runtime stage")
             journal = prepare_modifier_input_migration(owner, modifier, old_group, new_group)
             candidate = None
             try:
                 journal.install()
-                candidate = prepare_modifier_binding(owner, modifier, new_group, stages[0])
+                candidate = prepare_modifier_binding(owner, modifier, new_group, stage)
             except BaseException:
                 if candidate is not None:
                     release_modifier_binding(candidate)
@@ -912,11 +912,12 @@ def update_mesh_compute_modifier(source: str, owner):
         )
         result = backend.create_or_update(request, finalize_before_commit=finalize)
         build_tx.commit()
-    except BaseException:
+    except BaseException as error:
         try:
             build_tx.rollback()
         finally:
-            resume_modifier_binding(modifier)
+            if not getattr(error, "may_have_mutated", False):
+                resume_modifier_binding(modifier)
         raise
 
     # Commit has completed; failures from resource retirement are warnings, not

@@ -1,0 +1,31 @@
+{
+  "graph": {
+    "interface": [
+      {
+        "default": 1.0,
+        "in_out": "INPUT",
+        "name": "s",
+        "socket_type": "NodeSocketFloat"
+      }
+    ],
+    "links": [],
+    "nodes": [
+      {
+        "bl_idname": "NodeGroupInput",
+        "id": "n0",
+        "properties": {}
+      },
+      {
+        "bl_idname": "ShaderNodeCombineXYZ",
+        "defaults": {
+          "X": 2.0,
+          "Y": 0.0,
+          "Z": 0.0
+        },
+        "id": "n1",
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

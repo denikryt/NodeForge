@@ -1,0 +1,150 @@
+{
+  "graph": {
+    "interface": [
+      {
+        "in_out": "OUTPUT",
+        "name": "Geometry",
+        "socket_type": "NodeSocketGeometry"
+      },
+      {
+        "default": 2.5,
+        "in_out": "INPUT",
+        "name": "Size",
+        "socket_type": "NodeSocketFloat"
+      }
+    ],
+    "links": [
+      {
+        "from": [
+          "n1",
+          "Socket_0"
+        ],
+        "to": [
+          "n2",
+          "Socket_0"
+        ]
+      },
+      {
+        "from": [
+          "n2",
+          "Socket_1"
+        ],
+        "to": [
+          "n0",
+          "Socket_1"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "bl_idname": "NodeGroupOutput",
+        "id": "n0",
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeGroupInput",
+        "id": "n1",
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeGroup",
+        "group": {
+          "graph": {
+            "interface": [
+              {
+                "in_out": "OUTPUT",
+                "name": "Value",
+                "socket_type": "NodeSocketGeometry"
+              },
+              {
+                "default": 2.5,
+                "in_out": "INPUT",
+                "name": "Size",
+                "socket_type": "NodeSocketFloat"
+              }
+            ],
+            "links": [
+              {
+                "from": [
+                  "n0",
+                  "Socket_0"
+                ],
+                "to": [
+                  "n3",
+                  "X"
+                ]
+              },
+              {
+                "from": [
+                  "n0",
+                  "Socket_0"
+                ],
+                "to": [
+                  "n3",
+                  "Y"
+                ]
+              },
+              {
+                "from": [
+                  "n0",
+                  "Socket_0"
+                ],
+                "to": [
+                  "n3",
+                  "Z"
+                ]
+              },
+              {
+                "from": [
+                  "n2",
+                  "Mesh"
+                ],
+                "to": [
+                  "n1",
+                  "Socket_1"
+                ]
+              },
+              {
+                "from": [
+                  "n3",
+                  "Vector"
+                ],
+                "to": [
+                  "n2",
+                  "Size"
+                ]
+              }
+            ],
+            "nodes": [
+              {
+                "bl_idname": "NodeGroupInput",
+                "id": "n0",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeGroupOutput",
+                "id": "n1",
+                "properties": {}
+              },
+              {
+                "bl_idname": "GeometryNodeMeshCube",
+                "id": "n2",
+                "properties": {}
+              },
+              {
+                "bl_idname": "ShaderNodeCombineXYZ",
+                "id": "n3",
+                "properties": {}
+              }
+            ]
+          },
+          "id": "g1",
+          "unique": false
+        },
+        "id": "n2",
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

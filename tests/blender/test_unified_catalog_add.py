@@ -82,8 +82,8 @@ def test_package_module_definition_selected_reload_in_place(tmp_path):
         export = resolve_environment().package_by_id('vendor.add').find('grow')
         path = export.record.source_path
         path.write_text(path.read_text(encoding='utf-8').replace('return x + 1', 'return x + 3'), encoding='utf-8')
-        assert compiler.update_library_catalog_group(group) is group
-        assert group.as_pointer() == pointer
+        group = compiler.update_library_catalog_group(group)
+        assert group.as_pointer() != pointer
         assert other.as_pointer() == old_other_pointer
         assert compiler.create_package_function_group('vendor.add', 'grow') is group
     finally:

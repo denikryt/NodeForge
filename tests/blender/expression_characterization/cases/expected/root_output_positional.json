@@ -1,0 +1,58 @@
+{
+  "graph": {
+    "interface": [
+      {
+        "in_out": "OUTPUT",
+        "name": "wheels",
+        "socket_type": "NodeSocketGeometry"
+      },
+      {
+        "in_out": "OUTPUT",
+        "name": "body",
+        "socket_type": "NodeSocketGeometry"
+      }
+    ],
+    "links": [
+      {
+        "from": [
+          "n1",
+          "Mesh"
+        ],
+        "to": [
+          "n0",
+          "Socket_1"
+        ]
+      },
+      {
+        "from": [
+          "n2",
+          "Mesh"
+        ],
+        "to": [
+          "n0",
+          "Socket_0"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "bl_idname": "NodeGroupOutput",
+        "id": "n0",
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeMeshCube",
+        "id": "n1",
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeMeshLine",
+        "id": "n2",
+        "properties": {
+          "mode": "OFFSET"
+        }
+      }
+    ]
+  },
+  "kind": "graph"
+}

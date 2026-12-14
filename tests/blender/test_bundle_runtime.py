@@ -216,8 +216,8 @@ def nf_fixture(b: Vector['B'], c: Bool['C']):
     pointer = group.as_pointer()
     combine = _one_node(group, "NodeCombineBundle")
     check(_bundle_items(combine) == [("a", "FLOAT", "AUTO"), ("b", "VECTOR", "AUTO")], "initial Bundle signature mismatch")
-    prepared_create_or_update(after, group.name, existing_group=group)
-    check(group.as_pointer() == pointer, "Bundle update replaced root datablock identity")
+    group = prepared_create_or_update(after, group.name, existing_group=group)
+    check(group.as_pointer() != pointer, "Bundle publication did not return a replacement")
     combine = _one_node(group, "NodeCombineBundle")
     check(_bundle_items(combine) == [("b", "VECTOR", "AUTO"), ("c", "BOOLEAN", "AUTO")], f"updated Bundle signature mismatch: {_bundle_items(combine)}")
     real_inputs = [socket for socket in combine.inputs if socket.bl_idname != "NodeSocketVirtual"]
@@ -258,16 +258,19 @@ def nf_fixture(c: Bool['C']):
     group = compile_group(before, "NFTest_bundle_update_rollback")
     original_pointer = group.as_pointer()
     original_signature = _bundle_items(_one_node(group, "NodeCombineBundle"))
-    blender_group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = True
+    original_complete_working = blender_group_backend.BlenderGroupBuildTransaction.complete_working
+    def fail_complete_working(*args, **kwargs):
+        raise RuntimeError("Injected NodeForge cutover failure")
+    blender_group_backend.BlenderGroupBuildTransaction.complete_working = fail_complete_working
     try:
         try:
-            prepared_create_or_update(after, group.name, existing_group=group)
+            group = prepared_create_or_update(after, group.name, existing_group=group)
         except RuntimeError:
             pass
         else:
             raise AssertionError("injected Bundle cutover failure did not raise")
     finally:
-        blender_group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = False
+        blender_group_backend.BlenderGroupBuildTransaction.complete_working = original_complete_working
     check(group.as_pointer() == original_pointer, "failed Bundle update replaced group identity")
     restored = _one_node(group, "NodeCombineBundle")
     check(_bundle_items(restored) == original_signature, f"failed Bundle update did not restore signature: {_bundle_items(restored)}")
@@ -454,8 +457,9 @@ def nf_fixture():
     assert store.inputs['Path'].default_value == 'value' and not store.inputs['Path'].is_linked
     assert store.inputs['Item'].default_value == 5.0 and not store.inputs['Item'].is_linked
 
-    prepared_create_or_update(after, group.name, existing_group=group)
-    assert group.as_pointer() == root_pointer
+    group = prepared_create_or_update(after, group.name, existing_group=group)
+    assert group.as_pointer() != root_pointer
+    root_pointer = group.as_pointer()
     combine, store = current()
     assert [item.name for item in combine.bundle_items] == ['value', 'label', 'enabled']
     assert combine.inputs['value'].default_value == 7.5 and not combine.inputs['value'].is_linked
@@ -464,12 +468,18 @@ def nf_fixture():
     assert store.inputs['Item'].default_value == 2.5 and not store.inputs['Item'].is_linked
     assert store.inputs['Bundle'].is_linked
 
-    blender_group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = True
+    original_complete_working = blender_group_backend.BlenderGroupBuildTransaction.complete_working
+
+    def fail_complete_working(*args, **kwargs):
+
+        raise RuntimeError("Injected NodeForge cutover failure")
+
+    blender_group_backend.BlenderGroupBuildTransaction.complete_working = fail_complete_working
     try:
         with pytest.raises(RuntimeError):
-            prepared_create_or_update(before, group.name, existing_group=group)
+            group = prepared_create_or_update(before, group.name, existing_group=group)
     finally:
-        blender_group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = False
+        blender_group_backend.BlenderGroupBuildTransaction.complete_working = original_complete_working
     assert group.as_pointer() == root_pointer
     combine, store = current()
     assert [item.name for item in combine.bundle_items] == ['value', 'label', 'enabled']

@@ -10,7 +10,9 @@ def _publisher():
 
 
 def _fill_math(group, resources, *, operation):
-    group.interface.new_socket(name='Value', in_out='OUTPUT', socket_type='NodeSocketFloat')
+    group.nodes.clear()
+    if not group.interface.items_tree:
+        group.interface.new_socket(name='Value', in_out='OUTPUT', socket_type='NodeSocketFloat')
     node = group.nodes.new('ShaderNodeMath')
     node.operation = operation
     outlet = group.nodes.new('NodeGroupOutput')
@@ -26,19 +28,22 @@ def test_shared_publication_new_and_updated_group_keeps_external_instance():
         name=name, existing_group=None, build_tx=tx,
         populate=lambda group, resources: _fill_math(group, resources, operation='ADD'),
     )
+    tx.commit()
+    tx = BlenderGroupBuildTransaction()
     wrapper = bpy.data.node_groups.new('NFExt_candidate_manual_' + uuid.uuid4().hex, 'GeometryNodeTree')
     instance = wrapper.nodes.new('GeometryNodeGroup')
     instance.node_tree = first
     original_pointer = first.as_pointer()
-    backend.publish_candidate(
+    replacement = backend.publish_candidate(
         name=name, existing_group=first, build_tx=tx,
         populate=lambda group, resources: _fill_math(group, resources, operation='MULTIPLY'),
     )
     assert first.as_pointer() == original_pointer
     assert instance.node_tree is first
-    assert [n.operation for n in first.nodes if n.bl_idname == 'ShaderNodeMath'] == ['MULTIPLY']
+    assert [n.operation for n in first.nodes if n.bl_idname == 'ShaderNodeMath'] == ['ADD']
+    assert [n.operation for n in replacement.nodes if n.bl_idname == 'ShaderNodeMath'] == ['MULTIPLY']
     tx.commit()
-    assert instance.node_tree is first
+    assert instance.node_tree is replacement
 
 
 def test_shared_publication_failure_restores_existing_authority_and_generated_id():

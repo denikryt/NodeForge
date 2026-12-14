@@ -63,25 +63,26 @@ def test_dynamic_results_overloads_remain_distinct_named_results_across_root_gro
 a = choose(1.0, form='FLOAT', __inline__=False).value
 b = choose(2.0, form='VECTOR', __inline__=False).value
 '''
-    compiler.compile_source_in_tree(source, root)
+    root = compiler.compile_source_in_tree(source, root).published_tree
     groups = [node for node in root.nodes if node.bl_idname == 'GeometryNodeGroup']
     assert len(groups) == 2
     groups_by_type = {n.outputs[0].bl_idname: n.node_tree for n in groups}
     assert set(groups_by_type) == {'NodeSocketFloat', 'NodeSocketVector'}
     assert all([s.name for s in n.outputs] == ['value'] for n in groups)
-    authority = {g[EXTENSION_AUTHORITY_PROP]: g.as_pointer() for g in groups_by_type.values()}
+    authority = {g[EXTENSION_AUTHORITY_PROP]: g.name for g in groups_by_type.values()}
     assert len(authority) == 2
     float_group = groups_by_type['NodeSocketFloat']
     manual_tree = bpy.data.node_groups.new('NFExt_dynamic_manual_ref', 'GeometryNodeTree')
     manual_node = manual_tree.nodes.new('GeometryNodeGroup')
     manual_node.node_tree = float_group
+    float_name = float_group.name
     src2 = source.replace("choose(1.0, form='FLOAT', __inline__=False)",
                           "choose(1.0, form='VECTOR', __inline__=False)")
-    compiler.compile_source_in_tree(src2, root)
+    root = compiler.compile_source_in_tree(src2, root).published_tree
     updated = [n.node_tree for n in root.nodes if n.bl_idname == 'GeometryNodeGroup']
     assert len(updated) == 2
-    assert {g[EXTENSION_AUTHORITY_PROP]: g.as_pointer() for g in updated} == authority
-    assert manual_node.node_tree.as_pointer() == float_group.as_pointer()
+    assert {g[EXTENSION_AUTHORITY_PROP]: g.name for g in updated} == authority
+    assert manual_node.node_tree.name == float_name
     assert manual_node.outputs[0].bl_idname == 'NodeSocketVector'
     assert all(n.outputs[0].bl_idname == 'NodeSocketVector' for n in root.nodes
                if n.bl_idname == 'GeometryNodeGroup')
@@ -140,17 +141,17 @@ def test_capture_rotation_clone_and_update_through_root_and_group_boundaries(tmp
              backend=_CAPTURE_BACKEND)
     root = bpy.data.node_groups.new('NFExt_capture_matrix_root', 'GeometryNodeTree')
     inline = 'from packages import extension_capture_mix\ngeo = cube(1)\nout = capture(geo)\n'
-    compiler.compile_source_in_tree(inline, root)
+    root = compiler.compile_source_in_tree(inline, root).published_tree
     _capture_assertions(root)
     assert len([n for n in root.nodes if n.bl_idname == 'GeometryNodeGroup']) == 0
     grouped = 'from packages import extension_capture_mix\ngeo = cube(1)\nout = capture(geo,__inline__=False)\n'
-    compiler.compile_source_in_tree(grouped, root)
+    root = compiler.compile_source_in_tree(grouped, root).published_tree
     sub, = [n.node_tree for n in root.nodes if n.bl_idname == 'GeometryNodeGroup']
     _capture_assertions(sub)
-    pointer = sub.as_pointer()
-    compiler.compile_source_in_tree(grouped, root)
+    name = sub.name
+    root = compiler.compile_source_in_tree(grouped, root).published_tree
     again, = [n.node_tree for n in root.nodes if n.bl_idname == 'GeometryNodeGroup']
-    assert again.as_pointer() == pointer
+    assert again.name == name
     _capture_assertions(again)
 
 
@@ -163,12 +164,12 @@ def test_capture_root_copy_error_preserves_previous_graph_and_resources(tmp_path
     before = old.as_pointer()
 
     def reject_capture(*args, **kwargs):
-        raise CompileError('Extension Capture item reconstruction blocked')
+        raise CompileError('Extension Capture working completion blocked')
 
-    monkeypatch.setattr(group_backend, '_copy_standalone_collection', reject_capture)
+    monkeypatch.setattr(group_backend.BlenderGroupBuildTransaction, 'complete_working', reject_capture)
     source = 'from packages import extension_capture_reject\ngeo=cube(1)\nout=capture(geo)\n'
-    with pytest.raises(RootUpdateError, match='Extension Capture item reconstruction blocked') as info:
-        compiler.compile_source_in_tree(source, root)
+    with pytest.raises(RootUpdateError, match='Extension Capture working completion blocked') as info:
+        root = compiler.compile_source_in_tree(source, root).published_tree
     assert not info.value.may_have_mutated
     assert len(root.nodes) == 1 and root.nodes[0].as_pointer() == before
 
@@ -201,7 +202,7 @@ def test_grouped_extension_identity_survives_actual_blend_save_reopen(tmp_path):
         src = "from packages import extension_reopen\\na = choose(1.0, __inline__=False).value\\n"
         root = bpy.data.node_groups.new('NFExt_reopen_grouped_root', 'GeometryNodeTree')
         root.use_fake_user = True
-        compiler.compile_source_in_tree(src, root, module_context='text:extension-reopen')
+        root = compiler.compile_source_in_tree(src, root, module_context='text:extension-reopen').published_tree
         original = root[COMPOSITION_ROOT_ID_PROP]
         groups = [n.node_tree for n in root.nodes if n.bl_idname == 'GeometryNodeGroup']
         assert len(groups) == 1 and groups[0][EXTENSION_AUTHORITY_PROP]
@@ -211,12 +212,12 @@ def test_grouped_extension_identity_survives_actual_blend_save_reopen(tmp_path):
         assert root[COMPOSITION_ROOT_ID_PROP] == original
         groups = [n.node_tree for n in root.nodes if n.bl_idname == 'GeometryNodeGroup']
         assert len(groups) == 1
-        prior = groups[0].as_pointer()
+        prior = groups[0].name
         authority = groups[0][EXTENSION_AUTHORITY_PROP]
         root.name = 'NFExt_reopen_grouped_root_renamed'
-        compiler.compile_source_in_tree(src, root, module_context='text:extension-reopen')
+        root = compiler.compile_source_in_tree(src, root, module_context='text:extension-reopen').published_tree
         groups = [n.node_tree for n in root.nodes if n.bl_idname == 'GeometryNodeGroup']
-        assert len(groups) == 1 and groups[0].as_pointer() == prior
+        assert len(groups) == 1 and groups[0].name == prior
         assert groups[0][EXTENSION_AUTHORITY_PROP] == authority
         assert root[COMPOSITION_ROOT_ID_PROP] == original
         assert sum(g.get(EXTENSION_AUTHORITY_PROP) == authority for g in bpy.data.node_groups) == 1
@@ -246,7 +247,7 @@ def many(value: Annotated[Float, EvaluationMode.RUNTIME_ONLY],
     _package(tmp_path, name='extension_variadic_results', interface=interface,
              semantic=semantic, backend=backend)
     root = bpy.data.node_groups.new('NFExt_variadic_dynamic_root', 'GeometryNodeTree')
-    compiler.compile_source_in_tree('''from packages import extension_variadic_results
+    root = compiler.compile_source_in_tree('''from packages import extension_variadic_results
 first = many(1.0, vector(1, 2, 3), __inline__=False)
 a = first.value
 b = first.part_0
@@ -254,7 +255,7 @@ second = many(2.0, 3, 4, __inline__=False)
 c = second.value
 d = second.part_0
 e = second.part_1
-''', root)
+''', root).published_tree
     nodes = [n for n in root.nodes if n.bl_idname == 'GeometryNodeGroup']
     assert len(nodes) == 2
     by_arity = {len(n.outputs): n for n in nodes}

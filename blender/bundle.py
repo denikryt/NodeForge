@@ -8,7 +8,7 @@ from ..semantic.constants import (
 )
 from ..errors import CompileError
 from .nodes import _new_node
-from .input_delivery import deliver_input, require_output
+from .input_delivery import deliver_input
 from .values import make_value
 
 _BUNDLE_SOCKET_TYPES = {
@@ -58,8 +58,7 @@ def build_bundle_get(group, bundle_value, path_value, output_type, *, x=0, y=0):
         node.socket_type = socket_type
     except Exception as exc:
         raise CompileError(f"bundle_get(): failed to configure Get Bundle Item: {exc}") from exc
-    physical_bundle = require_output(group, bundle_value, context="bundle_get() Bundle")
-    deliver_input(group, node.inputs["Bundle"], physical_bundle, context="bundle_get() Bundle")
+    deliver_input(group, node.inputs["Bundle"], bundle_value, context="bundle_get() Bundle")
     deliver_input(group, node.inputs["Path"], path_value, context="bundle_get() Path")
     return make_value(node.outputs["Item"], output_type)
 
@@ -76,8 +75,7 @@ def build_bundle_set(group, bundle_value, path_value, item_value, *, x=0, y=0):
         node.socket_type = socket_type
     except Exception as exc:
         raise CompileError(f"bundle_set(): failed to configure Store Bundle Item: {exc}") from exc
-    physical_bundle = require_output(group, bundle_value, context="bundle_set() Bundle")
-    deliver_input(group, node.inputs["Bundle"], physical_bundle, context="bundle_set() Bundle")
+    deliver_input(group, node.inputs["Bundle"], bundle_value, context="bundle_set() Bundle")
     deliver_input(group, node.inputs["Path"], path_value, context="bundle_set() Path")
     deliver_input(group, node.inputs["Item"], item_value, context="bundle_set() Item")
     return make_value(node.outputs["Bundle"], TYPE_BUNDLE)

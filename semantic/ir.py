@@ -750,7 +750,7 @@ class IRInputDeclaration:
 
     target_binding_id: BindingId
     declaration_id: InputDeclarationId
-    target_name: str
+    target_name: str | None
     display_name: str
     typ: NFType
     default: object | None = None
@@ -762,8 +762,8 @@ class IRInputDeclaration:
             raise TypeError("target_binding_id must be a BindingId")
         if not isinstance(self.declaration_id, InputDeclarationId):
             raise TypeError("declaration_id must be an InputDeclarationId")
-        if not isinstance(self.target_name, str) or not self.target_name:
-            raise ValueError("target_name must be a non-empty string")
+        if self.target_name is not None and (not isinstance(self.target_name, str) or not self.target_name):
+            raise ValueError("target_name must be None or a non-empty string")
         if not isinstance(self.display_name, str) or not self.display_name:
             raise ValueError("display_name must be a non-empty string")
         if not isinstance(self.typ, NFType):
@@ -772,12 +772,10 @@ class IRInputDeclaration:
             raise TypeError("IRInputDeclaration.has_default must be bool")
         if not self.has_default and self.default is not None:
             raise ValueError("Required input declaration must not have an explicit default")
-        if self.has_default and self.typ not in {
+        if self.default is not None and self.typ not in {
             NFType.FLOAT, NFType.INT, NFType.BOOL, NFType.VECTOR, NFType.COLOR, NFType.ROTATION, NFType.STRING,
         }:
             raise ValueError("This input type does not support a declared default")
-        if self.has_default and self.default is None:
-            raise ValueError("An optional input needs a declared default value")
         if not _is_ir_option_value(self.default):
             raise TypeError("input default must be detached immutable IR data")
 
@@ -1019,6 +1017,7 @@ class IRBody:
     """Store one ordered compiler-owned straight-line executable body."""
 
     statements: tuple[IRBodyStatement, ...]
+    root_input_authored: bool = False
 
     def __post_init__(self) -> None:
         """Freeze statement order and reject non-body records."""

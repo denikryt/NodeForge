@@ -136,6 +136,7 @@ def test_dynamic_extension_compiles_typed_mapping_in_root():
 r = foo(1.0)
 combined = r.double + r.original
 ''', root)
+            root = result.published_tree
             assert result.outcome == "ROOT_REPLACEMENT"
             operations = {node.operation: node for node in root.nodes
                           if node.bl_idname == "ShaderNodeMath"}

@@ -40,3 +40,55 @@ def test_deferred_group_owner_is_pinned_and_never_crosses_trees():
     constant.bind_group(tree_a)
     with pytest.raises(CompileError, match="cross physical node-tree"):
         constant.bind_group(tree_b)
+
+
+def test_absent_binding_copy_is_independent_and_tree_local():
+    """Independent binding copies share only tree-local intent, not identity/cache."""
+    from NodeForge.blender.values import AbsentOperand
+    from NodeForge.blender.input_delivery import require_output
+    tree = object()
+    a = AbsentOperand(NFType.INT, tree, {})
+    b = a.copy(NFType.FLOAT)
+    assert a is not b and b.typ is NFType.FLOAT and b.input_intents is a.input_intents
+    with pytest.raises(CompileError, match="cross physical"):
+        b.bind_group(object())
+    with pytest.raises(CompileError, match="real physical output"):
+        require_output(tree, a)
+
+
+def test_materialize_if_present_preserves_absence_without_a_producer():
+    """Absence is transported unchanged rather than allocated or consumed."""
+    from NodeForge.blender.input_delivery import materialize_if_present
+    from NodeForge.blender.values import AbsentOperand
+
+    tree = object()
+    absent = AbsentOperand(NFType.INT, tree, {})
+    assert materialize_if_present(tree, absent) is absent
+    assert absent.input_intents == {}
+
+
+def test_materialize_if_present_keeps_required_output_contract(monkeypatch):
+    """Present operands delegate to the strict output boundary with its options."""
+    from NodeForge.blender import input_delivery
+
+    tree = object()
+    constant = DeferredConstant(NFType.INT, 7)
+    result = Value(object(), NFType.INT)
+
+    def required(group, operand, *, context, allow_native_conversion):
+        assert group is tree and operand is constant
+        assert context == "Group Output" and allow_native_conversion is True
+        return result
+
+    monkeypatch.setattr(input_delivery, "require_output", required)
+    assert input_delivery.materialize_if_present(
+        tree, constant, context="Group Output", allow_native_conversion=True,
+    ) is result
+
+
+def test_materialize_if_present_rejects_untyped_none():
+    """Python None must not acquire the meaning of typed absence."""
+    from NodeForge.blender.input_delivery import materialize_if_present
+
+    with pytest.raises(CompileError, match="expected a typed backend operand"):
+        materialize_if_present(object(), None)

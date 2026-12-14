@@ -15,22 +15,15 @@ Think of a node as a function. Its arguments are input sockets. Its results come
 
 ## Group inputs and outputs
 
-A function defined with `def` describes a node group. The typed parameters become its inputs, the body describes the nodes and links inside, and `return` defines the outputs.
+A function's typed parameters become its group inputs, and `return` defines its outputs. The main tree has its own sockets. Use [`input()`](BUILTINS.md#base-tree-group-input) and [`output()`](BUILTINS.md#base-tree-group-output) at the top level to set them.
 
-A call normally creates a Group Node. With `__inline__=True`, the nodes go directly into the caller's tree. That can be the main tree or another group. See [Writing Functions](WRITING_FUNCTIONS.md).
+A call normally creates a Group Node. With `__inline__=True`, the nodes go into the caller's tree. See [Writing Functions](WRITING_FUNCTIONS.md).
 
 ## Modules and functions
 
-A `.nf` file is a module. It can define functions and build nodes at the top level. Importing functions from another module skips that module's top-level node-building code.
+A `.nf` file is a module. It can define functions and build nodes at the top level. Importing a function skips its module's top-level code.
 
-**Compile Script** has two modes.
-
-- If the top-level code builds nodes, NodeForge replaces the ordinary nodes in the main tree, including nodes you added by hand. It keeps the tree's Group Input and Group Output nodes and its interface.
-- If the script builds no nodes at the top level, existing nodes stay in place.
-
-In both modes, a function that neither the top-level code nor another function in the module calls gets its own Group Node in the main tree.
-
-When NodeForge updates a group, it keeps links to its sockets where it can match compatible sockets. See [Modules](MODULES.md#compose-the-base-tree) and [Updating a script](GET_STARTED.md#update-a-script).
+If the top-level code builds nodes, **Compile Script** replaces the ordinary nodes in the main tree, including those you added by hand. Otherwise the existing nodes stay in place. In either case, functions the module never calls appear as separate Group Nodes. See [Compose the base tree](MODULES.md#compose-the-base-tree).
 
 ## Libraries
 

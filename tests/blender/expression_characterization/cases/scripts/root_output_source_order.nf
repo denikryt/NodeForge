@@ -1,0 +1,5 @@
+geo = cube(1)
+output({"Before": geo})
+geo = points(3)
+output({"After": geo})
+later = cube(2)

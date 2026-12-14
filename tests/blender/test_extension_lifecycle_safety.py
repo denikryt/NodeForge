@@ -52,37 +52,37 @@ def _child(root):
     return groups[0]
 
 
-def test_backend_cannot_see_ambient_manual_root_input_without_raw_request():
-    """Root with and without a manual Input produces identical backend access."""
+def test_backend_can_use_ambient_manual_root_input_in_working_copy():
+    """An inline extension sees only the actual working tree, including copied inputs."""
     with tempfile.TemporaryDirectory() as tmp:
         _install_fixture(tmp, backend_mode='ambient')
         for existing in (False, True):
             root = bpy.data.node_groups.new('NFExt_ambient_input_' + str(existing), 'GeometryNodeTree')
             root.interface.new_socket(name='Radius', in_out='INPUT', socket_type='NodeSocketFloat')
             manual = root.nodes.new('NodeGroupInput') if existing else None
-            prior = manual.as_pointer() if manual else None
-            compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0)\na = r.double\nb = r.original', root)
-            assert not any(link.from_node.bl_idname == 'NodeGroupInput' for link in root.links)
+            prior = manual.name if manual else None
+            root = compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0)\na = r.double\nb = r.original', root).published_tree
+            assert any(link.from_node.bl_idname == 'NodeGroupInput' for link in root.links) == existing
             assert sum(node.bl_idname == 'NodeGroupInput' for node in root.nodes) == int(existing)
             if manual:
-                assert next(node for node in root.nodes if node.bl_idname == 'NodeGroupInput').as_pointer() == prior
+                assert next(node for node in root.nodes if node.bl_idname == 'NodeGroupInput').name == prior
 
 
-def test_backend_sees_input_only_after_explicit_raw_dsl_call():
-    """An explicit NodeGroupInput read grants candidate-local structural access."""
+def test_backend_can_use_explicit_raw_dsl_input():
+    """An explicit NodeGroupInput read refers to the preserved working endpoint."""
     with tempfile.TemporaryDirectory() as tmp:
         _install_fixture(tmp, backend_mode='ambient')
         root = bpy.data.node_groups.new('NFExt_explicit_input', 'GeometryNodeTree')
         root.interface.new_socket(name='Radius', in_out='INPUT', socket_type='NodeSocketFloat')
         manual = root.nodes.new('NodeGroupInput')
-        before = manual.as_pointer()
-        compiler.compile_source_in_tree('''from packages import dynamic
+        before = manual.name
+        root = compiler.compile_source_in_tree('''from packages import dynamic
 radius = node('NodeGroupInput', output='Radius', typ=Float)
 r = foo(radius)
 a = r.double
 b = r.original
-''', root)
-        assert next(node for node in root.nodes if node.bl_idname == 'NodeGroupInput').as_pointer() == before
+''', root).published_tree
+        assert next(node for node in root.nodes if node.bl_idname == 'NodeGroupInput').name == before
         assert any(link.from_node.bl_idname == 'NodeGroupInput'
                    and link.to_node.bl_idname == 'ShaderNodeMath' for link in root.links)
 
@@ -95,8 +95,8 @@ def test_backend_inserted_group_input_is_not_adopted():
         root.interface.new_socket(name='Radius', in_out='INPUT', socket_type='NodeSocketFloat')
         manual = root.nodes.new('NodeGroupInput')
         before = manual.as_pointer()
-        with pytest.raises(CompileError, match='unauthorized Group Input'):
-            compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0)\na = r.double\nb = r.original', root)
+        with pytest.raises(CompileError, match='modified structural'):
+            root = compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0)\na = r.double\nb = r.original', root).published_tree
         assert len(root.nodes) == 1 and root.nodes[0].as_pointer() == before
 
 
@@ -105,14 +105,14 @@ def test_removed_extension_group_retires_with_connected_owned_resources():
     with tempfile.TemporaryDirectory() as tmp:
         _install_fixture(tmp, backend_mode='owned_resources')
         root = bpy.data.node_groups.new('NFExt_retire_child', 'GeometryNodeTree')
-        compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0, __inline__=False)\na = r.double\nb = r.original', root)
+        root = compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0, __inline__=False)\na = r.double\nb = r.original', root).published_tree
         group = _child(root)
         authority = group[EXTENSION_AUTHORITY_PROP]
         info = next(node for node in group.nodes if node.bl_idname == 'GeometryNodeObjectInfo')
         obj = info.inputs['Object'].default_value
         mesh = obj.data
         obj_name, mesh_name = obj.name, mesh.name
-        compiler.compile_source_in_tree('a = cube(1)', root)
+        root = compiler.compile_source_in_tree('a = cube(1)', root).published_tree
         assert not any(g.get(EXTENSION_AUTHORITY_PROP) == authority for g in bpy.data.node_groups)
         assert obj_name not in bpy.data.objects
         assert mesh_name not in bpy.data.meshes
@@ -123,14 +123,14 @@ def test_manually_referenced_extension_group_and_resources_remain_live():
     with tempfile.TemporaryDirectory() as tmp:
         _install_fixture(tmp, backend_mode='owned_resources')
         root = bpy.data.node_groups.new('NFExt_preserve_child', 'GeometryNodeTree')
-        compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0, __inline__=False)\na = r.double\nb = r.original', root)
+        root = compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0, __inline__=False)\na = r.double\nb = r.original', root).published_tree
         child = _child(root)
         obj = next(node for node in child.nodes if node.bl_idname == 'GeometryNodeObjectInfo').inputs['Object'].default_value
         obj_name, mesh_name = obj.name, obj.data.name
         manual_root = bpy.data.node_groups.new('NFExt_manual_owner', 'GeometryNodeTree')
         manual = manual_root.nodes.new('GeometryNodeGroup')
         manual.node_tree = child
-        compiler.compile_source_in_tree('a = cube(1)', root)
+        root = compiler.compile_source_in_tree('a = cube(1)', root).published_tree
         assert any(g is child for g in bpy.data.node_groups)
         assert manual.node_tree is child
         assert obj_name in bpy.data.objects and mesh_name in bpy.data.meshes
@@ -141,10 +141,10 @@ def test_copied_group_authority_is_not_deletion_proof():
     with tempfile.TemporaryDirectory() as tmp:
         _install_fixture(tmp)
         root = bpy.data.node_groups.new('NFExt_duplicate_authority', 'GeometryNodeTree')
-        compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0, __inline__=False)\na = r.double\nb = r.original', root)
+        root = compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0, __inline__=False)\na = r.double\nb = r.original', root).published_tree
         child = _child(root)
         copied = child.copy()
-        compiler.compile_source_in_tree('a = cube(1)', root)
+        root = compiler.compile_source_in_tree('a = cube(1)', root).published_tree
         assert any(g is child for g in bpy.data.node_groups)
         assert any(g is copied for g in bpy.data.node_groups)
 
@@ -154,11 +154,11 @@ def test_reopened_ownership_metadata_is_not_deletion_proof():
     with tempfile.TemporaryDirectory() as tmp:
         _install_fixture(tmp)
         root = bpy.data.node_groups.new('NFExt_unverified_authority', 'GeometryNodeTree')
-        compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0, __inline__=False)\na = r.double\nb = r.original', root)
+        root = compiler.compile_source_in_tree('from packages import dynamic\nr = foo(1.0, __inline__=False)\na = r.double\nb = r.original', root).published_tree
         child = _child(root)
         registry = bpy.app.driver_namespace[SESSION_PUBLISHED_GROUPS_KEY]
         registry.pop(child.as_pointer(), None)
-        compiler.compile_source_in_tree('a = cube(1)', root)
+        root = compiler.compile_source_in_tree('a = cube(1)', root).published_tree
         assert any(g is child for g in bpy.data.node_groups)
 
 
@@ -176,7 +176,7 @@ def nf_fixture(v: Float):
         authority = child[EXTENSION_AUTHORITY_PROP]
         obj = next(node for node in child.nodes if node.bl_idname == 'GeometryNodeObjectInfo').inputs['Object'].default_value
         obj_name, mesh_name = obj.name, obj.data.name
-        compiler.update_expression_group(group, '''from packages import dynamic
+        group = compiler.update_expression_group(group, '''from packages import dynamic
 
 def nf_fixture(v: Float):
     return v
@@ -192,13 +192,13 @@ def test_failed_replacement_does_not_retire_committed_child():
         _install_fixture(tmp, backend_mode='owned_resources')
         root = bpy.data.node_groups.new('NFExt_failure_preserves_child', 'GeometryNodeTree')
         source = 'from packages import dynamic\nr = foo(1.0,__inline__=False)\na = r.double\nb = r.original'
-        compiler.compile_source_in_tree(source, root)
+        root = compiler.compile_source_in_tree(source, root).published_tree
         original = _child(root)
         original_ptr = original.as_pointer()
         obj = next(node for node in original.nodes if node.bl_idname == 'GeometryNodeObjectInfo').inputs['Object'].default_value
         obj_name, mesh_name = obj.name, obj.data.name
         with pytest.raises(CompileError):
-            compiler.compile_source_in_tree('a = cube(1)\nb = missing_function(2)', root)
+            root = compiler.compile_source_in_tree('a = cube(1)\nb = missing_function(2)', root).published_tree
         assert _child(root).as_pointer() == original_ptr
         assert obj_name in bpy.data.objects
         assert mesh_name in bpy.data.meshes

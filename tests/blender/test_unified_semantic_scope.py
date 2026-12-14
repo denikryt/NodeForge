@@ -6,7 +6,7 @@ from test_module_compile_time_fingerprints import _evaluate_float_output
 
 def _compose(source, suffix):
     tree = bpy.data.node_groups.new('NF-Rev2-sem-' + suffix, 'GeometryNodeTree')
-    compile_root(source, tree, module_context='test:rev2-' + suffix)
+    tree = compile_root(source, tree, module_context='test:rev2-' + suffix).published_tree
     return tree, [node for node in tree.nodes if node.bl_idname == 'GeometryNodeGroup']
 
 
@@ -39,7 +39,7 @@ result = reuse()
     user_node = tree.nodes.new('GeometryNodeMeshCube')
     groups_before = {group.as_pointer() for group in bpy.data.node_groups}
     with pytest.raises(CompileError, match='Unknown name: root_geo'):
-        compile_root(source, tree, module_context='test:no-implicit-capture')
+        tree = compile_root(source, tree, module_context='test:no-implicit-capture').published_tree
     assert [node.as_pointer() for node in tree.nodes] == [user_node.as_pointer()]
     assert {group.as_pointer() for group in bpy.data.node_groups} == groups_before
 
@@ -82,11 +82,9 @@ result = ok()
     tree = bpy.data.node_groups.new('NF-Rev2-false-conditional-cycle', 'GeometryNodeTree')
     original = tree.nodes.new('GeometryNodeMeshCube').as_pointer()
     inventory = {group.as_pointer() for group in bpy.data.node_groups}
-    prepared, *_ = compiler._prepare_direct_source(source, tree, module_context='text:false-cycle')
-    assert not prepared.source_call_graph.edges
-    # The now-demanded function has a separately unsupported runtime list mutation.
+    # Required independent entry analysis now fails during preparation, not publication.
     with pytest.raises(CompileError, match=r'append\(\) cannot promote a compile-time list'):
-        compile_root(source, tree, module_context='text:false-cycle')
+        compiler.prepare_direct_source(source, tree, module_context='text:false-cycle')
     assert [node.as_pointer() for node in tree.nodes] == [original]
     assert {group.as_pointer() for group in bpy.data.node_groups} == inventory
     valid = source.replace('        L.append(2)', '        value = 2.0').replace(
@@ -154,7 +152,7 @@ def unused(value):
     connections = {(link.from_node.as_pointer(), link.to_node.as_pointer()) for link in tree.links}
     groups = {group.as_pointer() for group in bpy.data.node_groups}
     with pytest.raises(CompileError, match='explicit type annotation'):
-        compile_root(source, tree, module_context='test:rev2-preflight-error')
+        tree = compile_root(source, tree, module_context='test:rev2-preflight-error').published_tree
     assert {node.as_pointer() for node in tree.nodes} == initial
     assert {(link.from_node.as_pointer(), link.to_node.as_pointer()) for link in tree.links} == connections
     assert {group.as_pointer() for group in bpy.data.node_groups} == groups
@@ -174,7 +172,7 @@ result = f(1.0)
     tree = bpy.data.node_groups.new('NF-Rev2-before-assignment', 'GeometryNodeTree')
     user = tree.nodes.new('GeometryNodeMeshCube')
     with pytest.raises(CompileError, match='used before assignment'):
-        compile_root(source, tree, module_context='test:rev2-before-assignment')
+        tree = compile_root(source, tree, module_context='test:rev2-before-assignment').published_tree
     assert len(tree.nodes) == 1
     assert tree.nodes[0].as_pointer() == user.as_pointer()
 
@@ -238,7 +236,7 @@ result = outer(5.0)'''
     initial_links = {(link.from_node.as_pointer(), link.to_node.as_pointer()) for link in tree.links}
     original_groups = {group.as_pointer() for group in bpy.data.node_groups}
     with pytest.raises(CompileError, match="Cannot call 'copied'"):
-        compile_root(source, tree, module_context='test:rev2-invalid-copied-numeric')
+        tree = compile_root(source, tree, module_context='test:rev2-invalid-copied-numeric').published_tree
     assert {node.as_pointer() for node in tree.nodes} == initial_nodes
     assert {(link.from_node.as_pointer(), link.to_node.as_pointer()) for link in tree.links} == initial_links
     assert {group.as_pointer() for group in bpy.data.node_groups} == original_groups

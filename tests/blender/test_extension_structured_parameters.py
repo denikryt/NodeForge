@@ -65,12 +65,13 @@ def main(a: Float, b: Float):
         assert len(_get_group_input_declarations(child)) == 2
         user_tree = bpy.data.node_groups.new('ExternalStructuredUser','GeometryNodeTree')
         user = user_tree.nodes.new('GeometryNodeGroup'); user.node_tree = child
+        child_name = child.name
         user.inputs['items[runtime]'].default_value = 5e-7
         expected = user.inputs['items[runtime]'].default_value
         constant = user_tree.nodes.new('ShaderNodeValue')
         user_tree.links.new(constant.outputs[0], user.inputs['extra[0]'])
-        compiler.update_expression_group(root,source.replace('"runtime": a, "weight": 0.75','"weight": 0.5, "runtime": a'))
-        assert user.node_tree == child
+        root = compiler.update_expression_group(root,source.replace('"runtime": a, "weight": 0.75','"weight": 0.5, "runtime": a'))
+        assert user.node_tree.name == child_name
         assert user.inputs['items[runtime]'].default_value == expected
         assert user.inputs['extra[0]'].links[0].from_node == constant
 
@@ -124,6 +125,7 @@ def main(a: Float, b: Vector, s: String, tint: Color, rot: Rotation):
     child = next(n.node_tree for n in root.nodes if n.bl_idname == 'GeometryNodeGroup')
     ext = bpy.data.node_groups.new('StructuredExternal','GeometryNodeTree')
     user = ext.nodes.new('GeometryNodeGroup'); user.node_tree = child
+    child_name = child.name
     long_label = user.inputs[1].name
     assert len(long_label.encode()) <= 63 and '~' in long_label
     values = {'items[x]':5e-7, long_label:(5e-7,0.,0.), 'items[s]':'123', 'items[tint]':(0.,0.,0.,0.), 'items[rot]':(5e-7,0.,0.)}
@@ -131,8 +133,8 @@ def main(a: Float, b: Vector, s: String, tint: Color, rot: Rotation):
     for name, value in values.items():
         user.inputs[name].default_value = value
     before = {name:_copy_socket_default_value(user.inputs[name]) for name in values}
-    compiler.update_expression_group(root,source(', '.join(reversed(items.split(', ')))))
-    assert user.node_tree == child
+    root = compiler.update_expression_group(root,source(', '.join(reversed(items.split(', ')))))
+    assert user.node_tree.name == child_name
     assert {name:_copy_socket_default_value(user.inputs[name]) for name in values} == before
     assert [s.name for s in user.inputs] == list(reversed(list(values)))
 
@@ -176,7 +178,7 @@ def main(ob: Object, mat: Material, s: String):
     expected = user.inputs['items[value]'].default_value
     inventory = {g.as_pointer() for g in bpy.data.node_groups}
     tx = BlenderGroupBuildTransaction(); checkpoint = tx.savepoint()
-    prepared_create_or_update(source(1.25,True),root.name,existing_group=root,build_options={'local_helper_transaction':tx})
+    root = prepared_create_or_update(source(1.25,True),root.name,existing_group=root,build_options={'local_helper_transaction':tx})
     assert user.inputs['items[object]'].default_value == obj
     assert user.inputs['items[material]'].default_value == material
     assert user.inputs['items[string]'].default_value == ''

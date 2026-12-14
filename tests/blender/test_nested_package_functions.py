@@ -40,14 +40,14 @@ def test_exact_source_add_reload_and_missing_source(tmp_path):
         other_before = [(node.bl_idname, node.name) for node in b.nodes]
         source = installed.root/'functions/mesh/primitives.nf'
         source.write_text('def shared(x: Float) -> Float:\n    return x + 7.0\n')
-        compiler.update_library_catalog_group(a)
+        a = compiler.update_library_catalog_group(a)
         assert a.get('nodeforge_module_definition') == first
         assert b.get('nodeforge_module_definition') == second
         assert other_before == [(node.bl_idname, node.name) for node in b.nodes]
         assert all(link.is_valid for link in a.links) and all(link.is_valid for link in b.links)
         source.unlink()
         with pytest.raises(CompileError, match='no longer exported'):
-            compiler.update_library_catalog_group(a)
+            a = compiler.update_library_catalog_group(a)
         assert a.get('nodeforge_module_definition') == first
     finally:
         bpy.data.node_groups.remove(a)
@@ -83,65 +83,18 @@ def native(value: Annotated[Float, EvaluationMode.RUNTIME_ONLY]) -> Float: ...
     finally:bpy.data.node_groups.remove(group)
 
 
-def test_functions_browser_preserves_exact_canonical_selection(tmp_path):
-    """The UI index exposes both same-named definitions and retains the selected path."""
-    from types import SimpleNamespace
+def test_package_index_preserves_exact_canonical_members_without_functions_browser(tmp_path):
+    """Removing Functions UI preserves both same-named semantic exports."""
     from NodeForge import ui
+    from NodeForge.environment_resolution import resolve_environment
 
-    class Rows(list):
-        """Minimal Blender collection with the UI's add/clear contract."""
-        def add(self):
-            """Append one mutable record as an actual CollectionProperty would."""
-            row=SimpleNamespace(package_id='', package_name='', source_label='', root_path='')
-            self.append(row)
-            return row
-
-    _install_source_package(tmp_path/'source')
-    props=SimpleNamespace(function_items=Rows(), function_index=0)
-    assert ui._refresh_catalog_items(props, 'functions') == 2
-    assert {x.member_path for x in props.function_items} == {
-        'curve.primitives.shared','mesh.primitives.shared',
+    _install_source_package(tmp_path / 'source')
+    namespace = resolve_environment().package_by_id('vendor.nested')
+    assert {export.qualified_name for export in namespace.canonical_records()} == {
+        'curve.primitives.shared', 'mesh.primitives.shared',
     }
-    assert all(x.materializable for x in props.function_items)
-    selected=next(i for i,x in enumerate(props.function_items)
-                  if x.member_path=='mesh.primitives.shared')
-    props.function_index=selected
-    assert ui._refresh_catalog_items(props, 'functions') == 2
-    assert props.function_items[props.function_index].member_path=='mesh.primitives.shared'
-    assert all(x.package_id=='vendor.nested' for x in props.function_items)
-
-
-def test_native_ui_row_is_discoverable_but_non_materializable(tmp_path):
-    """The Function Library retains native rows without advertising Add support."""
-    from types import SimpleNamespace
-    from NodeForge import ui
-
-    source=tmp_path/'source';owner=source/'functions/mesh/native';owner.mkdir(parents=True)
-    (owner/'interface.py').write_text('''from typing import Annotated
-from NodeForge import Float, EvaluationMode
-EXTENSION_API = 2
-EXTENSIONS = {"native": ".backend:build"}
-def native(value: Annotated[Float, EvaluationMode.RUNTIME_ONLY]) -> Float: ...
-''')
-    (owner/'backend.py').write_text('def build(context, value): return value\n')
-    (source/'nodeforge_package.json').write_text(json.dumps({
-        'schema_version':1,'id':'vendor.native','import_name':'native',
-        'name':'Native','version':'1.0.0','author':'Tests',
-        'nodeforge_min_version':'0.65.0', 'contents':{'functions':'functions'},
-        'permissions':{'python':True},
-    }))
-    packages.install_package_directory(source)
-    class Rows(list):
-        """Blender collection stand-in for metadata-only selection tests."""
-        def add(self):
-            """Add one empty row."""
-            row=SimpleNamespace();self.append(row);return row
-    props=SimpleNamespace(function_items=Rows(),function_index=0)
-    assert ui._refresh_catalog_items(props,'functions')==1
-    row=props.function_items[0]
-    assert row.member_path=='mesh.native'
-    assert row.kind=='extension'
-    assert row.materializable is False
+    assert not hasattr(ui, 'NODEFORGE_PT_library_functions')
+    assert not hasattr(ui, 'NODEFORGE_OT_create_function_group')
 
 
 def test_nested_source_owner_survives_blend_save_reopen_and_exact_reload(tmp_path):
@@ -166,8 +119,8 @@ def test_nested_source_owner_survives_blend_save_reopen_and_exact_reload(tmp_pat
     mesh_source = installed.root / 'functions/mesh/primitives.nf'
     mesh_source.write_text('def shared(x: Float) -> Float:\n    return x + 11.0\n', encoding='utf8')
     saved_ptr = reloaded_mesh.as_pointer()
-    assert compiler.update_library_catalog_group(reloaded_mesh) is reloaded_mesh
-    assert reloaded_mesh.as_pointer() == saved_ptr
+    reloaded_mesh = compiler.update_library_catalog_group(reloaded_mesh)
+    assert reloaded_mesh.as_pointer() != saved_ptr
     assert reloaded_mesh['nodeforge_module_definition'] == identities['mesh'][1]
     assert reloaded_curve['nodeforge_module_definition'] == identities['curve'][1]
     assert [(n.bl_idname, n.name) for n in reloaded_curve.nodes] == curve_before

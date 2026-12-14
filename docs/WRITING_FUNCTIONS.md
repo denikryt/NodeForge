@@ -4,6 +4,8 @@ Declare reusable functions with top-level `def` in a `.nf` module. Each paramete
 
 ## Parameters and sockets
 
+To expose parameters in the base-tree modifier, call the function from the top level with [input promotion](BUILTINS.md#promote-function-parameters). Function declarations and their defaults stay unchanged.
+
 ```python
 def move(
     geometry: Geometry,
@@ -47,7 +49,7 @@ result = move(cube(1.0), offset=vector(0, 0, 2))
 
 A `Float` parameter accepts `Float` or `Int` arguments. Other parameter types require matching argument types. A parameter without a declared default must be supplied in a source call, even if Blender gives its unlinked socket a native value.
 
-Defaults must be known at compile time. They use the final compile-time values in the defining module, including assignments after the function declaration:
+Concrete defaults must be known at compile time. They use the final compile-time values in the defining module, including assignments after the function declaration:
 
 ```python
 DEFAULT_SIZE = 1.0
@@ -62,6 +64,22 @@ shape = make_cube()
 Grouped calls leave omitted optional inputs unlinked, using the declared default (`size = 2.0` above). Explicit constants can use Group Node input defaults. Inline calls may use [socket defaults or constant nodes](BUILTINS.md#input-values). These rules also apply to `.nf` functions imported from Local, Examples, and packages.
 
 Constants in the calling module do not replace defaults in an imported function. Defaults cannot refer to function parameters.
+
+### Optional inputs without a default value
+
+Use `= None` on a typed parameter to let callers leave its socket unconnected. This works with any runtime type, including Geometry, Object, and Material.
+
+```python
+def plant(leaf: Geometry = None, stem: Geometry = None):
+    return join(leaf, stem)
+
+with_stem = plant(stem=cube())
+flat = plant(leaf=None, stem=cube(), __inline__=True)
+```
+
+Omit the argument or pass `None`. On a Group Node, the input stays unlinked and uses Blender's default. With an inline call, each node that uses the input falls back to its own socket default. If an inline function returns an omitted Geometry input directly, its `output()` socket stays unlinked. Recompiling with an argument omitted leaves the input unlinked.
+
+Python extensions have their own [optional argument rules](EXTENSION_API.md#optional-typed-parameters).
 
 Use `panel([geometry, offset], name="Transform", collapsed=True)` at the start of a function body to group its inputs in Blender's interface. Panels change socket layout while positional arguments continue to follow the function declaration. See [Interface Panels](BUILTINS.md#interface-panels).
 
@@ -121,26 +139,18 @@ The first call builds a Math node in the current tree; the second creates a Grou
 
 Edit the function in its original source, select its Group Node, and click **Reload Function from Source**. Reload reads:
 
-- the original Blender Text datablock for a function compiled from **Text Script**;
+- the original Blender Text datablock for a function compiled from the Text Editor;
 - the current file at its registered path for a Local or Examples function;
 - the current installed package source for a package function.
 
-The original Text must still exist and have a unique source binding. Selecting another Text under **Text Script** does not change the source used by this action. **Load Script From Selected NodeGroup** copies the stored module source into the selected Text, replacing its contents; this alone does not change the function's source binding.
+The original Text must still exist and have a unique source binding. Opening another Text does not change the source used by this action. **Load Script From Selected NodeGroup** opens the stored module source as a new internal Text without changing the function's source binding.
 
-Reload rebuilds the selected function group in place. All Group Nodes using that shared group receive the change; a `__unique__` group retains its separate instance. Compatible links and user-edited input values are preserved.
+Reload updates all instances of the group, keeping compatible links and input values. A `__unique__` group stays separate.
 
-Reload also updates inline bodies embedded in the selected grouped function. Inline calls in a base tree are refreshed by **Compile Script** on their calling script. Explicit standalone creation and Library **Add Node Group** produce editable groups from definitions with `__inline__=True`.
+Use **Compile Script** to refresh inline calls in the main tree. Reload includes inline calls inside the selected group.
 
 The function name, parameter names, order, and types must match the compiled definition. Removing or renaming the definition, changing those parameters, or losing its source prevents Reload. To compile a changed signature, update the calling script and use **Compile Script**. For replacement of the base graph, see [Update a script](GET_STARTED.md#update-a-script).
 
-Blender's **Make Single User** copies the group's source binding along with its nodes. Duplicate bindings prevent NodeForge from choosing an owner when compiling or reloading that function. To keep a manually created copy independent, select that copy in a Geometry Nodes editor. In a Python Console in the same window, run the operator with that editor as its context:
-
-```python
-editor = next(area for area in bpy.context.screen.areas
-              if area.type == 'NODE_EDITOR'
-              and area.spaces.active.tree_type == 'GeometryNodeTree')
-with bpy.context.temp_override(area=editor):
-    bpy.ops.nodeforge.detach_selected_source_owner()
-```
+Blender's **Make Single User** copies the group's source binding along with its nodes. Duplicate bindings prevent NodeForge from choosing an owner when compiling or reloading that function. To keep a manually created copy independent, select that copy in a Geometry Nodes editor. Click **Detach Source Ownership** in the NodeForge sidebar.
 
 This retains the copy's graph and removes its source ownership. The original group can then be reloaded; the detached copy is edited manually and is no longer a source Reload target. For separate groups that retain source Reload, use [`__unique__=True`](SYNTAX.md#shared-and-unique-groups) when writing the calls.

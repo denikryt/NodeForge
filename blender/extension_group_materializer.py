@@ -13,8 +13,10 @@ from ..semantic.ir import IRExtensionMaterializationMode
 from .extension_backend import _selected_spec, lower_extension_call, _validate_argument_transport
 from .group_authority import find_unique_authoritative_group
 from .socket_types import socket_type_for_nf_type, validate_runtime_value_socket
-from .values import make_value
-from .interface import set_named_results, _record_group_input_declaration
+from .values import AbsentOperand, make_value
+from .input_delivery import deliver_input
+from .interface import set_named_results, reconcile_group_interface
+from ..semantic.callable_contracts import GroupInputContract, GroupOutputContract
 from ..compiler_identities import InputDeclarationId
 
 
@@ -98,7 +100,15 @@ def materialize_extension_call(context, operation, operands, x, y):
         raise CompileError('Grouped extension requires a resolved extension registry')
     spec = _selected_spec(registry, operation)
     if operation.extension_state_type is None:
-        _validate_argument_transport(spec, operation, operands, context.group)
+        _validate_argument_transport(spec, operation, operands, context.group, allow_absent=True)
+    else:
+        if len(operation.arguments) != len(operands):
+            raise CompileError("Extension caller operand count does not match Call IR")
+        for argument, operand in zip(operation.arguments, operands):
+            if operand.typ is not argument.value.typ:
+                raise CompileError("Extension caller operand type does not match Call IR")
+            if isinstance(operand, AbsentOperand):
+                operand.bind_group(context.group)
     input_names = _input_names(operation, spec)
     output_names = _output_names(operation, spec)
     identity = site.owner_scope + ':' + repr((site.callee.owner, site.callee.name, site.ordinal))
@@ -116,19 +126,19 @@ def materialize_extension_call(context, operation, operands, x, y):
         def populate(candidate, resources):
             set_named_results(candidate, operation.result_names is not None)
             layout = dict(operation.structured_arguments)
+            candidate.nodes.clear()
+            inputs = []
             for name, argument in zip(input_names, operation.arguments):
-                item = candidate.interface.new_socket(
-                    name=name, in_out='INPUT', socket_type=socket_type_for_nf_type(argument.value.typ),
-                )
+                declaration = None
                 if argument.parameter_index in layout:
                     key = layout[argument.parameter_index][argument.variadic_index]
                     parameter = spec.parameters[argument.parameter_index].name
                     declaration = InputDeclarationId(identity, json.dumps((parameter, key), ensure_ascii=False, separators=(',', ':')), 0)
-                    _record_group_input_declaration(candidate, declaration, name, argument.value.typ, None, interface_item=item)
-            for name, result in zip(output_names, operation.results):
-                candidate.interface.new_socket(
-                    name=name, in_out='OUTPUT', socket_type=socket_type_for_nf_type(result.typ),
-                )
+                inputs.append(GroupInputContract(None, name, argument.value.typ, None, False, declaration))
+            outputs = [GroupOutputContract(index, name, result.typ,
+                                           name if operation.result_names is not None else None)
+                       for index, (name, result) in enumerate(zip(output_names, operation.results))]
+            reconcile_group_interface(candidate, inputs, outputs)
             entry = candidate.nodes.new('NodeGroupInput')
             outlet = candidate.nodes.new('NodeGroupOutput')
             outlet.is_active_output = True
@@ -141,7 +151,7 @@ def materialize_extension_call(context, operation, operands, x, y):
                     raise CompileError('Extension group input order has changed')
                 bound.append(make_value(socket, argument.value.typ))
             sub_context = replace(context, group=candidate, generated_resource_transaction=resources,
-                                  root_input_endpoint=None)
+                                  root_input_endpoint=None, input_intents={})
             result = lower_extension_call(sub_context, operation, bound, 0, -300)
             result_values = result if isinstance(result, tuple) else (result,)
             if len(result_values) != len(output_names):
@@ -171,13 +181,11 @@ def materialize_extension_call(context, operation, operands, x, y):
     if len(inputs) != len(operands) or len(outputs) != len(operation.results):
         raise CompileError('Extension group physical interface has changed')
     for index, (operand, argument) in enumerate(zip(operands, operation.arguments)):
-        validate_runtime_value_socket(operand.socket, argument.value.typ, context.group,
-                                      context='extension caller input', require_output=True)
         if inputs[index].name != input_names[index] or inputs[index].is_output:
             raise CompileError('Extension group caller input layout does not match IR')
         if inputs[index].bl_idname != socket_type_for_nf_type(argument.value.typ):
             raise CompileError('Extension group caller input has wrong physical type')
-        context.group.links.new(operand.socket, inputs[index])
+        deliver_input(context.group, inputs[index], operand, context="extension caller input")
     results = []
     for index, expected in enumerate(operation.results):
         socket = validate_runtime_value_socket(outputs[index], expected.typ, context.group,

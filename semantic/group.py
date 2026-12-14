@@ -200,7 +200,7 @@ def _validate_import_bindings(
             if not hasattr(resolved_environment, "admit_local_runtime"):
                 raise CompileError(
                     "Python Mesh Compute must be compiled from a root .nf script "
-                    "with Compile Script or Local/Examples Add Node Group; it cannot be added as a library node group"
+                    "with Install Mesh Compute; it cannot be added as a library node group"
                 )
             extension_callable_id = resolved_environment.admit_local_runtime(record)
         elif getattr(record, "interface_path", None) is not None and getattr(record, "source_path", None) is None:
@@ -337,6 +337,7 @@ def _registered_name_labels(local_function_defs, imported_library_functions, pac
             labels.setdefault(name, label)
 
     add(builtin_registry.BUILTIN_NAMES, "DSL builtin")
+    add({"input"}, "DSL builtin")
     add({"output", "store", "panel"}, "reserved helper")
     add(_ALLOWED_CONSTS, "compile-time constant")
     add(TYPE_TOKEN_NAMES, "type token")
@@ -522,6 +523,7 @@ def analyze_group_source(
     source_module: SourceModuleSnapshot | None = None,
     direct_composition: bool = True,
     runtime_role=None,
+    allow_root_input=False,
 ) -> SemanticGroupCompilation:
     """Compile one source snapshot to typed group IR before any Blender mutation."""
     if not isinstance(compilation_identity, GroupCompilationIdentity):
@@ -592,18 +594,17 @@ def analyze_group_source(
         top_level_function_names=local_function_defs,
     )
     _validate_interface_directive_placement(raw_body_stmts)
-    if direct_composition:
-        # The existing user-owned base tree has no implicit root interface.
-        # A source function has its own independent signature/return interface.
-        obsolete = set(INPUT_DECLARATION_BUILTIN_NAMES) | {"output", "panel"}
-        for statement in source_module.statements:
-            for node in ast.walk(statement):
-                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                        and node.func.id in obsolete):
-                    raise CompileError(
-                        f"Root interface declaration {node.func.id}() is unsupported "
-                        f"in direct composition at line {node.lineno}"
-                    )
+    # The existing user-owned base tree has no implicit root interface.
+    # A source function has its own independent signature/return interface.
+    obsolete = set(INPUT_DECLARATION_BUILTIN_NAMES) | {"panel"}
+    for statement in source_module.statements:
+        for node in ast.walk(statement):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                    and node.func.id in obsolete):
+                raise CompileError(
+                    f"Root interface declaration {node.func.id}() is unsupported "
+                    f"in direct composition at line {node.lineno}"
+                )
 
     preprocessed = resolved_source_module.preprocessed
     if source_callable_session is not None:
@@ -652,6 +653,9 @@ def analyze_group_source(
         extension_registry=resolved_environment.extension_registry,
         extension_dependency_sink=extension_dependencies,
         runtime_role=role,
+        allow_root_output=True,
+        allow_root_input=allow_root_input,
+        root_source=source_module.source,
     )
     interface = GroupInterfaceContract((), ())
     return SemanticGroupCompilation(

@@ -202,7 +202,7 @@ def nf_fixture():
     mask = mask
     return (mask,)
 '''
-    compiler.update_expression_group(group, updated)
+    group = compiler.update_expression_group(group, updated)
     node = _one_node(group, "FunctionNodeCompare")
     check(raw_nodes.is_raw_node(node), "updated raw node lost metadata")
     check(_raw_schema_version(node) == raw_nodes.RAW_SCHEMA_VERSION, "v2 update changed metadata generation")
@@ -221,7 +221,7 @@ def nf_fixture():
     geometry = geo
     return (geometry,)
 ''', "NFTest_raw_join_update")
-    compiler.update_expression_group(group, '''
+    group = compiler.update_expression_group(group, '''
 def nf_fixture():
     a = cube(1)
     b = cube(2)
@@ -235,85 +235,8 @@ def nf_fixture():
     check(_contract(node, "Geometry")["links"] == 3, "cutover did not preserve multi-input contract")
 
 
-def test_raw_cutover_literal_default_mismatch_rolls_back(monkeypatch):
-    group = compile_group('''
-def nf_fixture():
-    mask = node("FunctionNodeCompare", props={"data_type": "FLOAT", "operation": "GREATER_THAN"}, inputs={"A": position().z, "B": 0.25}, output="Result", typ=Bool)
-    mask = mask
-    return (mask,)
-''', "NFTest_raw_rollback")
-    original = raw_nodes.copy_raw_node_properties
-
-    def corrupt_literal_default(src_node, dst_node, **kwargs):
-        original(src_node, dst_node, **kwargs)
-        if getattr(dst_node, "bl_idname", None) == "FunctionNodeCompare":
-            try:
-                expected_b = _contract(src_node, "B").get("default")
-            except Exception:
-                expected_b = None
-            if abs(float(expected_b) - 0.75) < 1e-6:
-                dst_node.inputs["B"].default_value = 0.0
-
-    monkeypatch.setattr(raw_nodes, "copy_raw_node_properties", corrupt_literal_default)
-    try:
-        compiler.update_expression_group(group, '''
-def nf_fixture():
-    mask = node("FunctionNodeCompare", props={"data_type": "FLOAT", "operation": "LESS_THAN"}, inputs={"A": position().x, "B": 0.75}, output="Result", typ=Bool)
-    mask = mask
-    return (mask,)
-''')
-    except Exception:
-        pass
-    else:
-        raise AssertionError("strict raw cutover mismatch did not fail")
-    node = _one_node(group, "FunctionNodeCompare")
-    check(node.operation == "GREATER_THAN", "rollback did not restore previous raw compare operation")
-    check(abs(float(node.inputs["B"].default_value) - 0.25) < 1e-6, "rollback did not restore previous literal default")
 
 
-def test_raw_cutover_identifier_corruption_rolls_back(monkeypatch):
-    # Corrupted v2 physical identity must fail closed and restore the authoritative graph.
-    group = compile_group('''
-def nf_fixture():
-    mask = node("FunctionNodeCompare", props={"data_type": "FLOAT", "operation": "GREATER_THAN"}, inputs={"A": position().z, "B": 0.25}, output="Result", typ=Bool)
-    mask = mask
-    return (mask,)
-''', "NFTest_raw_identifier_rollback")
-    original = raw_nodes.copy_raw_node_properties
-
-    def corrupt_identifier(src_node, dst_node, **kwargs):
-        original(src_node, dst_node, **kwargs)
-        if getattr(dst_node, "bl_idname", None) != "FunctionNodeCompare":
-            return
-        try:
-            expected_b = _contract(src_node, "B").get("default")
-        except Exception:
-            expected_b = None
-        if abs(float(expected_b) - 0.75) >= 1e-6:
-            return
-        outputs = json.loads(dst_node[raw_nodes.RAW_OUTPUTS_JSON_PROP])
-        outputs[0]["identifier"] = "__nodeforge_missing_identifier__"
-        dst_node[raw_nodes.RAW_OUTPUTS_JSON_PROP] = json.dumps(
-            outputs, separators=(",", ":"), sort_keys=True
-        )
-
-    monkeypatch.setattr(raw_nodes, "copy_raw_node_properties", corrupt_identifier)
-    try:
-        compiler.update_expression_group(group, '''
-def nf_fixture():
-    mask = node("FunctionNodeCompare", props={"data_type": "FLOAT", "operation": "LESS_THAN"}, inputs={"A": position().x, "B": 0.75}, output="Result", typ=Bool)
-    mask = mask
-    return (mask,)
-''')
-    except Exception:
-        pass
-    else:
-        raise AssertionError("corrupted v2 identifier did not fail cutover")
-
-    node = _one_node(group, "FunctionNodeCompare")
-    check(_raw_schema_version(node) == raw_nodes.RAW_SCHEMA_VERSION, "identifier rollback changed metadata generation")
-    check(node.operation == "GREATER_THAN", "identifier rollback did not restore previous raw compare operation")
-    check(abs(float(node.inputs["B"].default_value) - 0.25) < 1e-6, "identifier rollback did not restore previous default")
 
 
 def test_raw_node_rejects_unsupported_or_mismatched_runtime_socket_types():
@@ -576,7 +499,7 @@ def nf_fixture():
     node = _one_node(group, "FunctionNodeCompare")
     _downgrade_raw_metadata_to_v1(node)
 
-    compiler.update_expression_group(group, '''
+    group = compiler.update_expression_group(group, '''
 def nf_fixture():
     mask = node("FunctionNodeCompare", props={"data_type": "FLOAT", "operation": "LESS_THAN"}, inputs={"A": position().x, "B": 0.75}, output="Result", typ=Bool)
     mask = mask
@@ -603,7 +526,7 @@ def nf_fixture():
 
     monkeypatch.setattr(raw_nodes, "_capture_physical_socket_ref", fail_fresh_capture)
     try:
-        compiler.update_expression_group(group, '''
+        group = compiler.update_expression_group(group, '''
 def nf_fixture():
     mask = node("FunctionNodeCompare", props={"data_type": "FLOAT", "operation": "LESS_THAN"}, inputs={"A": position().x, "B": 0.75}, output="Result", typ=Bool)
     mask = mask
@@ -628,13 +551,13 @@ def test_raw_standalone_collection_copy_preserves_declared_locators(call,kind,ex
     source = f'def main():\n    value = {call}\n    return value\n'
     group = compile_group(source, 'RawStandaloneCollection')
     original = raw_nodes.raw_node_spec(_one_node(group,kind))
-    compiler.update_expression_group(group,source)
+    group = compiler.update_expression_group(group,source)
     copied = _one_node(group,kind)
     assert raw_nodes.raw_node_spec(copied) == original
     assert tuple(s.default_value for s in list(copied.inputs)[:-1]) == expected
     root = bpy.data.node_groups.new('RawStandaloneRoot','GeometryNodeTree')
     for _ in range(2):
-        compile_root(f'value = {call}\n',root)
+        root = compile_root(f'value = {call}\n',root).published_tree
         copied = _one_node(root,kind)
         assert raw_nodes.raw_node_spec(copied) == original
         assert tuple(s.default_value for s in list(copied.inputs)[:-1]) == expected

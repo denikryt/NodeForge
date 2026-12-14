@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 import inspect
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Mapping
 
@@ -74,7 +74,6 @@ from .runtime_bindings import RuntimeBindingSymbol
 from .group_context import GroupContextSlot
 from .callable_contracts import (
     bind_imported_source_arguments,
-    bind_unified_source_arguments,
     SourceCallableParameter,
     canonicalize_group_input_default,
     source_argument_type_matches,
@@ -85,6 +84,8 @@ from .ir import (
 )
 from ..evaluation_modes import EvaluationMode
 from .evaluation_resolution import CompileTimeSelection, RuntimeRequired, resolve_argument_evaluation
+from .extension_input_promotion import PromotedArgument, bind_extension_candidate, prepare_extension_arguments
+from .root_inputs import PromotionRequest
 from ..extensions.contracts import (
     ExtensionCallableSpec,
     TypeSpec,
@@ -180,6 +181,7 @@ class SemanticEnvironment:
     runtime_role: object = None
     lexical_owned_names: frozenset[str] = frozenset()
     lexical_callable_aliases: frozenset[str] = frozenset()
+    root_input_effects: object | None = None
 
 
 @dataclass(frozen=True)
@@ -458,6 +460,7 @@ def _extension_materialization(modifiers, environment, resolved):
 
 
 def _analyze_extension_backend_call(
+    node: ast.Call,
     cleaned_call: ast.Call,
     resolved: ResolvedCallable,
     environment: SemanticEnvironment,
@@ -469,33 +472,32 @@ def _analyze_extension_backend_call(
     name = resolved.source_name
     if any(isinstance(argument, ast.Starred) for argument in cleaned_call.args):
         raise CompileError(f"{name}() does not support caller-side * argument expansion")
-    if any(keyword.arg is None for keyword in cleaned_call.keywords):
-        raise CompileError(f"{name}() does not support caller-side ** argument expansion")
-    seen_keywords: set[str] = set()
-    keyword_values: dict[str, ast.expr] = {}
-    for keyword in cleaned_call.keywords:
-        if keyword.arg in seen_keywords:
-            raise CompileError(f"{name}() got multiple values for keyword argument {keyword.arg!r}")
-        seen_keywords.add(keyword.arg)
-        keyword_values[keyword.arg] = keyword.value
+    effects = environment.root_input_effects
+    arguments = prepare_extension_arguments(
+        cleaned_call.args, cleaned_call.keywords, name, effects, environment.const_eval_values,
+    )
 
     registry = environment.extension_registry
     if registry is None:
         raise CompileError("Internal error: extension call has no immutable extension registry")
     family = registry.callable_specs(resolved.target)
     candidates: list[tuple[int, ExtensionCallableSpec, inspect.BoundArguments]] = []
+    promotion_errors = []
     for index, spec in enumerate(family):
-        signature = spec.python_signature()
         try:
-            bound = signature.bind(*cleaned_call.args, **keyword_values)
+            bound = bind_extension_candidate(spec, arguments, name)
         except TypeError:
             continue
-        bound.apply_defaults()
+        except CompileError as exc:
+            promotion_errors.append(str(exc))
+            continue
         candidates.append((index, spec, bound))
     if not candidates:
+        if promotion_errors:
+            raise CompileError("; ".join(dict.fromkeys(promotion_errors)))
         raise CompileError(f"{name}() arguments do not match any declared extension signature")
 
-    explicit_nodes = tuple(cleaned_call.args) + tuple(keyword.value for keyword in cleaned_call.keywords)
+    explicit_nodes = arguments.ordinary_nodes
     candidate_modes = [_extension_explicit_modes(spec, bound) for _idx, spec, bound in candidates]
     required_modes: dict[int, EvaluationMode] = {}
     for source_node in explicit_nodes:
@@ -617,7 +619,12 @@ def _analyze_extension_backend_call(
             else:
                 occurrences = (value,)
             for occurrence in occurrences:
-                if isinstance(occurrence, ast.AST):
+                if isinstance(occurrence, PromotedArgument):
+                    # Inherited type/default is candidate-specific, not independent evidence.
+                    if occurrence.evidence is None:
+                        continue
+                    actual_type = occurrence.evidence
+                elif isinstance(occurrence, ast.AST):
                     selection = acquired[id(occurrence)]
                     if isinstance(selection, CompileTimeSelection):
                         try:
@@ -655,12 +662,15 @@ def _analyze_extension_backend_call(
             if not compatible:
                 if deferred_ambiguity is not None:
                     raise CompileError(f"{name}() {deferred_ambiguity}") from deferred_ambiguity
-                raise CompileError(f"{name}() argument types do not match any declared extension overload")
+                diagnostic = f"{name}() argument types do not match any declared extension overload"
+                if promotion_errors:
+                    diagnostic += ": " + "; ".join(dict.fromkeys(promotion_errors))
+                raise CompileError(diagnostic)
             raise CompileError(f"{name}() call is ambiguous between multiple compatible extension overloads")
         selected = compatible[0]
 
     selected_index, selected_spec, selected_bound = selected
-    runtime_nodes: list[ast.expr] = []
+    runtime_nodes: list[ast.expr | BindingId] = []
     runtime_operands: list[AnalyzedCallOperand] = []
     static_operands: list[AnalyzedStaticCallOperand] = []
     resolver_arguments: dict[str, object] = {}
@@ -687,6 +697,13 @@ def _analyze_extension_backend_call(
         resolved_items = []
         for variadic_index, occurrence in enumerate(occurrences):
             transport_variadic = variadic_index if parameter.kind is inspect.Parameter.VAR_POSITIONAL else None
+            if isinstance(occurrence, PromotedArgument):
+                declaration = occurrence.declaration
+                binding = effects.allocate_promotion(occurrence.marker, parameter.name, declaration)
+                runtime_nodes.append(binding)
+                runtime_operands.append(AnalyzedCallOperand(parameter.name, declaration.typ, parameter_index))
+                resolved_items.append(ResultRuntimeArg(declaration.typ))
+                continue
             if occurrence is None:
                 if parameter.default is not None or parameter.kind is inspect.Parameter.VAR_POSITIONAL:
                     raise CompileError("Internal error: selected extension binding lost fixed parameter")
@@ -736,6 +753,8 @@ def _analyze_extension_backend_call(
         extension_overload_index=overload_index,
         extension_materialization=extension_materialization,
     )
+    if arguments.bulk is not None:
+        effects.bulk_calls.add(node)
     return ExpressionFact(
         call_result_shape(result_spec),
         analyzed_call=analyzed_call,
@@ -869,11 +888,13 @@ def _analyze_extension_semantic_call(
     name = resolved.source_name
     if execution_form is ExtensionExecutionForm.SEMANTIC_ONLY:
         reject_unsupported_modifiers(name, modifiers)
-    if any(keyword.arg is None for keyword in cleaned_call.keywords):
-        raise CompileError(f"{name}() does not support caller-side ** argument expansion")
+    effects = environment.root_input_effects
+    arguments = prepare_extension_arguments(
+        cleaned_call.args, cleaned_call.keywords, name, effects, environment.const_eval_values,
+    )
 
-    normalized_args: list[ast.expr | ExtensionSemanticPayload] = []
-    for argument in cleaned_call.args:
+    normalized_args: list[ast.expr | PromotionRequest | ExtensionSemanticPayload] = []
+    for argument in arguments.args:
         if not isinstance(argument, ast.Starred):
             normalized_args.append(argument)
             continue
@@ -891,17 +912,11 @@ def _analyze_extension_semantic_call(
             )
             normalized_args.append(child)
 
-    keyword_values: dict[str, ast.expr] = {}
-    for keyword in cleaned_call.keywords:
-        if keyword.arg in keyword_values:
-            raise CompileError(f"{name}() got multiple values for keyword argument {keyword.arg!r}")
-        keyword_values[keyword.arg] = keyword.value
-    signature = spec.python_signature()
+    arguments = replace(arguments, args=tuple(normalized_args))
     try:
-        bound = signature.bind(*normalized_args, **keyword_values)
+        bound = bind_extension_candidate(spec, arguments, name)
     except TypeError as exc:
         raise CompileError(f"{name}() arguments do not match its declared extension signature") from exc
-    bound.apply_defaults()
 
     registry = environment.extension_registry
     if registry is None:
@@ -918,6 +933,12 @@ def _analyze_extension_semantic_call(
         acquired_items: list[object] = []
         type_spec = parameter.type_spec
         for occurrence in occurrences:
+            if isinstance(occurrence, PromotedArgument):
+                declaration = occurrence.declaration
+                binding = effects.allocate_promotion(occurrence.marker, parameter.name, declaration)
+                source = ExtensionDependencySource(binding, declaration.typ)
+                acquired_items.append(invocation.runtime_ref_for_source(source))
+                continue
             if occurrence is None:
                 if type_spec.kind != "NF_SET" or parameter.default is not None:
                     raise CompileError("Internal error: semantic extension binding lost fixed parameter")
@@ -1018,10 +1039,15 @@ def _analyze_extension_semantic_call(
     dependencies = semantic_payload.dependencies
 
     if execution_form is ExtensionExecutionForm.SEMANTIC_ONLY:
-        return ExpressionFact(
+        fact = ExpressionFact(
             _semantic_result_shape(spec.result, packed),
             semantic_payload=semantic_payload,
         )
+        # Semantic-only calls may vanish during dependency compaction. Authority
+        # belongs to the accepted expression, not to its retained runtime leaves.
+        if arguments.bulk is not None:
+            effects.semantic_bulk_authored = True
+        return fact
 
     if execution_form is not ExtensionExecutionForm.SEMANTIC_THEN_BACKEND:
         raise CompileError("Internal error: semantic extension call has unexpected execution form")
@@ -1036,6 +1062,8 @@ def _analyze_extension_semantic_call(
         extension_state=packed,
         extension_materialization=extension_materialization,
     )
+    if arguments.bulk is not None:
+        effects.bulk_calls.add(node)
     return ExpressionFact(
         call_result_shape(result_spec),
         analyzed_call=analyzed_call,
@@ -1066,6 +1094,7 @@ def _analyze_extension_call(
         if semantic_return is not None:
             raise CompileError(f"Overloaded extension callable {resolved.source_name}() cannot define semantic.py implementation")
         return _analyze_extension_backend_call(
+            node,
             cleaned_call,
             resolved,
             environment,
@@ -1086,6 +1115,7 @@ def _analyze_extension_call(
                 else _extension_materialization(modifiers, environment, resolved))
     if execution_form is ExtensionExecutionForm.BACKEND_ONLY:
         return _analyze_extension_backend_call(
+            node,
             cleaned_call,
             resolved,
             environment,
@@ -1142,6 +1172,7 @@ def build_semantic_environment(
     runtime_role=None,
     lexical_owned_names=frozenset(),
     lexical_callable_aliases=frozenset(),
+    root_input_effects=None,
 ):
     """Build one immutable expression environment from detached compiler-owned snapshots."""
     structural_bindings = {} if structural_bindings is None else dict(structural_bindings)
@@ -1191,6 +1222,7 @@ def build_semantic_environment(
         runtime_role=role,
         lexical_owned_names=frozenset(lexical_owned_names),
         lexical_callable_aliases=frozenset(lexical_callable_aliases),
+        root_input_effects=root_input_effects,
         runtime_bindings=MappingProxyType(runtime_bindings),
         constants=semantic_constants,
         const_eval_values=const_eval_values,
@@ -1299,6 +1331,86 @@ def analyze_expression(expr, environment):
         if isinstance(result, ContextReadCallResult):
             return shapes[0]
         raise CompileError("Internal error: unsupported analyzed call result contract")
+
+    def analyze_source_argument(child, declaration, name, *, context):
+        """Resolve a typed marker directly to BindingId, or analyze an ordinary operand."""
+        from .root_inputs import is_input_call, is_geometry_request
+        if is_input_call(child) and not is_geometry_request(child):
+            effects = environment.root_input_effects
+            if effects is None:
+                raise CompileError("input() promotion requires an authorized root body")
+            binding_id = effects.promote(child, declaration, environment.const_eval_values)
+            return binding_id, declaration.typ, NOT_FOLDABLE
+        child_fact = analyze(child)
+        if child_fact.semantic_payload is not None:
+            if context == "module definition argument":
+                raise CompileError(f"{name}() arguments must have supported runtime types")
+            raise CompileError(f"{name}() arguments cannot be package semantic values")
+        if isinstance(child_fact.result_shape, ArrayResultShape):
+            raise CompileError(f"{name}() arguments must have supported runtime types")
+        actual = _require_runtime_type(child_fact, context)
+        return child, actual, try_runtime_fold(child, environment.const_eval_values)
+
+    def bind_typed_source_arguments(signature, call, name, occurrence, *, context):
+        """Bind and type-check typed source arguments in logical declaration order."""
+        from .root_inputs import bind_root_source_arguments
+        declarations = {item.target_name: item for item in signature.declarations}
+        templates = tuple(
+            SourceCallableParameter(
+                input_index=index, source_name=item.target_name, display_name=item.target_name,
+                keyword_key=item.target_name, typ=item.typ,
+                public=True, has_default=item.has_default,
+            )
+            for index, item in enumerate(signature.declarations)
+        )
+        bound_pairs = bind_root_source_arguments(
+            templates, call, name, environment.root_input_effects, occurrence=occurrence,
+        )
+        bound_nodes = {}
+        for parameter, child in bound_pairs:
+            declaration = declarations[parameter.source_name]
+            # Bind first so explicit None still occupies its source argument slot,
+            # including duplicate checks and exclusion from bulk input promotion.
+            if isinstance(child, ast.Constant) and child.value is None:
+                if not declaration.has_default or declaration.default is not None:
+                    raise CompileError(
+                        f"{name}() parameter {parameter.source_name!r} accepts None only with a declared = None default"
+                    )
+                continue
+            operand, actual, folded = analyze_source_argument(child, declaration, name, context=context)
+            if not source_argument_type_matches(declaration.typ, actual):
+                raise CompileError(f"{name}() parameter {parameter.source_name!r} expects {declaration.typ}, got {actual}")
+            bound_nodes[parameter.source_name] = (operand, actual, folded)
+        return bound_nodes
+
+    def typed_source_call_fact(name, resolved, bound_nodes, prepared, function_id, materialization):
+        """Map logical arguments to the prepared physical contract and build the call fact."""
+        physical_parameters = {parameter.source_name: parameter for parameter in prepared.contract.parameters}
+        runtime_nodes = []
+        runtime_operands = []
+        static_operands = []
+        # The binder already emits logical declaration order, not panel order.
+        for parameter_name, (child, actual, folded) in bound_nodes.items():
+            parameter = physical_parameters.get(parameter_name)
+            if parameter is None:
+                raise CompileError(f"Internal error: typed source semantic contract lost parameter {parameter_name!r}")
+            if not source_argument_type_matches(parameter.typ, actual):
+                raise CompileError(f"{name}() parameter {parameter_name!r} expects {parameter.typ}, got {actual}")
+            if folded is NOT_FOLDABLE:
+                runtime_nodes.append(child)
+                runtime_operands.append(AnalyzedCallOperand(parameter_name, actual, parameter.input_index))
+            else:
+                static_operands.append(AnalyzedStaticCallOperand(parameter.input_index, folded))
+        result_spec = _source_result_spec(prepared.contract)
+        return ExpressionFact(
+            call_result_shape(result_spec),
+            analyzed_call=AnalyzedCall(
+                target=resolved, runtime_operands=tuple(runtime_operands), options=(),
+                result=result_spec, source_function_id=function_id,
+                materialization=materialization, static_operands=tuple(static_operands),
+            ),
+            call_operand_nodes=tuple(runtime_nodes),
+        )
 
     def analyze(node):
         if isinstance(node, ast.Constant):
@@ -1715,6 +1827,13 @@ def analyze_expression(expr, environment):
             return record(node, runtime_fact(true_typ, operation="select"))
 
         if isinstance(node, ast.Call):
+            from .root_inputs import is_geometry_request
+            if is_geometry_request(node):
+                if environment.root_input_effects is None or node.keywords:
+                    raise CompileError("input(Geometry) requires an authorized root expression without keywords")
+                binding_id = environment.root_input_effects.geometry_binding()
+                return record(node, runtime_fact(TYPE_GEOMETRY, resolved_name=ResolvedName(
+                    "runtime_binding", TYPE_GEOMETRY, binding_id=binding_id)))
             if isinstance(node.func, ast.Attribute):
                 receiver_root = node.func
                 attribute_path = []
@@ -1729,7 +1848,8 @@ def analyze_expression(expr, environment):
                     and receiver_root.id not in environment.runtime_bindings
                     and receiver_root.id not in environment.const_eval_values
                 ):
-                    raise CompileError("Nested Local namespace calls are unsupported; use a direct nested import or an explicit directory alias")
+                    namespace = environment.callable_environment.local_namespaces[receiver_root.id].namespace
+                    raise CompileError(f"Nested {namespace.title()} namespace calls are unsupported; use a direct nested import or an explicit directory alias")
                 if (
                     isinstance(node.func.value, ast.Name)
                     and node.func.value.id in environment.callable_environment.local_namespaces
@@ -1760,6 +1880,25 @@ def analyze_expression(expr, environment):
                         node, name, environment.const_eval_values
                     )
                 else:
+                    if (isinstance(receiver_root, ast.Name)
+                            and receiver_root.id in {"local", "examples", "packages"}
+                            and receiver_root.id not in environment.lexical_owned_names
+                            and receiver_root.id not in environment.reserved_name_labels
+                            and not has_source_value_binding(
+                                receiver_root.id,
+                                runtime_bindings=environment.runtime_bindings,
+                                compile_time_values=environment.const_eval_values,
+                                structural_binding_names=environment.structural_bindings,
+                                structural_array_names=environment.structural_arrays.bindings,
+                                builder_binding_names=environment.builder_bindings,
+                                extension_binding_names=environment.extension_bindings,
+                            )):
+                        namespace = receiver_root.id
+                        member = attribute_path[-1]
+                        raise CompileError(
+                            f"Namespace {namespace!r} is not imported; use "
+                            f"'from {namespace} import {member}' and call its declared function."
+                        )
                     if node.func.attr != "info":
                         raise CompileError("Object values support only the .info() method")
                     require_body_object_semantics()
@@ -1838,9 +1977,21 @@ def analyze_expression(expr, environment):
                 if (name in environment.callable_environment.local_namespaces
                         and name not in environment.runtime_bindings
                         and name not in environment.const_eval_values):
+                    from .source_bindings import SourceModuleNamespaceBinding
+                    binding = environment.callable_environment.local_namespaces[name]
+                    namespace = binding.namespace.title()
+                    if isinstance(binding, SourceModuleNamespaceBinding):
+                        definitions = binding.snapshot.definitions
+                        member = binding.record.name
+                        if member not in definitions and len(definitions) == 1:
+                            member = next(iter(definitions))
+                        hint = (f"call {name}.{member}(...) or import the function directly"
+                                if member in definitions else
+                                "import a declared function directly or call a module member")
+                        raise CompileError(f"{namespace} module {name!r} is not callable; {hint}.")
                     raise CompileError(
-                        f"Local module/directory {name!r} is not callable; "
-                        "import its .nf definition or call module.definition(...)"
+                        f"{namespace} directory {name!r} is not callable; "
+                        "import a function from a specific .nf file."
                     )
                 if name in environment.callable_environment.package_namespaces:
                     raise CompileError(
@@ -1990,30 +2141,12 @@ def analyze_expression(expr, environment):
                     fn, owner_scope=definition_owner, declaration_owner=definition_owner,
                     compile_time_values=module_values,
                 )
-                parameters = tuple(item.target_name for item in initial_signature.declarations)
-                declarations = {item.target_name: item.typ for item in initial_signature.declarations}
-                templates = tuple(SourceCallableParameter(
-                    input_index=i, source_name=item.target_name, display_name=item.target_name,
-                    keyword_key=item.target_name, typ=item.typ,
-                    public=True, has_default=item.has_default,
-                ) for i, item in enumerate(initial_signature.declarations))
-                bound_pairs = bind_unified_source_arguments(
-                    templates, tuple(cleaned_call.args),
-                    tuple((item.arg, item.value) for item in cleaned_call.keywords), name,
+                bound_nodes = bind_typed_source_arguments(
+                    initial_signature, cleaned_call, name, node, context="module definition argument",
                 )
-                bound_nodes: dict[str, ast.expr] = {}
-                for parameter, child in bound_pairs:
-                    child_fact = analyze(child)
-                    if child_fact.semantic_payload is not None or isinstance(child_fact.result_shape, ArrayResultShape):
-                        raise CompileError(f"{name}() arguments must have supported runtime types")
-                    actual = _require_runtime_type(child_fact, "module definition argument")
-                    declared = declarations[parameter.source_name]
-                    if not source_argument_type_matches(declared, actual):
-                        raise CompileError(f"{name}() parameter {parameter.source_name!r} expects {declared}, got {actual}")
-                    bound_nodes[parameter.source_name] = child
                 types_by_name = {item.target_name: item.typ for item in initial_signature.declarations}
                 function_id = module_definition_function_id(
-                    binding.definition, serialize_local_signature(parameters, types_by_name)
+                    binding.definition, serialize_local_signature(tuple(types_by_name), types_by_name)
                 )
                 materialization = _resolve_source_materialization(
                     function_id, modifiers, initial_signature.inline_default,
@@ -2034,32 +2167,8 @@ def analyze_expression(expr, environment):
                     helper_namespace=fn.name,
                     source_record=binding.record, source_module=snapshot,
                 )
-                physical_parameters = {parameter.source_name: parameter for parameter in prepared.contract.parameters}
-                runtime_nodes = []
-                runtime_operands = []
-                static_operands = []
-                for parameter_name in parameters:
-                    if parameter_name not in bound_nodes:
-                        continue
-                    parameter = physical_parameters[parameter_name]
-                    child = bound_nodes[parameter_name]
-                    actual = _require_runtime_type(facts[child], "module definition argument")
-                    if not source_argument_type_matches(parameter.typ, actual):
-                        raise CompileError(f"{name}() parameter {parameter_name!r} expects {parameter.typ}, got {actual}")
-                    folded = try_runtime_fold(child, environment.const_eval_values)
-                    if folded is NOT_FOLDABLE:
-                        runtime_nodes.append(child)
-                        runtime_operands.append(AnalyzedCallOperand(parameter_name, actual, parameter.input_index))
-                    else:
-                        static_operands.append(AnalyzedStaticCallOperand(parameter.input_index, folded))
-                result_spec = _source_result_spec(prepared.contract)
-                return record(node, ExpressionFact(
-                    call_result_shape(result_spec),
-                    analyzed_call=AnalyzedCall(
-                        target=resolved, runtime_operands=tuple(runtime_operands), options=(),
-                        result=result_spec, source_function_id=function_id,
-                        materialization=materialization, static_operands=tuple(static_operands),
-                    ), call_operand_nodes=tuple(runtime_nodes),
+                return record(node, typed_source_call_fact(
+                    name, resolved, bound_nodes, prepared, function_id, materialization,
                 ))
 
             if resolved.kind is CallableKind.LOCAL_FUNCTION:
@@ -2079,37 +2188,11 @@ def analyze_expression(expr, environment):
                     fn, owner_scope=definition_owner, declaration_owner=definition_owner,
                     compile_time_values=environment.const_eval_values,
                 )
-                declared = {item.target_name: item.typ for item in preliminary_signature.declarations}
-                params = tuple(item.target_name for item in preliminary_signature.declarations)
-                templates = tuple(
-                    SourceCallableParameter(
-                        input_index=index, source_name=item.target_name, display_name=item.target_name,
-                        keyword_key=item.target_name, typ=item.typ,
-                        public=True, has_default=item.has_default,
-                    )
-                    for index, item in enumerate(preliminary_signature.declarations)
+                bound_nodes = bind_typed_source_arguments(
+                    preliminary_signature, cleaned_call, name, node, context="source function argument",
                 )
-                bound_pairs = bind_unified_source_arguments(
-                    templates, tuple(cleaned_call.args),
-                    tuple((keyword.arg, keyword.value) for keyword in cleaned_call.keywords), name,
-                )
-                bound_nodes: dict[str, ast.expr] = {}
-                for parameter, child in bound_pairs:
-                    child_fact = analyze(child)
-                    if child_fact.semantic_payload is not None:
-                        raise CompileError(f"{name}() arguments cannot be package semantic values")
-                    if isinstance(child_fact.result_shape, ArrayResultShape):
-                        raise CompileError(f"{name}() arguments must have supported runtime types")
-                    actual_type = _require_runtime_type(child_fact, "source function argument")
-                    expected = declared[parameter.source_name]
-                    if not source_argument_type_matches(expected, actual_type):
-                        raise CompileError(
-                            f"{name}() parameter {parameter.source_name!r} expects {expected}, got {actual_type}"
-                        )
-                    bound_nodes[parameter.source_name] = child
-
                 signature_types = {item.target_name: item.typ for item in preliminary_signature.declarations}
-                signature = serialize_local_signature(params, signature_types)
+                signature = serialize_local_signature(tuple(signature_types), signature_types)
                 function_id = local_function_id(definition_owner, fn.name, signature)
                 materialization = _resolve_source_materialization(
                     function_id, modifiers, preliminary_signature.inline_default,
@@ -2132,51 +2215,16 @@ def analyze_expression(expr, environment):
                     compile_time_values=environment.const_eval_values,
                     helper_namespace=environment.helper_namespace,
                 )
-                contract_by_name = {parameter.source_name: parameter for parameter in prepared.contract.parameters}
-                runtime_nodes = []
-                runtime_operands = []
-                static_operands = []
-                for param in params:
-                    if param not in bound_nodes:
-                        continue
-                    parameter = contract_by_name.get(param)
-                    if parameter is None:
-                        raise CompileError(f"Internal error: local semantic contract lost parameter {param!r}")
-                    child = bound_nodes[param]
-                    actual_type = _require_runtime_type(facts[child], "script-local function argument")
-                    if not source_argument_type_matches(parameter.typ, actual_type):
-                        raise CompileError(f"{name}() parameter {param!r} expects {parameter.typ}, got {actual_type}")
-                    folded = try_runtime_fold(child, environment.const_eval_values)
-                    if folded is NOT_FOLDABLE:
-                        runtime_nodes.append(child)
-                        runtime_operands.append(AnalyzedCallOperand(param, actual_type, parameter.input_index))
-                    else:
-                        static_operands.append(AnalyzedStaticCallOperand(parameter.input_index, folded))
-                result_spec = _source_result_spec(prepared.contract)
-                analyzed_call = AnalyzedCall(
-                    target=resolved,
-                    runtime_operands=tuple(runtime_operands),
-                    options=(),
-                    result=result_spec,
-                    source_function_id=function_id,
-                    materialization=materialization,
-                    static_operands=tuple(static_operands),
-                )
-                return record(
-                    node,
-                    ExpressionFact(
-                        call_result_shape(result_spec),
-                        analyzed_call=analyzed_call,
-                        call_operand_nodes=tuple(runtime_nodes),
-                    ),
-                )
+                return record(node, typed_source_call_fact(
+                    name, resolved, bound_nodes, prepared, function_id, materialization,
+                ))
             if resolved.kind is CallableKind.EXTENSION:
                 from .runtime_capabilities import RuntimeRole
                 if (environment.runtime_role is RuntimeRole.NESTED
                         and resolved.target.owner[0] in {"local-runtime", "examples-runtime"}):
                     raise CompileError(
                         f"{name}() is a root-only Mesh Compute callback "
-                        "and cannot run inside a nested function group"
+                        "and cannot run inside a nested function group; use Install Mesh Compute for a modifier entry"
                     )
                 extension_fact = _analyze_extension_call(
                     node,

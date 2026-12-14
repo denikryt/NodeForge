@@ -94,7 +94,8 @@ def test_raw_color_output_input_and_named_outputs_preserve_physical_types():
 def test_raw_color_literal_metadata_copy_and_validation():
     """Four-component Color literals keep alpha and their durable physical identity."""
     import bpy
-    from NodeForge.blender.raw_nodes import copy_raw_node_properties, raw_node_spec, validate_raw_node_after_cutover
+    from NodeForge.blender.raw_nodes import raw_node_spec
+    from NodeForge.tests.raw_metadata_assertions import validate_raw_node_after_cutover
 
     group = _group('''def color_red() -> Float:
     return node('FunctionNodeSeparateColor', inputs={'Color':(2.0,0.2,0.3,0.4)}, output='Red', typ=Float)
@@ -105,8 +106,8 @@ def test_raw_color_literal_metadata_copy_and_validation():
     assert spec['schema_version'] == 2
     assert spec['inputs'][0]['socket'].socket_type == 'NodeSocketColor'
     assert spec['inputs'][0]['default'] == pytest.approx([2.0,0.2,0.3,0.4])
-    dst = group.nodes.new('FunctionNodeSeparateColor')
-    copy_raw_node_properties(src, dst)
+    group = group.copy()
+    dst = group.nodes[src.name]
     assert tuple(dst.inputs['Color'].default_value) == pytest.approx((2.0,0.2,0.3,0.4))
     validate_raw_node_after_cutover(dst, group)
 
@@ -306,8 +307,9 @@ def test_color_compile_update_lifecycle_and_failure_restore_capture_and_external
 
     assert snapshot()['items']==[(('Value','FLOAT_COLOR'),),(('Value','FLOAT_VECTOR'),)]
     assert snapshot()['valid']
-    compiler.update_expression_group(group,after)
-    assert group.as_pointer()==pointer
+    group = compiler.update_expression_group(group,after)
+    assert group.as_pointer()!=pointer
+    pointer = group.as_pointer()
     current=snapshot()
     assert current['declared'][0][2]==pytest.approx((0.4,0.3,0.2,0.9))
     assert current['items']==[(('Value','FLOAT_COLOR'),),(('Value','FLOAT_VECTOR'),)]
@@ -316,14 +318,17 @@ def test_color_compile_update_lifecycle_and_failure_restore_capture_and_external
 
     # A malformed Color default fails during semantic preparation, preserving the compiled tree.
     with pytest.raises(CompileError):
-        compiler.update_expression_group(group,after.replace('(0.4,0.3,0.2,0.9)', '(0.4,-0.3,0.2,0.9)'))
+        group = compiler.update_expression_group(group,after.replace('(0.4,0.3,0.2,0.9)', '(0.4,-0.3,0.2,0.9)'))
     assert snapshot()==current and group.as_pointer()==pointer
 
     # A cutover failure restores the previous authoritative graph, including both Capture items.
-    group_backend._TEST_CUTOVER_FAIL_AFTER_RESET=True
+    original_complete_working = group_backend.BlenderGroupBuildTransaction.complete_working
+    def fail_complete_working(*args, **kwargs):
+        raise RuntimeError("Injected NodeForge cutover failure")
+    group_backend.BlenderGroupBuildTransaction.complete_working = fail_complete_working
     try:
         with pytest.raises(RuntimeError,match='Injected NodeForge cutover failure'):
-            compiler.update_expression_group(group,before)
+            group = compiler.update_expression_group(group,before)
     finally:
-        group_backend._TEST_CUTOVER_FAIL_AFTER_RESET=False
+        group_backend.BlenderGroupBuildTransaction.complete_working = original_complete_working
     assert snapshot()==current and group.as_pointer()==pointer

@@ -279,7 +279,7 @@ def move(geometry: Geometry, x: Float, y: Float) -> Geometry:
 '''
     root = bpy.data.node_groups.new("NFTest_negative_literal_root", "GeometryNodeTree")
     try:
-        compile_root(source, root)
+        root = compile_root(source, root).published_tree
         move = published_entry(root, 'move')
         calls = [node for node in move.nodes if node.bl_idname == "GeometryNodeGroup"]
         check(len(calls) == 2, "expected two move_x calls")

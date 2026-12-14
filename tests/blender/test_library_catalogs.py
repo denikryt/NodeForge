@@ -115,9 +115,10 @@ def test_local_save_ui_uses_selected_text_source_only():
 
     text_source = 'x = input_float("Text", default=1.0)\noutput("x", x)\n'
     text = SimpleNamespace(as_string=lambda: text_source)
-    props = SimpleNamespace(text_block=text)
-    check(ui._source_from_props(props) == text_source, 'Local Save did not use the selected Text datablock')
-    check(ui._source_from_props(SimpleNamespace(text_block=None)) == '', 'Local Save source unexpectedly fell back without a Text datablock')
+    context = SimpleNamespace(space_data=SimpleNamespace(type='TEXT_EDITOR', text=text))
+    check(ui.read_editor_source(context)[1] == text_source, 'Local Save did not use the current Text')
+    context.space_data.text = None
+    check(ui.current_text_or_none(context) is None, 'Local Save source unexpectedly fell back without a Text datablock')
 
 
 
@@ -151,7 +152,7 @@ def test_reload_local_catalog_group_fails_before_mutation_when_source_disappears
         node_count = len(group.nodes)
         source.unlink()
         try:
-            compiler.update_library_catalog_group(group)
+            group = compiler.update_library_catalog_group(group)
         except CompileError:
             pass
         else:
@@ -178,7 +179,7 @@ def test_reload_local_catalog_group_rolls_back_invalid_current_source_without_le
         node_names = [node.name for node in group.nodes]
         _write(source, 'def reload_value(x: Float["X"] = 1.0) -> Float:\n    return missing_reload_function(x)\n')
         try:
-            compiler.update_library_catalog_group(group)
+            group = compiler.update_library_catalog_group(group)
         except Exception:
             pass
         else:

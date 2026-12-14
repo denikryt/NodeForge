@@ -908,3 +908,119 @@ lifecycle.
 ## 0.104.0
 
 - Version bump
+
+## 0.104.1
+
+- Separate source preparation and native Geometry Nodes publication; build in attempt-owned working copies and remap original datablocks only after successful validation.
+- Preserve compatible local manually edited values and structural I/O links using the unchanged original graph; remove custom graph transfer, external-user reconstruction and animation recovery.
+- Return published datablocks to callers, retain logical root identity, and make partial publication errors Undo-aware.
+- Finalize the remapped groups and their canonical names before retiring superseded IDs, so a retirement error leaves the newly used graphs authoritative.
+
+## 0.104.2
+
+- Simplify Compiler Core by placing independent root entries once, sharing rollback cleanup, reusing typed interface contracts and sorting projected native dependencies with Python graphlib.
+
+## 0.104.3
+
+- Remove obsolete lowering-time interface creation, redundant provisional group tracking, raw-source backend orchestration, and production-only remnants of legacy graph cutover. Keep native interface reconciliation, session extension retirement proof and raw metadata regression assertions.
+
+## 0.105.0
+
+- Compile the current Text directly from the Text Editor into the active Geometry Nodes modifier, provisioning a pass-through tree when needed. Preserve explicit base-tree targeting, shared users and Undo-aware publication.
+- Compile complete Local and Examples modules from disk; separate ordinary Compile, Open Script and trusted Mesh Compute installation. Open and save .nf files with Blender Text, without overwriting existing buffers.
+- Share NodeForge panels across the Text and Geometry Nodes editors, add Ctrl+Shift+Enter, remove the Scene source picker and Functions browser, and shorten package display labels.
+- Add top-level Geometry `output()` declarations with ordered variable or custom labels, complete OUTPUT replacement on compile, compatible native socket identity preservation, and Text Editor help.
+
+## 0.105.1
+
+- Reuse the existing Local candidate lookup for Open Script instead of reconstructing a partial Local index.
+- Add source-to-Blender characterization baselines for top-level Geometry `output()` syntax, ordered socket names, binding capture, and rejected forms.
+
+## 0.105.2
+
+- Remove unused Scratch Text helpers; source recovery continues to open a new Text without changing existing Text datablocks.
+- Preserve authored Unicode spelling for positional root `output()` labels independently of Python identifier normalization, with exact-label and allocation-failure regression coverage.
+
+## 0.105.3
+
+- Share physical source matching for root output binding and verification, compare exact link multiplicities, and unify working-root reconciliation without changing publication behavior.
+
+## 0.105.4
+
+- Remove unused root statement helper filtering, unreachable direct-composition branching, and redundant editor builtin filtering without changing output behavior.
+
+## 0.105.5
+
+- Integrate the Text Editor and catalog workflow with authored root geometry outputs, preserving both branches and their regression coverage.
+
+## 0.106.0
+
+- Add root `input()` declarations, shared incoming Geometry, and typed source-call parameter promotion via `input()` and `**input()`. Reconcile authored INPUT and OUTPUT independently through Core, retaining compatible socket identifiers, modifier overrides, and ordinary graph state for structural-only scripts.
+
+## 0.106.1
+
+- Fix root compilation mode for inline calls with unused static arguments, realized defaults and nested argument delivery. Preserve existing ordinary nodes for structural-only calls; classify actual constant producers and runtime widening as graph-building operations. Add native resource-union and ownership regressions.
+
+## 0.106.2
+
+- Share Vector constructor and single-Geometry join materialization decisions between root ownership analysis and Blender lowering. Preserve manual root nodes when unused constant vectors or identity joins create no ordinary nodes; retain replacement for physical Vector producers and zero- or multi-operand joins. Add semantic and native ownership regressions.
+
+## 0.106.3
+
+- Add 15 source-to-Blender root input characterization cases with recorded graph and diagnostic baselines for configurable types, shared incoming Geometry, parameter promotion, inline materialization and preservation of existing ordinary nodes. Pin interface and ownership invariants against accidental baseline re-recording.
+
+## 0.106.4
+
+- Verify the explicit unlinked Group Node argument and evaluated mesh width across recompiles with empty root input promotion, without changing characterization snapshots or compiler behavior.
+
+## 0.106.5
+
+- Share typed source argument binding, type validation and physical call construction between module and local definitions, preserving their separate preparation and identity rules. Cover logical promotion order and physical panel positions in both paths.
+
+## 0.106.6
+
+- Remove unused root input imports, unreachable Repeat validation, redundant retained-ID plan metadata and the bulk input marker wrapper. Verify retained socket IDs and defaults directly through the native interface.
+
+## 0.106.7
+
+- Open .nf Texts at the first line with native syntax highlighting, add a filtered Save NodeForge Script As action, simplify compile and package controls, and clarify module import diagnostics without changing import syntax.
+
+## 0.106.8
+
+- Right-align the package column in Examples and the version column in Packages, retaining adaptive row widths.
+
+## 0.106.9
+
+- Complete Local and Examples module paths and imported definitions, retain exact source binding for signatures, and replace whole identifiers. Trigger IntelliSense on edits or Alt + Down; keep native caret movement, Enter and modified Tab, dismiss both completion and signature hints on Escape, and fit popup width to its rendered content.
+
+## 0.107.0
+
+- Support typed source-function parameters declared with `= None`, native unlinked inputs in grouped and inline calls, absence forwarding, root reconciliation intent and explicit grouped extension transport. Preserve output schemas, interface identities, concrete defaults and publication rollback.
+
+## 0.107.1
+
+- Consolidated absence-preserving output materialization and Repeat input delivery, reused integer-like Count delivery for points, and removed redundant grouped extension caller validation.
+
+## 0.107.2
+
+- Removed unused socket-delivery layout parameters and stale Blender helper imports without changing graph construction.
+
+## 0.108.0
+
+- Add explicit and bulk root input promotion for runtime-capable typed Python extensions, including overload resolution, semantic dependency transport and empty INPUT ownership. Preserve native socket identifiers, manual overrides and publication rollback; add semantic and Blender regression coverage.
+
+## 0.108.1
+
+- Store parsed extension input promotion requests directly in prepared argument slots, retaining marker identities and candidate-local normalization through semantic starred expansion.
+
+## 0.108.2
+
+- Remove redundant variadic parameter checks from extension input promotion normalization, retaining rejection and bulk exclusion in argument binding.
+
+## 0.109.0
+
+- Integrate optional typed source parameters and typed extension input promotion, preserving both features and their cleanup commits.
+
+## 0.109.1
+
+- Streamline the documentation for compilation, root inputs and outputs, and optional parameters.

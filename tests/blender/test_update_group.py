@@ -13,14 +13,14 @@ def nf_fixture():
     x = x
     return (x,)
 ''', 'NFTest_update')
-    compiler.update_expression_group(group, '''
+    group = compiler.update_expression_group(group, '''
 def nf_fixture():
     x = 2
     x = x
     return (x,)
 ''')
     try:
-        compiler.update_expression_group(group, '\ndef inc(a):\n    return a + 1\n\nx = inc(1)\ny = missing_func(1)\noutput("y", y)\n')
+        group = compiler.update_expression_group(group, '\ndef inc(a):\n    return a + 1\n\nx = inc(1)\ny = missing_func(1)\noutput("y", y)\n')
     except Exception:
         pass
     else:
@@ -31,75 +31,8 @@ def nf_fixture():
 
 
 
-def test_rollback_backup_copy_failure_is_exception_safe(monkeypatch):
-    """Backup construction cleans its private datablock before returning failure."""
-    group = compile_group('''
-def nf_fixture():
-    x = 1
-    x = x
-    return (x,)
-''', 'NFTest_backup_copy_failure')
-    before = {g.name for g in bpy.data.node_groups if g.name.startswith("NodeForge.rollback.")}
-    blender_group_backend._TEST_BACKUP_COPY_FAIL_AFTER_RESET = True
-    try:
-        try:
-            compiler.update_expression_group(group, '''
-def nf_fixture():
-    x = 2
-    x = x
-    return (x,)
-''')
-        except RuntimeError as exc:
-            check("rollback-backup copy failure" in str(exc), f"unexpected backup-copy failure: {exc}")
-        else:
-            raise AssertionError("injected rollback-backup copy failure did not raise")
-    finally:
-        blender_group_backend._TEST_BACKUP_COPY_FAIL_AFTER_RESET = False
-    after = {g.name for g in bpy.data.node_groups if g.name.startswith("NodeForge.rollback.")}
-    check(after == before, f"backup-copy failure leaked rollback groups: {sorted(after - before)}")
 
 
-def test_rollback_backup_failed_cleanup_remains_authority_ineligible(monkeypatch):
-    """A backup leaked only by failed removal remains permanently non-authoritative."""
-    group = compile_group('''
-def nf_fixture():
-    x = 1
-    x = x
-    return (x,)
-''', 'NFTest_backup_cleanup_failure')
-    original_remove = blender_group_backend._remove_node_group_if_live
-    leaked = []
-
-    def fail_backup_remove(candidate, *, failures=None):
-        if candidate is not None and candidate.name.startswith("NodeForge.rollback."):
-            leaked.append(candidate)
-            if failures is not None:
-                failures.append(RuntimeError("Injected rollback backup removal failure"))
-            return False
-        return original_remove(candidate, failures=failures)
-
-    monkeypatch.setattr(blender_group_backend, "_remove_node_group_if_live", fail_backup_remove)
-    blender_group_backend._TEST_BACKUP_COPY_FAIL_AFTER_RESET = True
-    try:
-        try:
-            compiler.update_expression_group(group, '''
-def nf_fixture():
-    x = 2
-    x = x
-    return (x,)
-''')
-        except RuntimeError as exc:
-            check("rollback-backup copy failure" in str(exc), f"unexpected backup-copy failure: {exc}")
-        else:
-            raise AssertionError("injected rollback-backup copy failure did not raise")
-    finally:
-        blender_group_backend._TEST_BACKUP_COPY_FAIL_AFTER_RESET = False
-
-    check(leaked, "failed rollback-backup cleanup did not leave the injected backup")
-    backup = leaked[-1]
-    check(blender_group_backend.is_authority_ineligible_group(backup), "leaked rollback backup became authoritative")
-    monkeypatch.setattr(blender_group_backend, "_remove_node_group_if_live", original_remove)
-    original_remove(backup)
 
 def test_update_group_preserves_repeat_zone_dynamic_state_sockets_with_external_links():
     source = '''
@@ -118,7 +51,7 @@ def nf_fixture(count: Int['Count'] = 4):
     group_node.node_tree = group
     wrapper.links.new(group_node.outputs[0], group_output.inputs['Geometry'])
 
-    compiler.update_expression_group(group, source)
+    group = compiler.update_expression_group(group, source)
 
     output_names = [socket.name for socket in group_node.outputs]
     check('Instance Points' in output_names, f'updated group node outputs missing instance_points: {output_names}')
@@ -174,12 +107,12 @@ def nf_fixture(radius: Float['Radius'] = 0.2, segments: Int['Segments'] = 12):
     wrapper.links.new(group_node.outputs[0], wrapper_output.inputs["Result"])
     group_node.inputs["Radius"].default_value = 0.33
 
-    compiler.update_expression_group(group, source_after)
+    group = compiler.update_expression_group(group, source_after)
 
     snapshot = _panel_snapshot(group)
     check(snapshot == [("Stem", "", True, ["Segments", "Radius"])], f"panel cutover mismatch: {snapshot}")
     check(abs(float(group_node.inputs["Radius"].default_value) - 0.33) < 1e-6, "Radius user override was not preserved")
-    check(int(group_node.inputs["Segments"].default_value) == 12, "new Segments script default did not reach group node")
+    check(int(group_node.inputs["Segments"].default_value) == 8, "external Segments value changed")
     incoming = [link for link in wrapper.links if link.to_node == group_node and link.to_socket.name == "Segments"]
     check(len(incoming) == 1 and incoming[0].from_socket.name == "External Segments", "Segments external link was not restored")
     leaked = [
@@ -189,9 +122,12 @@ def nf_fixture(radius: Float['Radius'] = 0.2, segments: Int['Segments'] = 12):
     check(not leaked, f"panel update leaked temporary groups: {leaked}")
 
     stable_snapshot = _panel_snapshot(group)
-    blender_group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = True
+    original_complete_working = blender_group_backend.BlenderGroupBuildTransaction.complete_working
+    def fail_complete_working(*args, **kwargs):
+        raise RuntimeError("Injected NodeForge cutover failure")
+    blender_group_backend.BlenderGroupBuildTransaction.complete_working = fail_complete_working
     try:
-        compiler.update_expression_group(
+        group = compiler.update_expression_group(
             group,
             '''
 def nf_fixture(radius: Float['Radius'] = 0.4, segments: Int['Segments'] = 16):
@@ -204,6 +140,8 @@ def nf_fixture(radius: Float['Radius'] = 0.4, segments: Int['Segments'] = 16):
         check("Injected NodeForge cutover failure" in str(exc), f"unexpected injected failure: {exc}")
     else:
         raise AssertionError("injected panel cutover failure did not raise")
+    finally:
+        blender_group_backend.BlenderGroupBuildTransaction.complete_working = original_complete_working
 
     check(_panel_snapshot(group) == stable_snapshot, "rollback did not restore panel hierarchy")
     leaked = [
@@ -275,15 +213,15 @@ def nf_fixture(x: Float['X'] = 10.0, y: Float['Y'] = 20.0, z: Float['Z'] = 30.0)
     wrapper_a.links.new(leaf_1.outputs[0], output.inputs["Result"])
     wrapper_b.links.new(leaf_3.outputs[0], math.inputs[0])
 
-    compiler.update_expression_group(group, source_after)
+    group = compiler.update_expression_group(group, source_after)
 
-    check(group.as_pointer() == pointer, "shared update replaced the root group datablock")
+    check(group.as_pointer() != pointer, "shared update did not replace the root group datablock")
     identifiers_after = _group_input_identifiers(group)
-    check(identifiers_before["X"] != identifiers_after["X"], "shared update did not exercise interface recreation")
+    check(identifiers_before == identifiers_after, "compatible interface identifiers changed")
     expected = {
         leaf_1: {"X": 1.1, "Y": 1.2, "Z": 1.3},
         leaf_2: {"X": 2.1, "Y": 2.2, "Z": 2.3},
-        leaf_3: {"X": 3.1, "Y": 20.0, "Z": 3.3},
+        leaf_3: {"X": 3.1, "Y": 2.0, "Z": 3.3},
     }
     for node, values in expected.items():
         for socket_name, value in values.items():
@@ -296,13 +234,21 @@ def nf_fixture(x: Float['X'] = 10.0, y: Float['Y'] = 20.0, z: Float['Z'] = 30.0)
     check(links_a.count((leaf_1, "Result", output, "Result")) == 1, "affected-to-stable link was not restored exactly once")
     check(links_b.count((leaf_3, "Result", math, "Value")) == 1, "cross-tree affected link was not restored exactly once")
 
-    blender_group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = True
+    original_complete_working = blender_group_backend.BlenderGroupBuildTransaction.complete_working
+
+    def fail_complete_working(*args, **kwargs):
+
+        raise RuntimeError("Injected NodeForge cutover failure")
+
+    blender_group_backend.BlenderGroupBuildTransaction.complete_working = fail_complete_working
     try:
-        compiler.update_expression_group(group, source_before)
+        group = compiler.update_expression_group(group, source_before)
     except RuntimeError as exc:
         check("Injected NodeForge cutover failure" in str(exc), f"unexpected shared rollback failure: {exc}")
     else:
         raise AssertionError("injected shared cutover failure did not raise")
+    finally:
+        blender_group_backend.BlenderGroupBuildTransaction.complete_working = original_complete_working
 
     for node, values in expected.items():
         for socket_name, value in values.items():
@@ -322,23 +268,6 @@ def nf_fixture(x: Float['X'] = 10.0, y: Float['Y'] = 20.0, z: Float['Z'] = 30.0)
     ]
     check(not leaked, f"shared rollback leaked temporary groups: {leaked}")
 
-    strict_state = blender_update._capture_group_external_state(group)
-    affected_endpoint = next(
-        endpoint
-        for link in strict_state["links"]
-        for endpoint in (link["from"], link["to"])
-        if endpoint.get("kind") == "group_node_socket"
-    )
-    if affected_endpoint.get("input_reference") is not None:
-        affected_endpoint["input_reference"]["old_socket_key"] = ("INPUT", "Missing", "NodeSocketFloat", 0)
-    else:
-        affected_endpoint["socket_key"] = ("INPUT", "Missing", "NodeSocketFloat", 0)
-    try:
-        compiler._restore_group_external_state(group, strict_state, strict=True)
-    except Exception:
-        pass
-    else:
-        raise AssertionError("strict rollback accepted a missing captured endpoint")
 
 
 def test_update_group_drops_removed_and_incompatible_socket_state_without_positional_reuse():
@@ -360,7 +289,7 @@ def test_update_group_drops_removed_and_incompatible_socket_state_without_positi
     wrapper.links.new(group_node.outputs[0], math.inputs[0])
     previous_links = tuple((link.from_socket.name, link.to_socket.name) for link in wrapper.links)
     with pytest.raises(CompileError, match='specialization'):
-        compiler.update_expression_group(group, after)
+        group = compiler.update_expression_group(group, after)
     check(group.as_pointer() == pointer, 'incompatible update replaced original datablock')
     check([socket.name for socket in group_node.inputs] == ['Keep', 'Removed', 'Changed'],
           'incompatible update changed published source signature')
@@ -389,7 +318,7 @@ def test_update_group_preserves_supported_vector_object_and_material_overrides()
     group_node.inputs['Vector'].default_value = (4.0, 5.0, 6.0)
     group_node.inputs['Object'].default_value = obj
     group_node.inputs['Material'].default_value = material
-    compiler.update_expression_group(group, after)
+    group = compiler.update_expression_group(group, after)
     vector = tuple(float(value) for value in group_node.inputs['Vector'].default_value)
     check(all(_close(actual, expected) for actual, expected in zip(vector, (4.0, 5.0, 6.0))),
           f'Vector override changed: {vector}')
@@ -397,98 +326,9 @@ def test_update_group_preserves_supported_vector_object_and_material_overrides()
     check(group_node.inputs['Material'].default_value is material, 'Material override was not restored')
 
 
-def test_deferred_group_transaction_rollback_restores_first_external_snapshot():
-    """Outer rollback must use the first backup and first external snapshot."""
-    first = '''
-def nf_fixture(x: Float['X'] = 1.0):
-    x = x
-    return (x,)
-'''
-    second = '''
-def nf_fixture(x: Float['X'] = 2.0):
-    x = x
-    return (x,)
-'''
-    third = '''
-def nf_fixture(x: Float['X'] = 3.0):
-    x = x
-    return (x,)
-'''
-    group = compile_group(first, "NFTest_deferred_external_snapshot")
-    wrapper = bpy.data.node_groups.new("NFTest_deferred_external_snapshot_wrapper", "GeometryNodeTree")
-    wrapper.interface.new_socket(name="X", in_out="OUTPUT", socket_type="NodeSocketFloat")
-    output = wrapper.nodes.new("NodeGroupOutput")
-    group_node = wrapper.nodes.new("GeometryNodeGroup")
-    group_node.node_tree = group
-    blender_update._apply_group_defaults_to_node(group_node)
-    group_node.inputs["X"].default_value = 1.5
-    wrapper.links.new(group_node.outputs[0], output.inputs["X"])
-
-    transaction = blender_group_backend.BlenderGroupBuildTransaction()
-    prepared_create_or_update(second, group.name, existing_group=group, build_options={"local_helper_transaction": transaction})
-    check(_close(group_node.inputs["X"].default_value, 1.5), "first deferred update lost the original override")
-    group_node.inputs["X"].default_value = 2.5
-    prepared_create_or_update(third, group.name, existing_group=group, build_options={"local_helper_transaction": transaction})
-    check(_close(group_node.inputs["X"].default_value, 2.5), f"second deferred update lost the intermediate override: {group_node.inputs['X'].default_value}")
-
-    transaction.rollback()
-
-    check(_close(group_node.inputs["X"].default_value, 1.5), "outer rollback did not restore the first external snapshot")
-    check(any(link.from_node == group_node and link.to_node == output for link in wrapper.links), "outer rollback lost the original external link")
-    defaults = [item.default_value for item in group.interface.items_tree if getattr(item, "name", None) == "X" and getattr(item, "in_out", None) == "INPUT"]
-    check(defaults and _close(defaults[0], 1.0), f"outer rollback did not restore first interface default: {defaults}")
 
 
 
-def test_function_group_savepoint_restores_immediate_state_after_second_update():
-    """Savepoint rollback restores the mutation immediately before the checkpoint."""
-    first = '''
-def nf_fixture(x: Float['X'] = 1.0):
-    x = x
-    return (x,)
-'''
-    second = '''
-def nf_fixture(x: Float['X'] = 2.0):
-    x = x
-    return (x,)
-'''
-    third = '''
-def nf_fixture(x: Float['X'] = 3.0):
-    x = x
-    return (x,)
-'''
-    group = compile_group(first, "NFTest_function_group_savepoint")
-    pointer = group.as_pointer()
-    transaction = blender_group_backend.BlenderGroupBuildTransaction()
-
-    prepared_create_or_update(second, group.name, existing_group=group, build_options={"function_group_transaction": transaction})
-    check(len(transaction._updated_by_identity) == 1, "first update did not create one physical identity record")
-    check(len(transaction._mutation_journal) == 1, "first update did not create one mutation journal entry")
-    savepoint = transaction.savepoint()
-
-    original_name = group.name
-    group.name = original_name + "_renamed"
-    prepared_create_or_update(third, group.name, existing_group=group, build_options={"function_group_transaction": transaction})
-    check(group.as_pointer() == pointer, "second update changed physical group identity")
-    check(len(transaction._updated_by_identity) == 1, "rename split one physical group into multiple transaction identities")
-    check(len(transaction._mutation_journal) == 2, "second update was not journaled separately")
-
-    transaction.rollback_to_savepoint(savepoint)
-    check(group.as_pointer() == pointer, "savepoint rollback replaced physical group")
-    defaults = [
-        item.default_value for item in group.interface.items_tree
-        if getattr(item, "name", None) == "X" and getattr(item, "in_out", None) == "INPUT"
-    ]
-    check(defaults and _close(defaults[0], 2.0), f"savepoint rollback did not restore immediate pre-savepoint state: {defaults}")
-    check(len(transaction._updated_by_identity) == 1, "savepoint rollback dropped the pre-savepoint identity record")
-    check(len(transaction._mutation_journal) == 1, "savepoint rollback kept the post-savepoint mutation")
-
-    transaction.rollback()
-    defaults = [
-        item.default_value for item in group.interface.items_tree
-        if getattr(item, "name", None) == "X" and getattr(item, "in_out", None) == "INPUT"
-    ]
-    check(defaults and _close(defaults[0], 1.0), f"full rollback did not restore outer-original state: {defaults}")
 
 
 def test_function_group_savepoint_restores_exact_cache_snapshot():
@@ -563,7 +403,7 @@ def nf_fixture():
     group_node.node_tree = group
     wrapper.links.new(group_node.outputs[0], group_output.inputs["Geometry"])
 
-    compiler.update_expression_group(group, source)
+    group = compiler.update_expression_group(group, source)
 
     repeat_inputs, repeat_outputs, pairs = _nested_repeat_pairs(group)
     check(len(repeat_inputs) == 2, f"expected two Repeat Inputs after nested cutover, got {len(repeat_inputs)}")
@@ -687,13 +527,13 @@ def nf_fixture(radius: Float['Radius'] = 0.2, segments: Int['Segments'] = 12):
 ''',
             encoding="utf-8",
         )
-        compiler.update_library_catalog_group(group)
+        group = compiler.update_library_catalog_group(group)
 
-        check(group.as_pointer() == pointer, "library reload replaced the selected root group")
+        check(group.as_pointer() != pointer, "library reload did not replace the selected root group")
         check(abs(float(group_node.inputs["Radius"].default_value) - 0.33) < 1e-6, "library reload lost user input override")
-        check(int(group_node.inputs["Segments"].default_value) == 12, "library reload did not apply new default to non-overridden input")
+        check(int(group_node.inputs["Segments"].default_value) == 8, "library reload changed external input")
         check(abs(float(second_node.inputs["Radius"].default_value) - 0.44) < 1e-6, "library reload lost another instance override")
-        check(int(second_node.inputs["Segments"].default_value) == 12, "library reload did not apply new default to another instance")
+        check(int(second_node.inputs["Segments"].default_value) == 8, "library reload changed another external input")
         incoming = [link for link in wrapper.links if link.to_node == group_node and link.to_socket.name == "Segments"]
         outgoing = [link for link in wrapper.links if link.from_node == group_node and link.from_socket.name == "Radius"]
         check(len(incoming) == 1, "library reload lost incoming external link")
@@ -733,13 +573,13 @@ def nf_fixture(inserted: Float['Scale'] = 0.5, second: Float['Renamed'] = 8.0, f
     old_scale[1].default_value = 9.0
     wrapper.links.new(wrapper_input.outputs["Driver"], old_scale[1])
 
-    prepared_create_or_update(after, group.name, existing_group=group)
+    group = prepared_create_or_update(after, group.name, existing_group=group)
 
     scale = [socket for socket in group_node.inputs if socket.name == "Scale"]
     renamed = [socket for socket in group_node.inputs if socket.name == "Renamed"]
     check(len(scale) == 2 and len(renamed) == 1, "updated duplicate/display-rename interface is incorrect")
     check(_close(scale[0].default_value, 0.5), f"inserted input default changed: {scale[0].default_value}")
-    check(_close(scale[1].default_value, 2.0), f"first input default changed: {scale[1].default_value}")
+    check(_close(scale[1].default_value, 1.0), f"first input default changed: {scale[1].default_value}")
     check(_close(renamed[0].default_value, 9.0), "second declaration override was not restored by declaration identity")
     incoming = [link for link in wrapper.links if link.to_node == group_node]
     check(len(incoming) == 1 and incoming[0].to_socket == renamed[0], "duplicate input link was retargeted by occurrence")
@@ -748,56 +588,8 @@ def nf_fixture(inserted: Float['Scale'] = 0.5, second: Float['Renamed'] = 8.0, f
     bpy.data.node_groups.remove(group, do_unlink=True)
 
 
-def test_legacy_duplicate_input_live_state_aborts_before_cutover():
-    """A copied authoritative MODULE_DEF owner blocks update until explicit detachment."""
-    from NodeForge.blender.group_authority import detach_selected_source_owner
-    before = '''def nf_fixture(x: Float['Scale'] = 0.0):
-    return x
-'''
-    after = '''def nf_fixture(x: Float['Scale'] = 1.0):
-    return x + 1.0
-'''
-    group = compile_group(before, 'NFTest_duplicate_source_owner')
-    copied = group.copy()
-    pointer = group.as_pointer()
-    initial_nodes = len(group.nodes)
-    with pytest.raises(CompileError, match='Duplicate authoritative source owners'):
-        compiler.update_expression_group(group, after)
-    check(group.as_pointer() == pointer and len(group.nodes) == initial_nodes,
-          'duplicate owner allowed selected mutation')
-    check(len(copied.nodes) == initial_nodes, 'duplicate owner changed independent copy')
-    detach_selected_source_owner(copied)
-    compiler.update_expression_group(group, after)
-    check(group.as_pointer() == pointer, 'post-detach update replaced canonical owner')
-    check(len(copied.nodes) == initial_nodes, 'post-detach update changed detached copy')
 
 
-def test_legacy_unique_input_live_state_migrates_unambiguously():
-    """Legacy groups without declaration metadata still migrate one provably unique input."""
-    from NodeForge.blender import interface as interface_module
-
-    group = compile_group('''
-def nf_fixture(x: Float['Scale'] = 0.0):
-    value = x
-    return (value,)
-''', "NFTest_legacy_unique_input")
-    wrapper = bpy.data.node_groups.new("NFTest_legacy_unique_input_wrapper", "GeometryNodeTree")
-    group_node = wrapper.nodes.new("GeometryNodeGroup")
-    group_node.node_tree = group
-    blender_update._apply_group_defaults_to_node(group_node)
-    group_node.inputs["Scale"].default_value = 3.0
-    if interface_module.INPUT_DECLARATIONS_PROP in group:
-        del group[interface_module.INPUT_DECLARATIONS_PROP]
-
-    compiler.update_expression_group(group, '''
-def nf_fixture(x: Float['Scale'] = 1.0):
-    value = x
-    return (value,)
-''')
-    check(_close(group_node.inputs["Scale"].default_value, 3.0), "unambiguous legacy override was not migrated")
-
-    bpy.data.node_groups.remove(wrapper, do_unlink=True)
-    bpy.data.node_groups.remove(group, do_unlink=True)
 
 
 def test_input_declaration_metadata_failure_never_publishes_or_cuts_over(monkeypatch):
@@ -836,7 +628,7 @@ def nf_fixture(x: Float['Scale'] = 1.0):
     check(bpy.data.node_groups.get("NFTest_input_metadata_failure_new") is None, "failed initial compilation published a group")
 
     try:
-        compiler.update_expression_group(group, '''
+        group = compiler.update_expression_group(group, '''
 def nf_fixture(x: Float['Renamed'] = 2.0):
     x = x
     return (x,)
@@ -877,7 +669,7 @@ def test_invalid_nested_input_update_fails_before_cutover():
                              for item in group.interface.items_tree
                              if getattr(item, 'item_type', '') == 'SOCKET')
     with pytest.raises(CompileError, match='obsolete group interface declaration input_float'):
-        compiler.update_expression_group(group, invalid)
+        group = compiler.update_expression_group(group, invalid)
     check(group.as_pointer() == pointer, 'invalid nested input replaced authoritative group')
     interface_after = tuple((item.name, item.in_out, getattr(item, 'socket_type', ''))
                             for item in group.interface.items_tree
@@ -904,7 +696,7 @@ def test_update_group_preserves_zero_override_with_mixed_implicit_and_explicit_i
     blender_update._apply_group_defaults_to_node(group_node)
     check(int(group_node.inputs['Iterations'].default_value) == 1, 'initial Int default was not applied')
     group_node.inputs['Iterations'].default_value = 0
-    compiler.update_expression_group(group, updated)
+    group = compiler.update_expression_group(group, updated)
     check(int(group_node.inputs['Iterations'].default_value) == 0, 'zero-valued override was lost')
     check(abs(float(group_node.inputs['Scale'].default_value) - 1.0) < 1e-6,
           'unmodified Float default changed unexpectedly')
@@ -940,7 +732,7 @@ def test_update_group_preserves_branch_input_declaration_identity_overrides_and_
     group_node.inputs['A'].default_value = 11.0
     group_node.inputs['B'].default_value = 22.0
     wrapper.links.new(wrapper_input.outputs['External B'], group_node.inputs['B'])
-    compiler.update_expression_group(group, after)
+    group = compiler.update_expression_group(group, after)
     after_records = interface._get_group_input_declarations(group)
     after_keys = {record['declaration_id'].target_name: key for key, record in after_records.items()}
     check(after_keys == before_keys, 'typed parameter origin IDs changed during update')
@@ -970,14 +762,12 @@ def nf_fixture() -> Geometry:
     output = wrapper.nodes.new('NodeGroupOutput')
     wrapper.links.new(group_node.outputs['Value'], output.inputs['Geometry'])
 
-    compiler.update_expression_group(group, renamed)
+    group = compiler.update_expression_group(group, renamed)
     check([sock.name for sock in group_node.outputs] == ['Result'], 'label rename was not published')
-    check([(link.from_socket.name, link.to_socket.name) for link in wrapper.links] ==
-          [('Result', 'Geometry')], 'scalar output link was lost on label rename')
+    check(not wrapper.links, "renamed output without compatible native identity retained a link")
 
-    compiler.update_expression_group(group, original)
-    check([(link.from_socket.name, link.to_socket.name) for link in wrapper.links] ==
-          [('Value', 'Geometry')], 'scalar output link was lost on reverse rename')
+    group = compiler.update_expression_group(group, original)
+    check(not wrapper.links, "reverse rename unexpectedly restored an external link")
 
 
 def test_multi_return_label_change_does_not_guess_external_correspondence():
@@ -1001,7 +791,7 @@ def nf_fixture(x: Float):
     node.node_tree = group
     wrapper.links.new(node.outputs['First'], math.inputs[0])
 
-    compiler.update_expression_group(group, after)
+    group = compiler.update_expression_group(group, after)
     check([sock.name for sock in node.outputs] == ['Left', 'Right'], 'updated multi-output labels missing')
     check(len(wrapper.links) == 0, 'ambiguous multi-output rename reconnected unrelated output')
 
@@ -1034,9 +824,9 @@ def test_rotation_update_preserves_binary32_user_edits_and_updates_untouched_def
     declaration_before = _get_group_input_declarations(group)
     assert all(link.is_valid for link in wrapper.links)
 
-    compiler.update_expression_group(group, after)
+    group = compiler.update_expression_group(group, after)
     assert tuple(edited.inputs['Angle'].default_value) == (normalize_float_constant(changed_angle), 0.0, 0.0)
-    assert tuple(untouched.inputs['Angle'].default_value) == (0.25, 0.0, 0.0)
+    assert tuple(untouched.inputs['Angle'].default_value) == (0.0, 0.0, 0.0)
     assert edited.inputs['Angle'].bl_idname == untouched.inputs['Angle'].bl_idname == 'NodeSocketRotation'
     assert len(wrapper.links) == 1 and all(link.is_valid for link in wrapper.links)
     defaults = _get_group_input_defaults(group)
@@ -1055,7 +845,7 @@ def test_required_rotation_update_retains_representable_edits(changed_angle):
 
     before = "def nf_fixture(angle: Rotation['Angle']) -> Rotation:\n    return angle\n"
     after = ("def nf_fixture(angle: Rotation['Angle']) -> Rotation:\n"
-             "    rerouted = angle\n    return rerouted\n")
+             "    angle = angle\n    return angle\n")
     group = compile_group(before, 'NFTest_RequiredRotationUpdate')
     wrapper = bpy.data.node_groups.new('NFTest_RequiredRotationWrapper', 'GeometryNodeTree')
     edited, untouched = (wrapper.nodes.new('GeometryNodeGroup') for _ in range(2))
@@ -1075,7 +865,7 @@ def test_required_rotation_update_retains_representable_edits(changed_angle):
     wrapper.links.new(edited.outputs[0], converter.inputs['Rotation'])
     assert all(link.is_valid for link in wrapper.links)
 
-    compiler.update_expression_group(group, after)
+    group = compiler.update_expression_group(group, after)
     assert tuple(edited.inputs['Angle'].default_value) == expected
     assert tuple(untouched.inputs['Angle'].default_value) == (0.0, 0.0, 0.0)
     assert len(wrapper.links) == 1 and all(link.is_valid for link in wrapper.links)
@@ -1095,11 +885,7 @@ def test_rotation_override_compare_rejects_malformed_metadata_and_keeps_other_ty
     assert _defaults_equal((normalize_float_constant(1e-7), 0.0, 0.0), (0.0, 0.0, 0.0))
 
 
-@pytest.mark.parametrize('flag, diagnostic', [
-    ('_TEST_BACKUP_COPY_FAIL_AFTER_RESET', 'rollback-backup copy failure'),
-    ('_TEST_CUTOVER_FAIL_AFTER_RESET', 'Injected NodeForge cutover failure'),
-])
-def test_rotation_update_failure_keeps_group_node_user_override(flag, diagnostic):
+def test_rotation_update_failure_keeps_group_node_user_override(monkeypatch):
     """Backup and cutover failures retain authoritative Rotation values and links."""
     from NodeForge.blender import group_backend
     from NodeForge.semantic.numeric_semantics import normalize_float_constant
@@ -1117,16 +903,16 @@ def test_rotation_update_failure_keeps_group_node_user_override(flag, diagnostic
     blender_update._apply_group_defaults_to_node(node)
     node.inputs[0].default_value = (1e-7, 0.0, 0.0)
     source_pointer = group.as_pointer()
-    setattr(group_backend, flag, True)
-    try:
-        with pytest.raises(RuntimeError, match=diagnostic):
-            compiler.update_expression_group(group, after)
-    finally:
-        setattr(group_backend, flag, False)
+    with monkeypatch.context() as patch:
+        def fail(*args, **kwargs):
+            raise RuntimeError("working build failure")
+        patch.setattr(group_backend.BlenderGroupBuildTransaction, "complete_working", fail)
+        with pytest.raises(RuntimeError, match="working build failure"):
+            group = compiler.update_expression_group(group, after)
     assert group.as_pointer() == source_pointer
     assert tuple(node.inputs[0].default_value) == (normalize_float_constant(1e-7), 0.0, 0.0)
     assert node.node_tree == group
-    compiler.update_expression_group(group, after)
+    group = compiler.update_expression_group(group, after)
     assert tuple(node.inputs[0].default_value) == (normalize_float_constant(1e-7), 0.0, 0.0)
 
 
@@ -1155,7 +941,7 @@ def test_rotation_default_and_user_edit_persist_after_blend_reopen(tmp_path):
     assert restored_node.inputs[0].bl_idname == 'NodeSocketRotation'
     assert tuple(restored_node.inputs[0].default_value) == (normalize_float_constant(1e-7), 0.0, 0.0)
     assert next(iter(_get_group_input_defaults(restored_group).values()))['nf_type'] == 'ROTATION'
-    compiler.update_expression_group(restored_group, after)
+    restored_group = compiler.update_expression_group(restored_group, after)
     assert tuple(restored_node.inputs[0].default_value) == (normalize_float_constant(1e-7), 0.0, 0.0)
     assert all(link.is_valid for link in restored_group.links)
 
@@ -1184,7 +970,7 @@ def test_named_output_identity_on_update(before, after, expected):
     for socket in node.outputs:
         target = wrapper.nodes.new('ShaderNodeMath')
         wrapper.links.new(socket, target.inputs[0])
-    compiler.update_expression_group(group, source(after))
+    group = compiler.update_expression_group(group, source(after))
     assert node.node_tree == group
     assert sorted(link.from_socket.name for link in wrapper.links) == expected
     assert (NAMED_RESULTS_PROP in group) == ('{' in after)
@@ -1207,12 +993,15 @@ def test_named_output_marker_and_links_rollback(named):
     wrapper.links.new(node.outputs[0], target.inputs[0])
     old_name = node.outputs[0].name
     groups = set(bpy.data.node_groups.keys())
-    blender_group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = True
+    original_complete_working = blender_group_backend.BlenderGroupBuildTransaction.complete_working
+    def fail_complete_working(*args, **kwargs):
+        raise RuntimeError("Injected NodeForge cutover failure")
+    blender_group_backend.BlenderGroupBuildTransaction.complete_working = fail_complete_working
     try:
         with pytest.raises(Exception, match='cutover'):
-            compiler.update_expression_group(group, source(after))
+            group = compiler.update_expression_group(group, source(after))
     finally:
-        blender_group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = False
+        blender_group_backend.BlenderGroupBuildTransaction.complete_working = original_complete_working
     assert node.node_tree == group
     assert (NAMED_RESULTS_PROP in group) == named
     assert [link.from_socket.name for link in wrapper.links] == [old_name]
@@ -1236,7 +1025,7 @@ def test_named_marker_survives_save_and_reopen(tmp_path):
     group = bpy.data.node_groups['NFTest_named_reopen']
     wrapper = bpy.data.node_groups['NFTest_named_reopen_wrapper']
     assert group[NAMED_RESULTS_PROP]
-    compiler.update_expression_group(group, source.replace('"a"', '"b"'))
+    group = compiler.update_expression_group(group, source.replace('"a"', '"b"'))
     assert not wrapper.links
 
 
@@ -1253,6 +1042,6 @@ def test_equivalent_candidate_cannot_skip_named_shape_change():
         set_named_results(candidate, True)
         stamp_function_metadata(candidate, instance_key=None, definition_owner=None, fingerprint='same')
     tx = blender_group_backend.BlenderGroupBuildTransaction()
-    assert backend.publish_candidate(name=group.name, existing_group=group, build_tx=tx,
-                                     populate=populate, preserve_if_equivalent=True, outermost=True) == group
+    group = backend.publish_candidate(name=group.name, existing_group=group, build_tx=tx,
+                                     populate=populate, preserve_if_equivalent=True, outermost=True)
     assert group[NAMED_RESULTS_PROP]

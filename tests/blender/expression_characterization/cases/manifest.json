@@ -940,5 +940,281 @@
       "negative"
     ],
     "outcome": "compile_error"
+  },
+  {
+    "id": "root_output_expression",
+    "description": "A single Geometry expression creates the default Geometry output",
+    "tags": [
+      "top-level",
+      "root-output"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_output_single_variable",
+    "description": "A single variable with a trailing comma still uses the default Geometry label",
+    "tags": [
+      "top-level",
+      "root-output"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_output_positional",
+    "description": "Multiple bare variables create outputs named and ordered by their arguments",
+    "tags": [
+      "top-level",
+      "root-output"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_output_named",
+    "description": "Named mapping preserves literal labels and order and permits repeated sources",
+    "tags": [
+      "top-level",
+      "root-output"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_output_source_order",
+    "description": "Separate declarations capture the current binding and do not terminate execution",
+    "tags": [
+      "top-level",
+      "root-output"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "failure_root_output_tuple",
+    "description": "A tuple is not a supported output argument",
+    "tags": [
+      "top-level",
+      "root-output",
+      "negative"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "failure_root_output_keyword",
+    "description": "Keyword arguments are not supported by the root directive",
+    "tags": [
+      "top-level",
+      "root-output",
+      "negative"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "failure_root_output_positional_expression",
+    "description": "Multiple positional outputs must be bare variable names",
+    "tags": [
+      "top-level",
+      "root-output",
+      "negative"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "failure_root_output_duplicate",
+    "description": "Duplicate labels across separate declarations are rejected",
+    "tags": [
+      "top-level",
+      "root-output",
+      "negative"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "failure_root_output_non_geometry",
+    "description": "A named output must be a single Geometry value",
+    "tags": [
+      "top-level",
+      "root-output",
+      "negative"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "failure_root_output_nested",
+    "description": "A directive in an unused function body is rejected at source capture",
+    "tags": [
+      "top-level",
+      "root-output",
+      "negative"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "root_output_unicode_spelling",
+    "description": "Positional labels retain original spelling despite normalized binding identifiers",
+    "tags": [
+      "top-level",
+      "root-output",
+      "root-output-unicode"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_output_unicode_equivalent",
+    "description": "NFKC-equivalent variable spellings produce distinct labels for the same binding",
+    "tags": [
+      "top-level",
+      "root-output",
+      "root-output-unicode"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_types",
+    "description": "All supported configurable socket types, defaults and primary incoming Geometry ordering",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_shared_geometry",
+    "description": "Repeated incoming Geometry and raw reads share the canonical Group Input endpoint",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_grouped_promotion",
+    "description": "Individual label/default overrides and remaining bulk parameters preserve physical socket mapping",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_inline_promotion",
+    "description": "Promoted inline runtime values link the root inputs directly to physical consumers",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_imported_promotion",
+    "description": "Imported function parameters retain defining-module defaults without executing its root directives",
+    "tags": [
+      "top-level",
+      "root-input"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_unused_static_inline",
+    "description": "Unused static inline parameter and empty bulk expansion retain existing ordinary nodes",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_inline_default_output",
+    "description": "A returned implicit Float default materializes its Value node and replaces ordinary root nodes",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_unused_constant_vector",
+    "description": "Unused constant Vector argument creates no Combine XYZ and preserves existing ordinary nodes",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_nested_constant_vector",
+    "description": "Nested inline Vector built from a deferred default remains structural when unused",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_runtime_vector",
+    "description": "Runtime Vector component creates Combine XYZ even if the inline parameter is unused",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_materialized_vector",
+    "description": "Returned constant Vector creates its own Combine XYZ producer",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_single_join",
+    "description": "Joining one incoming Geometry preserves the existing ordinary graph",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "root_input_empty_bulk",
+    "description": "Fully supplied function call with empty promotion creates no configurable inputs",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "failure_root_input_duplicate",
+    "description": "Duplicate authored input labels reject compilation",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing",
+      "negative"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "failure_root_input_nested",
+    "description": "Root input directive in an uncalled function body is rejected",
+    "tags": [
+      "top-level",
+      "root-input",
+      "pre-existing",
+      "negative"
+    ],
+    "outcome": "compile_error"
   }
 ]

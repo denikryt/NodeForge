@@ -16,7 +16,7 @@ def _nested_groups(tree):
 def _compose_module(source, name, *, environment=None):
     """Compile unified top-level statements into a pre-existing base node tree."""
     root = bpy.data.node_groups.new(name, 'GeometryNodeTree')
-    compile_root(source, root, resolved_environment=environment)
+    root = compile_root(source, root, resolved_environment=environment).published_tree
     return root
 
 
@@ -82,10 +82,10 @@ value = value
     pointer = group.as_pointer()
     from NodeForge.compiler_identities import parse_module_definition_function_id
     origin = parse_module_definition_function_id(group['nodeforge_module_definition']).module.origin
-    compiler.update_library_catalog_group(group, source=after, module_context=origin)
+    group = compiler.update_library_catalog_group(group, source=after, module_context=origin)
     updated = _module_groups('update_module_leaf')
     assert len(updated) == 1
-    assert updated[0].as_pointer() == pointer
+    assert updated[0].as_pointer() != pointer
     assert any(node.bl_idname == 'ShaderNodeMath' for node in updated[0].nodes)
 
 

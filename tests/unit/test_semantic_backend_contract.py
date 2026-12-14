@@ -43,6 +43,7 @@ def _untyped_graph_substrate(monkeypatch):
     """
     from NodeForge.blender import nodes as backend_nodes
     from NodeForge.blender import geometry as backend_geometry
+    from NodeForge.blender import object_info as backend_object_info
     from NodeForge.blender.values import DeferredConstant, Value
 
     def fake_delivery(group, socket, operand, *, context="node input"):
@@ -53,6 +54,7 @@ def _untyped_graph_substrate(monkeypatch):
 
     monkeypatch.setattr(backend_nodes, "deliver_input", fake_delivery)
     monkeypatch.setattr(backend_geometry, "deliver_input", fake_delivery)
+    monkeypatch.setattr(backend_object_info, "deliver_input", fake_delivery)
     def fake_required(group, operand, *, context="constant", allow_native_conversion=False):
         if isinstance(group, _FakeGroup):
             if isinstance(operand, Value):
@@ -62,8 +64,10 @@ def _untyped_graph_substrate(monkeypatch):
         return require_original(group, operand, context=context,
                                 allow_native_conversion=allow_native_conversion)
 
+    from NodeForge.blender import input_delivery
     require_original = blender_ir_lowering.require_output
     monkeypatch.setattr(blender_ir_lowering, "require_output", fake_required)
+    monkeypatch.setattr(input_delivery, "require_output", fake_required)
 
 def _empty_callable_environment():
     """Return an empty immutable callable namespace for non-call semantic tests."""

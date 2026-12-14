@@ -49,27 +49,28 @@ def test_multiple_outputs_remain_separate_rows():
 
 
 class _FakeText:
-    """Minimal Text snapshot for testing modal state transitions without a UI window."""
+    """Minimal Text snapshot with native selection and replacement semantics."""
 
     def __init__(self, source='nodes.', pointer=101):
         self.source = source
         self.pointer = pointer
-        self.current_line_index = 0
-        self.current_character = len(source)
+        self.current_line_index = self.select_end_line_index = 0
+        self.current_character = self.select_end_character = len(source)
         self.edits = []
 
-    def delete(self, *, type):
-        assert type == 'PREVIOUS_CHARACTER'
-        self.edits.append(('delete', type))
-        index = self.current_character
-        self.source = self.source[:index - 1] + self.source[index:]
-        self.current_character -= 1
+    def cursor_set(self, character):
+        self.current_character = self.select_end_character = character
+
+    def select_set(self, line, start, end_line, end):
+        self.current_line_index, self.current_character = line, start
+        self.select_end_line_index, self.select_end_character = end_line, end
 
     def insert(self, *, text):
-        self.edits.append(('insert', text))
-        index = self.current_character
-        self.source = self.source[:index] + text + self.source[index:]
-        self.current_character += len(text)
+        self.edits.append(text)
+        start = self.current_character
+        self.source = self.source[:start] + text + self.source[self.select_end_character:]
+        self.cursor_set(start + len(text))
+        return {'FINISHED'}
 
     def as_pointer(self):
         return self.pointer
@@ -80,8 +81,7 @@ class _FakeText:
 
 @pytest.fixture
 def popup_session(monkeypatch):
-    """Run the real modal handler against an area-scoped, opt-in fake Text Editor."""
-    from types import SimpleNamespace
+    """Run the real modal handler against an area-scoped, opt-in fake editor."""
     from NodeForge.editor import blender_ui as ui
 
     text = _FakeText()
@@ -94,17 +94,17 @@ def popup_session(monkeypatch):
     window_manager = SimpleNamespace(nodeforge_assist_enabled=True)
     monkeypatch.setattr(ui, 'bpy', SimpleNamespace(
         context=SimpleNamespace(window_manager=window_manager),
-        ops=SimpleNamespace(text=SimpleNamespace(delete=text.delete, insert=text.insert))))
+        ops=SimpleNamespace(text=SimpleNamespace(insert=text.insert))))
     monkeypatch.setattr(ui, '_ENABLED', True)
     monkeypatch.setattr(ui, '_SYMBOLS', object())
     monkeypatch.setattr(ui, '_STATES', {})
     monkeypatch.setattr(ui, '_RUNNING_AREAS', {17})
-    candidate = Suggestion('mesh', 'mesh', 'function')
+    candidates = (Suggestion('mesh', 'mesh', 'function'), Suggestion('curve', 'curve', 'function'))
     calls = []
 
-    def assistance(source, line, character, index):
-        calls.append((source, line, character))
-        return Assistance(candidates=(candidate,), line=line, replace_start=0, replace_end=character)
+    def assistance(source, line, character, index, *, manual=False):
+        calls.append((source, line, character, manual))
+        return Assistance(candidates=candidates, line=line, replace_start=0, replace_end=len(source))
 
     monkeypatch.setattr(ui, 'cursor_assistance', assistance)
     context = SimpleNamespace(area=area, region=area.regions[0])
@@ -112,212 +112,146 @@ def popup_session(monkeypatch):
     operator.modal = lambda ctx, event: ui.NODEFORGE_OT_editor_session.modal(operator, ctx, event)
     ui._refresh_state(area)
 
-    def event(kind, *, unicode='', value='PRESS', ctrl=False, alt=False, oskey=False):
+    def event(kind, *, unicode='', value='PRESS', ctrl=False, alt=False, oskey=False, shift=False):
         return SimpleNamespace(type=kind, value=value, unicode=unicode, ctrl=ctrl,
-                               alt=alt, oskey=oskey, shift=False)
+                               alt=alt, oskey=oskey, shift=shift)
 
     return ui, operator, context, text, calls, event
 
 
-def test_dismissed_popup_stays_hidden_without_editor_input(popup_session):
-    """Escape consumes only the active popup; repeated Escape/idle do not unlock it."""
-    ui, operator, context, text, calls, event = popup_session
+def test_open_and_caret_navigation_remain_passive(popup_session):
+    """Opening, moving, or selecting text is not an automatic completion trigger."""
+    ui, op, context, text, calls, event = popup_session
     state = ui._STATES[17]
-    assert operator.modal(context, event('ESC')) == {'RUNNING_MODAL'}
-    assert state.suppressed == state.key
-    for tick in range(3):
+    assert not state.help.candidates and not calls
+    for key in ('UP_ARROW', 'DOWN_ARROW', 'LEFT_ARROW', 'RIGHT_ARROW', 'HOME', 'END', 'LEFTMOUSE'):
+        assert op.modal(context, event(key)) == {'PASS_THROUGH'}
+        text.cursor_set(2)
         ui._refresh_state(context.area)
-        assert state.suppressed == state.key
-        assert operator.modal(context, event('MOUSEMOVE')) == {'PASS_THROUGH'}
-        assert operator.modal(context, event('ESC')) == {'PASS_THROUGH'}
-        assert operator.modal(context, event('A', unicode='a', value='RELEASE')) == {'PASS_THROUGH'}
-        assert operator.modal(context, event('LEFT_SHIFT')) == {'PASS_THROUGH'}
-    assert len(calls) == 1
-    assert operator.modal(SimpleNamespace(area=SimpleNamespace(as_pointer=lambda: 18)),
-                          event('BACK_SPACE')) == {'PASS_THROUGH'}
-    assert state.suppressed == state.key
-
-
-def test_edit_after_escape_recomputes_even_when_snapshot_returns_identical(popup_session):
-    """Backspace/retype events unlock the popup before the next 250 ms poll."""
-    ui, operator, context, text, calls, event = popup_session
-    state = ui._STATES[17]
-    old_key = state.key
-    assert operator.modal(context, event('ESC')) == {'RUNNING_MODAL'}
-    assert operator.modal(context, event('BACK_SPACE')) == {'PASS_THROUGH'}
-    assert state.key is None and state.suppressed is None and not state.help.candidates
-    # Blender handles two edits between ticks, returning to the identical source/caret.
-    text.source = 'nodes'
-    text.current_character = 5
-    text.source = 'nodes.'
-    text.current_character = 6
-    ui._refresh_state(context.area)
-    assert state.key == old_key and state.help.candidates
-    assert len(calls) == 2
-    assert operator.modal(context, event('ESC')) == {'RUNNING_MODAL'}
-    assert operator.modal(context, event('PERIOD', unicode='.')) == {'PASS_THROUGH'}
-    assert state.key is None
-
-
-def test_caret_navigation_and_shortcuts_restart_but_noop_events_do_not(popup_session):
-    """Mouse placement/navigation and editing shortcuts restart without consuming input."""
-    ui, operator, context, text, calls, event = popup_session
-    state = ui._STATES[17]
-    for trigger in (event('LEFTMOUSE'), event('RIGHT_ARROW'), event('HOME'),
-                    event('Z', ctrl=True), event('V', oskey=True), event('RET')):
-        ui._refresh_state(context.area)
-        operator.modal(context, event('ESC'))
-        assert operator.modal(context, trigger) == {'PASS_THROUGH'}
-        assert state.key is None and state.suppressed is None
-    ui._refresh_state(context.area)
-    operator.modal(context, event('ESC'))
-    assert operator.modal(context, event('F5')) == {'PASS_THROUGH'}
-    assert state.suppressed == state.key
-
-
-def test_escape_suppresses_live_snapshot_if_timer_has_not_refreshed(popup_session):
-    """A pre-Escape edit cannot reopen hints on a subsequent idle timer tick."""
-    ui, operator, context, text, calls, event = popup_session
-    state = ui._STATES[17]
-    assert state.help.candidates
-    text.source = 'nodes.c'
-    text.current_character = len(text.source)
-    assert state.key[1] == 'nodes.'
-    assert operator.modal(context, event('ESC')) == {'RUNNING_MODAL'}
-    assert state.suppressed == state.key == (101, 'nodes.c', 0, 7)
-    assert not state.help.candidates
-    ui._refresh_state(context.area)
-    assert state.suppressed == state.key
-    assert not state.help.candidates
-    # The next editor action, rather than the idle tick, restores completion.
-    assert operator.modal(context, event('BACK_SPACE')) == {'PASS_THROUGH'}
-    assert state.suppressed is None and state.key is None
-    ui._refresh_state(context.area)
-    assert state.help.candidates
-
-
-def test_non_text_clicks_do_not_reopen_dismissed_popup(popup_session):
-    """Only the Text Editor WINDOW region may restart on a left click."""
-    ui, operator, context, text, calls, event = popup_session
-    state = ui._STATES[17]
-    assert operator.modal(context, event('ESC')) == {'RUNNING_MODAL'}
-    for region_type in ('HEADER', 'UI'):
-        context.region = SimpleNamespace(type=region_type)
-        assert operator.modal(context, event('LEFTMOUSE')) == {'PASS_THROUGH'}
-        ui._refresh_state(context.area)
-        assert state.suppressed == state.key
         assert not state.help.candidates
-    context.region = None
-    assert operator.modal(context, event('LEFTMOUSE')) == {'PASS_THROUGH'}
-    assert state.suppressed == state.key
-    context.region = SimpleNamespace(type='WINDOW')
-    assert operator.modal(context, event('LEFTMOUSE')) == {'PASS_THROUGH'}
-    assert state.suppressed is None and state.key is None
+    text.select_set(0, 0, 0, 2)
+    assert op.modal(context, event('DOWN_ARROW', alt=True)) == {'RUNNING_MODAL'}
+    assert not state.help.candidates and not calls
+
+
+def test_actual_edit_opens_and_escape_keeps_hidden(popup_session):
+    """A native edit, not a timer tick, opens assistance again after Escape."""
+    ui, op, context, text, calls, event = popup_session
+    state = ui._STATES[17]
+    assert op.modal(context, event('TEXTINPUT', unicode='m', value='ANY')) == {'PASS_THROUGH'}
+    text.insert(text='m')
+    ui._refresh_state(context.area)
+    assert state.help.candidates and calls[-1][-1] is False
+    assert op.modal(context, event('ESC')) == {'RUNNING_MODAL'}
+    for key in ('MOUSEMOVE', 'ESC', 'RIGHT_ARROW', 'LEFTMOUSE'):
+        assert op.modal(context, event(key)) == {'PASS_THROUGH'}
+        ui._refresh_state(context.area)
+        assert not state.help.candidates
+    assert op.modal(context, event('BACK_SPACE')) == {'PASS_THROUGH'}
+    text.source = text.source[:-1]
+    text.cursor_set(len(text.source))
     ui._refresh_state(context.area)
     assert state.help.candidates
+    assert len(calls) == 2
+
+
+def test_alt_arrows_open_and_navigate_current_suggestions(popup_session):
+    """Only the exact Alt combinations operate the completion list."""
+    ui, op, context, text, calls, event = popup_session
+    state = ui._STATES[17]
+    assert op.modal(context, event('DOWN_ARROW', alt=True)) == {'RUNNING_MODAL'}
+    assert state.selection == 0 and calls[-1][-1] is True
+    assert op.modal(context, event('DOWN_ARROW', alt=True)) == {'RUNNING_MODAL'}
+    assert state.selection == 1
+    assert op.modal(context, event('UP_ARROW', alt=True)) == {'RUNNING_MODAL'}
+    assert state.selection == 0
+    for modifiers in ({}, {'shift': True}, {'ctrl': True, 'shift': True}, {'alt': True, 'shift': True}):
+        op.modal(context, event('DOWN_ARROW', alt=True))
+        assert op.modal(context, event('DOWN_ARROW', **modifiers)) == {'PASS_THROUGH'}
+        assert not state.help.candidates
+
+
+def test_escape_dismisses_signature_only_and_pending_edit(popup_session):
+    """Signature-only and not-yet-calculated popups both respect Escape."""
+    ui, op, context, text, calls, event = popup_session
+    state = ui._STATES[17]
+    state.help = Assistance(signatures=(Signature('cube'),))
+    assert op.modal(context, event('ESC')) == {'RUNNING_MODAL'}
+    assert not state.help.signatures
+    assert op.modal(context, event('TEXTINPUT', unicode='m', value='ANY')) == {'PASS_THROUGH'}
+    text.insert(text='m')
+    assert op.modal(context, event('ESC')) == {'RUNNING_MODAL'}
+    ui._refresh_state(context.area)
+    assert not state.help.candidates and not calls
 
 
 @pytest.mark.parametrize('region_type', ['HEADER', 'UI', None])
 def test_non_text_region_keys_do_not_change_popup_state(popup_session, region_type):
-    """Only the Text Editor WINDOW region owns modal completion key handling."""
-    ui, operator, context, text, calls, event = popup_session
+    """Only the text WINDOW region owns the popup shortcuts."""
+    ui, op, context, text, calls, event = popup_session
+    op.modal(context, event('DOWN_ARROW', alt=True))
     state = ui._STATES[17]
+    original = (state.key, state.help, state.selection, state.pending_edit)
     context.region = SimpleNamespace(type=region_type) if region_type else None
-    current_key = state.key
-    original_help = state.help
-
-    # A visible candidate must not accept, navigate, or dismiss through another region.
-    for key in ('RET', 'NUMPAD_ENTER', 'TAB', 'UP_ARROW', 'DOWN_ARROW', 'ESC'):
-        assert operator.modal(context, event(key)) == {'PASS_THROUGH'}
-        assert (state.key, state.help, state.selection, state.suppressed) == (
-            current_key, original_help, 0, None)
+    for key in ('RET', 'NUMPAD_ENTER', 'TAB', 'UP_ARROW', 'DOWN_ARROW', 'ESC', 'LEFTMOUSE', 'TEXTINPUT'):
+        assert op.modal(context, event(key, alt=key == 'DOWN_ARROW')) == {'PASS_THROUGH'}
+        assert (state.key, state.help, state.selection, state.pending_edit) == original
         assert text.source == 'nodes.' and not text.edits
 
-    # Dismiss from the text region, then try typing/restarting from another region.
-    context.region = SimpleNamespace(type='WINDOW')
-    assert operator.modal(context, event('ESC')) == {'RUNNING_MODAL'}
-    dismissed_help = state.help
-    context.region = SimpleNamespace(type=region_type) if region_type else None
-    for key, uni in (('A', 'a'), ('BACK_SPACE', ''), ('LEFT_ARROW', ''),
-                     ('RET', ''), ('TAB', ''), ('ESC', '')):
-        assert operator.modal(context, event(key, unicode=uni)) == {'PASS_THROUGH'}
-        ui._refresh_state(context.area)
-        assert (state.key, state.help, state.selection, state.suppressed) == (
-            current_key, dismissed_help, 0, current_key)
-        assert text.source == 'nodes.' and not text.edits
-    context.region = SimpleNamespace(type='WINDOW')
-    assert operator.modal(context, event('BACK_SPACE')) == {'PASS_THROUGH'}
+
+def test_tab_replaces_whole_identifier_once(popup_session):
+    """The replacement spans both sides of the caret and is one native edit."""
+    ui, op, context, text, calls, event = popup_session
+    text.cursor_set(2)
+    assert op.modal(context, event('DOWN_ARROW', alt=True)) == {'RUNNING_MODAL'}
+    assert op.modal(context, event('TAB')) == {'RUNNING_MODAL'}
+    assert text.source == 'mesh' and text.edits == ['mesh']
+    assert op.modal(context, event('TAB')) == {'PASS_THROUGH'}
+    assert text.edits == ['mesh']
     ui._refresh_state(context.area)
-    assert state.help.candidates and state.suppressed is None
+    assert not ui._STATES[17].help.candidates
 
 
-@pytest.mark.parametrize('key', ['RET', 'NUMPAD_ENTER', 'TAB'])
-def test_completion_accepts_selected_candidate_once(popup_session, key):
-    """All acceptance keys insert exactly the highlighted value without a newline."""
-    ui, operator, context, text, calls, event = popup_session
-    state = ui._STATES[17]
-    state.help = Assistance(candidates=(Suggestion('mesh', 'mesh', 'function'),
-                                        Suggestion('cube', 'cube', 'function')),
-                            line=0, replace_start=0, replace_end=6)
-    assert operator.modal(context, event('DOWN_ARROW')) == {'RUNNING_MODAL'}
-    assert state.selection == 1
-    assert operator.modal(context, event(key)) == {'RUNNING_MODAL'}
-    assert text.source == 'cube' and '\n' not in text.source
-    assert text.edits == [('delete', 'PREVIOUS_CHARACTER')] * 6 + [('insert', 'cube')]
-    assert operator.modal(context, event(key)) == {'PASS_THROUGH'}
-    assert len(text.edits) == 7
-
-
-@pytest.mark.parametrize('key,kw', [
-    ('RET', {}), ('NUMPAD_ENTER', {}), ('TAB', {}), ('RET', {'shift': True}),
-    ('RET', {'ctrl': True}), ('NUMPAD_ENTER', {'alt': True}),
-    ('RET', {'oskey': True}),
+@pytest.mark.parametrize('key,modifiers', [
+    ('RET', {}), ('NUMPAD_ENTER', {}), ('RET', {'ctrl': True, 'shift': True}),
+    ('TAB', {'shift': True}), ('TAB', {'ctrl': True}), ('TAB', {'alt': True}),
 ])
-def test_native_keys_with_no_popup_or_modified_enter(popup_session, key, kw):
-    """No popup or modified Enter leaves Blender free to handle the keystroke."""
-    ui, operator, context, text, calls, event = popup_session
-    state = ui._STATES[17]
-    if kw:
-        key_event = event(key)
-        for name, value in kw.items():
-            setattr(key_event, name, value)
-        assert operator.modal(context, key_event) == {'PASS_THROUGH'}
-    else:
-        state.help = Assistance()
-        assert operator.modal(context, event(key)) == {'PASS_THROUGH'}
-    assert not text.edits
-    assert text.source == 'nodes.'
+def test_native_keys_are_not_consumed(popup_session, key, modifiers):
+    """Enter, compile and modified Tab keep Blender's native behavior."""
+    ui, op, context, text, calls, event = popup_session
+    op.modal(context, event('DOWN_ARROW', alt=True))
+    assert op.modal(context, event(key, **modifiers)) == {'PASS_THROUGH'}
+    assert not text.edits and not ui._STATES[17].help.candidates
 
 
-@pytest.mark.parametrize('mutation', ['source', 'caret', 'line', 'text', 'range', 'selection'])
+@pytest.mark.parametrize('mutation', ['caret', 'source', 'datablock', 'selection'])
 def test_stale_completion_is_never_inserted(popup_session, mutation):
-    """Snapshot and span checks happen before any destructive editor operation."""
-    ui, operator, context, text, calls, event = popup_session
-    state = ui._STATES[17]
-    if mutation == 'source':
-        text.source = 'nodesx'
-    elif mutation == 'caret':
-        text.current_character = 4
-    elif mutation == 'line':
-        text.source = 'nodes.\n'
-        text.current_line_index = 1
-        text.current_character = 0
-    elif mutation == 'text':
-        other = _FakeText(source='nodes.', pointer=202)
-        context.area.spaces.active.text = other
-    elif mutation == 'range':
-        state.help = Assistance(candidates=state.help.candidates, line=0,
-                                replace_start=-1, replace_end=6)
-    elif mutation == 'selection':
-        state.selection = 99
-    assert operator.modal(context, event('RET')) == {'PASS_THROUGH'}
+    """A change between timer ticks invalidates both insertion and navigation."""
+    ui, op, context, text, calls, event = popup_session
+    op.modal(context, event('DOWN_ARROW', alt=True))
+    if mutation == 'caret':
+        text.cursor_set(2)
+    elif mutation == 'source':
+        text.source += 'm'
+    elif mutation == 'datablock':
+        text.pointer = 102
+    else:
+        text.select_set(0, 1, 0, 3)
+    assert op.modal(context, event('UP_ARROW', alt=True)) == {'PASS_THROUGH'}
+    assert op.modal(context, event('TAB')) == {'PASS_THROUGH'}
     assert not text.edits
-    if mutation == 'text':
-        assert not context.area.spaces.active.text.edits
-    # The next timer tick is responsible for refreshing changed snapshots.
-    if mutation in {'source', 'caret', 'line', 'text'}:
-        ui._refresh_state(context.area)
-        assert state.key != (101, 'nodes.', 0, 6)
+    ui._refresh_state(context.area)
+    assert not ui._STATES[17].help.candidates
+
+
+def test_adaptive_popup_width(monkeypatch):
+    """Measure visible text, keep padding, and clamp to the actual editor width."""
+    from NodeForge.editor import blender_ui as ui
+    monkeypatch.setattr(ui, 'blf', SimpleNamespace(dimensions=lambda font, label: (len(label) * 8, 12)))
+    rows = [('cube(', False, 'heading'), ('  size: Float = 1.0', False, 'parameter')]
+    assert ui._popup_width(rows, 800) == 18 + 8 * len(rows[1][0])
+    assert ui._popup_width(rows, 100) == 88
+    assert ui._popup_width([('x' * 100, False, 'option')], 800) == 520
 
 
 def test_source_outputs_share_popup_rows_and_preview_with_overflow():
@@ -335,147 +269,103 @@ def test_source_outputs_share_popup_rows_and_preview_with_overflow():
     assert _return_preview(signature) == '→ (Geometry, Bool, Bool, Bool, Vector)'
 
 
-def test_real_blender_text_editor_escape_and_enter_leave_node_graph_untouched():
-    """Exercise modal acceptance using actual Text datablocks and bpy text operators."""
+def test_real_blender_text_editor_completion_and_native_navigation():
+    """Exercise real Text selection, native insertion, and graph-free modal handling."""
     import bpy
     from NodeForge.editor import blender_ui as ui
+    from NodeForge.editor.intelligence import SymbolIndex
+    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
 
     area = bpy.context.screen.areas[0]
     old_type = area.type
+    manager = bpy.context.window_manager
     initially_enabled = ui._ENABLED
+    old_assist = getattr(manager, 'nodeforge_assist_enabled', False)
     before_groups = set(bpy.data.node_groups.keys())
     text = bpy.data.texts.new('NFTest_PopupRealEditor')
     other = bpy.data.texts.new('NFTest_PopupOtherText')
     pointer = area.as_pointer()
+    original_symbols = ui._SYMBOLS
     try:
         if not initially_enabled:
             ui.register()
-        bpy.context.window_manager.nodeforge_assist_enabled = True
+        ui._SYMBOLS = SymbolIndex(ResolvedEnvironment({
+            name: ResolvedCatalog(name, {}) for name in ('functions', 'examples', 'local')}))
+        manager.nodeforge_assist_enabled = True
         area.type = 'TEXT_EDITOR'
         area.spaces.active.text = text
         region = next(item for item in area.regions if item.type == 'WINDOW')
         operator = SimpleNamespace(area_pointer=pointer)
         ui._RUNNING_AREAS.add(pointer)
 
-        def event(key, unicode='', **modifiers):
-            data = dict(type=key, value='PRESS', unicode=unicode, ctrl=False,
+        def event(key, **modifiers):
+            data = dict(type=key, value='PRESS', unicode='', ctrl=False,
                         alt=False, oskey=False, shift=False)
             data.update(modifiers)
             return SimpleNamespace(**data)
 
+        def modal(key, **modifiers):
+            return ui.NODEFORGE_OT_editor_session.modal(operator, bpy.context, event(key, **modifiers))
+
         with bpy.context.temp_override(area=area, region=region):
-            bpy.ops.text.insert(text='cu')
+            text.from_string('x = cube(size=1)\ny = cu')
+            text.cursor_set(0, character=6)
             ui._refresh_state(area)
             state = ui._STATES[pointer]
+            assert not state.help.candidates
+            assert modal('DOWN_ARROW', alt=True) == {'RUNNING_MODAL'}
             assert any(item.insert == 'cube' for item in state.help.candidates)
-            assert ui.NODEFORGE_OT_editor_session.modal(operator, bpy.context, event('ESC')) == {'RUNNING_MODAL'}
-            assert state.suppressed == state.key
-            assert ui.NODEFORGE_OT_editor_session.modal(operator, bpy.context, event('BACK_SPACE')) == {'PASS_THROUGH'}
-            bpy.ops.text.delete(type='PREVIOUS_CHARACTER')
-            bpy.ops.text.insert(text='u')
+            assert modal('TAB') == {'RUNNING_MODAL'}
+            assert text.as_string() == 'x = cube(size=1)\ny = cu'
+            assert text.current_character == 8
+            assert modal('DOWN_ARROW') == {'PASS_THROUGH'}
+            bpy.ops.text.move(type='NEXT_LINE')
             ui._refresh_state(area)
-            assert state.help.candidates and state.suppressed is None
-            assert ui.NODEFORGE_OT_editor_session.modal(operator, bpy.context, event('RET')) == {'RUNNING_MODAL'}
-            assert text.as_string() == 'cube'
+            assert not state.help.candidates
 
-            # A native Text datablock switch before the next poll invalidates the hint.
+            text.from_string('cu')
+            text.cursor_set(0, character=2)
+            assert modal('TEXTINPUT', unicode='b', value='ANY') == {'PASS_THROUGH'}
+            bpy.ops.text.insert(text='b')
+            ui._refresh_state(area)
+            assert state.help.candidates
+            assert modal('ESC') == {'RUNNING_MODAL'}
+            ui._refresh_state(area)
+            assert not state.help.candidates
+            assert modal('DOWN_ARROW', alt=True) == {'RUNNING_MODAL'}
+            assert modal('RET') == {'PASS_THROUGH'}
+            bpy.ops.text.line_break()
+            ui._refresh_state(area)
+            assert text.as_string() == 'cub\n' and not state.help.candidates
+
+            text.from_string('x = cube(size=1')
+            text.cursor_set(0, character=len(text.as_string()))
+            assert modal('DOWN_ARROW', alt=True) == {'RUNNING_MODAL'}
+            assert state.help.signatures and not state.help.candidates
+            assert modal('ESC') == {'RUNNING_MODAL'}
+            assert not state.help.signatures
+
+            text.from_string('cu')
+            text.cursor_set(0, character=2)
+            assert modal('DOWN_ARROW', alt=True) == {'RUNNING_MODAL'}
             area.spaces.active.text = other
-            bpy.ops.text.insert(text='cu')
-            assert ui.NODEFORGE_OT_editor_session.modal(operator, bpy.context, event('RET')) == {'PASS_THROUGH'}
+            other.from_string('cu')
+            other.cursor_set(0, character=2)
+            assert modal('TAB') == {'PASS_THROUGH'}
             assert other.as_string() == 'cu'
             ui._refresh_state(area)
-            assert ui.NODEFORGE_OT_editor_session.modal(operator, bpy.context, event('NUMPAD_ENTER')) == {'RUNNING_MODAL'}
-            assert other.as_string() == 'cube'
-    finally:
-        ui._STATES.pop(pointer, None)
-        ui._RUNNING_AREAS.discard(pointer)
-        bpy.context.window_manager.nodeforge_assist_enabled = False
-        area.type = old_type
-        bpy.data.texts.remove(text)
-        bpy.data.texts.remove(other)
-        if not initially_enabled:
-            ui.unregister()
-    assert set(bpy.data.node_groups.keys()) == before_groups
-
-
-def test_real_blender_escape_with_stale_snapshot_and_header_click():
-    """Dismiss the current Text state, not a cached one; ignore header clicks."""
-    import bpy
-    from NodeForge.editor import blender_ui as ui
-
-    area = bpy.context.screen.areas[0]
-    old_type = area.type
-    initially_enabled = ui._ENABLED
-    manager = bpy.context.window_manager
-    old_assist = getattr(manager, 'nodeforge_assist_enabled', False)
-    pointer = area.as_pointer()
-    text = bpy.data.texts.new('NFTest_PopupStaleEscape')
-    operator = SimpleNamespace(area_pointer=pointer)
-
-    def event(name):
-        return SimpleNamespace(type=name, value='PRESS', unicode='', ctrl=False,
-                               alt=False, oskey=False, shift=False)
-
-    try:
-        if not initially_enabled:
-            ui.register()
-        manager.nodeforge_assist_enabled = True
-        area.type = 'TEXT_EDITOR'
-        area.spaces.active.text = text
-        window_region = next(region for region in area.regions if region.type == 'WINDOW')
-        header_region = next(region for region in area.regions if region.type == 'HEADER')
-        ui._RUNNING_AREAS.add(pointer)
-
-        with bpy.context.temp_override(area=area, region=window_region):
-            bpy.ops.text.insert(text='cu')
-            ui._refresh_state(area)
-            state = ui._STATES[pointer]
-            assert state.help.candidates
-            assert state.key[1] == 'cu'
-            bpy.ops.text.insert(text='b')
-            assert state.key[1] == 'cu' and text.as_string() == 'cub'
-            assert ui.NODEFORGE_OT_editor_session.modal(operator, bpy.context,
-                                                        event('ESC')) == {'RUNNING_MODAL'}
-            assert state.key[1] == 'cub' and state.suppressed == state.key
-            ui._refresh_state(area)
-            assert state.suppressed == state.key
             assert not state.help.candidates
-
-        with bpy.context.temp_override(area=area, region=header_region):
-            for key, uni in (('LEFTMOUSE', ''), ('A', 'a'), ('RET', ''), ('BACK_SPACE', '')):
-                header_event = event(key)
-                header_event.unicode = uni
-                assert ui.NODEFORGE_OT_editor_session.modal(
-                    operator, bpy.context, header_event) == {'PASS_THROUGH'}
-                assert state.suppressed == state.key
-        with bpy.context.temp_override(area=area, region=window_region):
-            ui._refresh_state(area)
-            assert state.suppressed == state.key
-            assert not state.help.candidates
-            assert ui.NODEFORGE_OT_editor_session.modal(operator, bpy.context,
-                                                        event('LEFTMOUSE')) == {'PASS_THROUGH'}
-            ui._refresh_state(area)
-            assert state.suppressed is None
-            assert state.help.candidates
-            current = (state.key, state.help, state.selection)
-        with bpy.context.temp_override(area=area, region=header_region):
-            for key in ('RET', 'NUMPAD_ENTER', 'TAB', 'UP_ARROW', 'ESC'):
-                assert ui.NODEFORGE_OT_editor_session.modal(
-                    operator, bpy.context, event(key)) == {'PASS_THROUGH'}
-                assert (state.key, state.help, state.selection) == current
-                assert text.as_string() == 'cub'
-        with bpy.context.temp_override(area=area, region=window_region):
-            assert ui.NODEFORGE_OT_editor_session.modal(
-                operator, bpy.context, event('RET')) == {'RUNNING_MODAL'}
-            assert text.as_string() != 'cub'
     finally:
         ui._STATES.pop(pointer, None)
         ui._RUNNING_AREAS.discard(pointer)
         manager.nodeforge_assist_enabled = old_assist
         area.type = old_type
         bpy.data.texts.remove(text)
+        bpy.data.texts.remove(other)
         if not initially_enabled:
             ui.unregister()
+        ui._SYMBOLS = original_symbols
+    assert set(bpy.data.node_groups.keys()) == before_groups
 
 
 def test_raw_node_declared_selectors_match_blender_mesh_cube_sockets():

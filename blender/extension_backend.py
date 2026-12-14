@@ -16,7 +16,7 @@ from ..extensions.values import type_spec_accepts_nf
 from ..extensions.values import unpack_value
 from ..semantic.ir import IRCallOperandRef
 from ..nf_types import NFType
-from .values import Value, make_value
+from .values import Value, AbsentOperand, make_value
 
 def _selected_spec(registry, operation) -> ExtensionCallableSpec:
     """Return the semantic alternative already selected before physical lowering."""
@@ -47,7 +47,7 @@ def _validate_physical_argument_value(value: Value, group) -> None:
     )
 
 
-def _validate_argument_transport(spec, operation, operands, group):
+def _validate_argument_transport(spec, operation, operands, group, *, allow_absent=False):
     """Validate selected declaration, slots and physical operands before realization."""
     layout = dict(operation.structured_arguments)
     structured = {i: p for i, p in enumerate(spec.parameters) if is_structured_parameter_type_spec(p.type_spec)}
@@ -60,7 +60,7 @@ def _validate_argument_transport(spec, operation, operands, group):
     if len(operation.arguments) != len(operands):
         raise CompileError("Extension runtime operand count does not match Call IR")
     for argument, operand in zip(operation.arguments, operands):
-        if not isinstance(operand, Value) or operand.typ is not argument.value.typ:
+        if not isinstance(operand, (Value, AbsentOperand) if allow_absent else Value) or operand.typ is not argument.value.typ:
             raise CompileError("Extension runtime operand type does not match Call IR")
         if argument.parameter_index not in range(len(spec.parameters)):
             raise CompileError("Invalid extension argument parameter position")
@@ -70,7 +70,10 @@ def _validate_argument_transport(spec, operation, operands, group):
                     or parameter.evaluation_mode is EvaluationMode.COMPILE_TIME_ONLY
                     or not type_spec_accepts_nf(parameter.type_spec.item, operand.typ)):
                 raise CompileError("Invalid structured runtime argument mode or type")
-        _validate_physical_argument_value(operand, group)
+        if isinstance(operand, AbsentOperand):
+            operand.bind_group(group)
+        else:
+            _validate_physical_argument_value(operand, group)
     for argument in operation.static_arguments:
         if argument.parameter_index not in range(len(spec.parameters)):
             raise CompileError("Invalid extension static argument position")

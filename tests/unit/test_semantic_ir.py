@@ -696,7 +696,6 @@ def test_blender_lowering_context_is_minimal_immutable_and_compiler_independent(
         "group",
         "runtime_bindings",
         "group_context_values",
-        "interface_input_items",
         "source_callable_session",
         "function_materializer",
         "function_materialization_context",
@@ -705,6 +704,7 @@ def test_blender_lowering_context_is_minimal_immutable_and_compiler_independent(
         "generated_resource_transaction",
         "layout_origin",
         "root_input_endpoint",
+        "input_intents",
     )
     assert context.runtime_bindings[_test_binding_id("a")] is value
     source_bindings[_test_binding_id("a")] = Value(object(), TYPE_VECTOR)
@@ -1424,6 +1424,7 @@ def _sample_index_untyped_socket_compatibility(monkeypatch):
     The dedicated Blender tests exercise strict deliver_input validation.
     """
     original = geometry_backend.deliver_input
+    from NodeForge.blender import input_delivery
     require_original = blender_ir_lowering.require_output
 
     def mock_require_output(group, operand, *, context="constant", allow_native_conversion=False):
@@ -1437,6 +1438,7 @@ def _sample_index_untyped_socket_compatibility(monkeypatch):
                                 allow_native_conversion=allow_native_conversion)
 
     monkeypatch.setattr(blender_ir_lowering, "require_output", mock_require_output)
+    monkeypatch.setattr(input_delivery, "require_output", mock_require_output)
 
     def mock_sample_delivery(group, socket, operand, *, context="node input"):
         if isinstance(socket, _SampleSocket):

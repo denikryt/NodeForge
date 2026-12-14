@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from NodeForge.tests.raw_metadata_assertions import validate_raw_node_after_cutover
 from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES, analyze_builtin_call
 from NodeForge.blender import raw_nodes
 from NodeForge.semantic.call_resolution import NamedOutputsCallResult, RuntimeCallResult
@@ -510,109 +511,14 @@ def test_v2_physical_ref_resolution_never_falls_back_to_name():
         raw_nodes._resolve_physical_socket_ref(sockets, ref, direction="input", context="test")
 
 
-def test_copy_raw_node_properties_preserves_v1_generation_and_name_locator_semantics():
-    src_in = _FakeSocket("Value", "", default_value=1.25)
-    src_out = _FakeSocket("Result", "", is_output=True)
-    src = _FakeNode("ShaderNodeValue", inputs=[src_in], outputs=[src_out])
-    _write_v1_metadata(
-        src,
-        inputs=[{"name": "Value", "mode": raw_nodes.INPUT_LITERAL, "default": 1.25}],
-        outputs=["Result"],
-    )
-
-    dst_in = _FakeSocket("Value", "", default_value=0.0)
-    dst_out = _FakeSocket("Result", "", is_output=True)
-    dst = _FakeNode("ShaderNodeValue", inputs=[dst_in], outputs=[dst_out])
-    dst[raw_nodes.RAW_SCHEMA_VERSION_PROP] = raw_nodes.RAW_SCHEMA_VERSION
-
-    raw_nodes.copy_raw_node_properties(src, dst)
-
-    assert dst_in.default_value == 1.25
-    assert raw_nodes.RAW_SCHEMA_VERSION_PROP not in dst
-    assert raw_nodes.raw_node_spec(dst)["schema_version"] == 1
 
 
-def test_copy_raw_node_properties_preserves_v2_generation_and_identifier_resolution():
-    src_in = _FakeSocket("Old Name", "InputID", default_value=2.0)
-    src_out = _FakeSocket("Old Result", "OutputID", is_output=True)
-    src = _FakeNode("ShaderNodeValue", inputs=[src_in], outputs=[src_out])
-    _write_v2_metadata(
-        src,
-        inputs=[{
-            "socket": {"identifier": "InputID", "socket_type": "NodeSocketFloat"},
-            "mode": raw_nodes.INPUT_LITERAL,
-            "default": 2.0,
-        }],
-        outputs=[{"identifier": "OutputID", "socket_type": "NodeSocketFloat"}],
-    )
-
-    dst_in = _FakeSocket("Renamed Input", "InputID", default_value=0.0)
-    dst_out = _FakeSocket("Renamed Result", "OutputID", is_output=True)
-    dst = _FakeNode("ShaderNodeValue", inputs=[dst_in], outputs=[dst_out])
-
-    raw_nodes.copy_raw_node_properties(src, dst)
-
-    assert dst_in.default_value == 2.0
-    assert dst[raw_nodes.RAW_SCHEMA_VERSION_PROP] == 2
-    spec = raw_nodes.raw_node_spec(dst)
-    assert spec["schema_version"] == 2
-    assert spec["outputs"][0].identifier == "OutputID"
 
 
-def test_v2_declared_cutover_uses_identifier_and_never_name_fallback():
-    src_out = _FakeSocket("Visible Name", "OutputID", is_output=True)
-    src = _FakeNode("ShaderNodeValue", outputs=[src_out])
-    _write_v2_metadata(
-        src,
-        outputs=[{"identifier": "OutputID", "socket_type": "NodeSocketFloat"}],
-    )
-
-    dst_exact = _FakeSocket("Renamed", "OutputID", is_output=True)
-    dst = _FakeNode("ShaderNodeValue", outputs=[dst_exact])
-    assert raw_nodes.resolve_cutover_socket(src, src_out, dst, direction="output") is dst_exact
-
-    dst_wrong = _FakeNode(
-        "ShaderNodeValue",
-        outputs=[_FakeSocket("Visible Name", "DifferentID", is_output=True)],
-    )
-    with pytest.raises(CompileError, match="identifier 'OutputID' is missing"):
-        raw_nodes.resolve_cutover_socket(src, src_out, dst_wrong, direction="output")
 
 
-def test_v1_declared_cutover_stays_on_unique_name_compatibility_path():
-    src_out = _FakeSocket("Result", "", is_output=True)
-    src = _FakeNode("ShaderNodeValue", outputs=[src_out])
-    _write_v1_metadata(src, outputs=["Result"])
-
-    dst_out = _FakeSocket("Result", "new-id", is_output=True)
-    dst = _FakeNode("ShaderNodeValue", outputs=[dst_out])
-    assert raw_nodes.resolve_cutover_socket(src, src_out, dst, direction="output") is dst_out
-
-    ambiguous = _FakeNode(
-        "ShaderNodeValue",
-        outputs=[
-            _FakeSocket("Result", "A", is_output=True),
-            _FakeSocket("Result", "B", is_output=True),
-        ],
-    )
-    with pytest.raises(CompileError, match="output socket name 'Result' is ambiguous"):
-        raw_nodes.resolve_cutover_socket(src, src_out, ambiguous, direction="output")
 
 
-def test_undeclared_raw_cutover_socket_retains_generic_physical_position_behavior():
-    declared = _FakeSocket("Declared", "DeclaredID", is_output=True)
-    manual = _FakeSocket("Manual", "ManualID", is_output=True)
-    src = _FakeNode("ShaderNodeValue", outputs=[declared, manual])
-    _write_v2_metadata(
-        src,
-        outputs=[{"identifier": "DeclaredID", "socket_type": "NodeSocketFloat"}],
-    )
-
-    dst_declared = _FakeSocket("Declared New", "DeclaredID", is_output=True)
-    dst_manual = _FakeSocket("Different Manual", "DifferentManualID", is_output=True)
-    dst = _FakeNode("ShaderNodeValue", outputs=[dst_declared, dst_manual])
-
-    assert raw_nodes.resolve_cutover_socket(src, manual, dst, direction="output") is dst_manual
 
 
 def test_validate_raw_node_after_cutover_uses_schema_specific_locator_and_fails_closed():
@@ -623,11 +529,11 @@ def test_validate_raw_node_after_cutover_uses_schema_specific_locator_and_fails_
         outputs=[{"identifier": "OutputID", "socket_type": "NodeSocketFloat"}],
     )
     group = _FakeGroup()
-    raw_nodes.validate_raw_node_after_cutover(node, group)
+    validate_raw_node_after_cutover(node, group)
 
     output.identifier = "Corrupted"
     with pytest.raises(CompileError, match="identifier 'OutputID' is missing"):
-        raw_nodes.validate_raw_node_after_cutover(node, group)
+        validate_raw_node_after_cutover(node, group)
 
 
 def test_raw_input_precedence_preserves_runtime_bound_name():

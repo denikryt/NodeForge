@@ -22,6 +22,7 @@ class StubSocket:
 @pytest.fixture(autouse=True)
 def _host_only_physical_output_stub(monkeypatch):
     """Real Blender validates RNA owners; unit-only bare groups use producer stubs."""
+    from NodeForge.blender import input_delivery
     original = backend.require_output
 
     def require(group, operand, *, context="constant", allow_native_conversion=False):
@@ -31,6 +32,7 @@ def _host_only_physical_output_stub(monkeypatch):
                         allow_native_conversion=allow_native_conversion)
 
     monkeypatch.setattr(backend, 'require_output', require)
+    monkeypatch.setattr(input_delivery, 'require_output', require)
 
 
 def _emit_stub_value(calls, name, typ):
@@ -164,9 +166,9 @@ x = calc(3)
     context = backend.BlenderIRLoweringContext(object(), {})
     declaration, = [item for item in prepared.group.body.statements
                     if isinstance(item, IRInputDeclaration)]
-    with pytest.raises(CompileError, match='prebound inline input'):
+    with pytest.raises(CompileError, match='prebound input'):
         backend.lower_body(context, prepared.group.body, {})
-    with pytest.raises(CompileError, match='prebound inline input'):
+    with pytest.raises(CompileError, match='prebound input'):
         backend.lower_body(context, prepared.group.body, {
             declaration.target_binding_id: Value(StubSocket(), NFType.INT),
         })

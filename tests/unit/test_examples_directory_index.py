@@ -84,7 +84,7 @@ def test_root_owner_precedence_and_nested_logical_identity(tmp_path):
     assert library_function_id_for_record(nested).source_origin == 'terrain/foo.nf'
     assert library_function_id_for_record(root) != library_function_id_for_record(nested)
     # File selection is not a call to a function defined inside the file.
-    with pytest.raises(CompileError, match='module/directory.*not callable'):
+    with pytest.raises(CompileError, match=r"Examples module 'foo' is not callable; call foo.foo\(\.\.\.\)"):
         compile_source('from examples import foo\nresult = foo(1.0)', env)
 
 
@@ -286,3 +286,25 @@ def test_examples_module_member_import_uses_exact_source_definition(tmp_path):
     assert qualified_ids == namespaced_ids
     with pytest.raises(CompileError, match='does not declare|Unknown|no definition'):
         compile_source('from examples.terrain.erosion import missing\nresult=cube(1)', env)
+
+
+
+def test_example_import_diagnostics_and_explicit_calls(tmp_path):
+    """Module calls and unimported namespaces explain existing supported import forms."""
+    for name in ('airship', 'propeller'):
+        (tmp_path / f'{name}.nf').write_text(
+            f'def {name}() -> Geometry:\n    return cube(1)\n', encoding='utf-8')
+    env = selected(tmp_path)
+    for source, message in (
+        ('from examples import airship\na=airship()', r"Examples module 'airship' is not callable; call airship.airship"),
+        ('a=examples.airship()', r"Namespace 'examples' is not imported; use 'from examples import airship'"),
+        ('import examples\na=examples.airship()', r"Direct 'import' statements are unsupported"),
+    ):
+        with pytest.raises(CompileError, match=message):
+            compile_source(source, env)
+    for source in (
+        'from examples.airship import airship\nfrom examples.propeller import propeller\na=airship()\nb=propeller()\noutput(join([a,b]))',
+        'from examples import airship, propeller\na=airship.airship()\nb=propeller.propeller()\noutput(join([a,b]))',
+    ):
+        group, _session = compile_source(source, env)
+        assert len(call_ids(group.body)) == 2

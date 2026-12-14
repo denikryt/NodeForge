@@ -22,7 +22,7 @@ from ..errors import CompileError
 from ..semantic.callable_contracts import canonicalize_color_components
 from .socket_types import runtime_socket_nf_type
 from .nodes import _new_node
-from .values import Value, DeferredConstant, make_value
+from .values import Value, DeferredConstant, AbsentOperand, make_value
 from .input_delivery import deliver_input, validate_input
 
 
@@ -154,7 +154,7 @@ def build_materialized_raw_node(
             # Raw literal syntax retains its established validation; physical
             # type and realization are decided at the resolved socket boundary.
             payload = value_spec
-            if not isinstance(value_spec, (Value, DeferredConstant)):
+            if not isinstance(value_spec, (Value, DeferredConstant, AbsentOperand)):
                 payload = _normalize_input_literal(value_spec, context, selector_label, socket=socket)
             validate_input(group, socket, payload, context=f"{context}: input {selector_label}")
             prepared_inputs.append((socket, socket_ref, None, payload))
@@ -208,15 +208,20 @@ def build_materialized_raw_node(
     for socket, socket_ref, mode, payload in prepared_inputs:
         input_context = f"{context}: input {socket_ref.identifier}"
         if mode == INPUT_MULTI_LINK:
+            links = 0
             for value in payload:
                 realization = deliver_input(group, socket, value, context=input_context)
-                if realization.mode != INPUT_SINGLE_LINK:
+                if realization.mode not in {INPUT_SINGLE_LINK, "unconnected"}:
                     raise CompileError(f"{input_context}: multi-input items must be connected")
-            input_contracts.append(
-                {"socket": _serialize_physical_socket_ref(socket_ref), "mode": INPUT_MULTI_LINK, "links": len(payload)}
-            )
+                links += realization.links
+            if links:
+                input_contracts.append(
+                    {"socket": _serialize_physical_socket_ref(socket_ref), "mode": INPUT_MULTI_LINK, "links": links}
+                )
         else:
             realization = deliver_input(group, socket, payload, context=input_context)
+            if realization.mode == "unconnected":
+                continue
             contract = {"socket": _serialize_physical_socket_ref(socket_ref), "mode": realization.mode}
             if realization.mode == INPUT_SINGLE_LINK:
                 contract["links"] = 1
@@ -678,220 +683,6 @@ def raw_node_spec(node):
     }
 
 
-def _resolve_spec_socket(node, locator, *, schema_version: int, direction: str, context: str):
-    """Resolve one declared persisted locator according to its schema generation."""
-    collection = node.outputs if direction == "output" else node.inputs
-    if schema_version == 1:
-        return resolve_socket(collection, locator, direction=direction, context=context)
-    if schema_version == RAW_SCHEMA_VERSION:
-        return _resolve_physical_socket_ref(collection, locator, direction=direction, context=context)
-    raise CompileError(f"{context}: unsupported raw metadata schema version {schema_version!r}")
-
-
-def _copy_owned_raw_metadata(src_node, dst_node, *, schema_version: int) -> None:
-    """Copy NodeForge-owned raw custom properties without changing schema generation."""
-    required_keys = (
-        RAW_NODE_PROP,
-        RAW_BL_IDNAME_PROP,
-        RAW_PROPS_JSON_PROP,
-        RAW_INPUTS_JSON_PROP,
-        RAW_OUTPUTS_JSON_PROP,
-        RAW_MODE_PROP,
-    )
-    for key in required_keys:
-        try:
-            dst_node[key] = src_node[key]
-        except Exception as exc:
-            raise RuntimeError(f"raw node cutover failed to copy metadata {key!r}: {exc}") from exc
-    if schema_version == RAW_SCHEMA_VERSION:
-        try:
-            dst_node[RAW_SCHEMA_VERSION_PROP] = src_node[RAW_SCHEMA_VERSION_PROP]
-        except Exception as exc:
-            raise RuntimeError(f"raw node cutover failed to copy metadata {RAW_SCHEMA_VERSION_PROP!r}: {exc}") from exc
-    else:
-        try:
-            if RAW_SCHEMA_VERSION_PROP in dst_node:
-                del dst_node[RAW_SCHEMA_VERSION_PROP]
-        except Exception as exc:
-            raise RuntimeError(
-                f"raw node cutover failed to preserve v1 metadata generation: {exc}"
-            ) from exc
-
-
-def _native_collection(node):
-    """Keep ordinary raw metadata operations independent of Blender imports."""
-    if getattr(getattr(node, "bl_rna", None), "identifier", None) is None:
-        return False
-    from .group_backend import _has_local_collection
-    return _has_local_collection(node)
-
-
-def _project_collection_metadata(src_node, dst_node, *, proofs):
-    """Project only persisted physical locators through the exact-copy proof."""
-    from .group_backend import _resolve_standalone_copy_socket
-    spec = raw_node_spec(src_node)
-    version = spec["schema_version"]
-    projected = {key: src_node[key] for key in src_node.keys()}
-    for direction, key in (("input", RAW_INPUTS_JSON_PROP), ("output", RAW_OUTPUTS_JSON_PROP)):
-        payload = _json_loads_node(src_node, key, [])
-        changed = False
-        for index, locator in enumerate(_declared_locators(spec, direction=direction)):
-            source = _resolve_spec_socket(src_node, locator, schema_version=version,
-                                          direction=direction, context="raw copy source")
-            target = _resolve_standalone_copy_socket(src_node, source, dst_node,
-                                                     output=direction == "output", proofs=proofs)
-            if version == 1:
-                declared = _resolve_spec_socket(dst_node, locator, schema_version=version,
-                                                direction=direction, context="raw copy destination")
-                if not _same_blender_ref(target, declared):
-                    raise CompileError("Legacy raw locator disagrees with proved correspondence")
-            else:
-                ref = _capture_physical_socket_ref(target, direction=direction, context="raw copy destination")
-                if ref != locator:
-                    # Preserve any unrelated JSON fields and unchanged records.
-                    record = payload[index]["socket"] if direction == "input" else payload[index]
-                    record.update(_serialize_physical_socket_ref(ref))
-                    changed = True
-        if changed:
-            projected[key] = _json_dumps(payload)
-    return projected
-
-
-def _metadata_value(value):
-    """Detach Blender custom-property containers for structural equality."""
-    if hasattr(value, "to_dict"):
-        return value.to_dict()
-    if hasattr(value, "to_list"):
-        return value.to_list()
-    return value
-
-
-def validate_collection_raw_copy(src_node, dst_node, *, proofs):
-    """Reject any raw metadata difference not established by the same socket proof."""
-    expected = _project_collection_metadata(src_node, dst_node, proofs=proofs)
-    if set(expected) != set(dst_node.keys()):
-        raise CompileError("Raw copy custom metadata keys differ")
-    for key, value in expected.items():
-        if _metadata_value(value) != _metadata_value(dst_node[key]):
-            raise CompileError(f"Raw copy metadata {key!r} disagrees with proved correspondence")
-
-
-def copy_raw_node_properties(src_node, dst_node, *, proofs=None):
-    """Copy raw-owned properties/defaults while preserving metadata generation."""
-    spec = raw_node_spec(src_node)
-    if getattr(dst_node, "bl_idname", None) != spec["bl_idname"]:
-        raise RuntimeError("raw node cutover bl_idname mismatch")
-    if _native_collection(src_node):
-        from .group_backend import _copy_node_properties
-        if proofs is None:
-            proofs = {}
-        validate_raw_node_after_cutover(src_node, src_node.id_data)
-        # Copy native state, not values reconstructed from the declared contract.
-        _copy_node_properties(src_node, dst_node, proofs=proofs)
-        for key, value in _project_collection_metadata(src_node, dst_node, proofs=proofs).items():
-            if key not in dst_node or _metadata_value(dst_node[key]) != _metadata_value(value):
-                dst_node[key] = value
-        validate_collection_raw_copy(src_node, dst_node, proofs=proofs)
-        return
-    for prop_name, value in spec["props"].items():
-        _set_node_property(dst_node, prop_name, value, "raw-node cutover")
-    try:
-        dst_node.location = tuple(src_node.location)
-        dst_node.name = src_node.name
-        dst_node.label = src_node.label
-    except Exception as exc:
-        raise RuntimeError(f"raw node cutover failed to copy identity/layout: {exc}") from exc
-
-    _copy_owned_raw_metadata(src_node, dst_node, schema_version=spec["schema_version"])
-
-    for contract in spec["inputs"]:
-        if contract.get("mode") != INPUT_LITERAL:
-            continue
-        locator = contract["name"] if spec["schema_version"] == 1 else contract["socket"]
-        socket = _resolve_spec_socket(
-            dst_node,
-            locator,
-            schema_version=spec["schema_version"],
-            direction="input",
-            context="raw-node cutover",
-        )
-        expected = contract.get("default")
-        try:
-            socket.default_value = expected
-        except Exception:
-            try:
-                for index, component in enumerate(expected):
-                    socket.default_value[index] = component
-            except Exception as exc:
-                raise RuntimeError(f"raw node cutover failed to assign literal default: {exc}") from exc
-        actual = _normalize_socket_default(socket.default_value, "raw-node cutover input")
-        if not _normalized_equal(actual, expected):
-            raise RuntimeError("raw node cutover literal default mismatch")
-
-    for locator in spec["outputs"]:
-        _resolve_spec_socket(
-            dst_node,
-            locator,
-            schema_version=spec["schema_version"],
-            direction="output",
-            context="raw-node cutover",
-        )
-
-
-def _physical_collection_index(collection, socket) -> int:
-    """Return physical collection index using Blender-proxy identity semantics."""
-    for index, candidate in enumerate(collection):
-        if _same_blender_ref(candidate, socket):
-            return index
-    raise RuntimeError("raw node cutover source socket is not present in its physical collection")
-
-
-def _declared_locators(spec, *, direction: str):
-    """Yield persisted declared socket locators for one metadata generation."""
-    if direction == "output":
-        yield from spec["outputs"]
-        return
-    for contract in spec["inputs"]:
-        if spec["schema_version"] == 1:
-            yield contract["name"]
-        else:
-            yield contract["socket"]
-
-
-def resolve_cutover_socket(src_node, src_socket, dst_node, *, direction, proofs=None):
-    """Resolve one destination socket using raw metadata for declared contracts."""
-    if _native_collection(src_node):
-        from .group_backend import _resolve_standalone_copy_socket
-        return _resolve_standalone_copy_socket(src_node, src_socket, dst_node,
-                                              output=direction == "output", proofs=proofs)
-    dst_collection = dst_node.outputs if direction == "output" else dst_node.inputs
-    src_collection = src_node.outputs if direction == "output" else src_node.inputs
-    if not is_raw_node(src_node):
-        return dst_collection[_physical_collection_index(src_collection, src_socket)]
-
-    spec = raw_node_spec(src_node)
-    for locator in _declared_locators(spec, direction=direction):
-        declared_src = _resolve_spec_socket(
-            src_node,
-            locator,
-            schema_version=spec["schema_version"],
-            direction=direction,
-            context="raw-node cutover source",
-        )
-        if _same_blender_ref(declared_src, src_socket):
-            return _resolve_spec_socket(
-                dst_node,
-                locator,
-                schema_version=spec["schema_version"],
-                direction=direction,
-                context="raw-node cutover destination",
-            )
-
-    # Undeclared/manual/external raw links retain the generic physical-position
-    # copy behavior and never become NodeForge-declared raw metadata.
-    return dst_collection[_physical_collection_index(src_collection, src_socket)]
-
-
 def _same_blender_ref(left, right):
     """Return true for distinct Python proxies wrapping the same Blender RNA object."""
     if left is right:
@@ -907,90 +698,11 @@ def _same_blender_ref(left, right):
         return False
 
 
-def _incoming_links_to(group, node, socket):
-    return [
-        link
-        for link in group.links
-        if _same_blender_ref(link.to_node, node) and _same_blender_ref(link.to_socket, socket)
-    ]
-
-
-def _ensure_unique_resolved_contracts(sockets, *, context: str) -> None:
-    """Reject duplicate persisted contracts resolving to one physical socket."""
-    for index, socket in enumerate(sockets):
-        if any(_same_blender_ref(socket, other) for other in sockets[:index]):
-            raise RuntimeError(context)
-
-
-def validate_raw_node_after_cutover(node, group):
-    """Validate a destination raw node against its versioned declared metadata."""
-    spec = raw_node_spec(node)
-    if getattr(node, "bl_idname", None) != spec["bl_idname"]:
-        raise RuntimeError("raw node cutover validation bl_idname mismatch")
-    for prop_name, expected in spec["props"].items():
-        actual = _normalize_json_value(getattr(node, prop_name), f"raw-node cutover property {prop_name!r}")
-        if not _normalized_equal(actual, expected):
-            raise RuntimeError(f"raw node cutover validation property mismatch for {prop_name!r}")
-
-    resolved_outputs = [
-        _resolve_spec_socket(
-            node,
-            locator,
-            schema_version=spec["schema_version"],
-            direction="output",
-            context="raw-node cutover validation",
-        )
-        for locator in spec["outputs"]
-    ]
-    _ensure_unique_resolved_contracts(
-        resolved_outputs,
-        context="raw node cutover validation duplicate output contract",
-    )
-
-    resolved_inputs = []
-    for contract in spec["inputs"]:
-        locator = contract["name"] if spec["schema_version"] == 1 else contract["socket"]
-        socket = _resolve_spec_socket(
-            node,
-            locator,
-            schema_version=spec["schema_version"],
-            direction="input",
-            context="raw-node cutover validation",
-        )
-        resolved_inputs.append(socket)
-        mode = contract.get("mode")
-        incoming = _incoming_links_to(group, node, socket)
-        if mode == INPUT_LITERAL:
-            expected = contract.get("default")
-            actual = _normalize_socket_default(socket.default_value, "raw-node cutover input")
-            if not _normalized_equal(actual, expected):
-                raise RuntimeError("raw node cutover validation literal default mismatch")
-            if incoming:
-                raise RuntimeError("raw node cutover validation expected no links for literal input")
-        elif mode == INPUT_SINGLE_LINK:
-            if len(incoming) != 1:
-                raise RuntimeError("raw node cutover validation expected one link for input")
-        elif mode == INPUT_MULTI_LINK:
-            _require_multi_input(socket, "raw-node cutover validation", getattr(socket, "identifier", "<input>"))
-            if len(incoming) != int(contract.get("links", -1)):
-                raise RuntimeError("raw node cutover validation multi-link count mismatch for input")
-        else:
-            raise RuntimeError(f"raw node cutover validation unknown input mode {mode!r}")
-
-    _ensure_unique_resolved_contracts(
-        resolved_inputs,
-        context="raw node cutover validation duplicate input contract",
-    )
-
-
 __all__ = [
     "build_materialized_raw_node",
     "resolve_socket",
     "is_raw_node",
     "raw_node_spec",
-    "copy_raw_node_properties",
-    "resolve_cutover_socket",
-    "validate_raw_node_after_cutover",
     "RAW_NODE_PROP",
     "RAW_SCHEMA_VERSION_PROP",
     "RAW_SCHEMA_VERSION",

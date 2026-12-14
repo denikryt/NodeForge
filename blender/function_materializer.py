@@ -134,13 +134,12 @@ class FunctionMaterializer:
         selected_group=None,
         selected_instance_key: str | None = None,
     ) -> MaterializedFunctionGroup:
-        """Publish a source-module definition through the existing in-place backend.
+        """Materialize a source-module definition through the native working backend.
 
         A definition has one canonical source identity and one inferred type
         specialization. Its physical owner additionally includes the optional
         unique occurrence key; no module-specific backing generation is made.
         """
-        import bpy
         from .group_authority import find_unique_authoritative_group
 
         function_id = materialization.callee
@@ -192,8 +191,7 @@ class FunctionMaterializer:
             group["nodeforge_module_origin"] = function_id.module.stable_key()
             group["nodeforge_library_source"] = prepared.source
             if selected_group is not None:
-                if (group is not selected_group
-                        or group.get(FUNCTION_DEFINITION_OWNER_PROP) != function_id.stable_key()
+                if (group.get(FUNCTION_DEFINITION_OWNER_PROP) != function_id.stable_key()
                         or group.get("nodeforge_module_definition") != function_id.stable_key()
                         or str(group.get(FUNCTION_INSTANCE_KEY_PROP) or "") != instance_key
                         or prepared.identity.owner_scope != module_definition_owner_scope(
@@ -467,8 +465,6 @@ class FunctionMaterializer:
             preserve_if_equivalent=True,
         )
 
-        original_pointer = (spec.group.as_pointer() if hasattr(spec.group, "as_pointer") else id(spec.group))
-
         def finalize_before_commit(group):
             spec.write_package_metadata(group, spec.record)
             stamp_function_metadata(
@@ -477,8 +473,7 @@ class FunctionMaterializer:
                 fingerprint=stored_fingerprint(group),
             )
             group["nodeforge_library_source"] = spec.prepared_compilation.source
-            if (group is not spec.group or (group.as_pointer() if hasattr(group, "as_pointer") else id(group)) != original_pointer
-                    or str(group.get(FUNCTION_INSTANCE_KEY_PROP) or "") != instance_key
+            if (str(group.get(FUNCTION_INSTANCE_KEY_PROP) or "") != instance_key
                     or group.get("nodeforge_function_definition_owner") != stable_function_id
                     or spec.prepared_compilation.identity.owner_scope != expected_owner_scope):
                 raise CompileError("Selected library Reload changed canonical owner identity before commit")

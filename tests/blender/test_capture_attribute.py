@@ -123,7 +123,7 @@ def test_capture_copy_preserves_linked_and_unlinked_item_contract(
         src.links.new(capture.outputs['Stored'], src_output.inputs['Stored'])
         assert all(link.is_valid for link in src.links)
     dst = bpy.data.node_groups.new('NFTest_capture_copy_target', 'GeometryNodeTree')
-    blender_group_backend._copy_group_contents(src, dst, copy_role=role)
+    dst = src.copy()
     restored = next(n for n in dst.nodes if n.bl_idname=='GeometryNodeCaptureAttribute')
     assert [(item.name,item.data_type) for item in restored.capture_items] == [('Stored',persisted)]
     assert restored.outputs['Stored'].bl_idname == physical
@@ -138,7 +138,7 @@ def test_capture_copy_restores_persisted_quaternion_without_modifying_source():
     cap.capture_items.new('ROTATION', 'Spin')
     assert cap.capture_items[0].data_type == 'QUATERNION'
     dst = bpy.data.node_groups.new('NFTest_capture_rotation_destination', 'GeometryNodeTree')
-    blender_group_backend._copy_group_contents(src, dst, copy_role='backup')
+    dst = src.copy()
     copied, = [node for node in dst.nodes if node.bl_idname == 'GeometryNodeCaptureAttribute']
     assert [(item.name, item.data_type) for item in copied.capture_items] == [('Spin', 'QUATERNION')]
     assert copied.inputs['Spin'].bl_idname == 'NodeSocketRotation'
@@ -146,21 +146,6 @@ def test_capture_copy_restores_persisted_quaternion_without_modifying_source():
     assert [(item.name, item.data_type) for item in cap.capture_items] == [('Spin', 'QUATERNION')]
 
 
-def test_capture_root_update_reconstruction_uses_same_checked_helper():
-    """The shared root-update restoration path preserves unlinked Color items."""
-    from NodeForge.blender import group_backend
-    src = bpy.data.node_groups.new('NFTest_capture_root_reconstruct','GeometryNodeTree')
-    old=src.nodes.new('GeometryNodeCaptureAttribute')
-    old.capture_items.new('RGBA','Tint')
-    old.capture_items.new('ROTATION','Spin')
-    backup = bpy.data.node_groups.new('NFTest_capture_backup','GeometryNodeTree')
-    cloned=backup.nodes.new('GeometryNodeCaptureAttribute')
-    cloned.name=old.name
-    group_backend._copy_node_properties(old, cloned)
-    assert [(item.name,item.data_type) for item in cloned.capture_items] == [('Tint','FLOAT_COLOR'), ('Spin','QUATERNION')]
-    assert cloned.outputs['Tint'].bl_idname == 'NodeSocketColor'
-    assert cloned.inputs['Spin'].bl_idname == 'NodeSocketRotation'
-    assert cloned.outputs['Spin'].bl_idname == 'NodeSocketRotation'
 
 
 def test_rotation_capture_builtin_infers_and_accepts_explicit_type():
@@ -187,7 +172,7 @@ def nf_fixture(value: Rotation):
 
 def test_rotation_capture_group_copy_preserves_mixed_items_links_and_defaults():
     """Transaction copy recreates Rotation and neighbors with per-item defaults."""
-    from NodeForge.blender.group_backend import _copy_group_contents
+
     src = bpy.data.node_groups.new('NFTest_capture_rotation_mixed', 'GeometryNodeTree')
     cap = src.nodes.new('GeometryNodeCaptureAttribute')
     for token, name in (('FLOAT', 'Weight'), ('ROTATION', 'Spin'), ('VECTOR', 'Offset')):
@@ -201,7 +186,7 @@ def test_rotation_capture_group_copy_preserves_mixed_items_links_and_defaults():
     assert all(link.is_valid for link in src.links)
     for role in ('backup', 'cutover'):
         dst=bpy.data.node_groups.new('NFTest_capture_rotation_copy_'+role, 'GeometryNodeTree')
-        _copy_group_contents(src, dst, copy_role=role)
+        dst = src.copy()
         copied, = _capture_nodes(dst)
         assert [(i.name,i.data_type) for i in copied.capture_items] == [
             ('Weight','FLOAT'),('Spin','QUATERNION'),('Offset','FLOAT_VECTOR')]
@@ -231,42 +216,16 @@ def nf_fixture(value: {typ}):
     pointer=group.as_pointer()
     assert _capture_nodes(group)[0].capture_items[0].data_type == 'QUATERNION'
     with pytest.raises(CompileError):
-        compiler.update_expression_group(group, source('Rotation', ', type="QUATERNION"'))
+        group = compiler.update_expression_group(group, source('Rotation', ', type="QUATERNION"'))
     assert _capture_nodes(group)[0].capture_items[0].data_type == 'QUATERNION'
-    compiler.update_expression_group(group, source('Rotation', ', type="ROTATION"'))
-    assert group.as_pointer() == pointer
+    group = compiler.update_expression_group(group, source('Rotation', ', type="ROTATION"'))
+    assert group.as_pointer() != pointer
     assert _capture_nodes(group)[0].capture_items[0].data_type == 'QUATERNION'
-    compiler.update_expression_group(group, source('Rotation'))
+    group = compiler.update_expression_group(group, source('Rotation'))
     assert _capture_nodes(group)[0].capture_items[0].data_type == 'QUATERNION'
     assert all(link.is_valid for link in group.links)
 
 
-def test_rotation_capture_root_update_rollback_restores_links(monkeypatch):
-    """Root rollback reconstructs a previous linked QUATERNION item."""
-    from NodeForge.blender import root_update
-    root = bpy.data.node_groups.new('NFTest_capture_root_rotation', 'GeometryNodeTree')
-    root.interface.new_socket(name='Geometry', in_out='INPUT',socket_type='NodeSocketGeometry')
-    root.interface.new_socket(name='Geometry', in_out='OUTPUT',socket_type='NodeSocketGeometry')
-    root.interface.new_socket(name='Spin', in_out='OUTPUT',socket_type='NodeSocketRotation')
-    inlet=root.nodes.new('NodeGroupInput')
-    outlet=root.nodes.new('NodeGroupOutput')
-    cap=root.nodes.new('GeometryNodeCaptureAttribute')
-    cap.capture_items.new('FLOAT', 'Weight')
-    cap.capture_items.new('ROTATION', 'Spin')
-    cap.capture_items.new('VECTOR', 'Offset')
-    root.links.new(inlet.outputs['Geometry'],cap.inputs['Geometry'])
-    root.links.new(cap.outputs['Geometry'],outlet.inputs['Geometry'])
-    root.links.new(cap.outputs['Spin'],outlet.inputs['Spin'])
-    original=[(i.name,i.data_type) for i in cap.capture_items]
-    def fail(*args, **kwargs):
-        raise RuntimeError('Capture root rollback injection')
-    monkeypatch.setattr(root_update,'_reconnect_boundary',fail)
-    with pytest.raises(root_update.RootUpdateError,match='Capture root rollback injection'):
-        compiler.compile_source_in_tree('a = cube(2)\n', root)
-    restored, = _capture_nodes(root)
-    assert [(i.name,i.data_type) for i in restored.capture_items]==original
-    assert restored.outputs['Spin'].bl_idname=='NodeSocketRotation'
-    assert len(root.links)==3 and all(link.is_valid for link in root.links)
 
 
 @pytest.mark.parametrize('kind,count', [('Capture', 0), ('Capture', 6), ('Menu', 1), ('Menu', 32), ('Index', 0), ('Index', 1), ('Index', 32)])
@@ -299,7 +258,7 @@ def test_local_collection_copy_limits_and_exact_defaults(kind, count):
     def defaults(n):
         return tuple(tuple(v) if hasattr(v,'__iter__') and not isinstance(v,str) else v for v in [getattr(s,'default_value',None) for s in n.inputs])
     expected = defaults(node)
-    blender_group_backend._copy_group_contents(src,dst,copy_role='backup')
+    dst = src.copy()
     copied, = dst.nodes[:]
     assert defaults(copied) == expected
     assert [s.name for s in copied.inputs] == [s.name for s in node.inputs]
@@ -312,55 +271,8 @@ def test_local_collection_copy_limits_and_exact_defaults(kind, count):
         assert len(copied.index_switch_items) == count
 
 
-@pytest.mark.parametrize('fault', ['label','type','missing'])
-def test_checked_collection_endpoint_rejects_wrong_physical_layout(fault):
-    """A same-type wrong item or missing slot cannot be rescued by a display-name lookup."""
-    src = bpy.data.node_groups.new('NF_collection_fault_source', 'GeometryNodeTree')
-    dst = bpy.data.node_groups.new('NF_collection_fault_dest', 'GeometryNodeTree')
-    a = src.nodes.new('GeometryNodeCaptureAttribute')
-    a.capture_items.new('BOOLEAN','Selection')
-    a.capture_items.new('FLOAT','Other')
-    b = dst.nodes.new('GeometryNodeCaptureAttribute')
-    blender_group_backend._copy_node_properties(a,b)
-    if fault == 'label':
-        b.capture_items[0].name = 'Different'
-    elif fault == 'type':
-        b.capture_items[0].data_type = 'FLOAT'
-    else:
-        b.capture_items.remove(b.capture_items[0])
-    with pytest.raises(CompileError, match='copy:'):
-        blender_group_backend._resolve_standalone_copy_socket(a,a.inputs[2],b,output=False)
 
 
-def test_collection_default_corruption_aborts_group_cutover_and_retries(monkeypatch):
-    """A physical default changed after the local copy is caught before publication."""
-    from pathlib import Path
-    from NodeForge import packages
-    from test_update_group import _evaluate_group_geometry_vertices as evaluate
-    packages.install_package_directory(Path(__file__).resolve().parents[2] / 'packages' / 'nodes')
-    source = '''from packages import nodes
-
-def main():
-    value = nodes.menu_switch(1.0, 2.0, 3.0, elements=["One","Two","Three"], menu="Three", data_type="FLOAT").output
-    return {"geometry": point(vector(value,0.0,0.0))}
-'''
-    group = compiler.create_expression_group(source,'NF_collection_fault')
-    assert evaluate(group,'before_fault') == [(3.,0.,0.)]
-    groups = {g.as_pointer() for g in bpy.data.node_groups}
-    original = blender_group_backend._copy_standalone_collection
-    def corrupt(src,dst,**kwargs):
-        original(src,dst,**kwargs)
-        if src.bl_idname == 'GeometryNodeMenuSwitch' and src.inputs[3].default_value == 4.0:
-            dst.inputs[3].default_value = 0.0
-    changed = source.replace('2.0, 3.0','2.0, 4.0')
-    with monkeypatch.context() as patch:
-        patch.setattr(blender_group_backend,'_copy_standalone_collection',corrupt)
-        with pytest.raises(CompileError,match='default readback differs'):
-            compiler.update_expression_group(group,changed)
-    assert evaluate(group,'after_fault') == [(3.,0.,0.)]
-    assert groups == {g.as_pointer() for g in bpy.data.node_groups}
-    compiler.update_expression_group(group,changed)
-    assert evaluate(group,'after_retry') == [(4.,0.,0.)]
 
 
 def test_menu_copy_preserves_connected_enum_selection_and_descriptions():
@@ -376,7 +288,7 @@ def test_menu_copy_preserves_connected_enum_selection_and_descriptions():
     menu.enum_items.new('Two').description = 'Second'
     menu.inputs[0].default_value = 'Two'
     src.links.new(entry.outputs[0],menu.inputs[0])
-    blender_group_backend._copy_group_contents(src,dst,copy_role='backup')
+    dst = src.copy()
     other = dst.nodes[menu.name]
     assert other.inputs[0].default_value == 'Two'
     assert [(i.name,i.description) for i in other.enum_items] == [('One','First'),('Two','Second')]

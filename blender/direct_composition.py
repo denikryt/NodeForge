@@ -2,33 +2,35 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from ..errors import CompileError
+from ..semantic.ir import IRFunctionMaterialization
+from ..semantic.source_callables import PreparedSourceCallable
 from ..function_instances import FunctionCompilationTrace
 from .function_materializer import FunctionMaterializationContext, FunctionMaterializer
 from .ir_lowering import BlenderIRLoweringContext, lower_body
 
 
-def validate_prepared_direct(prepared, target):
+def validate_prepared_direct(prepared):
     """Reject unsupported direct-root contracts before any node/group mutation."""
-    if getattr(target, 'bl_idname', None) != 'GeometryNodeTree':
-        raise CompileError('Direct composition requires an existing base GeometryNodeTree')
     if prepared.geometry_mode or prepared.interface.inputs or prepared.interface.outputs:
         raise CompileError('Direct composition may not declare a base tree interface')
     if any(owner and owner[0] in {'local-runtime', 'examples-runtime'}
            for owner, _fingerprint in prepared.extension_dependencies):
         raise CompileError('Mesh Compute requires a supported root modifier contract; '
-                           'direct base-tree installation is unavailable')
+                           'direct base-tree installation is unavailable; use Install Mesh Compute')
 
 
-def compose_prepared_initial(prepared, target, backend, session, *,
-                             transaction, root_input_endpoint, snapshot,
-                             generated_resource_transaction=None):
-    """Lower root IR; the calling root updater owns commit, cleanup and rollback.
+def lower_prepared_root_body(prepared, target, backend, session, *,
+                             transaction, root_input_endpoint,
+                             generated_resource_transaction=None, prebound_inputs=None):
+    """Lower only prepared root IR; the calling updater owns the attempt.
 
     The transaction and canonical input endpoint belong to the same outer root
     attempt, including all nested inline expansions targeting this tree.
     """
-    if not prepared.body.statements:
+    if not prepared.body.statements and not prepared.body.root_input_authored:
         raise CompileError(
             'Root lowering requires a physical top-level body; '
             'definition-only sources use GROUPS_ONLY publication'
@@ -49,25 +51,24 @@ def compose_prepared_initial(prepared, target, backend, session, *,
         root_input_endpoint=root_input_endpoint,
         generated_resource_transaction=generated_resource_transaction,
     )
-    lower_body(context, prepared.body, {}, base_depth=1)
-    groups = materialize_definition_entries(
-        prepared, context.function_materializer, context.function_materialization_context, snapshot,
-    )
-    place_definition_entries(target, groups, created_nodes=[])
-    return target
+    return lower_body(context, prepared.body, prebound_inputs or {}, base_depth=1), context
 
 
-def materialize_definition_entries(prepared, materializer, materialization_context, snapshot):
-    """Materialize uninvoked independent definitions, without root node placement.
+@dataclass(frozen=True)
+class PreparedDefinitionEntry:
+    """One semantically resolved independent definition in source order."""
 
-    The caller owns the shared group transaction and its commit/rollback.  The
-    same source-function IDs and materializer are used by direct compilation.
-    """
+    callable: PreparedSourceCallable
+    materialization: IRFunctionMaterialization
+
+
+def prepare_definition_entries(prepared, session, snapshot):
+    """Prepare independent module definitions without allocating Blender data."""
     from ..compiler_identities import GroupCompilationIdentity, module_definition_function_id
     from ..function_instances import function_materialization_owner_scope
     from ..semantic.function_signatures import compile_function_signature
     from ..semantic.source_callables import serialize_local_signature
-    from ..semantic.ir import IRFunctionMaterialization, IRFunctionMaterializationMode
+    from ..semantic.ir import IRFunctionMaterializationMode
 
     from ..semantic.source_modules import uninvoked_entries
 
@@ -77,9 +78,8 @@ def materialize_definition_entries(prepared, materializer, materialization_conte
     entries = uninvoked_entries(graph, prepared.body)
     if not entries:
         return ()
-    session = materialization_context.source_callable_session
     env, compile_time_values = session.callable_environment_for_module(snapshot)
-    groups = []
+    records = []
     for reference in entries:
         fn = snapshot.definitions[reference.name]
         signature = compile_function_signature(
@@ -100,14 +100,19 @@ def materialize_definition_entries(prepared, materializer, materialization_conte
             compile_time_values=compile_time_values, source_module=snapshot,
             helper_namespace=fn.name,
         )
-        groups.append(materializer.materialize_module(
-            prepared_callable, materialization, materialization_context,
-        ).group)
-    return tuple(groups)
+        records.append(PreparedDefinitionEntry(prepared_callable, materialization))
+    return tuple(records)
 
 
-def place_definition_entries(target, groups, created_nodes):
-    """Place missing entry groups and journal new nodes for the caller's rollback."""
+def materialize_definition_entries(entries, materializer, materialization_context):
+    """Materialize prepared entries in order under the caller-owned transaction."""
+    return tuple(materializer.materialize_module(
+        entry.callable, entry.materialization, materialization_context,
+    ).group for entry in entries)
+
+
+def create_definition_entries(target, groups, created_nodes):
+    """Create missing independent entries; root reconciliation owns placement."""
     from .library_groups import apply_function_node_display_name
 
     existing = {
@@ -118,17 +123,9 @@ def place_definition_entries(target, groups, created_nodes):
     if not missing:
         return
 
-    spacing = 80
-    right_edge = max(
-        (node.location_absolute.x + max(node.width, node.dimensions.x) for node in target.nodes),
-        default=-spacing,
-    )
-    x = right_edge + spacing
     for group in missing:
         node = target.nodes.new('GeometryNodeGroup')
         created_nodes.append(node)
         node.node_tree = group
         apply_function_node_display_name(node, group)
-        node.location = (x, 0)
         node.select = False
-        x += node.width + spacing

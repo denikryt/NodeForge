@@ -903,16 +903,87 @@ Raw-node declarations are validated before defaults, links, or result bindings a
 
 ### Base-tree Group Input
 
-Add an input socket to the main tree in Blender, then read it by name and type. For a Float input called **Radius**:
+Use `input()` at the top level to add inputs to the main Geometry Nodes tree. The returned value uses the setting from the modifier.
+
+```python
+size = input(2.0, name="Size")
+material = input(Material)
+output(cube(size))
+```
+
+| Form | What it does |
+| --- | --- |
+| `size = input(2.0)` | Uses the variable name as the label and takes the type from the default. Accepts Float, Int, Bool, String, and Vector defaults. |
+| `material = input(Material)` | Uses Blender's default for a new socket and keeps the current default for an existing one. Accepts the same types plus Color, Rotation, Object, and Material. |
+| `geometry = input(Geometry)` | Reads the modifier's incoming Geometry. Calls share one socket. Use it as a value, for example `output(input(Geometry))`. |
+
+Use `name="Label"` to set a custom label. Input labels must be unique. `input(Geometry)` takes no label or default.
+
+#### Promote function parameters
+
+To expose a function's parameter in the modifier, pass `input()` at the call site:
+
+```python
+def make_cube(size: Float["Size"] = 2.0) -> Geometry:
+    return cube(size)
+
+output(make_cube(size=input()))
+```
+
+The modifier gets a Float input labeled **Size** with a default of `2.0`.
+
+| Call | Modifier input |
+| --- | --- |
+| `make_cube(size=input(3.0))` | **Size**, with a default of `3.0`. |
+| `make_cube(size=input(name="Width"))` | **Width**, with the function's default. |
+| `make_cube(size=input(3.0, name="Width"))` | **Width**, with a default of `3.0`. |
+| `make_cube(**input())` | Inputs for parameters you leave out, in parameter order. |
+
+Required parameters and parameters declared with `= None` use Blender's defaults unless you supply a default in `input()`. For Object and Material, set the value in Blender. Supply Geometry and Bundle explicitly. Use `input(Geometry)` for the modifier's incoming geometry.
+
+#### Promote extension parameters
+
+The same forms work with typed Python extensions. `input()` takes the parameter's name, type, and default. Use `name=` or a literal default to change what appears in the modifier.
+
+```python
+from packages import modeling as m
+
+output(m.hole(input(Geometry), radius=input(0.2, name="Radius"), **input()))
+```
+
+`**input()` fills missing fixed parameters that can take runtime socket values. Explicit arguments take precedence. Supply Geometry, Bundle, and other nonconfigurable runtime parameters yourself. Compile-time, structured, and variadic parameters keep their ordinary argument rules.
+
+For a union type, use an override that picks one type if the declared default doesn't already do so. If a call matches several overloads, pass an ordinary argument or a default override to choose one.
+
+#### Recompilation and scope
+
+Keep `input()` and `**input()` at the top level, outside branches and loops. Use typed parameters for [inputs inside a function group](WRITING_FUNCTIONS.md#parameters-and-sockets).
+
+Compiling with input declarations replaces the main tree's input list. Matching sockets keep compatible links and settings. Even `**input()` with every parameter filled can clear the input list. The input and output lists are managed separately.
+
+#### Read existing sockets
+
+To read a socket you added by hand, select it by name and type:
 
 ```python
 radius = node("NodeGroupInput", output="Radius", typ=Float)
-shape = cube(radius)
 ```
 
-Calls in the main tree use its first **Group Input** node and create one if needed. This includes calls inside functions inlined into the main tree. A grouped function uses its own tree.
+This call reads the first **Group Input** in the main tree, or creates one if needed. On an existing node, `props=` checks its current settings.
 
-On an existing **Group Input**, `props=` checks property values. Edit those properties on the node in Blender. Creating a **Group Output** in the main tree with `node()` is unsupported.
+### Base-tree Group Output
+
+Use `output()` as a top-level statement to connect Geometry to **Group Output**. Inside a function, use [`return`](WRITING_FUNCTIONS.md#return-values).
+
+| Form | Output labels |
+| --- | --- |
+| `output(cube())` | **Geometry** |
+| `output(body, wheels)` | The variable names **body** and **wheels** |
+| `output({"Body": body, "Wheels": wheels})` | The labels **Body** and **Wheels**, in that order |
+
+Multiple `output()` statements add sockets in source order. Use a different label for each socket. Input and output labels must be nonempty, fit within 63 UTF-8 bytes, and contain no NUL characters.
+
+Each compile with `output()` replaces the full output list and its incoming links. Blender uses the first output as the modifier result. Other outputs are available when the tree is used as a Group Node.
 
 ## Runtime loops
 

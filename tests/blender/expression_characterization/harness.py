@@ -495,6 +495,7 @@ def run_case(case):
                     outcome = compiler.compile_source_in_tree(
                         source, group, module_context=f"test:characterization:{case_id}",
                     )
+                    group = outcome.published_tree
                 else:
                     group = compiler.create_expression_group(source, f"NFChar_{case_id}")
         except CompileError as exc:

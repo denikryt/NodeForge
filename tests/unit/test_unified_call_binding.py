@@ -94,3 +94,52 @@ def test_label_cannot_be_used_as_keyword_for_local_source_function():
     """The user-facing socket label is not a valid source keyword alias."""
     with pytest.raises(CompileError, match='unknown keyword'):
         _analyze('def f(x: Float["Rate"]):\n    return x\nresult = f(Rate=2)')
+
+
+@pytest.mark.parametrize("inherited", [False, True], ids=["module-definition", "local-definition"])
+def test_typed_promotion_keeps_logical_order_and_physical_indices(inherited):
+    """Both definition kinds preserve promotion order, static slots and omitted defaults."""
+    from NodeForge.semantic.ir import IRInputDeclaration
+
+    definition = (
+        'def f(a: Float["A"], b: Float["B"]=2.0, c: Float["C"]=3.0, d: Float=4.0):\n'
+        '    panel([c, a], name="P")\n'
+        '    return cube(a + b + c + d)\n'
+    )
+    invocation = 'output(f(c=input(), a=input(5), b=7))'
+    env = ResolvedEnvironment({
+        key: ResolvedCatalog(key, {}) for key in ('functions', 'examples', 'local')
+    })
+    session = SourceCallableSession(resolved_environment=env)
+    if inherited:
+        # Exercise the local AST definition path without creating a module reference.
+        from NodeForge.semantic.body import lower_basic_body
+        from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
+        from NodeForge.semantic.call_resolution import CallableEnvironment
+        from NodeForge.semantic.compile_time import CompileTimeSnapshot
+
+        group = lower_basic_body(
+            ast.parse(invocation).body,
+            initial_runtime_bindings={}, initial_compile_time=CompileTimeSnapshot({}),
+            reserved_name_labels={}, owner_scope='ROOT/typed-binding',
+            callable_environment=CallableEnvironment(
+                callable_builtins=IR_CAPABLE_BUILTIN_NAMES,
+                local_functions={'f': ast.parse(definition).body[0]}, imported_functions={},
+            ),
+            source_callable_session=session, allow_root_input=True, allow_root_output=True,
+            root_source=invocation,
+        )
+    else:
+        group = analyze_group_source(
+            definition + invocation,
+            compilation_identity=GroupCompilationIdentity(None, 'ROOT/typed-binding', 'ROOT', 'ROOT'),
+            resolved_environment=env, source_callable_session=session, allow_root_input=True,
+        )
+    declarations = [stmt for stmt in group.body.statements if isinstance(stmt, IRInputDeclaration)]
+    assert [(stmt.display_name, stmt.default) for stmt in declarations] == [('A', 5.0), ('C', 3.0)]
+    call, = [op for stmt in group.body.statements
+             for op in getattr(getattr(stmt, 'value', None), 'operations', ())
+             if isinstance(op, IRCall) and op.materialization is not None]
+    assert call.materialization.callee.kind == ('LOCAL_DEF' if inherited else 'MODULE_DEF')
+    assert [(arg.parameter_name, arg.parameter_index) for arg in call.arguments] == [('a', 3), ('c', 2)]
+    assert [(arg.parameter_index, arg.value) for arg in call.static_arguments] == [(0, 7)]

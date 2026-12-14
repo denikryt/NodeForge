@@ -22,7 +22,7 @@ c = inc(3, __unique__=True)
 def _materialized(source=_SOURCE):
     """Return one shared and two unique instances in one existing target tree."""
     target = bpy.data.node_groups.new('NFTest-selected-module-root', 'GeometryNodeTree')
-    compile_root(source, target, module_context=_CONTEXT)
+    target = compile_root(source, target, module_context=_CONTEXT).published_tree
     nodes = [node for node in target.nodes if node.bl_idname == 'GeometryNodeGroup']
     groups = [node.node_tree for node in nodes]
     assert len(groups) == 3 and len({group.as_pointer() for group in groups}) == 3
@@ -49,7 +49,9 @@ def test_selected_module_unique_reload_preserves_all_instances():
     assert compiler.update_library_catalog_group(first, source=_SOURCE, module_context=_CONTEXT) is first
     assert _identity(first) == original[1]
     updated = _SOURCE.replace('x + 1', 'x + 4')
-    assert compiler.update_library_catalog_group(first, source=updated, module_context=_CONTEXT) is first
+    first = compiler.update_library_catalog_group(first, source=updated, module_context=_CONTEXT)
+    assert first.as_pointer() != original[1][-1]
+    original[1] = (*original[1][:-1], first.as_pointer())
     assert [_identity(group) for group in (shared, first, second)] == original
 
 
@@ -60,14 +62,14 @@ def test_selected_module_copy_collision_and_explicit_detach():
     before = [_identity(group) for group in (shared, first, second)]
     copied_pointer = copied.as_pointer()
     with pytest.raises(CompileError, match='Duplicate authoritative source owners'):
-        compiler.update_library_catalog_group(first, source=_SOURCE, module_context=_CONTEXT)
+        first = compiler.update_library_catalog_group(first, source=_SOURCE, module_context=_CONTEXT)
     assert [_identity(group) for group in (shared, first, second)] == before
     detach_selected_source_owner(copied)
     assert copied.as_pointer() == copied_pointer
     assert copied.get(FUNCTION_DEFINITION_OWNER_PROP) is None
     assert compiler.update_library_catalog_group(first, source=_SOURCE, module_context=_CONTEXT) is first
     with pytest.raises(CompileError, match='metadata is incomplete|detached'):
-        compiler.update_library_catalog_group(copied, source=_SOURCE, module_context=_CONTEXT)
+        copied = compiler.update_library_catalog_group(copied, source=_SOURCE, module_context=_CONTEXT)
     assert [_identity(group) for group in (shared, first, second)] == before
 
 
@@ -76,12 +78,12 @@ def test_selected_module_reload_fails_when_source_disappears_or_changes_signatur
     _target, (_shared, first, _second) = _materialized()
     before = _identity(first)
     with pytest.raises(CompileError, match='no longer declares'):
-        compiler.update_library_catalog_group(first, source='def other(x: Float) -> Float:\n    return x',
+        first = compiler.update_library_catalog_group(first, source='def other(x: Float) -> Float:\n    return x',
                                               module_context=_CONTEXT)
     with pytest.raises(CompileError, match='original module context'):
-        compiler.update_library_catalog_group(first, source=_SOURCE, module_context='wrong')
+        first = compiler.update_library_catalog_group(first, source=_SOURCE, module_context='wrong')
     with pytest.raises(CompileError, match='incompatible|conflicts'):
-        compiler.update_library_catalog_group(first, source=_SOURCE.replace('x: Float', 'x: Int'),
+        first = compiler.update_library_catalog_group(first, source=_SOURCE.replace('x: Float', 'x: Int'),
                                               module_context=_CONTEXT)
     assert _identity(first) == before
 
@@ -111,13 +113,16 @@ def test_selected_module_reload_rolls_back_before_backend_commit():
     nodes_before = [(node.bl_idname, node.name) for node in first.nodes]
     source_before = str(first['nodeforge_library_source'])
     try:
-        group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = True
+        original_complete_working = group_backend.BlenderGroupBuildTransaction.complete_working
+        def fail_complete_working(*args, **kwargs):
+            raise RuntimeError("Injected NodeForge cutover failure")
+        group_backend.BlenderGroupBuildTransaction.complete_working = fail_complete_working
         with pytest.raises(Exception, match='[Ff]ault|[Ii]njected|[Cc]utover|[Ff]ail'):
-            compiler.update_library_catalog_group(
+            first = compiler.update_library_catalog_group(
                 first, source=_SOURCE.replace('x + 1', 'x + 15'), module_context=_CONTEXT,
             )
     finally:
-        group_backend._TEST_CUTOVER_FAIL_AFTER_RESET = False
+        group_backend.BlenderGroupBuildTransaction.complete_working = original_complete_working
     assert _identity(first) == previous
     assert [(node.bl_idname, node.name) for node in first.nodes] == nodes_before
     assert str(first['nodeforge_library_source']) == source_before
@@ -138,12 +143,13 @@ def test_selected_module_reload_resolves_exact_local_source(tmp_path, monkeypatc
     pointer = group.as_pointer()
     assert compiler.update_library_catalog_group(group) is group
     path.write_text(original.replace('+ 1', '+ 8'), encoding='utf-8')
-    assert compiler.update_library_catalog_group(group) is group
-    assert group.as_pointer() == pointer
+    group = compiler.update_library_catalog_group(group)
+    assert group.as_pointer() != pointer
+    pointer = group.as_pointer()
     assert 'x + 8' in str(group.get('nodeforge_library_source') or '')
     path.unlink()
     with pytest.raises(CompileError, match='unavailable|no longer'):
-        compiler.update_library_catalog_group(group)
+        group = compiler.update_library_catalog_group(group)
     assert group.as_pointer() == pointer
 
 
@@ -153,7 +159,7 @@ def test_reload_does_not_recover_missing_annotation_from_saved_identity():
     before = _identity(selected)
     old_source = str(selected['nodeforge_library_source'])
     with pytest.raises(CompileError, match='requires an explicit type annotation'):
-        compiler.update_library_catalog_group(
+        selected = compiler.update_library_catalog_group(
             selected, source=_SOURCE.replace('x: Float', 'x'), module_context=_CONTEXT,
         )
     assert _identity(selected) == before

@@ -17,7 +17,7 @@ import bpy
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from NodeForge import ui
-from NodeForge.blender import root_update
+from NodeForge.blender import group_backend
 
 
 def _types(name):
@@ -32,7 +32,10 @@ def _run_history():
     ui.register()
     bpy.ops.ed.undo_push(message='Initial UI history anchor')
     name = 'NF_Root_Update_History'
-    area = next(area for area in bpy.context.screen.areas if area.type == 'VIEW_3D')
+    screen = bpy.context.screen
+    area = next(area for area in screen.areas if area.type == 'VIEW_3D')
+    second = next(area for area in screen.areas if area.type == 'PROPERTIES')
+    unrelated = next(area for area in screen.areas if area.type == 'OUTLINER')
     obj = bpy.data.objects.new('NF_Root_Update_History_Owner', bpy.data.meshes.new('NF_Root_Update_History_Mesh'))
     bpy.context.collection.objects.link(obj)
     for selected in bpy.context.selected_objects:
@@ -45,51 +48,74 @@ def _run_history():
     root.nodes.new('GeometryNodeMeshCube')
     mod = obj.modifiers.new('Nodes', 'NODES')
     mod.node_group = root
+    other = bpy.data.node_groups.new('Unrelated pin', 'GeometryNodeTree')
+    other.use_fake_user = True
     text = bpy.data.texts.new('NF_Root_Update_History.nf')
-    text.from_string('a = cube(2)\nb = cube(3)')
-    bpy.context.scene.gn_script_mvp.text_block = text
-    area.type = 'NODE_EDITOR'
-    area.ui_type = 'GeometryNodeTree'
-    area.spaces.active.node_tree = root
-    assert _types(name) == ['GeometryNodeMeshCube']
+    authored_output = os.environ.get('NODEFORGE_ROOT_UPDATE_HISTORY_OUTPUT') == '1'
+    authored_input = os.environ.get('NODEFORGE_ROOT_UPDATE_HISTORY_INPUT') == '1'
+    if authored_input:
+        authored_output = True
+        root.interface.new_socket(name='Old', in_out='INPUT', socket_type='NodeSocketInt')
+    text.from_string('size=input(2.0)\na=cube(size)\nb=cube(3)\noutput(a,b)' if authored_input else 'a = cube(2)\nb = cube(3)\noutput(a, b)' if authored_output else 'a = cube(2)\nb = cube(3)')
+    text_area = next(candidate for candidate in screen.areas if candidate not in (area, second, unrelated) and candidate.type not in {'TOPBAR', 'STATUSBAR'})
+    text_area.type = 'TEXT_EDITOR'
+    text_area.spaces.active.text = text
+    for editor, target in ((area, root), (second, root), (unrelated, other)):
+        editor.type = 'NODE_EDITOR'
+        editor.ui_type = 'GeometryNodeTree'
+        editor.spaces.active.node_tree = target
+        editor.spaces.active.pin = True
+
+    def assert_current(count):
+        live = bpy.data.node_groups[name]
+        expected = ['GeometryNodeMeshCube'] * count
+        if authored_input and count == 2:
+            expected.append('ShaderNodeCombineXYZ')
+        assert sorted(_types(name)) == sorted(expected)
+        if authored_output:
+            labels = [item.name for item in live.interface.items_tree
+                      if item.item_type == 'SOCKET' and item.in_out == 'OUTPUT']
+            assert labels == (['a', 'b'] if count == 2 else ['Geometry'])
+            assert len(live.links) == ((6 if authored_input else 2) if count == 2 else 0)
+        if authored_input:
+            labels = [item.name for item in live.interface.items_tree
+                      if item.item_type == 'SOCKET' and item.in_out == 'INPUT']
+            assert labels == (['size'] if count == 2 else ['Old'])
+        assert area.spaces.active.node_tree == live
+        assert second.spaces.active.node_tree == live
+        assert unrelated.spaces.active.node_tree == bpy.data.node_groups['Unrelated pin']
+        assert bpy.data.objects['NF_Root_Update_History_Owner'].modifiers[0].node_group == live
+
     with bpy.context.temp_override(area=area):
-        assert bpy.ops.ed.undo_push(message='Before root Update') == {'FINISHED'}
-        assert bpy.ops.gn_script_mvp.update_expression() == {'FINISHED'}
-        assert _types(name) == ['GeometryNodeMeshCube', 'GeometryNodeMeshCube']
-        assert bpy.ops.ed.undo_push(message='After root Update') == {'FINISHED'}
+        assert bpy.ops.ed.undo_push(message='Before root Compile') == {'FINISHED'}
+        assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+        assert_current(2)
         assert bpy.ops.ed.undo() == {'FINISHED'}
-        assert _types(name) == ['GeometryNodeMeshCube'], _types(name)
+        assert_current(1)
         assert bpy.ops.ed.redo() == {'FINISHED'}
-        assert _types(name) == ['GeometryNodeMeshCube', 'GeometryNodeMeshCube']
+        assert_current(2)
+        assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+        assert_current(2)
 
-    # Trigger a partial error after destructive cutover, disallow root restore.
-    def fail_reconnect(*_args, **_kwargs):
-        """Inject failure immediately after destructive cutover."""
-        raise RuntimeError('injected late UI root failure')
-
-    def fail_restore(*_args, **_kwargs):
-        """Leave the root partially changed for Undo verification."""
-        raise RuntimeError('injected incomplete root restore')
-
-    previous_reconnect = root_update._reconnect_boundary
-    previous_restore = root_update._copy_missing_old_nodes
-    root_update._reconnect_boundary = fail_reconnect
-    root_update._copy_missing_old_nodes = fail_restore
+    # Preserve an actual partial publication for Blender Undo rather than reverse remap.
+    previous_remap = group_backend.BlenderGroupBuildTransaction._remap_native
+    def fail_after_remap(self, original, working):
+        previous_remap(self, original, working)
+        raise RuntimeError('injected partial publication')
+    group_backend.BlenderGroupBuildTransaction._remap_native = fail_after_remap
     try:
         with bpy.context.temp_override(area=area):
-            assert bpy.ops.ed.undo_push(message='Before late root failure') == {'FINISHED'}
             try:
-                bpy.ops.gn_script_mvp.update_expression()
+                bpy.ops.gn_script_mvp.compile_expression()
             except RuntimeError as error:
-                assert 'injected late UI root failure' in str(error)
+                assert 'injected partial publication' in str(error)
             else:
                 raise AssertionError('An ERROR report must propagate through bpy.ops')
-            assert _types(name) == [], _types(name)
             assert bpy.ops.ed.undo() == {'FINISHED'}
-            assert _types(name) == ['GeometryNodeMeshCube', 'GeometryNodeMeshCube'], _types(name)
+            assert_current(2)
     finally:
-        root_update._reconnect_boundary = previous_reconnect
-        root_update._copy_missing_old_nodes = previous_restore
+        group_backend.BlenderGroupBuildTransaction._remap_native = previous_remap
+
     return {'pass': True, 'normal_undo': True, 'normal_redo': True,
             'partial_error_undo': True}
 

@@ -58,11 +58,11 @@ def _source_owner(namespace, tmp_path, monkeypatch):
 def _materialize(prefix, callee):
     """Make three level-0 calls with one shared and two distinct unique owners."""
     target = bpy.data.node_groups.new('NFTest_unique_reload_base', 'GeometryNodeTree')
-    compile_root(
+    target = compile_root(
         prefix + f'a = {callee}(1.0)\nb = {callee}(2.0, __unique__=True)\n'
                  f'c = {callee}(3.0, __unique__=True)\n',
         target, module_context='unique-reload-fixture',
-    )
+    ).published_tree
     groups = [node.node_tree for node in target.nodes if node.bl_idname == 'GeometryNodeGroup']
     assert len(groups) == 3 and len({group.as_pointer() for group in groups}) == 3
     return target, groups
@@ -93,17 +93,19 @@ def test_selected_unique_reload_preserves_owner_scope_and_unrelated_instances(
         assert compiler.update_library_catalog_group(first) is first
         assert [_identity(group) for group in (shared, first, second)] == expected
         path.write_text(SOURCE.replace('x + 1', 'x + 2'), encoding='utf-8')
-        assert compiler.update_library_catalog_group(first) is first
+        first = compiler.update_library_catalog_group(first)
+        assert first.as_pointer() != expected[1][-1]
+        expected[1] = (*expected[1][:-1], first.as_pointer())
         assert [_identity(group) for group in (shared, first, second)] == expected
         assert 'x + 2' in first['nodeforge_library_source']
         copied = first.copy()
         with pytest.raises(CompileError, match='Duplicate authoritative source owners'):
-            compiler.update_library_catalog_group(first)
+            first = compiler.update_library_catalog_group(first)
         assert [_identity(group) for group in (shared, first, second)] == expected
         detach_selected_source_owner(copied)
         assert compiler.update_library_catalog_group(first) is first
         with pytest.raises(CompileError, match='incomplete|detached'):
-            compiler.update_library_catalog_group(copied)
+            copied = compiler.update_library_catalog_group(copied)
         assert [_identity(group) for group in (shared, first, second)] == expected
     finally:
         if namespace == 'functions':
@@ -149,11 +151,11 @@ def test_rotation_shared_and_unique_package_reload_keeps_overrides(tmp_path):
     }), encoding='utf-8')
     installed = packages.install_package_directory(root)
     target = bpy.data.node_groups.new('NFTest_RotationSharedUnique', 'GeometryNodeTree')
-    compile_root('''from packages import rot_reload
+    target = compile_root('''from packages import rot_reload
 
 a = rot_reload.rotate()
 b = rot_reload.rotate(__unique__=True)
-''', target)
+''', target).published_tree
     nodes = [node for node in target.nodes if node.bl_idname == 'GeometryNodeGroup']
     assert len(nodes) == 2
     shared, unique = nodes

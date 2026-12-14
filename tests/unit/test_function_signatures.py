@@ -180,13 +180,12 @@ def test_signature_rejects_reserved_parameter_bindings(name):
         _signature(f'def fn({name}: Float):\n    return {name}')
 
 
-def test_ir_optional_input_must_have_a_supported_real_default():
-    """An optional input may not hide missing or unsupported defaults."""
-    with pytest.raises(ValueError, match='needs a declared default'):
-        IRInputDeclaration(
-            BindingId('scope', 0), InputDeclarationId('def', 'x', 0),
-            'x', 'X', NFType.FLOAT, None, True,
-        )
+def test_ir_optional_input_accepts_absence_but_not_unsupported_concrete_defaults():
+    """Optionality is independent from concrete authored defaults."""
+    assert IRInputDeclaration(
+        BindingId('scope', 0), InputDeclarationId('def', 'x', 0),
+        'x', 'X', NFType.FLOAT, None, True,
+    ).has_default
     with pytest.raises(ValueError, match='does not support'):
         IRInputDeclaration(
             BindingId('scope', 0), InputDeclarationId('def', 'geo', 0),

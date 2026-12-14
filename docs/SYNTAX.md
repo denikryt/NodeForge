@@ -51,7 +51,7 @@ enabled = True
 name = 'Height'
 ```
 
-Strings can use single or double quotes. Standalone `None` values are unsupported.
+Strings can use single or double quotes. Standalone `None` values are unsupported. Typed source parameters may declare `= None`, and calls may use literal `None` to omit those parameters. See [Optional inputs without a default value](WRITING_FUNCTIONS.md#optional-inputs-without-a-default-value).
 
 ## Value Types
 
@@ -328,21 +328,7 @@ size = 2.0
 
 ## Group Inputs and Outputs
 
-A function's typed parameters define its group input sockets. Its final `return` defines its output socket or sockets.
-
-```python
-def move(
-    geometry: Geometry,
-    offset: Vector["Translation"] = vector(0, 0, 1)
-) -> Geometry["Moved Geometry"]:
-    return transform(geometry, translation=offset)
-```
-
-`geometry` is required in an explicit call, and `offset` has a compile-time default. The `Type["Label"]` form sets the displayed socket label. Keyword arguments use the source parameter name, such as `offset=...`.
-
-Each parameter requires an explicit type annotation. A single return annotation is optional; when supplied, it specifies the output type and can set its label. See [Writing Functions](WRITING_FUNCTIONS.md) for supported defaults and output naming.
-
-Top-level statements create nodes in the base tree. Connect them to the base tree's **Group Input** and **Group Output** in Blender. Top-level `input_*()` and `output()` declarations and implicit inputs are unsupported.
+Use [typed parameters and `return`](WRITING_FUNCTIONS.md#parameters-and-sockets) to define the sockets of a function group. At the top level, use [`input()`](BUILTINS.md#base-tree-group-input) and [`output()`](BUILTINS.md#base-tree-group-output) to define the sockets of the main tree.
 
 ### Interface Panels
 
@@ -438,9 +424,9 @@ separate = merge_by_distance(base, __inline__=False, __unique__=True)
 
 An effective `__inline__=True` with `__unique__=True` is an error. `__inline__` is supported for source-backed functions defined in the current module or imported from Local, Examples, or packages, including nested package functions. Core built-ins and raw `node(...)` do not accept this modifier. Python-backed extensions use the rules below.
 
-An inline call emits nodes directly into its immediate caller's tree. A grouped caller contains its inline callee's native nodes inside the caller's group; nested calls independently select their own inline or grouped mode. Inputs and flat-tuple returns retain the normal typed function contract.
+An inline call emits nodes directly into its immediate caller's tree. A grouped caller contains its inline callee's native nodes inside the caller's group; nested calls independently select their own inline or grouped mode. The same [parameter and return rules](WRITING_FUNCTIONS.md) apply to inline calls.
 
-**Compile Script** compiles inline calls in a base tree. **Reload Function from Source** recompiles inline callees embedded in a selected grouped function. Explicit **Add Node Group** and standalone function creation continue to create editable groups, even for definitions declaring `__inline__=True`.
+**Compile Script** compiles inline calls in a base tree. **Reload Function from Source** recompiles inline callees embedded in a selected grouped function. Independent entry group placement and standalone function creation continue to create editable groups, even for definitions declaring `__inline__=True`.
 
 #### Python-backed extensions
 
@@ -459,6 +445,8 @@ grouped = math.mix(0.0, 1.0, 0.75, __inline__=False)
 | `__inline__=False` | One Group Node contains the backend nodes. |
 
 Both modes work at module level in the base tree and inside `.nf` functions, including inline functions. Each nested call selects its own mode. **Compile Script** with top-level extension calls follows the [base-tree replacement rules](MODULES.md#compose-the-base-tree).
+
+To forward an [omitted source-function input](WRITING_FUNCTIONS.md#optional-inputs-without-a-default-value) to a Python extension, call the extension with `__inline__=False`. An inline extension needs a connected value.
 
 Each grouped call has a separate editable node group, including calls with identical arguments. Recompiling the same call updates its existing group; manually placed instances using that group receive the changes too.
 
