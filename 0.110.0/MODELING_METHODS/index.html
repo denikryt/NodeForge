@@ -1,0 +1,2913 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://denikryt.github.io/NodeForge/docs/0.110.0/MODELING_METHODS/" />
+      <link rel="shortcut icon" href="../img/favicon.ico" />
+    <title>Reference - NodeForge Documentation</title>
+    <link rel="stylesheet" href="../css/theme.css" />
+    <link rel="stylesheet" href="../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+        <link href="../css/version-select.css" rel="stylesheet" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Reference";
+        var mkdocs_page_input_path = "MODELING_METHODS.md";
+        var mkdocs_page_url = "/NodeForge/docs/0.110.0/MODELING_METHODS/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href=".." class="icon icon-home"> NodeForge Documentation
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="..">Home</a>
+                </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../GET_STARTED/">Get Started</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">DSL</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../CORE_CONCEPTS/">Core Concepts</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MODULES/">Modules</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../SYNTAX/">Syntax</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../BUILTINS/">Built-ins</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../WRITING_FUNCTIONS/">Writing Functions</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MESH_COMPUTE/">Mesh Compute (Experimental)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../PACKAGES/">Package Guide</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../EXTENSION_API/">Extension API Reference</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../GEOMETRY_NODES_COVERAGE/">Geometry Nodes Coverage</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Libraries</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../LIBRARIES/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Nodes</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../NODES_GUIDE/">Guide</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../NODES/">Coverage Reference</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Math</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../MATH_METHODS/">Methods</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../FUNCTIONS/">Functions</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../MATH_EXAMPLES/">Examples</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" >Modeling</a>
+    <ul class="current">
+                <li class="toctree-l2 current"><a class="reference internal current" href="#">Reference</a>
+    <ul class="current">
+    <li class="toctree-l3"><a class="reference internal" href="#conventions">Conventions</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#profile-modes">Profile modes</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#boolean-solvers">Boolean solvers</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#anchor-names">Anchor names</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#profiles-and-curves">Profiles and curves</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#rectangle">rectangle</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#circle">circle</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#polygon">polygon</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#rounded_rectangle">rounded_rectangle</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#ellipse">ellipse</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#superellipse">superellipse</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#polyline">polyline</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#parametric-geometry">Parametric geometry</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#parametric_curve">parametric_curve</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#parametric_surface">parametric_surface</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#surface_from_boundaries">surface_from_boundaries</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#planar-regions">Planar regions</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#fill_profile">fill_profile</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#profile_boundary">profile_boundary</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#profile_union">profile_union</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#profile_difference">profile_difference</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#profile_intersection">profile_intersection</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#offset_profile">offset_profile</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#stroke">stroke</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#solid-primitives">Solid primitives</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#cube">cube</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#box">box</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#cylinder">cylinder</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#cone">cone</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#sphere">sphere</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#tube">tube</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#forming">Forming</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#extrude">extrude</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#extrude_until">extrude_until</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#revolve">revolve</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#sweep">sweep</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#loft">loft</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#boolean-operations-and-cuts">Boolean operations and cuts</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#union">union</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#difference">difference</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#intersection">intersection</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#hole">hole</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#pocket">pocket</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#split">split</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#thickness-and-offsets">Thickness and offsets</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#solidify">solidify</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#shell">shell</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#offset_solid">offset_solid</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#edge-modification">Edge modification</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#fillet">fillet</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#chamfer">chamfer</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#deformations">Deformations</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#twist">twist</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#bend">bend</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#taper">taper</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#displace">displace</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#transformations">Transformations</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#translate">translate</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#rotate">rotate</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#scale">scale</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#mirror">mirror</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#transform">transform</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#transform_point">transform_point</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#spatial-frames-and-placement">Spatial frames and placement</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#orient">orient</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#frame">frame</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#compose_frames">compose_frames</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#inverse_frame">inverse_frame</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#anchor">anchor</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#align">align</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#attach">attach</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#snap_to_surface">snap_to_surface</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#patterns">Patterns</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#linear_pattern">linear_pattern</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#rectangular_pattern">rectangular_pattern</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#circular_pattern">circular_pattern</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#geometry-queries-and-derived-curves">Geometry queries and derived curves</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#bounds">bounds</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#cap">cap</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#section">section</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#intersection_curve">intersection_curve</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#project_profile">project_profile</a>
+    </li>
+        </ul>
+    </li>
+    </ul>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../MODELING_EXAMPLES/">Examples</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >LSystem</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../LSYSTEMS_SCRIPTING/">Guide</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../LSYSTEMS/">Reference</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="..">NodeForge Documentation</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href=".." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Libraries</li>
+          <li class="breadcrumb-item">Modeling</li>
+      <li class="breadcrumb-item active">Reference</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/denikryt/NodeForge/edit/master/docs/MODELING_METHODS.md">Edit on denikryt/NodeForge</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="modeling-library-reference">Modeling Library Reference<a class="headerlink" href="#modeling-library-reference" title="Permanent link">&para;</a></h1>
+<p>The Modeling library is provided by the <code>nodeforge.modeling</code> package. See <a href="../LIBRARIES/">Bundled Libraries</a> for availability. Import Modeling in a <code>.nf</code> script with <code>from packages import modeling as m</code>. Calls accept positional or named arguments. The <a href="../MODELING_EXAMPLES/">Modeling Examples</a> page contains scripts and images for each operation.</p>
+<h2 id="conventions">Conventions<a class="headerlink" href="#conventions" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Distances and coordinates use Blender units in the local geometry coordinate system. Angles are in radians. Use the built-in <code>pi</code> constant for angles.</li>
+<li>A profile is a curve contour in XY; a region is a filled planar mesh, possibly with holes and islands.</li>
+<li>Geometry and Rotation arguments require runtime values, except where a default of <code>None</code> is provided. Numeric, Bool and Vector arguments accept literals or compatible runtime values. Use <code>vector(x, y, z)</code> for vectors containing runtime expressions and tuples for constant vectors. String configurations are compile-time choices.</li>
+<li>Parameters controlling whole-geometry dimensions or topology need uniform values; fields are meaningful on operations that specify a field domain.</li>
+<li>The return type in each signature is a NodeForge type. A <code>Geometry</code> result can contain mesh, curve, point cloud or instance components; the return description specifies the expected component and form. Named results list their output names and types.</li>
+<li>Use named outputs such as <code>m.bounds(geometry=body).size</code>. Lists of points and sections have a fixed length at compilation.</li>
+<li>Extension calls accept <code>__inline__=False</code> to request a separate node group instead of inlining an operation. See the <a href="../EXTENSION_API/">Extension API Reference</a>.</li>
+</ul>
+<h3 id="profile-modes">Profile modes<a class="headerlink" href="#profile-modes" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Input</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>"AUTO"</code></td>
+<td>Select the contour or region path based on geometry components.</td>
+</tr>
+<tr>
+<td><code>"CONTOUR"</code></td>
+<td>A single closed curve contour.</td>
+</tr>
+<tr>
+<td><code>"REGION"</code></td>
+<td>Filled planar mesh or multiple closed contours, including holes and islands. For loft, use corresponding sections.</td>
+</tr>
+</tbody>
+</table>
+<p>Use simple, consistently ordered contours and avoid self-intersecting geometry.</p>
+<h3 id="boolean-solvers">Boolean solvers<a class="headerlink" href="#boolean-solvers" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>"EXACT"</code></td>
+<td>Exact mesh Boolean solver; handles overlapping faces more robustly.</td>
+</tr>
+<tr>
+<td><code>"FLOAT"</code></td>
+<td>Floating-point mesh Boolean solver.</td>
+</tr>
+<tr>
+<td><code>"MANIFOLD"</code></td>
+<td>Solver for manifold mesh inputs.</td>
+</tr>
+</tbody>
+</table>
+<p>Use closed, consistently oriented solids for volume Boolean operations.</p>
+<h3 id="anchor-names">Anchor names<a class="headerlink" href="#anchor-names" title="Permanent link">&para;</a></h3>
+<p>Anchors refer to the axis-aligned bounding box. <code>"center"</code> selects its midpoint. Combine one name per axis with underscores, for example <code>"top_right"</code>. Unspecified axes use the midpoint.</p>
+<table>
+<thead>
+<tr>
+<th>Axis</th>
+<th>Minimum</th>
+<th>Maximum</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>X</td>
+<td><code>left</code></td>
+<td><code>right</code></td>
+</tr>
+<tr>
+<td>Y</td>
+<td><code>front</code></td>
+<td><code>back</code></td>
+</tr>
+<tr>
+<td>Z</td>
+<td><code>bottom</code></td>
+<td><code>top</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="profiles-and-curves">Profiles and curves<a class="headerlink" href="#profiles-and-curves" title="Permanent link">&para;</a></h2>
+<h3 id="rectangle"><code>rectangle</code><a class="headerlink" href="#rectangle" title="Permanent link">&para;</a></h3>
+<p><code>rectangle(width=1.0, height=1.0) -&gt; Geometry</code></p>
+<p>Closed rectangular XY profile centered at the origin.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>width</code></td>
+<td><code>Float</code></td>
+<td>Full X dimension.</td>
+</tr>
+<tr>
+<td><code>height</code></td>
+<td><code>Float</code></td>
+<td>Full Y dimension.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Curve component containing a closed rectangular poly spline in XY.</p>
+<p><a href="../MODELING_EXAMPLES/#rectangle">Example</a>.</p>
+<h3 id="circle"><code>circle</code><a class="headerlink" href="#circle" title="Permanent link">&para;</a></h3>
+<p><code>circle(radius=0.5, segments=64) -&gt; Geometry</code></p>
+<p>Closed polygonal circular XY profile centered at the origin.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>radius</code></td>
+<td><code>Float</code></td>
+<td>Radius.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Number of points around the circle.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Curve component containing a closed polygonal circle in XY.</p>
+<p><a href="../MODELING_EXAMPLES/#circle">Example</a>.</p>
+<h3 id="polygon"><code>polygon</code><a class="headerlink" href="#polygon" title="Permanent link">&para;</a></h3>
+<p><code>polygon(points) -&gt; Geometry</code></p>
+<p>Closed XY polyline through an ordered list of at least three points.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>points</code></td>
+<td><code>list[Vector]</code></td>
+<td>Ordered list of at least three vectors; Z is projected to zero. List length is fixed at compile time.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Curve component containing one closed poly spline in XY.</p>
+<p><a href="../MODELING_EXAMPLES/#polygon">Example</a>.</p>
+<h3 id="rounded_rectangle"><code>rounded_rectangle</code><a class="headerlink" href="#rounded_rectangle" title="Permanent link">&para;</a></h3>
+<p><code>rounded_rectangle(width=1.0, height=1.0, radius=0.1, segments=8) -&gt; Geometry</code></p>
+<p>Centered XY polygonal profile with rounded corners.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>width</code></td>
+<td><code>Float</code></td>
+<td>Full X dimension.</td>
+</tr>
+<tr>
+<td><code>height</code></td>
+<td><code>Float</code></td>
+<td>Full Y dimension.</td>
+</tr>
+<tr>
+<td><code>radius</code></td>
+<td><code>Float</code></td>
+<td>Corner radius, limited to half the shorter dimension; zero gives sharp corners.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Segments per corner, at least 1.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Curve component containing a closed poly spline with rounded corners in XY.</p>
+<p><a href="../MODELING_EXAMPLES/#rounded_rectangle">Example</a>.</p>
+<h3 id="ellipse"><code>ellipse</code><a class="headerlink" href="#ellipse" title="Permanent link">&para;</a></h3>
+<p><code>ellipse(width=1.0, height=0.5, segments=64) -&gt; Geometry</code></p>
+<p>Centered XY ellipse; width and height are full diameters.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>width</code></td>
+<td><code>Float</code></td>
+<td>Full X diameter.</td>
+</tr>
+<tr>
+<td><code>height</code></td>
+<td><code>Float</code></td>
+<td>Full Y diameter.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Number of points, at least 3.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Curve component containing a closed polygonal ellipse in XY.</p>
+<p><a href="../MODELING_EXAMPLES/#ellipse">Example</a>.</p>
+<h3 id="superellipse"><code>superellipse</code><a class="headerlink" href="#superellipse" title="Permanent link">&para;</a></h3>
+<p><code>superellipse(width=1.0, height=1.0, exponent=4.0, segments=64) -&gt; Geometry</code></p>
+<p>Centered XY Lame curve; exponent 2 is an ellipse.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>width</code></td>
+<td><code>Float</code></td>
+<td>Full X diameter.</td>
+</tr>
+<tr>
+<td><code>height</code></td>
+<td><code>Float</code></td>
+<td>Full Y diameter.</td>
+</tr>
+<tr>
+<td><code>exponent</code></td>
+<td><code>Float</code></td>
+<td>Shape exponent, clamped to at least 0.01. Larger values give squarer sides.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Number of points, at least 4.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Curve component containing a closed polygonal superellipse in XY.</p>
+<p><a href="../MODELING_EXAMPLES/#superellipse">Example</a>.</p>
+<h3 id="polyline"><code>polyline</code><a class="headerlink" href="#polyline" title="Permanent link">&para;</a></h3>
+<p><code>polyline(points, closed=False) -&gt; Geometry</code></p>
+<p>Ordered 3D poly spline with dynamic coordinates and fixed list length.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>points</code></td>
+<td><code>list[Vector]</code></td>
+<td>At least two vectors (three for a closed path). Coordinates may be runtime values; list length is fixed.</td>
+</tr>
+<tr>
+<td><code>closed</code></td>
+<td><code>Bool</code></td>
+<td>Connect the final point to the first.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Curve component containing one 3D poly spline, cyclic when <code>closed=True</code>.</p>
+<p><a href="../MODELING_EXAMPLES/#polyline">Example</a>.</p>
+<h2 id="parametric-geometry">Parametric geometry<a class="headerlink" href="#parametric-geometry" title="Permanent link">&para;</a></h2>
+<h3 id="parametric_curve"><code>parametric_curve</code><a class="headerlink" href="#parametric_curve" title="Permanent link">&para;</a></h3>
+<p><code>parametric_curve(count, position, closed=False) -&gt; Geometry</code></p>
+<p>Create a poly spline from a position field; seed Position.x is normalized parameter t.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>count</code></td>
+<td><code>Int</code></td>
+<td>Number of samples, at least 2 (3 when closed).</td>
+</tr>
+<tr>
+<td><code>position</code></td>
+<td><code>Vector</code></td>
+<td>Position field evaluated with <code>position().x</code> as t; Y and Z are zero.</td>
+</tr>
+<tr>
+<td><code>closed</code></td>
+<td><code>Bool</code></td>
+<td>Connect the last sample to the first.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Curve component containing one sampled poly spline, cyclic when <code>closed=True</code>.</p>
+<p>Open curves include t=0 and t=1. Closed curves sample [0, 1), so the periodic seam is not sampled twice. Supply final coordinates with <code>vector(...)</code>.</p>
+<p><a href="../MODELING_EXAMPLES/#parametric_curve">Example</a>.</p>
+<h3 id="parametric_surface"><code>parametric_surface</code><a class="headerlink" href="#parametric_surface" title="Permanent link">&para;</a></h3>
+<p><code>parametric_surface(count_u, count_v, position, closed_u=False, closed_v=False) -&gt; Geometry</code></p>
+<p>Create a quad surface from a position field; seed Position.xy contains normalized u and v.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>count_u</code></td>
+<td><code>Int</code></td>
+<td>Number of distinct U samples, at least 2 (3 when closed_u).</td>
+</tr>
+<tr>
+<td><code>count_v</code></td>
+<td><code>Int</code></td>
+<td>Number of distinct V samples, at least 2 (3 when closed_v).</td>
+</tr>
+<tr>
+<td><code>position</code></td>
+<td><code>Vector</code></td>
+<td>Position field evaluated at normalized <code>position().x</code> = u and <code>position().y</code> = v; Z is zero.</td>
+</tr>
+<tr>
+<td><code>closed_u</code></td>
+<td><code>Bool</code></td>
+<td>Connect the U seam.</td>
+</tr>
+<tr>
+<td><code>closed_v</code></td>
+<td><code>Bool</code></td>
+<td>Connect the V seam.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing a sampled quad surface. Axes with <code>closed_u=True</code> or <code>closed_v=True</code> are periodic.</p>
+<p>Open axes include both endpoints; closed axes sample [0, 1). Define a periodic position field for each closed axis. Distinct samples that happen to coincide spatially remain distinct.</p>
+<p><a href="../MODELING_EXAMPLES/#parametric_surface">Example</a>.</p>
+<h3 id="surface_from_boundaries"><code>surface_from_boundaries</code><a class="headerlink" href="#surface_from_boundaries" title="Permanent link">&para;</a></h3>
+<p><code>surface_from_boundaries(bottom, top, left, right, count_u=32, count_v=32, tolerance=1e-05) -&gt; Geometry</code></p>
+<p>Creates an open quad patch interpolating four boundary curves.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bottom</code></td>
+<td><code>Geometry</code></td>
+<td>Curve at V=0, oriented in increasing U.</td>
+</tr>
+<tr>
+<td><code>top</code></td>
+<td><code>Geometry</code></td>
+<td>Curve at V=1, oriented in increasing U.</td>
+</tr>
+<tr>
+<td><code>left</code></td>
+<td><code>Geometry</code></td>
+<td>Curve at U=0, oriented in increasing V.</td>
+</tr>
+<tr>
+<td><code>right</code></td>
+<td><code>Geometry</code></td>
+<td>Curve at U=1, oriented in increasing V.</td>
+</tr>
+<tr>
+<td><code>count_u</code></td>
+<td><code>Int</code></td>
+<td>Vertices along U, at least 2.</td>
+</tr>
+<tr>
+<td><code>count_v</code></td>
+<td><code>Int</code></td>
+<td>Vertices along V, at least 2.</td>
+</tr>
+<tr>
+<td><code>tolerance</code></td>
+<td><code>Float</code></td>
+<td>Maximum separation of matching corners.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing an open quad patch bounded by the four input curves.</p>
+<p>Use four single, open splines with positive length. Corresponding corners must meet within tolerance. Samples use evaluated arc length. Small corner mismatches are blended; invalid boundaries give empty geometry. The patch approximates curved boundaries between samples and can self-intersect.</p>
+<p><a href="../MODELING_EXAMPLES/#surface_from_boundaries">Example</a>.</p>
+<h2 id="planar-regions">Planar regions<a class="headerlink" href="#planar-regions" title="Permanent link">&para;</a></h2>
+<h3 id="fill_profile"><code>fill_profile</code><a class="headerlink" href="#fill_profile" title="Permanent link">&para;</a></h3>
+<p><code>fill_profile(profile, fill_rule="EVEN_ODD") -&gt; Geometry</code></p>
+<p>Fill closed planar contours in XY as a mesh region, using the chosen winding rule.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>profile</code></td>
+<td><code>Geometry</code></td>
+<td>Closed XY curves (open splines are excluded).</td>
+</tr>
+<tr>
+<td><code>fill_rule</code></td>
+<td><code>String</code></td>
+<td>EVEN_ODD fills alternating nested regions; NON_ZERO fills where the signed winding sum is nonzero.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing a triangulated, filled XY region.</p>
+<p>For NON_ZERO, use opposite winding for inner contours to form holes.</p>
+<p><a href="../MODELING_EXAMPLES/#fill_profile">Example</a>.</p>
+<h3 id="profile_boundary"><code>profile_boundary</code><a class="headerlink" href="#profile_boundary" title="Permanent link">&para;</a></h3>
+<p><code>profile_boundary(profile) -&gt; Geometry</code></p>
+<p>Extract the boundary curves of a planar region, including holes and islands.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>profile</code></td>
+<td><code>Geometry</code></td>
+<td>Filled XY mesh or closed XY contours.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Curve component containing closed boundary splines, including hole boundaries and disconnected islands.</p>
+<p><a href="../MODELING_EXAMPLES/#profile_boundary">Example</a>.</p>
+<h3 id="profile_union"><code>profile_union</code><a class="headerlink" href="#profile_union" title="Permanent link">&para;</a></h3>
+<p><code>profile_union(a, b) -&gt; Geometry</code></p>
+<p>Union of planar regions or closed XY contours; returns a filled mesh region.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>a</code></td>
+<td><code>Geometry</code></td>
+<td>First planar region or closed XY contours.</td>
+</tr>
+<tr>
+<td><code>b</code></td>
+<td><code>Geometry</code></td>
+<td>Second planar region or closed XY contours.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the filled XY union of both profiles.</p>
+<p><a href="../MODELING_EXAMPLES/#profile_union">Example</a>.</p>
+<h3 id="profile_difference"><code>profile_difference</code><a class="headerlink" href="#profile_difference" title="Permanent link">&para;</a></h3>
+<p><code>profile_difference(a, b) -&gt; Geometry</code></p>
+<p>Subtract planar region b from a; returns a filled mesh region.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>a</code></td>
+<td><code>Geometry</code></td>
+<td>First planar region or closed XY contours.</td>
+</tr>
+<tr>
+<td><code>b</code></td>
+<td><code>Geometry</code></td>
+<td>Second planar region or closed XY contours.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the filled XY region remaining after subtraction.</p>
+<p><a href="../MODELING_EXAMPLES/#profile_difference">Example</a>.</p>
+<h3 id="profile_intersection"><code>profile_intersection</code><a class="headerlink" href="#profile_intersection" title="Permanent link">&para;</a></h3>
+<p><code>profile_intersection(a, b) -&gt; Geometry</code></p>
+<p>Intersection of planar regions or closed XY contours; returns a filled mesh region.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>a</code></td>
+<td><code>Geometry</code></td>
+<td>First planar region or closed XY contours.</td>
+</tr>
+<tr>
+<td><code>b</code></td>
+<td><code>Geometry</code></td>
+<td>Second planar region or closed XY contours.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the filled XY overlap of both profiles.</p>
+<p><a href="../MODELING_EXAMPLES/#profile_intersection">Example</a>.</p>
+<h3 id="offset_profile"><code>offset_profile</code><a class="headerlink" href="#offset_profile" title="Permanent link">&para;</a></h3>
+<p><code>offset_profile(profile, distance=0.1, segments=32) -&gt; Geometry</code></p>
+<p>Offset a planar region by a signed distance with polygonal round joins.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>profile</code></td>
+<td><code>Geometry</code></td>
+<td>Filled XY mesh or closed XY contours.</td>
+</tr>
+<tr>
+<td><code>distance</code></td>
+<td><code>Float</code></td>
+<td>Positive expands filled area; negative erodes it. Zero returns the filled region.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Full-circle resolution of rounded joins, at least 8.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the expanded or contracted, filled XY region.</p>
+<p>Holes and islands can change or disappear as boundaries meet.</p>
+<p><a href="../MODELING_EXAMPLES/#offset_profile">Example</a>.</p>
+<h3 id="stroke"><code>stroke</code><a class="headerlink" href="#stroke" title="Permanent link">&para;</a></h3>
+<p><code>stroke(path, width=0.5, join="ROUND", cap="ROUND", segments=32, miter_limit=4.0) -&gt; Geometry</code></p>
+<p>Creates a filled region of constant width around curve paths projected into XY.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>path</code></td>
+<td><code>Geometry</code></td>
+<td>Open or cyclic curves.</td>
+</tr>
+<tr>
+<td><code>width</code></td>
+<td><code>Float</code></td>
+<td>Full width of the stroke.</td>
+</tr>
+<tr>
+<td><code>join</code></td>
+<td><code>String</code></td>
+<td>ROUND, BEVEL or MITER.</td>
+</tr>
+<tr>
+<td><code>cap</code></td>
+<td><code>String</code></td>
+<td>ROUND, BUTT or SQUARE; ignored on cyclic splines.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Full-circle resolution for round joins and ends, at least 8.</td>
+</tr>
+<tr>
+<td><code>miter_limit</code></td>
+<td><code>Float</code></td>
+<td>Maximum miter extension relative to half-width; longer miters fall back to bevel.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the filled XY region covered by the stroke.</p>
+<p>Round joins follow a circular arc, bevel joins connect the outer corners with a straight edge, and miter joins extend the outer edges to meet. Round caps extend by half the width, butt caps end at the endpoint, and square caps extend by half the width with a flat end. Intersecting stroke areas are unioned. Nonpositive width and paths with no nonzero-length segments return empty geometry. Point contacts and features below mesh precision may be degenerate.</p>
+<p><a href="../MODELING_EXAMPLES/#stroke">Example</a>.</p>
+<h2 id="solid-primitives">Solid primitives<a class="headerlink" href="#solid-primitives" title="Permanent link">&para;</a></h2>
+<h3 id="cube"><code>cube</code><a class="headerlink" href="#cube" title="Permanent link">&para;</a></h3>
+<p><code>cube(size=1.0) -&gt; Geometry</code></p>
+<p>Centered cube with equal edge lengths; use box for unequal dimensions.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>size</code></td>
+<td><code>Float</code></td>
+<td>Equal length of all three sides.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing a closed cube.</p>
+<p><a href="../MODELING_EXAMPLES/#cube">Example</a>.</p>
+<h3 id="box"><code>box</code><a class="headerlink" href="#box" title="Permanent link">&para;</a></h3>
+<p><code>box(width=1.0, depth=1.0, height=1.0) -&gt; Geometry</code></p>
+<p>Centered rectangular solid with independent XYZ dimensions.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>width</code></td>
+<td><code>Float</code></td>
+<td>Full X dimension.</td>
+</tr>
+<tr>
+<td><code>depth</code></td>
+<td><code>Float</code></td>
+<td>Full Y dimension.</td>
+</tr>
+<tr>
+<td><code>height</code></td>
+<td><code>Float</code></td>
+<td>Full Z dimension.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing a closed rectangular solid.</p>
+<p><a href="../MODELING_EXAMPLES/#box">Example</a>.</p>
+<h3 id="cylinder"><code>cylinder</code><a class="headerlink" href="#cylinder" title="Permanent link">&para;</a></h3>
+<p><code>cylinder(radius=0.5, height=1.0, segments=64) -&gt; Geometry</code></p>
+<p>Centered capped cylinder on the Z axis.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>radius</code></td>
+<td><code>Float</code></td>
+<td>Radius of circular section.</td>
+</tr>
+<tr>
+<td><code>height</code></td>
+<td><code>Float</code></td>
+<td>Full axial height.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Number of vertices around circumference.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing a cylindrical side wall and end caps.</p>
+<p><a href="../MODELING_EXAMPLES/#cylinder">Example</a>.</p>
+<h3 id="cone"><code>cone</code><a class="headerlink" href="#cone" title="Permanent link">&para;</a></h3>
+<p><code>cone(radius=0.5, height=1.0, top_radius=0.0, segments=64) -&gt; Geometry</code></p>
+<p>Centered capped cone or frustum on the Z axis.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>radius</code></td>
+<td><code>Float</code></td>
+<td>Bottom radius.</td>
+</tr>
+<tr>
+<td><code>height</code></td>
+<td><code>Float</code></td>
+<td>Full axial height.</td>
+</tr>
+<tr>
+<td><code>top_radius</code></td>
+<td><code>Float</code></td>
+<td>Top radius; zero creates an apex.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Number of vertices around circumference.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing a conical or frustum side wall and end caps where the radius is nonzero.</p>
+<p><a href="../MODELING_EXAMPLES/#cone">Example</a>.</p>
+<h3 id="sphere"><code>sphere</code><a class="headerlink" href="#sphere" title="Permanent link">&para;</a></h3>
+<p><code>sphere(radius=0.5, segments=64, rings=32) -&gt; Geometry</code></p>
+<p>Centered UV sphere.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>radius</code></td>
+<td><code>Float</code></td>
+<td>Sphere radius.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Number of longitudinal segments.</td>
+</tr>
+<tr>
+<td><code>rings</code></td>
+<td><code>Int</code></td>
+<td>Number of latitude rings.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing a closed UV sphere.</p>
+<p><a href="../MODELING_EXAMPLES/#sphere">Example</a>.</p>
+<h3 id="tube"><code>tube</code><a class="headerlink" href="#tube" title="Permanent link">&para;</a></h3>
+<p><code>tube(outer_radius=0.5, inner_radius=0.4, height=1.0, segments=64) -&gt; Geometry</code></p>
+<p>Centered Z-axis hollow cylinder with closed annular end faces.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>outer_radius</code></td>
+<td><code>Float</code></td>
+<td>Outer radius.</td>
+</tr>
+<tr>
+<td><code>inner_radius</code></td>
+<td><code>Float</code></td>
+<td>Inner radius, smaller than outer radius.</td>
+</tr>
+<tr>
+<td><code>height</code></td>
+<td><code>Float</code></td>
+<td>Full axial height.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Number of segments around Z.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing inner and outer cylindrical walls joined by annular end faces.</p>
+<p><a href="../MODELING_EXAMPLES/#tube">Example</a>.</p>
+<h2 id="forming">Forming<a class="headerlink" href="#forming" title="Permanent link">&para;</a></h2>
+<h3 id="extrude"><code>extrude</code><a class="headerlink" href="#extrude" title="Permanent link">&para;</a></h3>
+<p><code>extrude(profile, height=1.0, twist=0.0, end_scale=1.0, segments=1, cap=True, weld_distance=1e-06, profile_mode="AUTO") -&gt; Geometry</code></p>
+<p>Extrude a closed XY contour or filled XY region, including holes, along Z.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>profile</code></td>
+<td><code>Geometry</code></td>
+<td>Closed contour or filled XY region.</td>
+</tr>
+<tr>
+<td><code>height</code></td>
+<td><code>Float</code></td>
+<td>Signed extrusion distance along Z.</td>
+</tr>
+<tr>
+<td><code>twist</code></td>
+<td><code>Float</code></td>
+<td>Total rotation around Z in radians.</td>
+</tr>
+<tr>
+<td><code>end_scale</code></td>
+<td><code>Float</code></td>
+<td>Final section scale relative to the initial section.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Longitudinal intervals, at least 1.</td>
+</tr>
+<tr>
+<td><code>cap</code></td>
+<td><code>Bool</code></td>
+<td>Close the two ends.</td>
+</tr>
+<tr>
+<td><code>weld_distance</code></td>
+<td><code>Float</code></td>
+<td>Merge distance for coincident construction vertices.</td>
+</tr>
+<tr>
+<td><code>profile_mode</code></td>
+<td><code>String</code></td>
+<td>AUTO, CONTOUR or REGION. See <a href="#profile-modes">Profile modes</a>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the extruded side walls and end faces when <code>cap=True</code>.</p>
+<p>Extrusion starts at Z=0. Increase segments for a twisted or tapered extrusion. Zero height returns empty geometry.</p>
+<p><a href="../MODELING_EXAMPLES/#extrude">Example</a>.</p>
+<h3 id="extrude_until"><code>extrude_until</code><a class="headerlink" href="#extrude_until" title="Permanent link">&para;</a></h3>
+<p><code>extrude_until(profile, target, direction=(0.0, 0.0, 1.0), cap=True, tolerance=1e-05, method="PLANAR", subdivisions=3) -&gt; Geometry</code></p>
+<p>Extends an XY profile along a direction until it reaches a target mesh.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>profile</code></td>
+<td><code>Geometry</code></td>
+<td>Closed XY contour or filled region.</td>
+</tr>
+<tr>
+<td><code>target</code></td>
+<td><code>Geometry</code></td>
+<td>Target mesh surface.</td>
+</tr>
+<tr>
+<td><code>direction</code></td>
+<td><code>Vector</code></td>
+<td>Travel direction with nonzero Z component.</td>
+</tr>
+<tr>
+<td><code>cap</code></td>
+<td><code>Bool</code></td>
+<td>Include end faces.</td>
+</tr>
+<tr>
+<td><code>tolerance</code></td>
+<td><code>Float</code></td>
+<td>Distance tolerance for PLANAR and RAYCAST.</td>
+</tr>
+<tr>
+<td><code>method</code></td>
+<td><code>String</code></td>
+<td>PLANAR, RAYCAST or BOOLEAN.</td>
+</tr>
+<tr>
+<td><code>subdivisions</code></td>
+<td><code>Int</code></td>
+<td>Subdivision levels for RAYCAST (0–6).</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the extruded geometry up to the target, with end faces when <code>cap=True</code>.</p>
+<p><strong>PLANAR</strong> uses the infinite supporting plane. Nonplanar targets or nonpositive travel return empty geometry. <strong>RAYCAST</strong> approximates a bounded mesh by casting rays from the subdivided profile; any missing or too-close ray rejects the result. <strong>BOOLEAN</strong> intersects a prism with the volume under a regular open surface, single-valued along the extrusion direction. It clips the profile to the covered positive region. Overlapping target projections are unsupported. The Exact solver may produce numerical imperfections. With cap disabled, Boolean classifies end faces by orientation.</p>
+<p><a href="../MODELING_EXAMPLES/#extrude_until">Example</a>.</p>
+<h3 id="revolve"><code>revolve</code><a class="headerlink" href="#revolve" title="Permanent link">&para;</a></h3>
+<p><code>revolve(profile, angle=2 * pi, segments=64, cap=True, weld_distance=1e-06, profile_mode="AUTO") -&gt; Geometry</code></p>
+<p>Revolve closed radial/axial contours or a filled region; X is radius, Y is height.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>profile</code></td>
+<td><code>Geometry</code></td>
+<td>Closed contour or region in XY; X is radius and Y is axial height.</td>
+</tr>
+<tr>
+<td><code>angle</code></td>
+<td><code>Float</code></td>
+<td>Signed rotation in radians, limited to one full turn.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Angular intervals, at least 3.</td>
+</tr>
+<tr>
+<td><code>cap</code></td>
+<td><code>Bool</code></td>
+<td>Close ends of a partial revolution.</td>
+</tr>
+<tr>
+<td><code>weld_distance</code></td>
+<td><code>Float</code></td>
+<td>Merge distance for coincident construction vertices.</td>
+</tr>
+<tr>
+<td><code>profile_mode</code></td>
+<td><code>String</code></td>
+<td>AUTO, CONTOUR or REGION. See <a href="#profile-modes">Profile modes</a>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the revolved surface. Partial turns have end faces when <code>cap=True</code>; a full turn joins the rotational seam.</p>
+<p>A full revolution closes its seam. Use nonnegative radial coordinates and avoid profiles crossing the axis.</p>
+<p><a href="../MODELING_EXAMPLES/#revolve">Example</a>.</p>
+<h3 id="sweep"><code>sweep</code><a class="headerlink" href="#sweep" title="Permanent link">&para;</a></h3>
+<p><code>sweep(profile, path, scale=1.0, cap=True, twist=0.0, end_scale=1.0, profile_mode="AUTO") -&gt; Geometry</code></p>
+<p>Sweep a closed contour or filled XY region along curve frames.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>profile</code></td>
+<td><code>Geometry</code></td>
+<td>Closed XY contour or filled region.</td>
+</tr>
+<tr>
+<td><code>path</code></td>
+<td><code>Geometry</code></td>
+<td>Curve path.</td>
+</tr>
+<tr>
+<td><code>scale</code></td>
+<td><code>Float</code></td>
+<td>Base cross-section scale.</td>
+</tr>
+<tr>
+<td><code>cap</code></td>
+<td><code>Bool</code></td>
+<td>Close open path ends.</td>
+</tr>
+<tr>
+<td><code>twist</code></td>
+<td><code>Float</code></td>
+<td>Additional total twist in radians along each spline.</td>
+</tr>
+<tr>
+<td><code>end_scale</code></td>
+<td><code>Float</code></td>
+<td>Final multiplier relative to scale.</td>
+</tr>
+<tr>
+<td><code>profile_mode</code></td>
+<td><code>String</code></td>
+<td>AUTO, CONTOUR or REGION. See <a href="#profile-modes">Profile modes</a>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the swept surface, with caps at open path ends when <code>cap=True</code>.</p>
+<p>Path sampling and curve orientation control the mesh. Use sufficient path resolution and a cross-section small enough to avoid self-intersections.</p>
+<p><a href="../MODELING_EXAMPLES/#sweep">Example</a>.</p>
+<h3 id="loft"><code>loft</code><a class="headerlink" href="#loft" title="Permanent link">&para;</a></h3>
+<p><code>loft(sections, segments=1, samples=None, cap=True, weld_distance=1e-06, profile_mode="AUTO") -&gt; Geometry</code></p>
+<p>Connect corresponding closed contours or indexed mesh regions by linear interpolation.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sections</code></td>
+<td><code>list[Geometry]</code></td>
+<td>List of at least two ordered sections in their desired positions.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Longitudinal intervals between consecutive sections.</td>
+</tr>
+<tr>
+<td><code>samples</code></td>
+<td><code>Int or None</code></td>
+<td>Contour sample count; None uses corresponding control points when counts match or resampling when needed.</td>
+</tr>
+<tr>
+<td><code>cap</code></td>
+<td><code>Bool</code></td>
+<td>Close first and last sections.</td>
+</tr>
+<tr>
+<td><code>weld_distance</code></td>
+<td><code>Float</code></td>
+<td>Merge distance for contour construction.</td>
+</tr>
+<tr>
+<td><code>profile_mode</code></td>
+<td><code>String</code></td>
+<td>AUTO, CONTOUR or REGION. See <a href="#profile-modes">Profile modes</a>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the interpolated surfaces between sections, with end faces when <code>cap=True</code>.</p>
+<p>Region lofts need mesh sections with matching indexed topology or curve sections with corresponding splines, ordering and winding. Use the same representation for all sections. Match starting points to control correspondence.</p>
+<p><a href="../MODELING_EXAMPLES/#loft">Example</a>.</p>
+<h2 id="boolean-operations-and-cuts">Boolean operations and cuts<a class="headerlink" href="#boolean-operations-and-cuts" title="Permanent link">&para;</a></h2>
+<h3 id="union"><code>union</code><a class="headerlink" href="#union" title="Permanent link">&para;</a></h3>
+<p><code>union(a, b, solver="EXACT") -&gt; Geometry</code></p>
+<p>Mesh Boolean union of two geometries.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>a</code></td>
+<td><code>Geometry</code></td>
+<td>First mesh.</td>
+</tr>
+<tr>
+<td><code>b</code></td>
+<td><code>Geometry</code></td>
+<td>Second mesh.</td>
+</tr>
+<tr>
+<td><code>solver</code></td>
+<td><code>String</code></td>
+<td>EXACT, FLOAT or MANIFOLD. See <a href="#boolean-solvers">Boolean solvers</a>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the Boolean union of the two meshes.</p>
+<p><a href="../MODELING_EXAMPLES/#union">Example</a>.</p>
+<h3 id="difference"><code>difference</code><a class="headerlink" href="#difference" title="Permanent link">&para;</a></h3>
+<p><code>difference(a, b, solver="EXACT") -&gt; Geometry</code></p>
+<p>Mesh Boolean subtraction of b from a.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>a</code></td>
+<td><code>Geometry</code></td>
+<td>First mesh.</td>
+</tr>
+<tr>
+<td><code>b</code></td>
+<td><code>Geometry</code></td>
+<td>Second mesh.</td>
+</tr>
+<tr>
+<td><code>solver</code></td>
+<td><code>String</code></td>
+<td>EXACT, FLOAT or MANIFOLD. See <a href="#boolean-solvers">Boolean solvers</a>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the Boolean difference of the two meshes.</p>
+<p><a href="../MODELING_EXAMPLES/#difference">Example</a>.</p>
+<h3 id="intersection"><code>intersection</code><a class="headerlink" href="#intersection" title="Permanent link">&para;</a></h3>
+<p><code>intersection(a, b, solver="EXACT") -&gt; Geometry</code></p>
+<p>Mesh Boolean intersection of two geometries.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>a</code></td>
+<td><code>Geometry</code></td>
+<td>First mesh.</td>
+</tr>
+<tr>
+<td><code>b</code></td>
+<td><code>Geometry</code></td>
+<td>Second mesh.</td>
+</tr>
+<tr>
+<td><code>solver</code></td>
+<td><code>String</code></td>
+<td>EXACT, FLOAT or MANIFOLD. See <a href="#boolean-solvers">Boolean solvers</a>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the Boolean intersection of the two meshes.</p>
+<p><a href="../MODELING_EXAMPLES/#intersection">Example</a>.</p>
+<h3 id="hole"><code>hole</code><a class="headerlink" href="#hole" title="Permanent link">&para;</a></h3>
+<p><code>hole(geometry, radius=0.1, depth=1.0, origin=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0), segments=64, solver="EXACT") -&gt; Geometry</code></p>
+<p>Subtract a finite cylindrical cutter from origin along axis.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Mesh to cut.</td>
+</tr>
+<tr>
+<td><code>radius</code></td>
+<td><code>Float</code></td>
+<td>Positive cutter radius.</td>
+</tr>
+<tr>
+<td><code>depth</code></td>
+<td><code>Float</code></td>
+<td>Positive cutter length.</td>
+</tr>
+<tr>
+<td><code>origin</code></td>
+<td><code>Vector</code></td>
+<td>Start point of cutter.</td>
+</tr>
+<tr>
+<td><code>axis</code></td>
+<td><code>Vector</code></td>
+<td>Cutter direction from origin.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Cutter sides, at least 3.</td>
+</tr>
+<tr>
+<td><code>solver</code></td>
+<td><code>String</code></td>
+<td>EXACT, FLOAT or MANIFOLD. See <a href="#boolean-solvers">Boolean solvers</a>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the source solid after subtracting the cylindrical cutter.</p>
+<p>For a through hole, place origin before the entry surface and extend depth beyond the exit surface.</p>
+<p><a href="../MODELING_EXAMPLES/#hole">Example</a>.</p>
+<h3 id="pocket"><code>pocket</code><a class="headerlink" href="#pocket" title="Permanent link">&para;</a></h3>
+<p><code>pocket(geometry, profile, depth=1.0, origin=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0), solver="EXACT") -&gt; Geometry</code></p>
+<p>Subtract a finite extrusion of a simple XY profile along axis.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Mesh to cut.</td>
+</tr>
+<tr>
+<td><code>profile</code></td>
+<td><code>Geometry</code></td>
+<td>Single closed XY curve defining the section.</td>
+</tr>
+<tr>
+<td><code>depth</code></td>
+<td><code>Float</code></td>
+<td>Positive cutter length.</td>
+</tr>
+<tr>
+<td><code>origin</code></td>
+<td><code>Vector</code></td>
+<td>Start point of cutter.</td>
+</tr>
+<tr>
+<td><code>axis</code></td>
+<td><code>Vector</code></td>
+<td>Cutter direction from origin.</td>
+</tr>
+<tr>
+<td><code>solver</code></td>
+<td><code>String</code></td>
+<td>EXACT, FLOAT or MANIFOLD. See <a href="#boolean-solvers">Boolean solvers</a>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the source solid after subtracting the extruded profile.</p>
+<p><a href="../MODELING_EXAMPLES/#pocket">Example</a>.</p>
+<h3 id="split"><code>split</code><a class="headerlink" href="#split" title="Permanent link">&para;</a></h3>
+<p><code>split(geometry, origin=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0), solver="EXACT") -&gt; {"negative": Geometry, "positive": Geometry}</code></p>
+<p>Cut a closed mesh by a plane and return both capped half-space intersections.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Closed oriented mesh.</td>
+</tr>
+<tr>
+<td><code>origin</code></td>
+<td><code>Vector</code></td>
+<td>Point on plane.</td>
+</tr>
+<tr>
+<td><code>normal</code></td>
+<td><code>Vector</code></td>
+<td>Normal defining positive half-space.</td>
+</tr>
+<tr>
+<td><code>solver</code></td>
+<td><code>String</code></td>
+<td>EXACT, FLOAT or MANIFOLD. See <a href="#boolean-solvers">Boolean solvers</a>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>{"negative": Geometry, "positive": Geometry}</code> — Named outputs: <code>.negative</code> (<code>Geometry</code>), the capped mesh on the negative side of the plane; and <code>.positive</code> (<code>Geometry</code>), the capped mesh on the positive side.</p>
+<p>A plane outside the solid leaves the solid on one side and the other side empty. Invalid closed mesh inputs or a zero normal return empty outputs.</p>
+<p><a href="../MODELING_EXAMPLES/#split">Example</a>.</p>
+<h2 id="thickness-and-offsets">Thickness and offsets<a class="headerlink" href="#thickness-and-offsets" title="Permanent link">&para;</a></h2>
+<h3 id="solidify"><code>solidify</code><a class="headerlink" href="#solidify" title="Permanent link">&para;</a></h3>
+<p><code>solidify(geometry, thickness=0.1, offset=0.0, even_thickness=True, miter_limit=4.0) -&gt; Geometry</code></p>
+<p>Thicken an oriented mesh surface; offset -1 is inward, 0 centered, +1 outward. Uniform thickness.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Oriented regular mesh surface.</td>
+</tr>
+<tr>
+<td><code>thickness</code></td>
+<td><code>Float</code></td>
+<td>Uniform positive wall thickness.</td>
+</tr>
+<tr>
+<td><code>offset</code></td>
+<td><code>Float</code></td>
+<td>Placement along the surface normal, clamped to -1 (inward) through +1 (outward). 0 centers thickness.</td>
+</tr>
+<tr>
+<td><code>even_thickness</code></td>
+<td><code>Bool</code></td>
+<td>Correct offsets using neighboring face normals.</td>
+</tr>
+<tr>
+<td><code>miter_limit</code></td>
+<td><code>Float</code></td>
+<td>Maximum corner correction multiplier, at least 1.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the thickened surface, including faces joining its exposed boundary edges. Nonpositive thickness returns the input geometry.</p>
+<p>Nonpositive thickness returns the input. Unequal-angle corners use approximate thickness correction; large offsets may self-intersect.</p>
+<p><a href="../MODELING_EXAMPLES/#solidify">Example</a>.</p>
+<h3 id="shell"><code>shell</code><a class="headerlink" href="#shell" title="Permanent link">&para;</a></h3>
+<p><code>shell(geometry, thickness=0.1, open_faces=False, even_thickness=True, miter_limit=4.0) -&gt; Geometry</code></p>
+<p>Hollow a closed outward-oriented mesh inward; open_faces is evaluated on the source face domain.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Closed outward-oriented mesh.</td>
+</tr>
+<tr>
+<td><code>thickness</code></td>
+<td><code>Float</code></td>
+<td>Uniform positive wall thickness.</td>
+</tr>
+<tr>
+<td><code>open_faces</code></td>
+<td><code>Bool</code></td>
+<td>Face-domain selection of faces to remove before thickening.</td>
+</tr>
+<tr>
+<td><code>even_thickness</code></td>
+<td><code>Bool</code></td>
+<td>Correct offsets using neighboring face normals.</td>
+</tr>
+<tr>
+<td><code>miter_limit</code></td>
+<td><code>Float</code></td>
+<td>Maximum corner correction multiplier, at least 1.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the outer and inner walls of the hollow solid and rims around openings. Nonpositive thickness returns the input geometry.</p>
+<p>Use a face field such as <code>position().z &gt; 1</code> to create an opening. Nonpositive thickness returns the input. Large thickness can self-intersect or collapse narrow features.</p>
+<p><a href="../MODELING_EXAMPLES/#shell">Example</a>.</p>
+<h3 id="offset_solid"><code>offset_solid</code><a class="headerlink" href="#offset_solid" title="Permanent link">&para;</a></h3>
+<p><code>offset_solid(geometry, distance=0.1, voxel_size=0.02, adaptivity=0.0) -&gt; Geometry</code></p>
+<p>Approximate signed-distance solid offset: positive expands, negative shrinks. Zero is identity.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Closed oriented mesh.</td>
+</tr>
+<tr>
+<td><code>distance</code></td>
+<td><code>Float</code></td>
+<td>Positive expands, negative shrinks; zero returns input.</td>
+</tr>
+<tr>
+<td><code>voxel_size</code></td>
+<td><code>Float</code></td>
+<td>Positive voxel size; smaller values resolve finer detail at increased cost.</td>
+</tr>
+<tr>
+<td><code>adaptivity</code></td>
+<td><code>Float</code></td>
+<td>Surface simplification from 0 to 1.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component reconstructed from the offset signed-distance volume. Zero distance returns the input geometry.</p>
+<p>Offsets are approximate. Thin features and narrow gaps may disappear at the chosen voxel size.</p>
+<p><a href="../MODELING_EXAMPLES/#offset_solid">Example</a>.</p>
+<h2 id="edge-modification">Edge modification<a class="headerlink" href="#edge-modification" title="Permanent link">&para;</a></h2>
+<h3 id="fillet"><code>fillet</code><a class="headerlink" href="#fillet" title="Permanent link">&para;</a></h3>
+<p><code>fillet(geometry, radius=0.05, segments=4, selection=True) -&gt; Geometry</code></p>
+<p>Round selected non-coplanar mesh edges with a circular bevel profile.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Mesh to modify.</td>
+</tr>
+<tr>
+<td><code>radius</code></td>
+<td><code>Float</code></td>
+<td>Radius of circular bevel profile.</td>
+</tr>
+<tr>
+<td><code>segments</code></td>
+<td><code>Int</code></td>
+<td>Number of bevel segments, at least 2.</td>
+</tr>
+<tr>
+<td><code>selection</code></td>
+<td><code>Bool</code></td>
+<td>Edge-domain selection field.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing rounded bevels along selected edges.</p>
+<p>Use radii compatible with adjacent edges. Nonpositive radius leaves geometry unchanged.</p>
+<p><a href="../MODELING_EXAMPLES/#fillet">Example</a>.</p>
+<h3 id="chamfer"><code>chamfer</code><a class="headerlink" href="#chamfer" title="Permanent link">&para;</a></h3>
+<p><code>chamfer(geometry, distance=0.05, selection=True) -&gt; Geometry</code></p>
+<p>Bevel selected non-coplanar mesh edges with a single flat segment.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Mesh to modify.</td>
+</tr>
+<tr>
+<td><code>distance</code></td>
+<td><code>Float</code></td>
+<td>Bevel setback along adjacent faces.</td>
+</tr>
+<tr>
+<td><code>selection</code></td>
+<td><code>Bool</code></td>
+<td>Edge-domain selection field.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing flat, single-segment bevels along selected edges.</p>
+<p>Nonpositive distance leaves geometry unchanged.</p>
+<p><a href="../MODELING_EXAMPLES/#chamfer">Example</a>.</p>
+<h2 id="deformations">Deformations<a class="headerlink" href="#deformations" title="Permanent link">&para;</a></h2>
+<p>Deformations move existing points without subdividing geometry. Add sufficient subdivisions before bending, twisting or tapering. The axial ramp is clamped before start and after end. An invalid axis or interval leaves geometry unchanged.</p>
+<h3 id="twist"><code>twist</code><a class="headerlink" href="#twist" title="Permanent link">&para;</a></h3>
+<p><code>twist(geometry, angle=0.0, axis=(0.0, 0.0, 1.0), pivot=(0.0, 0.0, 0.0), start=0.0, end=1.0, influence=1.0, selection=True) -&gt; Geometry</code></p>
+<p>Twist existing geometry about an axis with a clamped axial angle ramp.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to deform.</td>
+</tr>
+<tr>
+<td><code>angle</code></td>
+<td><code>Float</code></td>
+<td>Total angle in radians.</td>
+</tr>
+<tr>
+<td><code>axis</code></td>
+<td><code>Vector</code></td>
+<td>Axis direction.</td>
+</tr>
+<tr>
+<td><code>pivot</code></td>
+<td><code>Vector</code></td>
+<td>Point through which the axis passes.</td>
+</tr>
+<tr>
+<td><code>start</code></td>
+<td><code>Float</code></td>
+<td>Start distance along axis from pivot.</td>
+</tr>
+<tr>
+<td><code>end</code></td>
+<td><code>Float</code></td>
+<td>End distance along axis from pivot, greater than start.</td>
+</tr>
+<tr>
+<td><code>influence</code></td>
+<td><code>Float</code></td>
+<td>Blend between original and deformed positions, clamped to 0–1.</td>
+</tr>
+<tr>
+<td><code>selection</code></td>
+<td><code>Bool</code></td>
+<td>Point-domain selection field.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Input geometry with selected point positions twisted around the axis. Instances are realized when the deformation is applied.</p>
+<p><a href="../MODELING_EXAMPLES/#twist">Example</a>.</p>
+<h3 id="bend"><code>bend</code><a class="headerlink" href="#bend" title="Permanent link">&para;</a></h3>
+<p><code>bend(geometry, angle=0.0, axis=(0.0, 0.0, 1.0), direction=(1.0, 0.0, 0.0), pivot=(0.0, 0.0, 0.0), start=0.0, end=1.0, influence=1.0, selection=True) -&gt; Geometry</code></p>
+<p>Bend existing geometry around a circular neutral axis, with straight tails.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to deform.</td>
+</tr>
+<tr>
+<td><code>angle</code></td>
+<td><code>Float</code></td>
+<td>Total bend angle in radians.</td>
+</tr>
+<tr>
+<td><code>axis</code></td>
+<td><code>Vector</code></td>
+<td>Axis direction.</td>
+</tr>
+<tr>
+<td><code>direction</code></td>
+<td><code>Vector</code></td>
+<td>Bend direction, projected perpendicular to axis.</td>
+</tr>
+<tr>
+<td><code>pivot</code></td>
+<td><code>Vector</code></td>
+<td>Point through which the axis passes.</td>
+</tr>
+<tr>
+<td><code>start</code></td>
+<td><code>Float</code></td>
+<td>Start distance along axis from pivot.</td>
+</tr>
+<tr>
+<td><code>end</code></td>
+<td><code>Float</code></td>
+<td>End distance along axis from pivot, greater than start.</td>
+</tr>
+<tr>
+<td><code>influence</code></td>
+<td><code>Float</code></td>
+<td>Blend between original and deformed positions, clamped to 0–1.</td>
+</tr>
+<tr>
+<td><code>selection</code></td>
+<td><code>Bool</code></td>
+<td>Point-domain selection field.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Input geometry with selected point positions bent around the specified axis. Instances are realized when the deformation is applied.</p>
+<p><a href="../MODELING_EXAMPLES/#bend">Example</a>.</p>
+<h3 id="taper"><code>taper</code><a class="headerlink" href="#taper" title="Permanent link">&para;</a></h3>
+<p><code>taper(geometry, factor=1.0, axis=(0.0, 0.0, 1.0), pivot=(0.0, 0.0, 0.0), start=0.0, end=1.0, influence=1.0, selection=True) -&gt; Geometry</code></p>
+<p>Scale cross-sections radially about an axis using a clamped linear ramp.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to deform.</td>
+</tr>
+<tr>
+<td><code>factor</code></td>
+<td><code>Float</code></td>
+<td>Positive final radial scale; 1 leaves shape unchanged.</td>
+</tr>
+<tr>
+<td><code>axis</code></td>
+<td><code>Vector</code></td>
+<td>Axis direction.</td>
+</tr>
+<tr>
+<td><code>pivot</code></td>
+<td><code>Vector</code></td>
+<td>Point through which the axis passes.</td>
+</tr>
+<tr>
+<td><code>start</code></td>
+<td><code>Float</code></td>
+<td>Start distance along axis from pivot.</td>
+</tr>
+<tr>
+<td><code>end</code></td>
+<td><code>Float</code></td>
+<td>End distance along axis from pivot, greater than start.</td>
+</tr>
+<tr>
+<td><code>influence</code></td>
+<td><code>Float</code></td>
+<td>Blend between original and deformed positions, clamped to 0–1.</td>
+</tr>
+<tr>
+<td><code>selection</code></td>
+<td><code>Bool</code></td>
+<td>Point-domain selection field.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Input geometry with selected point positions scaled radially along the axis. Instances are realized when the deformation is applied.</p>
+<p><a href="../MODELING_EXAMPLES/#taper">Example</a>.</p>
+<h3 id="displace"><code>displace</code><a class="headerlink" href="#displace" title="Permanent link">&para;</a></h3>
+<p><code>displace(geometry, offset=(0.0, 0.0, 0.0), influence=1.0, selection=True) -&gt; Geometry</code></p>
+<p>Displace realized geometry by a vector field with selection and influence.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to modify.</td>
+</tr>
+<tr>
+<td><code>offset</code></td>
+<td><code>Vector</code></td>
+<td>Per-point displacement vector.</td>
+</tr>
+<tr>
+<td><code>influence</code></td>
+<td><code>Float</code></td>
+<td>Blend between original and deformed positions, clamped to 0–1.</td>
+</tr>
+<tr>
+<td><code>selection</code></td>
+<td><code>Bool</code></td>
+<td>Point-domain selection field.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Input geometry with selected point positions displaced. Instances are realized when the deformation is applied.</p>
+<p><a href="../MODELING_EXAMPLES/#displace">Example</a>.</p>
+<h2 id="transformations">Transformations<a class="headerlink" href="#transformations" title="Permanent link">&para;</a></h2>
+<h3 id="translate"><code>translate</code><a class="headerlink" href="#translate" title="Permanent link">&para;</a></h3>
+<p><code>translate(geometry, offset=(0.0, 0.0, 0.0)) -&gt; Geometry</code></p>
+<p>Translate geometry by a vector.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to move.</td>
+</tr>
+<tr>
+<td><code>offset</code></td>
+<td><code>Vector</code></td>
+<td>Translation in local XYZ coordinates.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Input geometry translated by the offset; retains its geometry components.</p>
+<p><a href="../MODELING_EXAMPLES/#translate">Example</a>.</p>
+<h3 id="rotate"><code>rotate</code><a class="headerlink" href="#rotate" title="Permanent link">&para;</a></h3>
+<p><code>rotate(geometry, angle=0.0, axis=(0.0, 0.0, 1.0), pivot=(0.0, 0.0, 0.0)) -&gt; Geometry</code></p>
+<p>Rotate geometry about an axis through a pivot; angle in radians.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to rotate.</td>
+</tr>
+<tr>
+<td><code>angle</code></td>
+<td><code>Float</code></td>
+<td>Rotation angle in radians.</td>
+</tr>
+<tr>
+<td><code>axis</code></td>
+<td><code>Vector</code></td>
+<td>Axis direction.</td>
+</tr>
+<tr>
+<td><code>pivot</code></td>
+<td><code>Vector</code></td>
+<td>Point through which the axis passes.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Input geometry rotated around the specified pivot and axis; retains its geometry components.</p>
+<p><a href="../MODELING_EXAMPLES/#rotate">Example</a>.</p>
+<h3 id="scale"><code>scale</code><a class="headerlink" href="#scale" title="Permanent link">&para;</a></h3>
+<p><code>scale(geometry, factor=(1.0, 1.0, 1.0), pivot=(0.0, 0.0, 0.0)) -&gt; Geometry</code></p>
+<p>Scale geometry along world-local XYZ axes about a pivot.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to scale.</td>
+</tr>
+<tr>
+<td><code>factor</code></td>
+<td><code>Vector</code></td>
+<td>XYZ scale factors.</td>
+</tr>
+<tr>
+<td><code>pivot</code></td>
+<td><code>Vector</code></td>
+<td>Fixed point of scaling.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Input geometry scaled relative to the pivot. Reflections realize instances and correct mesh face winding.</p>
+<p><a href="../MODELING_EXAMPLES/#scale">Example</a>.</p>
+<h3 id="mirror"><code>mirror</code><a class="headerlink" href="#mirror" title="Permanent link">&para;</a></h3>
+<p><code>mirror(geometry, normal=(1.0, 0.0, 0.0), pivot=(0.0, 0.0, 0.0)) -&gt; Geometry</code></p>
+<p>Reflect geometry across a plane through pivot with the given normal.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to reflect.</td>
+</tr>
+<tr>
+<td><code>normal</code></td>
+<td><code>Vector</code></td>
+<td>Plane normal.</td>
+</tr>
+<tr>
+<td><code>pivot</code></td>
+<td><code>Vector</code></td>
+<td>Point on plane.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Reflected geometry with corrected mesh face winding; instances are realized.</p>
+<p>Use <code>join</code> to retain the original as well.</p>
+<p><a href="../MODELING_EXAMPLES/#mirror">Example</a>.</p>
+<h3 id="transform"><code>transform</code><a class="headerlink" href="#transform" title="Permanent link">&para;</a></h3>
+<p><code>transform(geometry, translation=(0.0, 0.0, 0.0), rotation=None, scale=(1.0, 1.0, 1.0), pivot=(0.0, 0.0, 0.0)) -&gt; Geometry</code></p>
+<p>Apply scale, rotation around pivot, then translation in parent coordinates.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to transform.</td>
+</tr>
+<tr>
+<td><code>translation</code></td>
+<td><code>Vector</code></td>
+<td>Final translation in parent coordinates.</td>
+</tr>
+<tr>
+<td><code>rotation</code></td>
+<td><code>Rotation or None</code></td>
+<td>Rotation value; None is identity.</td>
+</tr>
+<tr>
+<td><code>scale</code></td>
+<td><code>Vector</code></td>
+<td>XYZ scale factors.</td>
+</tr>
+<tr>
+<td><code>pivot</code></td>
+<td><code>Vector</code></td>
+<td>Pivot for scale and rotation.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Input geometry transformed by scale, rotation and translation. Reflections realize instances and correct mesh face winding.</p>
+<p><a href="../MODELING_EXAMPLES/#transform">Example</a>.</p>
+<h3 id="transform_point"><code>transform_point</code><a class="headerlink" href="#transform_point" title="Permanent link">&para;</a></h3>
+<p><code>transform_point(point, translation=(0.0, 0.0, 0.0), rotation=None, scale=(1.0, 1.0, 1.0), pivot=(0.0, 0.0, 0.0)) -&gt; Vector</code></p>
+<p>Apply the same spatial mapping as transform to a vector interpreted as a point.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>point</code></td>
+<td><code>Vector</code></td>
+<td>Point coordinates.</td>
+</tr>
+<tr>
+<td><code>translation</code></td>
+<td><code>Vector</code></td>
+<td>Final translation in parent coordinates.</td>
+</tr>
+<tr>
+<td><code>rotation</code></td>
+<td><code>Rotation or None</code></td>
+<td>Rotation value; None is identity.</td>
+</tr>
+<tr>
+<td><code>scale</code></td>
+<td><code>Vector</code></td>
+<td>XYZ scale factors.</td>
+</tr>
+<tr>
+<td><code>pivot</code></td>
+<td><code>Vector</code></td>
+<td>Pivot for scale and rotation.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Vector</code> — Three-dimensional point position after applying the transform.</p>
+<p><a href="../MODELING_EXAMPLES/#transform_point">Example</a>.</p>
+<h2 id="spatial-frames-and-placement">Spatial frames and placement<a class="headerlink" href="#spatial-frames-and-placement" title="Permanent link">&para;</a></h2>
+<h3 id="orient"><code>orient</code><a class="headerlink" href="#orient" title="Permanent link">&para;</a></h3>
+<p><code>orient(direction=(0.0, 0.0, 1.0), up=(0.0, 1.0, 0.0), twist=0.0, axis="Z", up_axis="Y") -&gt; Rotation</code></p>
+<p>Align a local axis to direction and a second axis to the projected up vector.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>direction</code></td>
+<td><code>Vector</code></td>
+<td>Direction of primary local axis.</td>
+</tr>
+<tr>
+<td><code>up</code></td>
+<td><code>Vector</code></td>
+<td>Reference up direction projected perpendicular to direction.</td>
+</tr>
+<tr>
+<td><code>twist</code></td>
+<td><code>Float</code></td>
+<td>Additional rotation around direction in radians.</td>
+</tr>
+<tr>
+<td><code>axis</code></td>
+<td><code>String</code></td>
+<td>Primary local axis: X, Y or Z.</td>
+</tr>
+<tr>
+<td><code>up_axis</code></td>
+<td><code>String</code></td>
+<td>Secondary local axis: X, Y or Z, distinct from axis.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Rotation</code> — Rotation value aligning the selected local axes to the supplied directions.</p>
+<p>Zero direction falls back to the chosen local axis; a parallel or zero up vector uses a perpendicular fallback. The resulting frame is right-handed.</p>
+<p><a href="../MODELING_EXAMPLES/#orient">Example</a>.</p>
+<h3 id="frame"><code>frame</code><a class="headerlink" href="#frame" title="Permanent link">&para;</a></h3>
+<p><code>frame(origin=(0.0, 0.0, 0.0), direction=(0.0, 0.0, 1.0), up=(0.0, 1.0, 0.0), twist=0.0, axis="Z", up_axis="Y") -&gt; {"origin": Vector, "rotation": Rotation}</code></p>
+<p>Construct a right-handed rigid coordinate frame from an origin and two directions.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>origin</code></td>
+<td><code>Vector</code></td>
+<td>Frame origin in parent coordinates.</td>
+</tr>
+<tr>
+<td><code>direction</code></td>
+<td><code>Vector</code></td>
+<td>Direction of primary local axis.</td>
+</tr>
+<tr>
+<td><code>up</code></td>
+<td><code>Vector</code></td>
+<td>Reference up direction projected perpendicular to direction.</td>
+</tr>
+<tr>
+<td><code>twist</code></td>
+<td><code>Float</code></td>
+<td>Additional rotation around direction in radians.</td>
+</tr>
+<tr>
+<td><code>axis</code></td>
+<td><code>String</code></td>
+<td>Primary local axis: X, Y or Z.</td>
+</tr>
+<tr>
+<td><code>up_axis</code></td>
+<td><code>String</code></td>
+<td>Secondary local axis: X, Y or Z, distinct from axis.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>{"origin": Vector, "rotation": Rotation}</code> — Named outputs: <code>.origin</code> (<code>Vector</code>), the frame position; and <code>.rotation</code> (<code>Rotation</code>), its orientation in parent coordinates.</p>
+<p>See <a href="#orient">orient</a> for direction and up fallback behavior.</p>
+<p><a href="../MODELING_EXAMPLES/#frame">Example</a>.</p>
+<h3 id="compose_frames"><code>compose_frames</code><a class="headerlink" href="#compose_frames" title="Permanent link">&para;</a></h3>
+<p><code>compose_frames(parent_origin, parent_rotation, local_origin, local_rotation) -&gt; {"origin": Vector, "rotation": Rotation}</code></p>
+<p>Express a local rigid frame in the parent frame's coordinate system.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>parent_origin</code></td>
+<td><code>Vector</code></td>
+<td>Parent frame origin.</td>
+</tr>
+<tr>
+<td><code>parent_rotation</code></td>
+<td><code>Rotation</code></td>
+<td>Parent frame rotation.</td>
+</tr>
+<tr>
+<td><code>local_origin</code></td>
+<td><code>Vector</code></td>
+<td>Local origin relative to parent.</td>
+</tr>
+<tr>
+<td><code>local_rotation</code></td>
+<td><code>Rotation</code></td>
+<td>Local rotation relative to parent.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>{"origin": Vector, "rotation": Rotation}</code> — Named outputs: <code>.origin</code> (<code>Vector</code>), the composed frame position; and <code>.rotation</code> (<code>Rotation</code>), the composed orientation.</p>
+<p><a href="../MODELING_EXAMPLES/#compose_frames">Example</a>.</p>
+<h3 id="inverse_frame"><code>inverse_frame</code><a class="headerlink" href="#inverse_frame" title="Permanent link">&para;</a></h3>
+<p><code>inverse_frame(origin, rotation) -&gt; {"origin": Vector, "rotation": Rotation}</code></p>
+<p>Invert a rigid frame, mapping parent coordinates back to local coordinates.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>origin</code></td>
+<td><code>Vector</code></td>
+<td>Frame origin.</td>
+</tr>
+<tr>
+<td><code>rotation</code></td>
+<td><code>Rotation</code></td>
+<td>Frame rotation.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>{"origin": Vector, "rotation": Rotation}</code> — Named outputs: <code>.origin</code> (<code>Vector</code>), the inverse frame position; and <code>.rotation</code> (<code>Rotation</code>), the inverse orientation.</p>
+<p><a href="../MODELING_EXAMPLES/#inverse_frame">Example</a>.</p>
+<h3 id="anchor"><code>anchor</code><a class="headerlink" href="#anchor" title="Permanent link">&para;</a></h3>
+<p><code>anchor(geometry, name="center") -&gt; Vector</code></p>
+<p>Named axis-aligned bounding-box anchor, not a surface query.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to measure.</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td><code>String</code></td>
+<td>Bounding-box anchor name. See <a href="#anchor-names">Anchor names</a>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Vector</code> — Three-dimensional position of the selected bounding-box anchor.</p>
+<p><a href="../MODELING_EXAMPLES/#anchor">Example</a>.</p>
+<h3 id="align"><code>align</code><a class="headerlink" href="#align" title="Permanent link">&para;</a></h3>
+<p><code>align(geometry, target, source_anchor="center", target_anchor="center", axes="XYZ", offset=(0.0, 0.0, 0.0)) -&gt; Geometry</code></p>
+<p>Translate selected coordinate axes to match bounding-box anchors.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to move.</td>
+</tr>
+<tr>
+<td><code>target</code></td>
+<td><code>Geometry</code></td>
+<td>Target geometry.</td>
+</tr>
+<tr>
+<td><code>source_anchor</code></td>
+<td><code>String</code></td>
+<td>Source bounding-box anchor name. see <a href="#anchor-names">anchor names</a>.</td>
+</tr>
+<tr>
+<td><code>target_anchor</code></td>
+<td><code>String</code></td>
+<td>Target bounding-box anchor name. see <a href="#anchor-names">anchor names</a>.</td>
+</tr>
+<tr>
+<td><code>axes</code></td>
+<td><code>String</code></td>
+<td>Unique letters from XYZ to align.</td>
+</tr>
+<tr>
+<td><code>offset</code></td>
+<td><code>Vector</code></td>
+<td>Additional translation after alignment.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Input geometry translated along the selected axes to match the target anchor plus the offset.</p>
+<p><a href="../MODELING_EXAMPLES/#align">Example</a>.</p>
+<h3 id="attach"><code>attach</code><a class="headerlink" href="#attach" title="Permanent link">&para;</a></h3>
+<p><code>attach(geometry, target, source_anchor="bottom", target_anchor="top", offset=(0.0, 0.0, 0.0)) -&gt; Geometry</code></p>
+<p>Translate all axes to match bounding-box anchors, without rotation.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to move.</td>
+</tr>
+<tr>
+<td><code>target</code></td>
+<td><code>Geometry</code></td>
+<td>Target geometry.</td>
+</tr>
+<tr>
+<td><code>source_anchor</code></td>
+<td><code>String</code></td>
+<td>Source bounding-box anchor name. see <a href="#anchor-names">anchor names</a>.</td>
+</tr>
+<tr>
+<td><code>target_anchor</code></td>
+<td><code>String</code></td>
+<td>Target bounding-box anchor name. see <a href="#anchor-names">anchor names</a>.</td>
+</tr>
+<tr>
+<td><code>offset</code></td>
+<td><code>Vector</code></td>
+<td>Additional translation.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Input geometry translated so its source anchor matches the target anchor plus the offset.</p>
+<p><a href="../MODELING_EXAMPLES/#attach">Example</a>.</p>
+<h3 id="snap_to_surface"><code>snap_to_surface</code><a class="headerlink" href="#snap_to_surface" title="Permanent link">&para;</a></h3>
+<p><code>snap_to_surface(points, target, direction=(0.0, 0.0, -1.0), max_distance=100.0, offset=0.0, instance=None, align_normal=True) -&gt; Geometry</code></p>
+<p>Project source points by raycast; optionally place instances with local Z along hit normal.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>points</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry providing source points.</td>
+</tr>
+<tr>
+<td><code>target</code></td>
+<td><code>Geometry</code></td>
+<td>Target mesh.</td>
+</tr>
+<tr>
+<td><code>direction</code></td>
+<td><code>Vector</code></td>
+<td>Ray direction.</td>
+</tr>
+<tr>
+<td><code>max_distance</code></td>
+<td><code>Float</code></td>
+<td>Maximum ray length.</td>
+</tr>
+<tr>
+<td><code>offset</code></td>
+<td><code>Float</code></td>
+<td>Offset along hit normal.</td>
+</tr>
+<tr>
+<td><code>instance</code></td>
+<td><code>Geometry or None</code></td>
+<td>Optional instance geometry; None returns projected source geometry.</td>
+</tr>
+<tr>
+<td><code>align_normal</code></td>
+<td><code>Bool</code></td>
+<td>Orient instance local Z along hit normal.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — With <code>instance=None</code>, realized input geometry with hit points repositioned. With an instance supplied, an Instances component containing one instance per successful ray hit.</p>
+<p>Without instance geometry, missed points keep their positions. With instance geometry, only successful hits receive instances.</p>
+<p><a href="../MODELING_EXAMPLES/#snap_to_surface">Example</a>.</p>
+<h2 id="patterns">Patterns<a class="headerlink" href="#patterns" title="Permanent link">&para;</a></h2>
+<h3 id="linear_pattern"><code>linear_pattern</code><a class="headerlink" href="#linear_pattern" title="Permanent link">&para;</a></h3>
+<p><code>linear_pattern(geometry, count=2, offset=(1.0, 0.0, 0.0), realize=False) -&gt; Geometry</code></p>
+<p>Create count instances starting at the origin with a constant step vector.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to copy.</td>
+</tr>
+<tr>
+<td><code>count</code></td>
+<td><code>Int</code></td>
+<td>Number of copies; nonpositive gives empty geometry.</td>
+</tr>
+<tr>
+<td><code>offset</code></td>
+<td><code>Vector</code></td>
+<td>Step vector between copies.</td>
+</tr>
+<tr>
+<td><code>realize</code></td>
+<td><code>Bool</code></td>
+<td>Convert instances to geometry.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Instances component containing the linearly arranged copies when <code>realize=False</code>; realized copies of the input geometry when <code>realize=True</code>.</p>
+<p><a href="../MODELING_EXAMPLES/#linear_pattern">Example</a>.</p>
+<h3 id="rectangular_pattern"><code>rectangular_pattern</code><a class="headerlink" href="#rectangular_pattern" title="Permanent link">&para;</a></h3>
+<p><code>rectangular_pattern(geometry, columns=2, rows=2, spacing_x=1.0, spacing_y=1.0, realize=False) -&gt; Geometry</code></p>
+<p>Create a centered rectangular XY pattern.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to copy.</td>
+</tr>
+<tr>
+<td><code>columns</code></td>
+<td><code>Int</code></td>
+<td>Number of columns along X.</td>
+</tr>
+<tr>
+<td><code>rows</code></td>
+<td><code>Int</code></td>
+<td>Number of rows along Y.</td>
+</tr>
+<tr>
+<td><code>spacing_x</code></td>
+<td><code>Float</code></td>
+<td>X spacing.</td>
+</tr>
+<tr>
+<td><code>spacing_y</code></td>
+<td><code>Float</code></td>
+<td>Y spacing.</td>
+</tr>
+<tr>
+<td><code>realize</code></td>
+<td><code>Bool</code></td>
+<td>Convert instances to geometry.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Instances component containing the grid of copies when <code>realize=False</code>; realized copies of the input geometry when <code>realize=True</code>.</p>
+<p>Nonpositive rows or columns give empty geometry.</p>
+<p><a href="../MODELING_EXAMPLES/#rectangular_pattern">Example</a>.</p>
+<h3 id="circular_pattern"><code>circular_pattern</code><a class="headerlink" href="#circular_pattern" title="Permanent link">&para;</a></h3>
+<p><code>circular_pattern(geometry, count=8, radius=1.0, angle=2 * pi, start_angle=0.0, rotate_instances=True, realize=False) -&gt; Geometry</code></p>
+<p>Distribute instances around Z with angular step angle/count.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to copy.</td>
+</tr>
+<tr>
+<td><code>count</code></td>
+<td><code>Int</code></td>
+<td>Number of copies; nonpositive gives empty geometry.</td>
+</tr>
+<tr>
+<td><code>radius</code></td>
+<td><code>Float</code></td>
+<td>Radius of placement circle.</td>
+</tr>
+<tr>
+<td><code>angle</code></td>
+<td><code>Float</code></td>
+<td>Angular span in radians; step is angle/count, excluding final endpoint.</td>
+</tr>
+<tr>
+<td><code>start_angle</code></td>
+<td><code>Float</code></td>
+<td>Initial angle in radians.</td>
+</tr>
+<tr>
+<td><code>rotate_instances</code></td>
+<td><code>Bool</code></td>
+<td>Rotate each instance around Z by its placement angle.</td>
+</tr>
+<tr>
+<td><code>realize</code></td>
+<td><code>Bool</code></td>
+<td>Convert instances to geometry.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Instances component containing the circularly arranged copies when <code>realize=False</code>; realized copies of the input geometry when <code>realize=True</code>.</p>
+<p><a href="../MODELING_EXAMPLES/#circular_pattern">Example</a>.</p>
+<h2 id="geometry-queries-and-derived-curves">Geometry queries and derived curves<a class="headerlink" href="#geometry-queries-and-derived-curves" title="Permanent link">&para;</a></h2>
+<h3 id="bounds"><code>bounds</code><a class="headerlink" href="#bounds" title="Permanent link">&para;</a></h3>
+<p><code>bounds(geometry) -&gt; {"min": Vector, "max": Vector, "size": Vector, "center": Vector}</code></p>
+<p>Axis-aligned bounds of realized geometry in local coordinates.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Geometry to measure.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>{"min": Vector, "max": Vector, "size": Vector, "center": Vector}</code> — Named outputs: <code>.min</code> (<code>Vector</code>), lower corner; <code>.max</code> (<code>Vector</code>), upper corner; <code>.size</code> (<code>Vector</code>), dimensions; and <code>.center</code> (<code>Vector</code>), midpoint.</p>
+<p><a href="../MODELING_EXAMPLES/#bounds">Example</a>.</p>
+<h3 id="cap"><code>cap</code><a class="headerlink" href="#cap" title="Permanent link">&para;</a></h3>
+<p><code>cap(geometry, origin=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0), selection=True, tolerance=1e-05) -&gt; Geometry</code></p>
+<p>Closes selected mesh boundary loops on a specified plane.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Oriented mesh with boundary openings.</td>
+</tr>
+<tr>
+<td><code>origin</code></td>
+<td><code>Vector</code></td>
+<td>Point on plane.</td>
+</tr>
+<tr>
+<td><code>normal</code></td>
+<td><code>Vector</code></td>
+<td>Plane normal.</td>
+</tr>
+<tr>
+<td><code>selection</code></td>
+<td><code>Bool</code></td>
+<td>Selection field evaluated on realized mesh edges.</td>
+</tr>
+<tr>
+<td><code>tolerance</code></td>
+<td><code>Float</code></td>
+<td>Maximum distance from plane.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Geometry containing the source mesh with selected planar openings filled by faces. Other realized geometry components are retained. An invalid selection leaves the input unchanged.</p>
+<p>Select complete simple, nonintersecting boundary loops. Nested loops use even-odd fill; cap winding follows adjacent faces. Detected invalid or incomplete boundaries leave geometry unchanged. Source vertex positions are preserved. Intersections with other faces are not checked.</p>
+<p><a href="../MODELING_EXAMPLES/#cap">Example</a>.</p>
+<h3 id="section"><code>section</code><a class="headerlink" href="#section" title="Permanent link">&para;</a></h3>
+<p><code>section(geometry, origin=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0), tolerance=1e-05) -&gt; Geometry</code></p>
+<p>Extracts poly curves where mesh faces meet a plane.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Open or closed mesh.</td>
+</tr>
+<tr>
+<td><code>origin</code></td>
+<td><code>Vector</code></td>
+<td>Point on plane.</td>
+</tr>
+<tr>
+<td><code>normal</code></td>
+<td><code>Vector</code></td>
+<td>Plane normal.</td>
+</tr>
+<tr>
+<td><code>tolerance</code></td>
+<td><code>Float</code></td>
+<td>Vertices within this distance are projected to plane.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Curve component containing open or closed poly splines along the intersection with the plane.</p>
+<p>Coplanar patches contribute their perimeter. Tangent edges are included; isolated tangent points are omitted. A zero normal gives empty geometry. Output remains in source coordinates; winding is not guaranteed.</p>
+<p><a href="../MODELING_EXAMPLES/#section">Example</a>.</p>
+<h3 id="intersection_curve"><code>intersection_curve</code><a class="headerlink" href="#intersection_curve" title="Permanent link">&para;</a></h3>
+<p><code>intersection_curve(a, b, tolerance=1e-06) -&gt; Geometry</code></p>
+<p>Extracts transverse intersections between two mesh surfaces.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>a</code></td>
+<td><code>Geometry</code></td>
+<td>First mesh surface.</td>
+</tr>
+<tr>
+<td><code>b</code></td>
+<td><code>Geometry</code></td>
+<td>Second mesh surface.</td>
+</tr>
+<tr>
+<td><code>tolerance</code></td>
+<td><code>Float</code></td>
+<td>Merge distance for short connected seam edges.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Curve component containing open or closed poly splines along the mesh surface intersection.</p>
+<p>Use consistently wound, non-self-intersecting meshes. Disjoint or strictly nested closed solids give empty geometry. Regular open sheets can produce open curves. Coplanar overlaps, shared edges, tangencies and complex nonmanifold inputs are not guaranteed.</p>
+<p><a href="../MODELING_EXAMPLES/#intersection_curve">Example</a>.</p>
+<h3 id="project_profile"><code>project_profile</code><a class="headerlink" href="#project_profile" title="Permanent link">&para;</a></h3>
+<p><code>project_profile(geometry, origin=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0), up=(0.0, 1.0, 0.0)) -&gt; Geometry</code></p>
+<p>Projects mesh faces orthogonally to a plane and returns their combined area in the plane’s local XY coordinates.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>geometry</code></td>
+<td><code>Geometry</code></td>
+<td>Open or closed mesh surfaces.</td>
+</tr>
+<tr>
+<td><code>origin</code></td>
+<td><code>Vector</code></td>
+<td>Origin of projection plane.</td>
+</tr>
+<tr>
+<td><code>normal</code></td>
+<td><code>Vector</code></td>
+<td>Plane normal (local +Z).</td>
+</tr>
+<tr>
+<td><code>up</code></td>
+<td><code>Vector</code></td>
+<td>Reference for plane local +Y.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>Geometry</code> — Mesh component containing the filled projected XY region at Z=0.</p>
+<p>Holes survive where no projected face covers them. Curves, loose edges and points are ignored. A zero normal or projection with no area gives empty geometry. Origin, normal and up must be uniform. Projection follows mesh tessellation.</p>
+<p><a href="../MODELING_EXAMPLES/#project_profile">Example</a>.</p>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../MATH_EXAMPLES/" class="btn btn-neutral float-left" title="Examples"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../MODELING_EXAMPLES/" class="btn btn-neutral float-right" title="Examples">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+      <p>Copyright &copy; 2026 denikryt</p>
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/denikryt/NodeForge" class="fa fa-code-fork" style="color: #fcfcfc"> denikryt/NodeForge</a>
+        </span>
+    
+    
+      <span><a href="../MATH_EXAMPLES/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../MODELING_EXAMPLES/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "..";</script>
+    <script src="../js/theme_extra.js"></script>
+    <script src="../js/theme.js"></script>
+      <script src="../search/main.js"></script>
+      <script src="../js/version-select.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

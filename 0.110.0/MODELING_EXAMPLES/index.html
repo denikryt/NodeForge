@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://denikryt.github.io/NodeForge/docs/0.110.0/MODELING_EXAMPLES/" />
+      <link rel="shortcut icon" href="../img/favicon.ico" />
+    <title>Examples - NodeForge Documentation</title>
+    <link rel="stylesheet" href="../css/theme.css" />
+    <link rel="stylesheet" href="../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+        <link href="../css/version-select.css" rel="stylesheet" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Examples";
+        var mkdocs_page_input_path = "MODELING_EXAMPLES.md";
+        var mkdocs_page_url = "/NodeForge/docs/0.110.0/MODELING_EXAMPLES/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href=".." class="icon icon-home"> NodeForge Documentation
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="..">Home</a>
+                </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../GET_STARTED/">Get Started</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">DSL</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../CORE_CONCEPTS/">Core Concepts</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MODULES/">Modules</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../SYNTAX/">Syntax</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../BUILTINS/">Built-ins</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../WRITING_FUNCTIONS/">Writing Functions</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MESH_COMPUTE/">Mesh Compute (Experimental)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../PACKAGES/">Package Guide</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../EXTENSION_API/">Extension API Reference</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../GEOMETRY_NODES_COVERAGE/">Geometry Nodes Coverage</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Libraries</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../LIBRARIES/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Nodes</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../NODES_GUIDE/">Guide</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../NODES/">Coverage Reference</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Math</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../MATH_METHODS/">Methods</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../FUNCTIONS/">Functions</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../MATH_EXAMPLES/">Examples</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" >Modeling</a>
+    <ul class="current">
+                <li class="toctree-l2"><a class="reference internal" href="../MODELING_METHODS/">Reference</a>
+                </li>
+                <li class="toctree-l2 current"><a class="reference internal current" href="#">Examples</a>
+    <ul class="current">
+    <li class="toctree-l3"><a class="reference internal" href="#profiles-and-curves">Profiles and curves</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#rectangle">rectangle</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#circle">circle</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#polygon">polygon</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#rounded_rectangle">rounded_rectangle</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#ellipse">ellipse</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#superellipse">superellipse</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#polyline">polyline</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#parametric-geometry">Parametric geometry</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#parametric_curve">parametric_curve</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#parametric_surface">parametric_surface</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#surface_from_boundaries">surface_from_boundaries</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#planar-regions">Planar regions</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#fill_profile">fill_profile</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#profile_boundary">profile_boundary</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#profile_union">profile_union</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#profile_difference">profile_difference</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#profile_intersection">profile_intersection</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#offset_profile">offset_profile</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#stroke">stroke</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#solid-primitives">Solid primitives</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#cube">cube</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#box">box</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#cylinder">cylinder</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#cone">cone</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#sphere">sphere</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#tube">tube</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#forming">Forming</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#extrude">extrude</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#extrude_until">extrude_until</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#revolve">revolve</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#sweep">sweep</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#loft">loft</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#boolean-operations-and-cuts">Boolean operations and cuts</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#union">union</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#difference">difference</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#intersection">intersection</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#hole">hole</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#pocket">pocket</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#split">split</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#thickness-and-offsets">Thickness and offsets</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#solidify">solidify</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#shell">shell</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#offset_solid">offset_solid</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#edge-modification">Edge modification</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#fillet">fillet</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#chamfer">chamfer</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#deformations">Deformations</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#twist">twist</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#bend">bend</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#taper">taper</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#displace">displace</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#transformations">Transformations</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#translate">translate</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#rotate">rotate</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#scale">scale</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#mirror">mirror</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#transform">transform</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#transform_point">transform_point</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#spatial-frames-and-placement">Spatial frames and placement</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#orient">orient</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#frame">frame</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#compose_frames">compose_frames</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#inverse_frame">inverse_frame</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#anchor">anchor</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#align">align</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#attach">attach</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#snap_to_surface">snap_to_surface</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#patterns">Patterns</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#linear_pattern">linear_pattern</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#rectangular_pattern">rectangular_pattern</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#circular_pattern">circular_pattern</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#geometry-queries-and-derived-curves">Geometry queries and derived curves</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#bounds">bounds</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#cap">cap</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#section">section</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#intersection_curve">intersection_curve</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#project_profile">project_profile</a>
+    </li>
+        </ul>
+    </li>
+    </ul>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >LSystem</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../LSYSTEMS_SCRIPTING/">Guide</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../LSYSTEMS/">Reference</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="..">NodeForge Documentation</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href=".." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Libraries</li>
+          <li class="breadcrumb-item">Modeling</li>
+      <li class="breadcrumb-item active">Examples</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/denikryt/NodeForge/edit/master/docs/MODELING_EXAMPLES.md">Edit on denikryt/NodeForge</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="modeling-examples">Modeling Examples<a class="headerlink" href="#modeling-examples" title="Permanent link">&para;</a></h1>
+<p>The examples below are complete NodeForge scripts. Compile each script separately using Compile Script and connect the function’s geometry output to a Group Output or Viewer. See <a href="../MODELING_METHODS/">Modeling Library Reference</a> for parameter descriptions and configuration choices.</p>
+<p>Images show evaluated geometry in Blender. Comparison images use the same scale for inputs and results. Colored contours, control points and mesh edges are display aids; they do not add geometry to the script’s result.</p>
+<p>Each example imports Modeling as <code>m</code>. Examples that use native node functions also import Nodes.</p>
+<h2 id="profiles-and-curves">Profiles and curves<a class="headerlink" href="#profiles-and-curves" title="Permanent link">&para;</a></h2>
+<h3 id="rectangle"><code>rectangle</code><a class="headerlink" href="#rectangle" title="Permanent link">&para;</a></h3>
+<p>A 4 × 2 rectangular contour.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.rectangle(width=4, height=2)</code></pre>
+<p><img alt="A 4 × 2 rectangular contour" src="../media/modeling/rectangle.png" /></p>
+<h3 id="circle"><code>circle</code><a class="headerlink" href="#circle" title="Permanent link">&para;</a></h3>
+<p>A circle with twelve straight segments.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.circle(radius=2, segments=12)</code></pre>
+<p><img alt="A circle with twelve straight segments" src="../media/modeling/circle.png" /></p>
+<h3 id="polygon"><code>polygon</code><a class="headerlink" href="#polygon" title="Permanent link">&para;</a></h3>
+<p>A closed contour from four ordered points.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.polygon(points=[(0, 0, 0), (3, 0, 0), (2, 2, 0), (0, 1, 0)])</code></pre>
+<p><img alt="A closed contour from four ordered points" src="../media/modeling/polygon.png" /></p>
+<h3 id="rounded_rectangle"><code>rounded_rectangle</code><a class="headerlink" href="#rounded_rectangle" title="Permanent link">&para;</a></h3>
+<p>A rectangular contour with rounded corners.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.rounded_rectangle(width=4, height=2, radius=0.5, segments=8)</code></pre>
+<p><img alt="A rectangular contour with rounded corners" src="../media/modeling/rounded_rectangle.png" /></p>
+<h3 id="ellipse"><code>ellipse</code><a class="headerlink" href="#ellipse" title="Permanent link">&para;</a></h3>
+<p>An ellipse with unequal diameters.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.ellipse(width=4, height=2)</code></pre>
+<p><img alt="An ellipse with unequal diameters" src="../media/modeling/ellipse.png" /></p>
+<h3 id="superellipse"><code>superellipse</code><a class="headerlink" href="#superellipse" title="Permanent link">&para;</a></h3>
+<p>A rounded, nearly rectangular superellipse.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.superellipse(width=4, height=3, exponent=4)</code></pre>
+<p><img alt="A rounded, nearly rectangular superellipse" src="../media/modeling/superellipse.png" /></p>
+<h3 id="polyline"><code>polyline</code><a class="headerlink" href="#polyline" title="Permanent link">&para;</a></h3>
+<p>An open path through four points in space.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.polyline(points=[(0, 0, 0), (2, 0, 0), (2, 1, 1), (3, 2, 1)])</code></pre>
+<p><img alt="An open path through four points in space" src="../media/modeling/polyline.png" /></p>
+<h2 id="parametric-geometry">Parametric geometry<a class="headerlink" href="#parametric-geometry" title="Permanent link">&para;</a></h2>
+<h3 id="parametric_curve"><code>parametric_curve</code><a class="headerlink" href="#parametric_curve" title="Permanent link">&para;</a></h3>
+<p>A spatial curve sampled at 64 parameter values.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    t = position().x
+    return m.parametric_curve(count=64, position=vector(4*t, 2*t*t, 6*t*(1-t)))</code></pre>
+<p><img alt="A spatial curve sampled at 64 parameter values" src="../media/modeling/parametric_curve.png" /></p>
+<h3 id="parametric_surface"><code>parametric_surface</code><a class="headerlink" href="#parametric_surface" title="Permanent link">&para;</a></h3>
+<p>Map a regular 13 × 13 parameter grid to a curved quad surface.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    p = position()
+    u = 4*p.x - 2
+    v = 4*p.y - 2
+    return m.parametric_surface(count_u=13, count_v=13, position=vector(u, v, (u*u + v*v)/4))</code></pre>
+<p><img alt="Map a regular 13 × 13 parameter grid to a curved quad surface" src="../media/modeling/parametric_surface.png" /></p>
+<p>The normalized parameters in <code>position().x</code> and <code>position().y</code> run from 0 to 1. Each pair defines a vertex position; the grid connectivity forms the quad faces.</p>
+<h3 id="surface_from_boundaries"><code>surface_from_boundaries</code><a class="headerlink" href="#surface_from_boundaries" title="Permanent link">&para;</a></h3>
+<p>Fill the space between four boundary curves with a quad patch.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    bottom = m.polyline(points=[(0, 0, 0), (2, 0, 0.8), (4, 0, 0)])
+    top = m.polyline(points=[(0, 3, 0.6), (2, 3, 2), (4, 3, 0.6)])
+    left = m.polyline(points=[(0, 0, 0), (0, 3, 0.6)])
+    right = m.polyline(points=[(4, 0, 0), (4, 3, 0.6)])
+    return m.surface_from_boundaries(bottom=bottom, top=top, left=left, right=right, count_u=13, count_v=9)</code></pre>
+<p><img alt="Fill the space between four boundary curves with a quad patch" src="../media/modeling/surface_from_boundaries.png" /></p>
+<p>The four curves meet at their endpoints: bottom is amber, top is green, left is violet and right is rose. Dots mark the polyline control points; the surface spans the curves and interpolates the interior.</p>
+<h2 id="planar-regions">Planar regions<a class="headerlink" href="#planar-regions" title="Permanent link">&para;</a></h2>
+<h3 id="fill_profile"><code>fill_profile</code><a class="headerlink" href="#fill_profile" title="Permanent link">&para;</a></h3>
+<p>Fill nested contours to create a hole.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    outer = m.rectangle(width=4, height=3)
+    inner = m.circle(radius=0.8)
+    return m.fill_profile(profile=join([outer, inner]), fill_rule="EVEN_ODD")</code></pre>
+<p><img alt="Fill nested contours to create a hole" src="../media/modeling/fill_profile.png" /></p>
+<h3 id="profile_boundary"><code>profile_boundary</code><a class="headerlink" href="#profile_boundary" title="Permanent link">&para;</a></h3>
+<p>Extract both boundary loops of a region with a hole.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    region = m.profile_difference(a=m.rectangle(width=4, height=3), b=m.circle(radius=1))
+    return m.profile_boundary(profile=region)</code></pre>
+<p><img alt="Extract both boundary loops of a region with a hole" src="../media/modeling/profile_boundary.png" /></p>
+<h3 id="profile_union"><code>profile_union</code><a class="headerlink" href="#profile_union" title="Permanent link">&para;</a></h3>
+<p>Combine two overlapping circular regions.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    a = m.circle(radius=2)
+    b = m.translate(geometry=a, offset=(1.5, 0, 0))
+    return m.profile_union(a=a, b=b)</code></pre>
+<p><img alt="Combine two overlapping circular regions" src="../media/modeling/profile_union.png" /></p>
+<h3 id="profile_difference"><code>profile_difference</code><a class="headerlink" href="#profile_difference" title="Permanent link">&para;</a></h3>
+<p>Remove the region of B from A.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    a = m.circle(radius=2)
+    b = m.translate(geometry=a, offset=(1.5, 0, 0))
+    return m.profile_difference(a=a, b=b)</code></pre>
+<p><img alt="Remove the region of B from A" src="../media/modeling/profile_difference.png" /></p>
+<h3 id="profile_intersection"><code>profile_intersection</code><a class="headerlink" href="#profile_intersection" title="Permanent link">&para;</a></h3>
+<p>Keep only the shared area of A and B.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    a = m.circle(radius=2)
+    b = m.translate(geometry=a, offset=(1.5, 0, 0))
+    return m.profile_intersection(a=a, b=b)</code></pre>
+<p><img alt="Keep only the shared area of A and B" src="../media/modeling/profile_intersection.png" /></p>
+<h3 id="offset_profile"><code>offset_profile</code><a class="headerlink" href="#offset_profile" title="Permanent link">&para;</a></h3>
+<p>Expand a rectangular region outward.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    profile = m.rectangle(width=3, height=2)
+    return m.offset_profile(profile=profile, distance=0.4)</code></pre>
+<p><img alt="Expand a rectangular region outward" src="../media/modeling/offset_profile.png" /></p>
+<p>Both views use the same scale. The amber contour marks the original boundary.</p>
+<p>Shrink a rounded rectangular region inward.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    profile = m.rounded_rectangle(width=4, height=3, radius=0.7)
+    return m.offset_profile(profile=profile, distance=-0.4)</code></pre>
+<p><img alt="Shrink a rounded rectangular region inward" src="../media/modeling/offset_profile_inward.png" /></p>
+<p>Both views use the same scale. The amber contour marks the original boundary.</p>
+<h3 id="stroke"><code>stroke</code><a class="headerlink" href="#stroke" title="Permanent link">&para;</a></h3>
+<p>A constant-width path with round joins and round ends.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    path = m.polyline(points=[(0, 0, 0), (2, 2, 0), (4, 0, 0)])
+    return m.stroke(path=path, width=0.7, join="ROUND", cap="ROUND")</code></pre>
+<p><img alt="A constant-width path with round joins and round ends" src="../media/modeling/stroke.png" /></p>
+<p>A constant-width path with bevel joins and butt ends.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    path = m.polyline(points=[(0, 0, 0), (2, 2, 0), (4, 0, 0)])
+    return m.stroke(path=path, width=0.7, join="BEVEL", cap="BUTT")</code></pre>
+<p><img alt="A constant-width path with bevel joins and butt ends" src="../media/modeling/stroke_bevel.png" /></p>
+<p>A constant-width path with miter joins and square ends.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    path = m.polyline(points=[(0, 0, 0), (2, 2, 0), (4, 0, 0)])
+    return m.stroke(path=path, width=0.7, join="MITER", cap="SQUARE")</code></pre>
+<p><img alt="A constant-width path with miter joins and square ends" src="../media/modeling/stroke_miter.png" /></p>
+<h2 id="solid-primitives">Solid primitives<a class="headerlink" href="#solid-primitives" title="Permanent link">&para;</a></h2>
+<h3 id="cube"><code>cube</code><a class="headerlink" href="#cube" title="Permanent link">&para;</a></h3>
+<p>A cube with equal sides.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.cube(size=2)</code></pre>
+<p><img alt="A cube with equal sides" src="../media/modeling/cube.png" /></p>
+<h3 id="box"><code>box</code><a class="headerlink" href="#box" title="Permanent link">&para;</a></h3>
+<p>A solid with independent XYZ dimensions.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.box(width=4, depth=2, height=1)</code></pre>
+<p><img alt="A solid with independent XYZ dimensions" src="../media/modeling/box.png" /></p>
+<h3 id="cylinder"><code>cylinder</code><a class="headerlink" href="#cylinder" title="Permanent link">&para;</a></h3>
+<p>A capped cylinder centered on Z.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.cylinder(radius=1, height=3)</code></pre>
+<p><img alt="A capped cylinder centered on Z" src="../media/modeling/cylinder.png" /></p>
+<h3 id="cone"><code>cone</code><a class="headerlink" href="#cone" title="Permanent link">&para;</a></h3>
+<p>A truncated cone with a smaller top radius.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.cone(radius=1.5, top_radius=0.6, height=3)</code></pre>
+<p><img alt="A truncated cone with a smaller top radius" src="../media/modeling/cone.png" /></p>
+<h3 id="sphere"><code>sphere</code><a class="headerlink" href="#sphere" title="Permanent link">&para;</a></h3>
+<p>A sphere with a visible coarse sampling.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.sphere(radius=2, segments=24, rings=12)</code></pre>
+<p><img alt="A sphere with a visible coarse sampling" src="../media/modeling/sphere.png" /></p>
+<h3 id="tube"><code>tube</code><a class="headerlink" href="#tube" title="Permanent link">&para;</a></h3>
+<p>A hollow cylinder with annular ends.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.tube(outer_radius=1.5, inner_radius=0.9, height=3)</code></pre>
+<p><img alt="A hollow cylinder with annular ends" src="../media/modeling/tube.png" /></p>
+<h2 id="forming">Forming<a class="headerlink" href="#forming" title="Permanent link">&para;</a></h2>
+<h3 id="extrude"><code>extrude</code><a class="headerlink" href="#extrude" title="Permanent link">&para;</a></h3>
+<p>Extrude a single contour with a linear twist and taper.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    profile = m.rectangle(width=2, height=1)
+    return m.extrude(profile=profile, height=3, twist=pi/2, end_scale=0.6, segments=24, profile_mode="CONTOUR")</code></pre>
+<p><img alt="Extrude a single contour with a linear twist and taper" src="../media/modeling/extrude.png" /></p>
+<p>Extrude a filled profile while preserving its hole.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    region = m.profile_difference(a=m.rectangle(width=4, height=3), b=m.circle(radius=0.9))
+    return m.extrude(profile=region, height=1.5, profile_mode="REGION")</code></pre>
+<p><img alt="Extrude a filled profile while preserving its hole" src="../media/modeling/extrude_region.png" /></p>
+<h3 id="extrude_until"><code>extrude_until</code><a class="headerlink" href="#extrude_until" title="Permanent link">&para;</a></h3>
+<p>Extrude toward an inclined planar target.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+from packages import nodes
+
+def example() -&gt; Geometry:
+    profile = m.circle(radius=1.5)
+    target = nodes.grid(size_x=4.8, size_y=4.8, vertices_x=5, vertices_y=5).mesh
+    target = m.rotate(geometry=target, angle=pi/6, axis=(1, 0, 0))
+    target = m.translate(geometry=target, offset=(0, 0, 3))
+    return m.extrude_until(profile=profile, target=target, method="PLANAR")</code></pre>
+<p><img alt="Extrude toward an inclined planar target" src="../media/modeling/extrude_until.png" /></p>
+<p>The end face follows the supporting plane.</p>
+<p>Extrude to the first hit on a curved target.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    profile = m.circle(radius=1.5)
+    p = position()
+    x = 4.8*p.x - 2.4
+    y = 4.8*p.y - 2.4
+    target = m.parametric_surface(count_u=17, count_v=9, position=vector(x, y, 3.6 - x*x/3))
+    return m.extrude_until(profile=profile, target=target, method="RAYCAST")</code></pre>
+<p><img alt="Extrude to the first hit on a curved target" src="../media/modeling/extrude_until_raycast.png" /></p>
+<p>The profile is fully covered by the target; the top follows its curved surface.</p>
+<p>Trim an extrusion to the region covered by a curved target.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    profile = m.circle(radius=1.5)
+    p = position()
+    x = 2.2*p.x - 1.1
+    y = 4*p.y - 2
+    target = m.parametric_surface(count_u=11, count_v=17, position=vector(x, y, 3 + y*y/3))
+    return m.extrude_until(profile=profile, target=target, method="BOOLEAN")</code></pre>
+<p><img alt="Trim an extrusion to the region covered by a curved target" src="../media/modeling/extrude_until_boolean.png" /></p>
+<p>The narrower target clips the circular footprint as well as setting the height. This illustrates the Boolean method’s bounded coverage.</p>
+<h3 id="revolve"><code>revolve</code><a class="headerlink" href="#revolve" title="Permanent link">&para;</a></h3>
+<p>Revolve a radial rectangle through three quarters of a turn.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    profile = m.translate(geometry=m.rectangle(width=0.8, height=2), offset=(1.7, 0, 0))
+    return m.revolve(profile=profile, angle=1.5*pi, profile_mode="CONTOUR")</code></pre>
+<p><img alt="Revolve a radial rectangle through three quarters of a turn" src="../media/modeling/revolve.png" /></p>
+<h3 id="sweep"><code>sweep</code><a class="headerlink" href="#sweep" title="Permanent link">&para;</a></h3>
+<p>Sweep a circular profile along a spatial curve, leaving both ends open.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    t = position().x
+    path = m.parametric_curve(count=48, position=vector(4*t, 2*t*t, 1.2*t))
+    profile = m.circle(radius=0.55)
+    return m.sweep(profile=profile, path=path, cap=False, profile_mode="CONTOUR")</code></pre>
+<p><img alt="Sweep a circular profile along a spatial curve, leaving both ends open" src="../media/modeling/sweep.png" /></p>
+<p>The profile follows the local frame of the path. The open end shows the circular cross-section.</p>
+<h3 id="loft"><code>loft</code><a class="headerlink" href="#loft" title="Permanent link">&para;</a></h3>
+<p>Connect a square section to a smaller circular section.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    bottom = m.rectangle(width=3, height=3)
+    top = m.circle(radius=1)
+    top = m.translate(geometry=top, offset=(0.5, 0, 3))
+    return m.loft(sections=[bottom, top], samples=64, profile_mode="CONTOUR")</code></pre>
+<p><img alt="Connect a square section to a smaller circular section" src="../media/modeling/loft.png" /></p>
+<p>The operation resamples both profiles to corresponding points and connects them. The amber lines mark the two sections.</p>
+<h2 id="boolean-operations-and-cuts">Boolean operations and cuts<a class="headerlink" href="#boolean-operations-and-cuts" title="Permanent link">&para;</a></h2>
+<h3 id="union"><code>union</code><a class="headerlink" href="#union" title="Permanent link">&para;</a></h3>
+<p>Combine two overlapping cubes.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    a = m.cube(size=2)
+    b = m.translate(geometry=a, offset=(1, 1, 0.6))
+    return m.union(a=a, b=b)</code></pre>
+<p><img alt="Combine two overlapping cubes" src="../media/modeling/union.png" /></p>
+<h3 id="difference"><code>difference</code><a class="headerlink" href="#difference" title="Permanent link">&para;</a></h3>
+<p>Remove the overlap from the first cube.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    a = m.cube(size=2)
+    b = m.translate(geometry=a, offset=(1, 1, 0.6))
+    return m.difference(a=a, b=b)</code></pre>
+<p><img alt="Remove the overlap from the first cube" src="../media/modeling/difference.png" /></p>
+<h3 id="intersection"><code>intersection</code><a class="headerlink" href="#intersection" title="Permanent link">&para;</a></h3>
+<p>Keep only the overlapping volume.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    a = m.cube(size=2)
+    b = m.translate(geometry=a, offset=(1, 1, 0.6))
+    return m.intersection(a=a, b=b)</code></pre>
+<p><img alt="Keep only the overlapping volume" src="../media/modeling/intersection.png" /></p>
+<h3 id="hole"><code>hole</code><a class="headerlink" href="#hole" title="Permanent link">&para;</a></h3>
+<p>Drill through a plate along +Z.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.hole(geometry=m.box(width=4, depth=3, height=1), radius=0.8, depth=2, origin=(0, 0, -1))</code></pre>
+<p><img alt="Drill through a plate along +Z" src="../media/modeling/hole.png" /></p>
+<h3 id="pocket"><code>pocket</code><a class="headerlink" href="#pocket" title="Permanent link">&para;</a></h3>
+<p>Cut a blind rectangular recess from above.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.pocket(geometry=m.box(width=4, depth=3, height=2), profile=m.rounded_rectangle(width=2, height=1.5, radius=0.2), depth=1.2, origin=(0, 0, 0.2))</code></pre>
+<p><img alt="Cut a blind rectangular recess from above" src="../media/modeling/pocket.png" /></p>
+<h3 id="split"><code>split</code><a class="headerlink" href="#split" title="Permanent link">&para;</a></h3>
+<p>Separate the two capped halves of a solid.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    parts = m.split(geometry=m.sphere(radius=2), normal=(1, 0, 0))
+    return join([m.translate(geometry=parts.negative, offset=(-0.4, 0, 0)), m.translate(geometry=parts.positive, offset=(0.4, 0, 0))])</code></pre>
+<p><img alt="Separate the two capped halves of a solid" src="../media/modeling/split.png" /></p>
+<h2 id="thickness-and-offsets">Thickness and offsets<a class="headerlink" href="#thickness-and-offsets" title="Permanent link">&para;</a></h2>
+<h3 id="solidify"><code>solidify</code><a class="headerlink" href="#solidify" title="Permanent link">&para;</a></h3>
+<p>Give a curved open sheet a uniform thickness.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    p = position()
+    surface = m.parametric_surface(count_u=32, count_v=16, position=vector(4*p.x-2, 3*p.y-1.5, 2*(p.x-0.5)**2))
+    return m.solidify(geometry=surface, thickness=0.3)</code></pre>
+<p><img alt="Give a curved open sheet a uniform thickness" src="../media/modeling/solidify.png" /></p>
+<h3 id="shell"><code>shell</code><a class="headerlink" href="#shell" title="Permanent link">&para;</a></h3>
+<p>Hollow a cube inward and remove its top face.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.shell(geometry=m.cube(size=3), thickness=0.3, open_faces=position().z &gt; 1)</code></pre>
+<p><img alt="Hollow a cube inward and remove its top face" src="../media/modeling/shell.png" /></p>
+<h3 id="offset_solid"><code>offset_solid</code><a class="headerlink" href="#offset_solid" title="Permanent link">&para;</a></h3>
+<p>Expand a cube by 0.5 units using a voxel-based distance offset.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    body = m.cube(size=2)
+    return m.offset_solid(geometry=body, distance=0.5, voxel_size=0.08)</code></pre>
+<p><img alt="Expand a cube by 0.5 units using a voxel-based distance offset" src="../media/modeling/offset_solid.png" /></p>
+<p>Both views use the same scale. The offset expands the entire solid, including its planar faces.</p>
+<h2 id="edge-modification">Edge modification<a class="headerlink" href="#edge-modification" title="Permanent link">&para;</a></h2>
+<h3 id="fillet"><code>fillet</code><a class="headerlink" href="#fillet" title="Permanent link">&para;</a></h3>
+<p>Round all sharp edges of a box.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.fillet(geometry=m.box(width=4, depth=3, height=2), radius=0.3, segments=8)</code></pre>
+<p><img alt="Round all sharp edges of a box" src="../media/modeling/fillet.png" /></p>
+<h3 id="chamfer"><code>chamfer</code><a class="headerlink" href="#chamfer" title="Permanent link">&para;</a></h3>
+<p>Bevel every sharp edge of a box using a single flat segment.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    body = m.box(width=4, depth=3, height=2)
+    return m.chamfer(geometry=body, distance=0.3)</code></pre>
+<p><img alt="Bevel every sharp edge of a box using a single flat segment" src="../media/modeling/chamfer.png" /></p>
+<p>The default selection includes vertical, upper and lower edges. Supply an edge-domain selection to bevel only specific edges.</p>
+<h2 id="deformations">Deformations<a class="headerlink" href="#deformations" title="Permanent link">&para;</a></h2>
+<h3 id="twist"><code>twist</code><a class="headerlink" href="#twist" title="Permanent link">&para;</a></h3>
+<p>Rotate cross-sections progressively.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    body = m.extrude(profile=m.rectangle(width=1, height=1), height=4, segments=40, profile_mode="CONTOUR")
+    return m.twist(geometry=body, angle=pi, end=4)</code></pre>
+<p><img alt="Rotate cross-sections progressively" src="../media/modeling/twist.png" /></p>
+<h3 id="bend"><code>bend</code><a class="headerlink" href="#bend" title="Permanent link">&para;</a></h3>
+<p>Bend a straight extrusion into an arc.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    body = m.extrude(profile=m.rectangle(width=1, height=1), height=4, segments=40, profile_mode="CONTOUR")
+    return m.bend(geometry=body, angle=pi/2, end=4)</code></pre>
+<p><img alt="Bend a straight extrusion into an arc" src="../media/modeling/bend.png" /></p>
+<h3 id="taper"><code>taper</code><a class="headerlink" href="#taper" title="Permanent link">&para;</a></h3>
+<p>Shrink cross-sections towards the end.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    body = m.extrude(profile=m.rectangle(width=1, height=1), height=4, segments=40, profile_mode="CONTOUR")
+    return m.taper(geometry=body, factor=0.3, end=4)</code></pre>
+<p><img alt="Shrink cross-sections towards the end" src="../media/modeling/taper.png" /></p>
+<h3 id="displace"><code>displace</code><a class="headerlink" href="#displace" title="Permanent link">&para;</a></h3>
+<p>Move the vertices of an existing grid upward by a varying offset.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+from packages import nodes
+
+def example() -&gt; Geometry:
+    surface = nodes.grid(size_x=4, size_y=4, vertices_x=13, vertices_y=13).mesh
+    p = position()
+    return m.displace(geometry=surface, offset=vector(0, 0, p.x*p.x/3))</code></pre>
+<p><img alt="Move the vertices of an existing grid upward by a varying offset" src="../media/modeling/displace.png" /></p>
+<p>The existing vertex positions change by the specified offset field. The connectivity stays the same; vertices farther from X=0 move farther upward.</p>
+<h2 id="transformations">Transformations<a class="headerlink" href="#transformations" title="Permanent link">&para;</a></h2>
+<h3 id="translate"><code>translate</code><a class="headerlink" href="#translate" title="Permanent link">&para;</a></h3>
+<p>Move a copy along X.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    body = m.box(width=1, depth=2, height=1)
+    return join([body, m.translate(geometry=body, offset=(3, 0, 0))])</code></pre>
+<p><img alt="Move a copy along X" src="../media/modeling/translate.png" /></p>
+<h3 id="rotate"><code>rotate</code><a class="headerlink" href="#rotate" title="Permanent link">&para;</a></h3>
+<p>Rotate a box about a pivot near its base; show the original alongside.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    body = m.box(width=1, depth=1, height=3)
+    rotated = m.rotate(geometry=body, angle=pi/3, axis=(0, 1, 0), pivot=(0, 0, -1))
+    return join([m.translate(geometry=body, offset=(-2, 0, 0)), rotated])</code></pre>
+<p><img alt="Rotate a box about a pivot near its base; show the original alongside" src="../media/modeling/rotate.png" /></p>
+<h3 id="scale"><code>scale</code><a class="headerlink" href="#scale" title="Permanent link">&para;</a></h3>
+<p>Scale a copy independently on each axis.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    body = m.box(width=1, depth=1, height=1)
+    scaled = m.scale(geometry=body, factor=(1.5, 0.5, 2))
+    return join([body, m.translate(geometry=scaled, offset=(2, 0, 0))])</code></pre>
+<p><img alt="Scale a copy independently on each axis" src="../media/modeling/scale.png" /></p>
+<h3 id="mirror"><code>mirror</code><a class="headerlink" href="#mirror" title="Permanent link">&para;</a></h3>
+<p>Reflect a tilted cone across an offset plane.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    body = m.rotate(geometry=m.cone(radius=0.6, height=2), angle=pi/5, axis=(0, 1, 0))
+    return join([body, m.mirror(geometry=body, normal=(1, 0, 0), pivot=(1.5, 0, 0))])</code></pre>
+<p><img alt="Reflect a tilted cone across an offset plane" src="../media/modeling/mirror.png" /></p>
+<h3 id="transform"><code>transform</code><a class="headerlink" href="#transform" title="Permanent link">&para;</a></h3>
+<p>Scale, rotate, and translate a copy in one call.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    body = m.box(width=1, depth=1, height=2)
+    r = m.orient(direction=(1, 0, 1))
+    return join([body, m.transform(geometry=body, translation=(3, 0, 0), rotation=r, scale=(1, 1, 1.5))])</code></pre>
+<p><img alt="Scale, rotate, and translate a copy in one call" src="../media/modeling/transform.png" /></p>
+<h3 id="transform_point"><code>transform_point</code><a class="headerlink" href="#transform_point" title="Permanent link">&para;</a></h3>
+<p>Transform a point and display its original and mapped positions.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    p = vector(0, 0, 0)
+    q = m.transform_point(point=p, translation=(2, 1, 1))
+    return m.polyline(points=[p, q])</code></pre>
+<p><img alt="Transform a point and display its original and mapped positions" src="../media/modeling/transform_point.png" /></p>
+<h2 id="spatial-frames-and-placement">Spatial frames and placement<a class="headerlink" href="#spatial-frames-and-placement" title="Permanent link">&para;</a></h2>
+<h3 id="orient"><code>orient</code><a class="headerlink" href="#orient" title="Permanent link">&para;</a></h3>
+<p>Point a cylinder along a diagonal direction.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    r = m.orient(direction=(1, 0, 1))
+    return m.transform(geometry=m.cylinder(radius=0.5, height=3), rotation=r)</code></pre>
+<p><img alt="Point a cylinder along a diagonal direction" src="../media/modeling/orient.png" /></p>
+<h3 id="frame"><code>frame</code><a class="headerlink" href="#frame" title="Permanent link">&para;</a></h3>
+<p>Place a cylinder in an offset, tilted coordinate frame.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    f = m.frame(origin=(3, 0, 1), direction=(1, 0, 1))
+    body = m.cylinder(radius=0.5, height=2)
+    return join([body, m.transform(geometry=body, translation=f.origin, rotation=f.rotation)])</code></pre>
+<p><img alt="Place a cylinder in an offset, tilted coordinate frame" src="../media/modeling/frame.png" /></p>
+<h3 id="compose_frames"><code>compose_frames</code><a class="headerlink" href="#compose_frames" title="Permanent link">&para;</a></h3>
+<p>Place a local frame two units along its tilted parent axis.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    parent = m.frame(direction=(1, 0, 1))
+    local = m.frame(origin=(0, 0, 2))
+    f = m.compose_frames(parent_origin=parent.origin, parent_rotation=parent.rotation, local_origin=local.origin, local_rotation=local.rotation)
+    body = m.cylinder(radius=0.5, height=1.5)
+    return join([m.transform(geometry=body, rotation=parent.rotation), m.transform(geometry=body, translation=f.origin, rotation=f.rotation)])</code></pre>
+<p><img alt="Place a local frame two units along its tilted parent axis" src="../media/modeling/compose_frames.png" /></p>
+<h3 id="inverse_frame"><code>inverse_frame</code><a class="headerlink" href="#inverse_frame" title="Permanent link">&para;</a></h3>
+<p>Map a placed box back into its original frame.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    f = m.frame(origin=(3, 0, 1), direction=(1, 0, 1))
+    body = m.transform(geometry=m.box(width=1, depth=1, height=2), translation=f.origin, rotation=f.rotation)
+    i = m.inverse_frame(origin=f.origin, rotation=f.rotation)
+    return join([body, m.transform(geometry=body, translation=i.origin, rotation=i.rotation)])</code></pre>
+<p><img alt="Map a placed box back into its original frame" src="../media/modeling/inverse_frame.png" /></p>
+<h3 id="anchor"><code>anchor</code><a class="headerlink" href="#anchor" title="Permanent link">&para;</a></h3>
+<p>Mark the top-right bounding-box anchor with a small sphere.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    body = m.box(width=4, depth=2, height=2)
+    p = m.anchor(geometry=body, name="top_right")
+    return join([body, m.translate(geometry=m.sphere(radius=0.3), offset=p)])</code></pre>
+<p><img alt="Mark the top-right bounding-box anchor with a small sphere" src="../media/modeling/anchor.png" /></p>
+<h3 id="align"><code>align</code><a class="headerlink" href="#align" title="Permanent link">&para;</a></h3>
+<p>Align the X and Z bounding-box anchors of two boxes, leaving Y unchanged.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    target = m.box(width=3, depth=2, height=1)
+    body = m.translate(geometry=m.cube(size=1), offset=(0, 2, 0))
+    return join([target, m.align(geometry=body, target=target, source_anchor="bottom_left", target_anchor="top_right", axes="XZ")])</code></pre>
+<p><img alt="Align the X and Z bounding-box anchors of two boxes, leaving Y unchanged" src="../media/modeling/align.png" /></p>
+<h3 id="attach"><code>attach</code><a class="headerlink" href="#attach" title="Permanent link">&para;</a></h3>
+<p>Stack a cylinder on top of a box.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    base = m.box(width=3, depth=2, height=1)
+    body = m.cylinder(radius=0.7, height=2)
+    return join([base, m.attach(geometry=body, target=base)])</code></pre>
+<p><img alt="Stack a cylinder on top of a box" src="../media/modeling/attach.png" /></p>
+<h3 id="snap_to_surface"><code>snap_to_surface</code><a class="headerlink" href="#snap_to_surface" title="Permanent link">&para;</a></h3>
+<p>Project points onto a sloped surface and align instances to its normal.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+from packages import nodes
+
+def example() -&gt; Geometry:
+    target = nodes.grid(size_x=6, size_y=4).mesh
+    target = m.rotate(geometry=target, angle=pi/6, axis=(0, 1, 0))
+    source_points = m.polyline(points=[(-2, 0, 3), (0, 0, 3), (2, 0, 3)])
+    placed = m.snap_to_surface(points=source_points, target=target, instance=m.cone(radius=0.3, height=0.8), offset=0.4)
+    return join([target, placed])</code></pre>
+<p><img alt="Project points onto a sloped surface and align instances to its normal" src="../media/modeling/snap_to_surface.png" /></p>
+<h2 id="patterns">Patterns<a class="headerlink" href="#patterns" title="Permanent link">&para;</a></h2>
+<h3 id="linear_pattern"><code>linear_pattern</code><a class="headerlink" href="#linear_pattern" title="Permanent link">&para;</a></h3>
+<p>Five copies along a diagonal step.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.linear_pattern(geometry=m.cube(size=0.8), count=5, offset=(1.2, 0.5, 0))</code></pre>
+<p><img alt="Five copies along a diagonal step" src="../media/modeling/linear_pattern.png" /></p>
+<h3 id="rectangular_pattern"><code>rectangular_pattern</code><a class="headerlink" href="#rectangular_pattern" title="Permanent link">&para;</a></h3>
+<p>A centered array with four columns and three rows.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.rectangular_pattern(geometry=m.cube(size=0.7), columns=4, rows=3, spacing_x=1.4, spacing_y=1.1)</code></pre>
+<p><img alt="A centered array with four columns and three rows" src="../media/modeling/rectangular_pattern.png" /></p>
+<h3 id="circular_pattern"><code>circular_pattern</code><a class="headerlink" href="#circular_pattern" title="Permanent link">&para;</a></h3>
+<p>Eight radial copies of an elongated box.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    return m.circular_pattern(geometry=m.box(width=1.3, depth=0.4, height=0.4), count=8, radius=2)</code></pre>
+<p><img alt="Eight radial copies of an elongated box" src="../media/modeling/circular_pattern.png" /></p>
+<h2 id="geometry-queries-and-derived-curves">Geometry queries and derived curves<a class="headerlink" href="#geometry-queries-and-derived-curves" title="Permanent link">&para;</a></h2>
+<h3 id="bounds"><code>bounds</code><a class="headerlink" href="#bounds" title="Permanent link">&para;</a></h3>
+<p>Display a rotated box and its axis-aligned bounding box as twelve edges.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+from packages import nodes
+
+def example() -&gt; Geometry:
+    body = m.rotate(geometry=m.box(width=3, depth=1, height=2), angle=pi/4)
+    b = m.bounds(geometry=body)
+    box = m.translate(geometry=m.box(width=b.size.x, depth=b.size.y, height=b.size.z), offset=b.center)
+    wire = nodes.mesh_to_curve(mesh=box)
+    return join([body, wire])</code></pre>
+<p><img alt="Display a rotated box and its axis-aligned bounding box as twelve edges" src="../media/modeling/bounds.png" /></p>
+<h3 id="cap"><code>cap</code><a class="headerlink" href="#cap" title="Permanent link">&para;</a></h3>
+<p>Close the upper opening of an uncapped extrusion.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    profile = m.circle(radius=1.5)
+    body = m.extrude(profile=profile, height=2, cap=False, profile_mode="CONTOUR")
+    return m.cap(geometry=body, origin=(0, 0, 2))</code></pre>
+<p><img alt="Close the upper opening of an uncapped extrusion" src="../media/modeling/cap.png" /></p>
+<p>The plane through Z=2 selects the upper boundary loop. The lower opening stays open.</p>
+<h3 id="section"><code>section</code><a class="headerlink" href="#section" title="Permanent link">&para;</a></h3>
+<p>Extract an oblique plane section of a tube and display it beside the source.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    body = m.tube(outer_radius=2, inner_radius=1, height=4)
+    cut = m.section(geometry=body, normal=(1, 0, 2))
+    return join([body, m.translate(geometry=cut, offset=(5, 0, 0))])</code></pre>
+<p><img alt="Extract an oblique plane section of a tube and display it beside the source" src="../media/modeling/section.png" /></p>
+<h3 id="intersection_curve"><code>intersection_curve</code><a class="headerlink" href="#intersection_curve" title="Permanent link">&para;</a></h3>
+<p>Extract the intersection seam of two crossing cylinders and display it on the sources.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    a = m.cylinder(radius=1.5, height=5)
+    b = m.rotate(geometry=m.cylinder(radius=0.7, height=5), angle=pi/2, axis=(0, 1, 0))
+    seam = m.intersection_curve(a=a, b=b)
+    return join([a, b, seam])</code></pre>
+<p><img alt="Extract the intersection seam of two crossing cylinders and display it on the sources" src="../media/modeling/intersection_curve.png" /></p>
+<h3 id="project_profile"><code>project_profile</code><a class="headerlink" href="#project_profile" title="Permanent link">&para;</a></h3>
+<p>Project the faces of a tilted tube orthogonally onto the XY plane.</p>
+<pre class="highlight"><code class="language-python">from packages import modeling as m
+
+def example() -&gt; Geometry:
+    body = m.tube(outer_radius=2, inner_radius=1.2, height=1)
+    body = m.rotate(geometry=body, angle=pi/5, axis=(0, 1, 0))
+    body = m.translate(geometry=body, offset=(0, 0, 2.5))
+    return m.project_profile(geometry=body)</code></pre>
+<p><img alt="Project the faces of a tilted tube orthogonally onto the XY plane" src="../media/modeling/project_profile.png" /></p>
+<p>The amber outline shows the source above the projected region. The central opening remains only where no source face covers the plane along the projection direction.</p>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../MODELING_METHODS/" class="btn btn-neutral float-left" title="Reference"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../LSYSTEMS_SCRIPTING/" class="btn btn-neutral float-right" title="Guide">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+      <p>Copyright &copy; 2026 denikryt</p>
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/denikryt/NodeForge" class="fa fa-code-fork" style="color: #fcfcfc"> denikryt/NodeForge</a>
+        </span>
+    
+    
+      <span><a href="../MODELING_METHODS/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../LSYSTEMS_SCRIPTING/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "..";</script>
+    <script src="../js/theme_extra.js"></script>
+    <script src="../js/theme.js"></script>
+      <script src="../search/main.js"></script>
+      <script src="../js/version-select.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>
