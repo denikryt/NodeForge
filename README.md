@@ -1,6 +1,6 @@
 # NodeForge
 
-![NodeForge demo](media/demo-1.avif)
+![NodeForge demo](media/demo.webp)
 
 > **Disclaimer:** NodeForge is a vibe-coded project.
 
