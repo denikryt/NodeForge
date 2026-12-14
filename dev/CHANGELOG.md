@@ -1024,3 +1024,7 @@ lifecycle.
 ## 0.109.1
 
 - Streamline the documentation for compilation, root inputs and outputs, and optional parameters.
+
+## 0.110.0
+
+- Version bump
