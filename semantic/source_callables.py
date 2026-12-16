@@ -11,7 +11,7 @@ from .callable_contracts import SourceCallableContract
 from ..compiler_identities import FunctionId, GroupCompilationIdentity, normalize_library_package_id
 from ..errors import CompileError
 from ..result_keys import validate_named_result_key
-from ..nf_types import NFType, serialize_nf_type
+from ..nf_types import serialize_nf_type
 from ..compiler_identities import _canonical_json
 from .class_types import ClassType, RuntimeType, runtime_type_payload, runtime_type_from_payload
 

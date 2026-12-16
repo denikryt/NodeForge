@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from ..errors import CompileError
 from .compile_time import CompileTimeSnapshot, CompileTimeState
+from .parsing import _target_binding_names
 from .consteval import (
     NOT_FOLDABLE,
     ConstEvalUnavailable,
@@ -91,33 +92,23 @@ def _collect_preprocessing_written_names(stmts):
     """Return binding names that retained runtime control flow may write."""
     names = set()
 
-    def add_target(target):
-        if isinstance(target, ast.Name):
-            names.add(target.id)
-        elif isinstance(target, ast.Attribute):
-            from .class_declarations import class_store_target
-            names.add(class_store_target(target)[0])
-        elif isinstance(target, (ast.Tuple, ast.List)):
-            for item in target.elts:
-                add_target(item)
-
     def visit(stmt):
         if isinstance(stmt, ast.Assign):
             for target in stmt.targets:
-                add_target(target)
+                names.update(_target_binding_names(target))
             return
         if isinstance(stmt, ast.AnnAssign):
-            add_target(stmt.target)
+            names.update(_target_binding_names(stmt.target))
             return
         if isinstance(stmt, ast.AugAssign):
-            add_target(stmt.target)
+            names.update(_target_binding_names(stmt.target))
             return
         if isinstance(stmt, ast.If):
             for child in (*stmt.body, *stmt.orelse):
                 visit(child)
             return
         if isinstance(stmt, ast.For):
-            add_target(stmt.target)
+            names.update(_target_binding_names(stmt.target))
             for child in (*stmt.body, *stmt.orelse):
                 visit(child)
 

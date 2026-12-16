@@ -5,8 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..compiler_identities import BindingId
-from ..nf_types import NFType
-from .class_types import ClassType, RuntimeType
+from .class_types import RuntimeType
 
 
 @dataclass(frozen=True)

@@ -44,7 +44,7 @@ def _package_binding(alias: str, exports: dict[str, ExtensionCallableId], *, pac
         import_name=package_id.rsplit(".", 1)[-1],
         package_name=package_id,
         package_version="1.0",
-        exports={
+        qualified_exports={
             name: PackageCallableExport(package_id, name, extension_callable_id=callable_id)
             for name, callable_id in exports.items()
         },

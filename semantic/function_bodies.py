@@ -11,7 +11,6 @@ from typing import Mapping
 
 from ..compiler_identities import GroupCompilationIdentity
 from ..errors import CompileError
-from ..nf_types import NFType
 from .call_resolution import CallableEnvironment
 from .callable_contracts import GroupInterfaceContract, GroupOutputContract, source_argument_type_matches
 from .compile_time import CompileTimeSnapshot, detached_compile_time_mapping

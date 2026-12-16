@@ -1683,7 +1683,6 @@ def analyze_expression(expr, environment):
                     raise CompileError(f"Unknown field {base_typ.name}.{node.attr}")
                 return record(node, runtime_fact(
                     field.typ, operation="class_field", class_layout=layout,
-                    literal_value=node.attr,
                     object_id=allocate_object_id() if field.typ is NFType.OBJECT else None,
                 ))
             if base_typ == TYPE_OBJECT:

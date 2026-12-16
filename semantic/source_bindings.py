@@ -10,6 +10,7 @@ from ..errors import CompileError
 
 from ..extensions.contracts import ExtensionCallableId
 from ..resolved_environment import ResolvedPackageNamespace
+from .parsing import _target_binding_names
 
 
 @dataclass(frozen=True)
@@ -169,16 +170,6 @@ def collect_function_lexical_inventory(
     # ordinary locals, even when their RHS happens to spell a module function.
     candidate_aliases: list[tuple[str, str]] = []
 
-    def names(target):
-        if isinstance(target, ast.Name):
-            return {target.id}
-        if isinstance(target, ast.Attribute):
-            from .class_declarations import class_store_target
-            return {class_store_target(target)[0]}
-        if isinstance(target, (ast.Tuple, ast.List)):
-            return set().union(*(names(item) for item in target.elts))
-        return set()
-
     def visit(stmt, *, direct=False):
         if isinstance(stmt, ast.FunctionDef):
             return
@@ -189,17 +180,17 @@ def collect_function_lexical_inventory(
                 candidate_aliases.append((stmt.targets[0].id, stmt.value.id))
             else:
                 for target in stmt.targets:
-                    ordinary_locals.update(names(target))
+                    ordinary_locals.update(_target_binding_names(target))
             return
         if isinstance(stmt, (ast.AugAssign, ast.AnnAssign)):
-            ordinary_locals.update(names(stmt.target))
+            ordinary_locals.update(_target_binding_names(stmt.target))
             return
         if isinstance(stmt, ast.If):
             for sub in (*stmt.body, *stmt.orelse):
                 visit(sub)
             return
         if isinstance(stmt, ast.For):
-            loops[id(stmt)] = frozenset(names(stmt.target))
+            loops[id(stmt)] = frozenset(_target_binding_names(stmt.target))
             for sub in (*stmt.body, *stmt.orelse):
                 visit(sub)
             return

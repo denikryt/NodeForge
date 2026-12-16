@@ -7,7 +7,6 @@ from types import MappingProxyType
 from typing import Mapping
 
 from ..semantic.constants import TYPE_BOOL, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT, TYPE_OBJECT, TYPE_STRING, TYPE_VECTOR
-from ..nf_types import NFType
 from ..semantic.class_types import RuntimeType, physical_type
 from ..type_capabilities import REPEAT_ITEM_TYPES
 from ..errors import CompileError

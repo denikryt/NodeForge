@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 id = "nodeforge"
 
-version = "0.111.3"
+version = "0.111.4"
 
 name = "NodeForge"
 tagline = "Compile a procedural DSL into Blender Geometry Nodes"

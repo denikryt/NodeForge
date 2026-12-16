@@ -180,7 +180,6 @@ def compile_function_signature(
     """
     if not isinstance(fn, ast.FunctionDef):
         raise TypeError("Function signature source must be ast.FunctionDef")
-    validate_function_parameters(fn, allow_class_annotations=type_resolver is not None, self_type=self_type)
     values = dict(compile_time_values or {})
     inline_default = resolve_declared_inline_default(fn, values, allow_class_annotations=type_resolver is not None, self_type=self_type)
     arguments = tuple(arg for arg in fn.args.args if arg.arg != "__inline__")

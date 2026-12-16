@@ -281,16 +281,6 @@ class SourceCallableSession:
             self.resolve_class_layout(typ)
         return tuple((typ, self.class_schema_ids[typ]) for typ in types)
 
-    def defining_module_compile_time(self, snapshot):
-        """Resolve only the authoritative final CT context for one module."""
-        cached = self.module_final_compile_time.get(snapshot.module_id)
-        if cached is not None:
-            if self.module_snapshots.get(snapshot.module_id) is not snapshot:
-                raise CompileError("Conflicting module snapshot for defining CT context")
-            return cached
-        self.callable_environment_for_module(snapshot)
-        return self.module_final_compile_time[snapshot.module_id]
-
     def _source_snapshot(self, function_id: FunctionId, source_supplier) -> str:
         """Capture one coherent definition source snapshot for this root attempt."""
         source = self.source_snapshots.get(function_id)

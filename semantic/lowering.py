@@ -6,7 +6,6 @@ import ast
 
 from ..compiler_identities import BindingId
 from .constants import TYPE_BOOL, TYPE_OBJECT
-from ..nf_types import NFType
 from .class_types import RuntimeType
 from .call_resolution import (
     CallableKind,

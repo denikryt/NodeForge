@@ -1004,7 +1004,6 @@ def _resolved_receiver(context, index):
         return statements[-1].value.result, session
     except (CompileError, OSError, SyntaxError, ValueError, TypeError, KeyError):
         return None
-    return None
 
 
 def _resolved_dynamic_outputs(resolved):

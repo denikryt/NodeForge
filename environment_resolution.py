@@ -236,7 +236,7 @@ def _resolve_environment_parts(*, capture_local: bool):
                 import_name=manifest.import_name,
                 package_name=manifest.name,
                 package_version=manifest.version,
-                exports={}, qualified_exports=canonical,
+                qualified_exports=canonical,
                 class_exports=class_exports, source_modules={snapshot.module_id: snapshot for snapshot in frozen_sources.values()},
             )
         except (CompileError, OSError, packages.PackageError) as exc:
@@ -245,7 +245,7 @@ def _resolve_environment_parts(*, capture_local: bool):
             package_namespaces[package_id] = ResolvedPackageNamespace(
                 package_id=package_id, import_name=manifest.import_name,
                 package_name=manifest.name, package_version=manifest.version,
-                exports={}, failure=_resolved_failure_from_exception(exc),
+                qualified_exports={}, failure=_resolved_failure_from_exception(exc),
             )
             continue
 

@@ -198,9 +198,9 @@ class ResolvedPackageNamespace:
     import_name: str
     package_name: str
     package_version: str
-    exports: Mapping[str, PackageCallableExport]
+    qualified_exports: Mapping[str, PackageCallableExport]
     failure: ResolvedCatalogFailure | None = None
-    qualified_exports: Mapping[str, PackageCallableExport] | None = None
+    exports: Mapping[str, PackageCallableExport] = field(init=False)
     short_ambiguities: Mapping[str, tuple[str, ...]] = field(init=False)
     class_exports: Mapping[str, object] = field(default_factory=dict)
     source_modules: Mapping[object, object] = field(default_factory=dict)
@@ -208,15 +208,9 @@ class ResolvedPackageNamespace:
 
     def __post_init__(self) -> None:
         """Freeze canonical exports and derive their eligible short aliases."""
-        copied = dict(self.exports)
-        qualified = dict(self.qualified_exports) if self.qualified_exports is not None else {
-            export.qualified_name: export for export in copied.values()
-        }
+        qualified = dict(self.qualified_exports)
         if not self.package_id or not self.import_name:
             raise ValueError("resolved package namespace requires package_id and import_name")
-        for name, export in copied.items():
-            if name != export.name or export.package_id != self.package_id:
-                raise ValueError("resolved package export key does not match package owner/member")
         for path, export in qualified.items():
             if path != export.qualified_name or export.package_id != self.package_id:
                 raise ValueError("resolved canonical path does not match export owner")
@@ -227,7 +221,7 @@ class ResolvedPackageNamespace:
                 modules.setdefault(export.source_snapshot.module_id, export.source_snapshot)
         if set(classes) & set(qualified):
             raise ValueError("Conflicting class and function exports")
-        if self.failure is not None and (copied or qualified or classes or modules):
+        if self.failure is not None and (qualified or classes or modules):
             raise ValueError("Failed package namespace cannot publish partial exports")
         # Publish short aliases from the combined canonical namespace. Direct
         # callables win over root source declarations, then a unique leaf wins.

@@ -189,20 +189,10 @@ def _assigned_names(stmts):
     """
     names = set()
 
-    def add_target(target):
-        if isinstance(target, ast.Name):
-            names.add(target.id)
-        elif isinstance(target, ast.Attribute):
-            from .class_declarations import class_store_target
-            names.add(class_store_target(target)[0])
-        elif isinstance(target, (ast.Tuple, ast.List)):
-            for element in target.elts:
-                add_target(element)
-
     def visit_stmt(stmt):
         if isinstance(stmt, ast.Assign):
             for target in stmt.targets:
-                add_target(target)
+                names.update(_target_binding_names(target))
             return
         if isinstance(stmt, ast.AugAssign):
             if isinstance(stmt.target, ast.Name):
@@ -238,26 +228,16 @@ def _binding_names(stmts):
     """Return source-level local bindings that cannot share import names."""
     names = set()
 
-    def add_target(target):
-        if isinstance(target, ast.Name):
-            names.add(target.id)
-        elif isinstance(target, ast.Attribute):
-            from .class_declarations import class_store_target
-            names.add(class_store_target(target)[0])
-        elif isinstance(target, (ast.Tuple, ast.List)):
-            for elt in target.elts:
-                add_target(elt)
-
     def visit_stmt(stmt):
         if isinstance(stmt, ast.Assign):
             for target in stmt.targets:
-                add_target(target)
+                names.update(_target_binding_names(target))
             return
         if isinstance(stmt, ast.AugAssign):
-            add_target(stmt.target)
+            names.update(_target_binding_names(stmt.target))
             return
         if isinstance(stmt, ast.For):
-            add_target(stmt.target)
+            names.update(_target_binding_names(stmt.target))
             for sub in stmt.body:
                 visit_stmt(sub)
             for sub in stmt.orelse:

@@ -1044,3 +1044,7 @@ lifecycle.
 ## 0.111.3
 
 - Share one module-definition call preparation path for functions and methods, and freeze package class and callable short-alias selection together for compiler and editor lookup.
+
+## 0.111.4
+
+- Consolidate assignment-target name traversal, remove redundant signature validation and derive package aliases exclusively from canonical exports. Remove obsolete class-related imports and unused compiler artifacts.
