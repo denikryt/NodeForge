@@ -387,3 +387,22 @@ def test_raw_node_declared_selectors_match_blender_mesh_cube_sockets():
             'Mesh', 'UV Map']
     finally:
         bpy.data.node_groups.remove(tree)
+
+
+def test_class_method_popup_hides_self_and_displays_class_return():
+    """The real class-aware editor projection fits the ordinary popup contract."""
+    from NodeForge.editor.intelligence import SymbolIndex, cursor_assistance
+    from NodeForge.environment_resolution import resolve_environment
+    source = """class Shape:
+    width: Float
+    def scaled(self, factor: Float = 1.0) -> Shape:
+        return Shape(self.width*factor)
+shape=Shape(2.0)
+result=shape.scaled("""
+    last = source.splitlines()[-1]
+    hint = cursor_assistance(source, source.count("\n"), len(last), SymbolIndex(resolve_environment()))
+    assert [parameter.name for parameter in hint.signatures[0].parameters] == ["factor"]
+    rows = _popup_rows(hint, 0, 480)
+    labels = [row[0] for row in rows]
+    assert labels == ["scaled(", "  factor: Float = 1.0", ")", "→ Value: Shape"]
+    assert not any("self" in label for label in labels)
