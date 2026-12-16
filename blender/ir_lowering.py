@@ -8,6 +8,7 @@ from typing import Mapping
 
 from ..semantic.constants import TYPE_BOOL, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT, TYPE_OBJECT, TYPE_STRING, TYPE_VECTOR
 from ..nf_types import NFType
+from ..semantic.class_types import RuntimeType, physical_type
 from ..type_capabilities import REPEAT_ITEM_TYPES
 from ..errors import CompileError
 from ..compiler_identities import BindingId
@@ -82,10 +83,10 @@ from .function_materializer import FunctionMaterializationContext, FunctionMater
 from ..semantic.source_callables import SourceCallablePreparationKey
 
 
-def _repeat_item_type_for_nf_type(typ: NFType) -> str:
+def _repeat_item_type_for_nf_type(typ: RuntimeType) -> str:
     """Map one supported semantic type to the exact Blender Repeat item token."""
     try:
-        return REPEAT_ITEM_TYPES[typ]
+        return REPEAT_ITEM_TYPES[physical_type(typ)]
     except KeyError as exc:
         raise CompileError(f"repeat_range state has unsupported type {typ}") from exc
 
@@ -681,7 +682,7 @@ def _lower_inline_source_call(context, operation, operands, prepared, x, y):
         raise CompileError("Internal error: inline body result count disagrees with source contract")
     values = []
     for (_name, value), output in zip(outputs, prepared.contract.outputs):
-        if value.typ is not output.typ:
+        if value.typ != output.typ:
             raise CompileError("Internal error: inline return type disagrees with source contract")
         if isinstance(value, AbsentOperand):
             values.append(value.copy())
@@ -730,7 +731,7 @@ def _lower_source_call(context, operation, operands, x, y):
     if operation.result_names != expected_names:
         raise CompileError("Internal error: source-call result names changed before Blender lowering")
     for result, output in zip(operation.results, contract.outputs):
-        if result.typ is not output.typ:
+        if result.typ != output.typ:
             raise CompileError("Internal error: source-call result type changed before Blender lowering")
 
     if inline:
@@ -911,7 +912,7 @@ def _require_body_value_type(value, expected_type):
     """Reject impossible backend/body semantic type mismatches before publication."""
     if not isinstance(value, BackendOperand):
         raise CompileError("Internal error: IRBody expression did not produce a backend operand")
-    if value.typ is not expected_type:
+    if value.typ != expected_type:
         raise CompileError(
             f"Internal error: IRBody backend type {value.typ} does not match semantic type {expected_type}"
         )
@@ -951,7 +952,7 @@ def _lower_body_internal(
         layout_index = index if legacy_index_override is None else legacy_index_override
         if isinstance(statement, IRInputDeclaration):
             value = runtime_bindings.get(statement.target_binding_id)
-            if not isinstance(value, BackendOperand) or value.typ is not statement.typ:
+            if not isinstance(value, BackendOperand) or value.typ != statement.typ:
                 raise CompileError("Internal error: missing or incompatible prebound input")
             if statement.target_name is not None:
                 auto_output = (statement.target_name, value)
@@ -1027,7 +1028,7 @@ def _lower_body_internal(
                     false_value = false_result.runtime_bindings[merge.binding_id]
                 except KeyError as exc:
                     raise CompileError("Internal error: IRIf merge binding missing from branch backend state") from exc
-                if true_value.typ is not merge.typ or false_value.typ is not merge.typ:
+                if true_value.typ != merge.typ or false_value.typ != merge.typ:
                     raise CompileError("Internal error: IRIf backend merge type does not match semantic contract")
                 merged = _switch(
                     context.group,
@@ -1068,7 +1069,7 @@ def _lower_body_internal(
                     initial = runtime_bindings[state.binding_id]
                 except KeyError as exc:
                     raise CompileError(f"Internal error: missing Repeat entry state {state.source_name!r}") from exc
-                if initial.typ is not state.typ:
+                if initial.typ != state.typ:
                     raise CompileError("Internal error: Repeat backend entry type does not match semantic input type")
                 initial = materialize_if_present(context.group, initial, context="Repeat entry state")
                 deliver_input(context.group, _socket_by_name(ri.inputs, state.source_name), initial, context="Repeat entry state")
@@ -1090,7 +1091,7 @@ def _lower_body_internal(
                     final_value = body_result.runtime_bindings[state.binding_id]
                 except KeyError as exc:
                     raise CompileError(f"Internal error: missing Repeat exit state {state.source_name!r}") from exc
-                if final_value.typ is not state.typ:
+                if final_value.typ != state.typ:
                     raise CompileError("Internal error: Repeat backend exit type violates semantic state contract")
                 final_value = materialize_if_present(context.group, final_value, context="Repeat exit state")
                 deliver_input(context.group, _socket_by_name(ro.inputs, state.source_name), final_value, context="Repeat exit state")

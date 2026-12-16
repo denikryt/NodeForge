@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..errors import CompileError
 from ..nf_types import NFType
+from ..semantic.class_types import RuntimeType, physical_type
 
 
 _SOCKET_IDNAME_BY_NF_TYPE = {
@@ -21,11 +22,9 @@ _SOCKET_IDNAME_BY_NF_TYPE = {
 }
 
 
-def socket_type_for_nf_type(typ: NFType) -> str:
+def socket_type_for_nf_type(typ: RuntimeType) -> str:
     """Return the canonical Blender interface/runtime socket idname for one NFType."""
-    if not isinstance(typ, NFType):
-        raise TypeError("typ must be an NFType")
-    return _SOCKET_IDNAME_BY_NF_TYPE[typ]
+    return _SOCKET_IDNAME_BY_NF_TYPE[physical_type(typ)]
 
 
 def runtime_socket_nf_type(socket) -> NFType | None:
@@ -47,22 +46,21 @@ def runtime_socket_owner_tree(socket):
 
 def validate_runtime_value_socket(
     socket,
-    expected_type: NFType,
+    expected_type: RuntimeType,
     expected_group,
     *,
     context: str,
     require_output: bool = True,
 ):
     """Validate one physical runtime-value socket at a compiler-owned boundary."""
-    if not isinstance(expected_type, NFType):
-        raise TypeError("expected_type must be an NFType")
-    physical_type = runtime_socket_nf_type(socket)
-    if physical_type is None:
+    expected_type = physical_type(expected_type)
+    actual_type = runtime_socket_nf_type(socket)
+    if actual_type is None:
         bl_idname = getattr(socket, "bl_idname", "<unknown>")
         raise CompileError(f"{context}: unsupported Blender runtime socket type {bl_idname!r}")
-    if physical_type is not expected_type:
+    if actual_type is not expected_type:
         raise CompileError(
-            f"{context}: physical socket type is {physical_type.value}, expected {expected_type.value}"
+            f"{context}: physical socket type is {actual_type.value}, expected {expected_type.value}"
         )
     if require_output and getattr(socket, "is_output", None) is not True:
         raise CompileError(f"{context}: runtime values must reference ordinary output sockets")

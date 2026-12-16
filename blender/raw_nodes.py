@@ -20,6 +20,7 @@ from ..semantic.constants import (
 )
 from ..errors import CompileError
 from ..semantic.callable_contracts import canonicalize_color_components
+from ..semantic.class_types import ClassType
 from .socket_types import runtime_socket_nf_type
 from .nodes import _new_node
 from .values import Value, DeferredConstant, AbsentOperand, make_value
@@ -115,6 +116,11 @@ def build_materialized_raw_node(
             _validate_public_type(out_typ, f"{context}: output type")
     elif output is None or typ is None:
         raise CompileError(f"{context}: raw node requires single-output or multi-output declaration")
+
+    for _, value_spec in inputs:
+        values = value_spec if isinstance(value_spec, (list, tuple)) else (value_spec,)
+        if any(isinstance(getattr(value, "typ", None), ClassType) for value in values):
+            raise CompileError(f"{context}: raw node inputs cannot accept class values")
 
     try:
         node = _new_node(group, bl_idname, x, y)

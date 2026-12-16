@@ -181,7 +181,7 @@ def inline_semantic_fingerprint(prepared) -> str:
     if not isinstance(prepared, PreparedSourceCallable):
         raise TypeError("inline fingerprint requires PreparedSourceCallable")
     group = prepared.group
-    return _digest_payload({
+    payload = {
         "schema": 1,
         "function": prepared.contract.function_id.stable_key(),
         "source": group.source,
@@ -190,7 +190,11 @@ def inline_semantic_fingerprint(prepared) -> str:
         "interface": repr(group.interface),
         "call_contract": repr(prepared.contract),
         "extensions": group.extension_dependencies,
-    })
+    }
+    if group.interface.class_schemas:
+        from .semantic.class_types import runtime_type_payload
+        payload["class_schemas"] = [(runtime_type_payload(typ), schema_id) for typ, schema_id in group.interface.class_schemas]
+    return _digest_payload(payload)
 
 
 def new_root_owner_id() -> str:

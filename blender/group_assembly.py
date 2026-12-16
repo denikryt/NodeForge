@@ -153,6 +153,9 @@ def _populate_group(
         own_inputs["semantic_ir"] = hashlib.sha256(
             repr(prepared.body).encode("utf-8")
         ).hexdigest()
+        if prepared.interface.class_schemas:
+            from ..semantic.class_types import runtime_type_payload
+            own_inputs["class_schemas"] = [(runtime_type_payload(typ), schema_id) for typ, schema_id in prepared.interface.class_schemas]
         trace_context = request.function_compilation_trace.group(identity.declaration_owner, own_inputs)
 
     with trace_context as frame:
@@ -189,7 +192,7 @@ def _populate_group(
             raise CompileError("Internal error: physical body output count disagrees with semantic summary")
         out_items = outputs[1:] if prepared.geometry_mode else outputs
         for (_source_name, value), contract, item in zip(body_outputs, expected_outputs, out_items):
-            if value.typ is not contract.typ:
+            if value.typ != contract.typ:
                 raise CompileError("Internal error: physical output type disagrees with semantic output contract")
             socket = next(s for s in group_output.inputs if s.identifier == item.identifier)
             if isinstance(value, AbsentOperand):

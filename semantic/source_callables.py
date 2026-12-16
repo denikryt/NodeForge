@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import json
 from dataclasses import dataclass
 from typing import Mapping
 
@@ -11,6 +12,8 @@ from ..compiler_identities import FunctionId, GroupCompilationIdentity, normaliz
 from ..errors import CompileError
 from ..result_keys import validate_named_result_key
 from ..nf_types import NFType, serialize_nf_type
+from ..compiler_identities import _canonical_json
+from .class_types import ClassType, RuntimeType, runtime_type_payload, runtime_type_from_payload
 
 
 @dataclass(frozen=True)
@@ -155,12 +158,15 @@ def analyze_local_return_shape(fn: ast.FunctionDef, *, output_label: str | None 
     return LocalReturnShape(tuple(elements))
 
 
-def serialize_local_signature(signature_names, param_types: Mapping[str, NFType]) -> str:
+def serialize_local_signature(signature_names, param_types: Mapping[str, RuntimeType]) -> str:
     """Serialize typed function parameters to the established stable signature."""
+    signature_names = tuple(signature_names)
+    if any(isinstance(param_types[name], ClassType) for name in signature_names):
+        return "v2:" + _canonical_json([[name, runtime_type_payload(param_types[name])] for name in signature_names])
     return ",".join(f"{name}:{serialize_nf_type(param_types[name])}" for name in signature_names)
 
 
-def deserialize_module_parameter_signature(signature: str) -> tuple[tuple[str, NFType], ...]:
+def deserialize_module_parameter_signature(signature: str) -> tuple[tuple[str, RuntimeType], ...]:
     """Decode the exact specialization types of one persisted module definition."""
     from ..nf_types import deserialize_nf_type
 
@@ -168,6 +174,26 @@ def deserialize_module_parameter_signature(signature: str) -> tuple[tuple[str, N
         raise CompileError('Invalid module specialization signature')
     if not signature:
         return ()
+    if signature.startswith("v2:"):
+        try:
+            rows = json.loads(signature[3:])
+            if not isinstance(rows, list):
+                raise ValueError("Invalid signature rows")
+            entries = []
+            seen = set()
+            for row in rows:
+                if not isinstance(row, list) or len(row) != 2:
+                    raise ValueError("Invalid signature entry")
+                name, payload = row
+                if not isinstance(name, str) or not name.isidentifier() or name in seen:
+                    raise ValueError("Invalid signature parameter")
+                seen.add(name)
+                entries.append((name, runtime_type_from_payload(payload)))
+            if serialize_local_signature(tuple(name for name, _ in entries), dict(entries)) != signature:
+                raise ValueError("Noncanonical signature")
+            return tuple(entries)
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise CompileError("Invalid module specialization signature") from exc
     result = []
     seen = set()
     for entry in signature.split(','):

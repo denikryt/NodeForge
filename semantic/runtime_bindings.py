@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from ..compiler_identities import BindingId
 from ..nf_types import NFType
+from .class_types import ClassType, RuntimeType
 
 
 @dataclass(frozen=True)
@@ -13,14 +14,14 @@ class RuntimeBindingSymbol:
     """Frontend metadata for one resolved runtime binding slot."""
 
     binding_id: BindingId
-    typ: NFType
+    typ: RuntimeType
 
     def __post_init__(self):
         """Reject non-canonical compiler identity and runtime type values."""
         if not isinstance(self.binding_id, BindingId):
             raise TypeError("binding_id must be a BindingId")
-        if not isinstance(self.typ, NFType):
-            raise TypeError("typ must be an NFType")
+        if not isinstance(self.typ, RuntimeType):
+            raise TypeError("typ must be an NFType or ClassType")
 
 
 

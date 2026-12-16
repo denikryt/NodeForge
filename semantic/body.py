@@ -35,6 +35,7 @@ from .compile_time import CompileTimeSnapshot, CompileTimeState
 from ..errors import CompileError
 from ..extensions.semantics import ExtensionDependencySource, ExtensionSemanticPayload
 from ..nf_types import NFType
+from .class_types import ClassType, RuntimeType, physical_type
 from .numeric_semantics import normalize_float_constant, normalize_int_constant
 from .group_context import GroupContextAvailabilityCursor, GroupContextSlot
 from .parsing import _literal_string
@@ -107,8 +108,8 @@ from .values import (
 class BodyOutputSummary:
     """Describe final frontend-owned group output selection without backend Values."""
 
-    explicit_outputs: tuple[tuple[str, NFType], ...]
-    auto_output: tuple[str, NFType] | None
+    explicit_outputs: tuple[tuple[str, RuntimeType], ...]
+    auto_output: tuple[str, RuntimeType] | None
 
     def __post_init__(self) -> None:
         """Freeze output order and require canonical semantic types."""
@@ -117,20 +118,20 @@ class BodyOutputSummary:
             if not isinstance(item, tuple) or len(item) != 2:
                 raise TypeError("explicit_outputs must contain (name, NFType) pairs")
             name, typ = item
-            if not isinstance(name, str) or not name or not isinstance(typ, NFType):
+            if not isinstance(name, str) or not name or not isinstance(typ, RuntimeType):
                 raise TypeError("explicit output summary entries require name and NFType")
         if self.auto_output is not None:
             if not isinstance(self.auto_output, tuple) or len(self.auto_output) != 2:
                 raise TypeError("auto_output must be None or a (name, NFType) pair")
             name, typ = self.auto_output
-            if not isinstance(name, str) or not name or not isinstance(typ, NFType):
+            if not isinstance(name, str) or not name or not isinstance(typ, RuntimeType):
                 raise TypeError("auto output summary requires name and NFType")
 
 
 def _summarize_body_outputs(body: IRBody, *, clear_auto_final_output: bool) -> BodyOutputSummary:
     """Mirror existing backend output selection using semantic IR types only."""
-    explicit_outputs: list[tuple[str, NFType]] = []
-    auto_output: tuple[str, NFType] | None = None
+    explicit_outputs: list[tuple[str, RuntimeType]] = []
+    auto_output: tuple[str, RuntimeType] | None = None
     for statement in body.statements:
         if isinstance(statement, IRInputDeclaration):
             if statement.target_name is not None:
@@ -872,6 +873,8 @@ def lower_basic_body(
             return StructuralArrayRef(node_fact.array_id), ()
 
         if isinstance(shape, RuntimeResultShape):
+            if isinstance(shape.typ, ClassType):
+                raise CompileError("Structural arrays cannot contain class values")
             if not isinstance(result, IRValue):
                 raise CompileError("Internal error: runtime structural item has no IRValue")
             binding_id = identities.allocate_binding_id()
@@ -1309,7 +1312,7 @@ def lower_basic_body(
                 if not isinstance(value, IRValue):
                     raise CompileError("Internal error: contextual builtin operand lowered to structural result")
                 next_id += _program_value_extent(source)
-            if value.typ is not operand_meta.typ:
+            if value.typ != operand_meta.typ:
                 raise CompileError("Internal error: contextual builtin operand type changed during lowering")
             arguments.append(IRCallArgument(operand_meta.parameter_name, value))
         if not hasattr(semantics.result, "typ") or semantics.result.typ is not NFType.GEOMETRY:
@@ -1723,7 +1726,7 @@ def lower_basic_body(
                     symbol = entry_symbols.get(name)
                     if symbol is None:
                         continue
-                    if symbol.typ not in REPEAT_ITEM_TYPES:
+                    if physical_type(symbol.typ) not in REPEAT_ITEM_TYPES:
                         raise CompileError(f"repeat_range state {name!r} has unsupported type {symbol.typ}")
                     state_records.append(
                         IRRepeatState(

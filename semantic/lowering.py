@@ -7,6 +7,7 @@ import ast
 from ..compiler_identities import BindingId
 from .constants import TYPE_BOOL, TYPE_OBJECT
 from ..nf_types import NFType
+from .class_types import RuntimeType
 from .call_resolution import (
     CallableKind,
     ContextReadCallResult,
@@ -62,7 +63,7 @@ def _detach_extension_state(value, runtime_operands):
         if value.dependency_index >= len(runtime_operands):
             raise CompileError("Internal error: extension dependency slot is out of range")
         operand_meta = runtime_operands[value.dependency_index]
-        if value.typ is not operand_meta.typ:
+        if value.typ != operand_meta.typ:
             raise CompileError("Internal error: extension dependency slot actual type changed before IR detachment")
         return IRCallOperandRef(value.dependency_index)
     if isinstance(value, ExtensionValue):
@@ -79,9 +80,9 @@ class _IRBuilder:
         self._next_value_id = 0
         self._operations = []
 
-    def new_value(self, typ: NFType):
+    def new_value(self, typ: RuntimeType):
         """Allocate the next deterministic value identity for *typ*."""
-        if not isinstance(typ, NFType):
+        if not isinstance(typ, RuntimeType):
             raise TypeError("typ must be an NFType")
         value = IRValue(self._next_value_id, typ)
         self._next_value_id += 1
@@ -167,7 +168,7 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
                 raise CompileError("Internal error: unsupported structural array item")
         return IRArray(tuple(items))
 
-    def emit_runtime_source(source, typ: NFType, depth):
+    def emit_runtime_source(source, typ: RuntimeType, depth):
         """Emit one AST occurrence or already-persistent BindingId without semantic re-analysis."""
         if isinstance(source, BindingId):
             result = builder.new_value(typ)
@@ -177,7 +178,7 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
         value = emit(source, depth)
         if not isinstance(value, IRValue):
             raise CompileError("Internal error: extension runtime dependency lowered to a structural result")
-        if value.typ is not typ:
+        if value.typ != typ:
             raise CompileError("Internal error: extension runtime dependency type changed during IR lowering")
         return value
 

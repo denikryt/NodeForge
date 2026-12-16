@@ -60,7 +60,9 @@ from .constants import (
 from .consteval import NOT_FOLDABLE, ConstEvalUnavailable, _const_eval, try_runtime_fold
 from .compile_time import CompileTimeSnapshot, detached_compile_time_mapping, _is_const_vector
 from ..errors import CompileError
-from ..nf_types import NFType, NUMERIC_NF_TYPES
+from ..nf_types import NFType
+from .class_types import ClassType, RuntimeType, physical_type
+from ..nf_types import NUMERIC_NF_TYPES
 from ..extension_result_api import ResultRuntimeArg, ResultStaticArg
 from ..extension_semantic_api import RuntimeRef
 from .numeric_semantics import (
@@ -189,7 +191,7 @@ class ResolvedName:
     """Describe how one reached source name resolved in the semantic frontend."""
 
     kind: str
-    typ: NFType | None
+    typ: RuntimeType | None
     name: str | None = None
     value: object | None = None
     binding_id: BindingId | None = None
@@ -198,8 +200,8 @@ class ResolvedName:
 
     def __post_init__(self):
         """Reject inconsistent canonical source-name resolution metadata."""
-        if self.typ is not None and not isinstance(self.typ, NFType):
-            raise TypeError("typ must be an NFType or None")
+        if self.typ is not None and not isinstance(self.typ, RuntimeType):
+            raise TypeError("typ must be an NFType or ClassType or None")
         if self.kind == "structural_array":
             if self.typ is not None or not isinstance(self.array_id, StructuralArrayId):
                 raise ValueError("structural_array resolution requires array_id and no runtime type")
@@ -541,6 +543,8 @@ def _analyze_extension_backend_call(
             raise CompileError("Internal error: extension evaluation selector returned unsupported state")
         fact = analyze(source_node)
         actual_type = _require_runtime_type(fact, f"{name}() argument")
+        if isinstance(actual_type, ClassType):
+            raise CompileError(f"{name}() cannot accept class-typed runtime arguments")
         return ResultRuntimeArg(actual_type)
 
     def static_leaf(value, item_spec):
@@ -595,7 +599,7 @@ def _analyze_extension_backend_call(
                 acquired_leaves.append(static_leaf(selection.value, item_spec))
             else:
                 if not type_spec_accepts_nf(item_spec, selection.typ):
-                    raise CompileError(f"{name}() structured leaf type {selection.typ.value} is not accepted")
+                    raise CompileError(f"{name}() structured leaf type {str(selection.typ)} is not accepted")
                 acquired[id(leaf)] = selection
                 acquired_leaves.append(leaf)
         structured[parameter.name] = (tuple(keys), tuple(acquired_leaves))
@@ -1822,7 +1826,7 @@ def analyze_expression(expr, environment):
                 raise CompileError("select(cond, true, false): cond must be Bool")
             if false_typ != true_typ:
                 raise CompileError("select() true/false values must have same type")
-            if false_typ not in SWITCH_INPUT_TYPES:
+            if physical_type(false_typ) not in SWITCH_INPUT_TYPES:
                 raise CompileError("select() result type is not supported")
             return record(node, runtime_fact(true_typ, operation="select"))
 
@@ -2077,6 +2081,8 @@ def analyze_expression(expr, environment):
                 def add_runtime(child, parameter_name, context):
                     child_fact = analyze(child)
                     typ = _require_runtime_type(child_fact, context)
+                    if isinstance(typ, ClassType):
+                        raise CompileError(f"{context}: built-in cannot accept a class value")
                     runtime_nodes.append(child)
                     return typ
 

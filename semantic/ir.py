@@ -8,6 +8,7 @@ from typing import TypeAlias
 
 from ..compiler_identities import BindingId, CallSiteId, ExtensionCallSiteId, FunctionId, InputDeclarationId, InterfaceInputOrigin
 from ..nf_types import NFType
+from .class_types import ClassType, RuntimeType, physical_type
 from ..type_capabilities import REPEAT_ITEM_TYPES
 from .group_context import GROUP_CONTEXT_SPECS, GroupContextSlot
 from ..extensions.contracts import ExtensionCallableId, PythonScalarKind, TypeSpec, validate_extension_argument_positions, validate_structured_static_positions
@@ -155,12 +156,12 @@ class IRValue:
     """Identify one typed semantic value inside a single :class:`IRProgram`."""
 
     id: int
-    typ: NFType
+    typ: RuntimeType
 
     def __post_init__(self):
         """Reject non-canonical semantic type identities."""
-        if not isinstance(self.typ, NFType):
-            raise TypeError("typ must be an NFType")
+        if not isinstance(self.typ, RuntimeType):
+            raise TypeError("typ must be an NFType or ClassType")
 
 
 @dataclass(frozen=True)
@@ -168,6 +169,19 @@ class IRArray:
     """Store one immutable compiler-structural source array result."""
 
     items: tuple["IRResult", ...]
+
+    def __post_init__(self):
+        """Reject class-valued leaves inside structural arrays."""
+        def contains_class(item):
+            if isinstance(item, IRValue):
+                return isinstance(item.typ, ClassType)
+            if isinstance(item, (IRArray, IRTuple)):
+                return any(contains_class(child) for child in item.items)
+            if isinstance(item, IRNamedOutputs):
+                return any(contains_class(child) for _, child in item.items)
+            return False
+        if any(contains_class(item) for item in self.items):
+            raise ValueError("Structural arrays cannot contain class values")
 
 
 @dataclass(frozen=True)
@@ -408,6 +422,10 @@ class IRCall:
             raise TypeError("IRCall.target must be an IRCallableTarget")
         if not all(isinstance(item, IRCallArgument) for item in self.arguments):
             raise TypeError("IRCall arguments must be IRCallArgument records")
+        if self.target.kind in {IRCallableKind.BUILTIN, IRCallableKind.EXTENSION} and (
+                any(isinstance(item.value.typ, ClassType) for item in self.arguments)
+                or any(isinstance(item.typ, ClassType) for item in self.results)):
+            raise ValueError("Class values cannot cross a built-in or extension IR boundary")
         if not all(isinstance(item, IRStaticCallArgument) for item in self.static_arguments):
             raise TypeError("IRCall static_arguments must be IRStaticCallArgument records")
         if self.structured_arguments and (self.target.kind is not IRCallableKind.EXTENSION
@@ -594,6 +612,11 @@ class IRLiteral:
     depth: int
     value: object
 
+    def __post_init__(self):
+        """A class is a runtime record rather than a literal."""
+        if isinstance(self.result.typ, ClassType):
+            raise TypeError("Class values cannot be runtime literals")
+
 
 @dataclass(frozen=True)
 class IRBinding:
@@ -752,7 +775,7 @@ class IRInputDeclaration:
     declaration_id: InputDeclarationId
     target_name: str | None
     display_name: str
-    typ: NFType
+    typ: RuntimeType
     default: object | None = None
     has_default: bool = False
 
@@ -766,8 +789,10 @@ class IRInputDeclaration:
             raise ValueError("target_name must be None or a non-empty string")
         if not isinstance(self.display_name, str) or not self.display_name:
             raise ValueError("display_name must be a non-empty string")
-        if not isinstance(self.typ, NFType):
-            raise TypeError("typ must be an NFType")
+        if not isinstance(self.typ, RuntimeType):
+            raise TypeError("typ must be an NFType or ClassType")
+        if isinstance(self.typ, ClassType) and self.has_default:
+            raise ValueError("Class input cannot have a default")
         if not isinstance(self.has_default, bool):
             raise TypeError("IRInputDeclaration.has_default must be bool")
         if not self.has_default and self.default is not None:
@@ -830,7 +855,7 @@ class IRLeafBinding:
 
     source: IRValue
     destination: BindingId
-    typ: NFType
+    typ: RuntimeType
 
     def __post_init__(self) -> None:
         """Require canonical source/destination/type metadata."""
@@ -838,9 +863,9 @@ class IRLeafBinding:
             raise TypeError("IRLeafBinding.source must be an IRValue")
         if not isinstance(self.destination, BindingId):
             raise TypeError("IRLeafBinding.destination must be a BindingId")
-        if not isinstance(self.typ, NFType):
-            raise TypeError("IRLeafBinding.typ must be an NFType")
-        if self.source.typ is not self.typ:
+        if not isinstance(self.typ, RuntimeType):
+            raise TypeError("IRLeafBinding.typ must be an NFType or ClassType")
+        if self.source.typ != self.typ:
             raise TypeError("IRLeafBinding type must equal source type")
 
 
@@ -910,7 +935,7 @@ class IRBranchMerge:
 
     binding_id: BindingId
     source_name: str
-    typ: NFType
+    typ: RuntimeType
 
     def __post_init__(self) -> None:
         """Validate self-contained branch merge metadata."""
@@ -918,8 +943,8 @@ class IRBranchMerge:
             raise TypeError("binding_id must be a BindingId")
         if not isinstance(self.source_name, str) or not self.source_name:
             raise ValueError("source_name must be a non-empty string")
-        if not isinstance(self.typ, NFType):
-            raise TypeError("typ must be an NFType")
+        if not isinstance(self.typ, RuntimeType):
+            raise TypeError("typ must be an NFType or ClassType")
 
 
 @dataclass(frozen=True)
@@ -957,7 +982,7 @@ class IRRepeatState:
 
     binding_id: BindingId
     source_name: str
-    typ: NFType
+    typ: RuntimeType
     publish_to_parent: bool
 
     def __post_init__(self) -> None:
@@ -966,7 +991,7 @@ class IRRepeatState:
             raise TypeError("binding_id must be a BindingId")
         if not isinstance(self.source_name, str) or not self.source_name:
             raise ValueError("source_name must be a non-empty string")
-        if self.typ not in REPEAT_ITEM_TYPES:
+        if physical_type(self.typ) not in REPEAT_ITEM_TYPES:
             raise TypeError("IRRepeatState uses an unsupported Repeat state type")
         if not isinstance(self.publish_to_parent, bool):
             raise TypeError("publish_to_parent must be bool")
