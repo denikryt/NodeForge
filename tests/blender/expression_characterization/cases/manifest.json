@@ -1323,5 +1323,35 @@
       "top-level"
     ],
     "outcome": "compile_error"
+  },
+  {
+    "id": "classes_store",
+    "description": "Class field assignment functionally rebinds only the root",
+    "tags": [
+      "classes",
+      "class-store",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_nested_store",
+    "description": "Nested path and child replacement",
+    "tags": [
+      "classes",
+      "class-store",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_invalid_store",
+    "description": "Wrong field replacement type",
+    "tags": [
+      "classes",
+      "class-store",
+      "top-level"
+    ],
+    "outcome": "compile_error"
   }
 ]

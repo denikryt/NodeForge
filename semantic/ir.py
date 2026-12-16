@@ -758,6 +758,26 @@ class IRClassField:
             raise ValueError("Invalid class field IR")
 
 
+@dataclass(frozen=True)
+class IRClassStore:
+    """Produce a new record by replacing one validated field path."""
+    result: IRValue
+    depth: int
+    value: IRValue
+    item: IRValue
+    path: tuple[str, ...]
+    leaf_type: RuntimeType
+
+    def __post_init__(self):
+        from .callable_contracts import source_argument_type_matches
+        if not isinstance(self.value.typ, ClassType) or self.result.typ != self.value.typ:
+            raise ValueError("Invalid class store receiver")
+        if not self.path or any(not name.isidentifier() or name == "Type" for name in self.path):
+            raise ValueError("Invalid class store path")
+        if not source_argument_type_matches(self.leaf_type, self.item.typ):
+            raise ValueError("Invalid class store replacement type")
+
+
 IROperation: TypeAlias = (
     IRLiteral
     | IRBinding
@@ -771,6 +791,7 @@ IROperation: TypeAlias = (
     | IRVectorComponent
     | IRClassConstruct
     | IRClassField
+    | IRClassStore
     | IRCall
 )
 
@@ -1120,6 +1141,7 @@ __all__ = [
     "IRVectorComponent",
     "IRClassConstruct",
     "IRClassField",
+    "IRClassStore",
     "IRAssign",
     "IRInputDeclaration",
     "IROutput",

@@ -44,7 +44,7 @@ from .ir import (
     IRContextWrite,
     IRLiteral,
     IRNamedOutputs,
-    IRObjectProperty, IRClassConstruct, IRClassField,
+    IRObjectProperty, IRClassConstruct, IRClassField, IRClassStore,
     IRProgram,
     IRRawNodeOutputMode,
     IRTuple,
@@ -186,6 +186,12 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
         if accepted_nodes is not None:
             accepted_nodes.add(node)
         node_fact = fact(node)
+
+        if node_fact.operation == "class_store":
+            base = emit(node.root, depth + 1)
+            item = emit(node.value, depth + 1)
+            return builder.emit(IRClassStore(builder.new_value(runtime_type(node_fact)), depth,
+                                              base, item, tuple(node.path), node_fact.literal_value))
 
         if isinstance(node, ast.Constant):
             result = builder.new_value(runtime_type(node_fact))

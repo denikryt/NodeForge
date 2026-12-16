@@ -76,6 +76,9 @@ def repeat_mutation_names(stmts) -> tuple[str, ...]:
     def add_target(target) -> None:
         if isinstance(target, ast.Name):
             candidates = [target.id]
+        elif isinstance(target, ast.Attribute):
+            from .class_declarations import class_store_target
+            candidates = [class_store_target(target)[0]]
         elif isinstance(target, (ast.Tuple, ast.List)):
             if any(isinstance(item, ast.Starred) for item in target.elts):
                 raise CompileError("Starred tuple unpacking is not supported")

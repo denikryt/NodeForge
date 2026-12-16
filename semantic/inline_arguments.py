@@ -4,7 +4,7 @@ from ..compiler_identities import InputDeclarationId
 from ..errors import CompileError
 from .ir import (
     IRBinary, IRBinding, IRBoolBinary, IRCall, IRCallableKind, IRCompare,
-    IRConditional, IRIf, IRInputDeclaration, IRRepeat, IRUnary, IRVectorComponent, IRClassConstruct, IRClassField,
+    IRConditional, IRIf, IRInputDeclaration, IRRepeat, IRUnary, IRVectorComponent, IRClassConstruct, IRClassField, IRClassStore,
 )
 
 
@@ -54,6 +54,9 @@ def inline_parameter_is_direct_single_sink(body, declaration_id):
                         if sum(spec == ("runtime", hits[0]) for _selector, spec in raw) != 1:
                             return False
                     used += 1
+                continue
+            if isinstance(op, IRClassStore):
+                used += int(op.value.id == ref) + int(op.item.id == ref)
                 continue
             if isinstance(op, IRClassConstruct):
                 used += sum(value.id == ref for value in op.operands)

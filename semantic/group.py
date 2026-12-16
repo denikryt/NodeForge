@@ -384,6 +384,9 @@ def _validate_registered_name_bindings(stmts, labels, *, top_level_function_name
         """Validate one assignment target against reserved compiler-owned names."""
         if isinstance(target, ast.Name):
             _check_registered_binding(target.id, labels, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
+        elif isinstance(target, ast.Attribute):
+            from .class_declarations import class_store_target
+            _check_registered_binding(class_store_target(target)[0], labels, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
         elif isinstance(target, (ast.Tuple, ast.List)):
             for item in target.elts:
                 check_target(item, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)

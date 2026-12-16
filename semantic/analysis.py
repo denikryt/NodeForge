@@ -62,6 +62,7 @@ from .compile_time import CompileTimeSnapshot, detached_compile_time_mapping, _i
 from ..errors import CompileError
 from ..nf_types import NFType
 from .class_types import ClassType, ClassLayout, RuntimeType, physical_type
+from .class_declarations import ClassStoreExpression
 from ..nf_types import NUMERIC_NF_TYPES
 from ..extension_result_api import ResultRuntimeArg, ResultStaticArg
 from ..extension_semantic_api import RuntimeRef
@@ -1419,6 +1420,24 @@ def analyze_expression(expr, environment):
         )
 
     def analyze(node):
+        if isinstance(node, ClassStoreExpression):
+            root = analyze(node.root)
+            root_type = _require_runtime_type(root, "class field assignment")
+            if not isinstance(root_type, ClassType):
+                raise CompileError("Class field assignment requires an existing class instance")
+            typ = root_type
+            for name in node.path:
+                if not isinstance(typ, ClassType):
+                    raise CompileError(f"Class field path cannot traverse {typ}")
+                layout = environment.source_callable_session.resolve_class_layout(typ)
+                field = next((item for item in layout.fields if item.name == name), None)
+                if field is None:
+                    raise CompileError(f"Unknown field {typ.name}.{name}")
+                typ = field.typ
+            replacement = _require_runtime_type(analyze(node.value), "class field assignment value")
+            if not source_argument_type_matches(typ, replacement):
+                raise CompileError(f"Class field {'.'.join(node.path)} expects {typ}, got {replacement}")
+            return record(node, runtime_fact(root_type, operation="class_store", literal_value=typ))
         if isinstance(node, ast.Constant):
             if type(node.value) is bool:
                 return record(node, runtime_fact(TYPE_BOOL, literal_value=node.value))

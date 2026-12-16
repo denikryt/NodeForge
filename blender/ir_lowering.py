@@ -53,7 +53,7 @@ from ..semantic.ir import (
     IRContextRead,
     IRContextWrite,
     IRLiteral,
-    IRObjectProperty, IRClassConstruct, IRClassField,
+    IRObjectProperty, IRClassConstruct, IRClassField, IRClassStore,
     IRUnary,
     IRVectorComponent,
     IRVectorLiteral,
@@ -879,6 +879,12 @@ def _execute_operation(context, operation, materialized, base_depth, runtime_bin
         from .class_bundles import construct_class
         result = construct_class(context.group, operation.layout,
                                  [_materialized_value(materialized, value) for value in operation.operands], x, y)
+        _store_result(materialized, operation.result, result)
+        return
+    if isinstance(operation, IRClassStore):
+        from .class_bundles import store_class_field
+        result = store_class_field(context.group, operation, _materialized_value(materialized, operation.value),
+                                   _materialized_value(materialized, operation.item), x, y)
         _store_result(materialized, operation.result, result)
         return
     if isinstance(operation, IRClassField):

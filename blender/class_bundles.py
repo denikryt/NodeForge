@@ -52,3 +52,19 @@ def read_class_field(group, layout, value, name, cache, x, y):
         cache[key] = projections
     typ = next(field.typ for field in layout.fields if field.name == name)
     return make_value(projections[name], typ)
+
+
+def store_class_field(group, operation, value, item, x, y):
+    """Create a Store Bundle Item using the declared leaf type and exact path."""
+    node = _new_node(group, "NodeStoreBundleItem", x, y)
+    socket_types = {**_BUNDLE_SOCKET_TYPES, NFType.ROTATION: "ROTATION"}
+    try:
+        node.socket_type = socket_types[physical_type(operation.leaf_type)]
+        node.structure_type = "AUTO"
+    except (RuntimeError, ValueError, KeyError, TypeError) as exc:
+        raise CompileError(f"Failed to configure class field store: {exc}") from exc
+    deliver_input(group, node.inputs["Bundle"], value, context="class field store Bundle")
+    deliver_input(group, node.inputs["Path"], DeferredConstant(NFType.STRING, "/".join(operation.path)),
+                  context="class field store path")
+    deliver_input(group, node.inputs["Item"], item, context="class field store value")
+    return make_value(node.outputs["Bundle"], operation.result.typ)

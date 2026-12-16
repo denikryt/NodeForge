@@ -313,3 +313,58 @@ c = second.geometry
         }
     finally:
         bpy.data.node_groups.remove(group, do_unlink=True)
+
+
+def test_class_store_is_functional_and_preserves_previous_projection():
+    from NodeForge import compiler
+    group = bpy.data.node_groups.new("NFClassStoreProjection", "GeometryNodeTree")
+    try:
+        group = compiler.compile_source_in_tree("""
+class Shape:
+    width: Float
+class Leaf:
+    shape: Shape
+leaf = Leaf(Shape(1.0))
+old = leaf
+before = leaf.shape.width
+leaf.shape.width = 2
+middle = leaf
+leaf.shape = Shape(3.0)
+original = old.shape.width
+moved = middle.shape.width
+current = leaf.shape.width
+output(point(vector(before + original, moved, current)))
+""", group, module_context="test:class-store").published_tree
+        stores = [node for node in group.nodes if node.bl_idname == "NodeStoreBundleItem"]
+        assert [(node.inputs["Path"].default_value, node.socket_type) for node in stores] == [
+            ("shape/width", "FLOAT"), ("shape", "BUNDLE"),
+        ]
+        assert stores[0].inputs["Item"].default_value == 2.0
+        assert _evaluate(group) == pytest.approx((2.0, 2.0, 3.0))
+    finally:
+        bpy.data.node_groups.remove(group, do_unlink=True)
+
+
+@pytest.mark.parametrize("statement", [
+    "shape.width = 'invalid'",
+    "shape.missing = 2",
+    "shape.width.inner = 2",
+    "shape.Type = 'invalid'",
+    "shape.width += 2",
+    "Shape(1).width = 2",
+    "other.width = 2",
+    "value = 1\nvalue.width = 2",
+    "shape.width = Shape(1)",
+])
+def test_class_invalid_store_preserves_original_graph(statement):
+    from NodeForge import compiler
+    from NodeForge.errors import CompileError
+    group = bpy.data.node_groups.new("NFClassInvalidStore", "GeometryNodeTree")
+    try:
+        original = group.nodes.new("ShaderNodeMath")
+        with pytest.raises(CompileError):
+            compiler.compile_source_in_tree("class Shape:\n    width: Float\nshape = Shape(1)\n" + statement,
+                                            group, module_context="test:class-store-invalid")
+        assert list(group.nodes) == [original]
+    finally:
+        bpy.data.node_groups.remove(group, do_unlink=True)

@@ -169,6 +169,9 @@ def collect_function_lexical_inventory(
     def names(target):
         if isinstance(target, ast.Name):
             return {target.id}
+        if isinstance(target, ast.Attribute):
+            from .class_declarations import class_store_target
+            return {class_store_target(target)[0]}
         if isinstance(target, (ast.Tuple, ast.List)):
             return set().union(*(names(item) for item in target.elts))
         return set()

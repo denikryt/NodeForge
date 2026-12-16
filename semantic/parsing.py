@@ -32,6 +32,10 @@ def _target_binding_names(target):
     if isinstance(target, ast.Name):
         yield target.id
         return
+    if isinstance(target, ast.Attribute):
+        from .class_declarations import class_store_target
+        yield class_store_target(target)[0]
+        return
     if isinstance(target, (ast.Tuple, ast.List)):
         for item in target.elts:
             yield from _target_binding_names(item)
@@ -115,8 +119,8 @@ def _parse_source_tree(source: str) -> ast.Module:
                 if isinstance(nested, (ast.Import, ast.ImportFrom)):
                     raise CompileError("Import statements are only supported at top level")
         if isinstance(stmt, ast.Assign):
-            if len(stmt.targets) != 1 or not isinstance(stmt.targets[0], (ast.Name, ast.Tuple, ast.List)):
-                raise CompileError("Assignment supports one name or one flat unpacking target")
+            if len(stmt.targets) != 1 or not isinstance(stmt.targets[0], (ast.Name, ast.Tuple, ast.List, ast.Attribute)):
+                raise CompileError("Assignment supports one name, class field path or one flat unpacking target")
         elif isinstance(stmt, ast.ImportFrom):
             if stmt.level != 0:
                 raise CompileError("Import statements must use absolute NodeForge namespaces")
@@ -188,6 +192,9 @@ def _assigned_names(stmts):
     def add_target(target):
         if isinstance(target, ast.Name):
             names.add(target.id)
+        elif isinstance(target, ast.Attribute):
+            from .class_declarations import class_store_target
+            names.add(class_store_target(target)[0])
         elif isinstance(target, (ast.Tuple, ast.List)):
             for element in target.elts:
                 add_target(element)
@@ -234,6 +241,9 @@ def _binding_names(stmts):
     def add_target(target):
         if isinstance(target, ast.Name):
             names.add(target.id)
+        elif isinstance(target, ast.Attribute):
+            from .class_declarations import class_store_target
+            names.add(class_store_target(target)[0])
         elif isinstance(target, (ast.Tuple, ast.List)):
             for elt in target.elts:
                 add_target(elt)

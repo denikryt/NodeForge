@@ -1803,6 +1803,18 @@ def lower_basic_body(
                 if len(stmt.targets) != 1:
                     raise CompileError("Assignment supports one name or one flat unpacking target")
                 target_node = stmt.targets[0]
+                if isinstance(target_node, ast.Attribute):
+                    from .class_declarations import ClassStoreExpression
+                    expr = ClassStoreExpression(target_node, stmt.value)
+                    target = expr.root.id
+                    validate_runtime_binding_target(target, reserved_name_labels)
+                    analyzed = accept_expression(expr, active, active_compile_time, statements)
+                    active_compile_time.discard(target)
+                    validate_repeat_state_rebinding(target, analyzed.result_shape)
+                    symbol = bind_runtime(active, target, analyzed.result_shape, changed=True)
+                    active.explicitly_assigned_runtime_ids.add(symbol.binding_id)
+                    emit(IRAssign(symbol.binding_id, target, analyzed.program))
+                    continue
                 if isinstance(target_node, (ast.Tuple, ast.List)):
                     names = _tuple_target_names(target_node)
                     for name in names:

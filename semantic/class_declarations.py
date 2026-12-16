@@ -126,3 +126,21 @@ def bind_constructor_arguments(call, layout):
         parameters, tuple(call.args), tuple((item.arg, item.value) for item in call.keywords),
         function_name=layout.typ.name,
     )
+
+def class_store_target(target):
+    """Extract the existing root name and nonempty field path of a store target."""
+    path = annotation_path(target)
+    if path is None or len(path) < 2:
+        raise CompileError("Class field assignment requires a name-rooted attribute path")
+    return path[0], path[1:]
+
+
+class ClassStoreExpression(ast.expr):
+    """Internal expression for one transactionally analyzed functional field store."""
+    _fields = ("root", "value")
+
+    def __init__(self, target, value):
+        name, self.path = class_store_target(target)
+        self.root = ast.copy_location(ast.Name(id=name, ctx=ast.Load()), target)
+        self.value = value
+        ast.copy_location(self, target)
