@@ -781,6 +781,9 @@ def _lower_source_call(context, operation, operands, x, y):
     node.location = (x, y)
     node.node_tree = materialized_group.group
     apply_function_node_display_name(node, materialized_group.group)
+    if function_id.kind == "MODULE_DEF" and "." in function_id.name:
+        class_name, method = function_id.name.split(".")
+        node.label = ".".join((class_name, *(operation.receiver_path or ()), method))
     physical_inputs = _group_node_inputs(node)
     # Only current authored operands suppress manual override reconciliation.
     supplied = {argument.parameter_index for argument in (*operation.static_arguments, *operation.arguments)}

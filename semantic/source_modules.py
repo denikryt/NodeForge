@@ -168,7 +168,7 @@ class SourceCallGraph:
     def entries(self) -> tuple[SourceDefinitionRef, ...]:
         """Return only definitions without incoming intra-module references."""
         incoming = {target for _, target in self.edges}
-        return tuple(vertex for vertex in self.vertices if vertex not in incoming)
+        return tuple(vertex for vertex in self.vertices if vertex not in incoming and "." not in vertex.name)
 
 
 def uninvoked_entries(graph: SourceCallGraph, body: IRBody) -> tuple[SourceDefinitionRef, ...]:
@@ -471,7 +471,10 @@ def resolve_source_call_graph(resolved: ResolvedSourceModule) -> SourceCallGraph
             values = branch_exit if branch_exit is not None else residual.final_compile_time
         return values
 
-    for name, fn in snapshot.definitions.items():
+    all_definitions = list(snapshot.definitions.items()) + [
+        (f"{decl.typ.name}.{name}", fn) for decl in snapshot.classes.values() for name, fn in decl.methods.items()
+    ]
+    for name, fn in all_definitions:
         inventory = collect_function_lexical_inventory(fn, resolved.definition_refs)
         body, aliases = collect_source_definition_aliases(
             fn.body, definitions, require_local_assignment_order=True,
@@ -498,7 +501,7 @@ def resolve_source_call_graph(resolved: ResolvedSourceModule) -> SourceCallGraph
             frozenset(inventory.source_aliases),
         )
     ordered_edges = tuple(sorted(edges, key=lambda pair: (pair[0].name, pair[1].name)))
-    vertices = tuple(snapshot.definition_ref(name) for name in snapshot.definitions)
+    vertices = tuple(snapshot.definition_ref(name) for name, _ in all_definitions)
     graph = SourceCallGraph(vertices, ordered_edges)
     # This sorter only validates cycles; graph entry selection uses the original edges.
     sorter = TopologicalSorter()

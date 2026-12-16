@@ -34,7 +34,7 @@ def compile_function_definition(
     compile_time_values: Mapping[str, object] | None = None,
     source_callable_session=None,
     helper_namespace: str = "Function",
-    runtime_role=None,
+    runtime_role=None, self_type=None,
 ):
     """Compile one nested function body without synthesizing textual DSL.
 
@@ -56,7 +56,7 @@ def compile_function_definition(
     signature, shape = validate_source_definition_contract(
         fn, owner_scope=compilation_identity.owner_scope,
         declaration_owner=compilation_identity.declaration_owner,
-        compile_time_values=values, type_resolver=type_resolver,
+        compile_time_values=values, type_resolver=type_resolver, self_type=self_type,
     )
     inventory = collect_function_lexical_inventory(
         fn, callable_environment.local_definition_refs,

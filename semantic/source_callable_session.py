@@ -251,6 +251,14 @@ class SourceCallableSession:
         finally:
             self._active_class_layouts.pop()
 
+    @staticmethod
+    def method_self_type(snapshot, name):
+        """Resolve a private declaration's implicit receiver without exposing it publicly."""
+        if "." not in name:
+            return None
+        snapshot.definition_ref(name)
+        return snapshot.classes[name.split(".")[0]].typ
+
     def type_resolver(self, environment):
         """Create a type resolver using the defining lexical namespace."""
         from .class_declarations import annotation_path, resolve_visible_class
@@ -390,6 +398,7 @@ class SourceCallableSession:
                 source_callable_session=self,
                 helper_namespace=helper_namespace,
                 runtime_role=runtime_role,
+                self_type=self.method_self_type(source_module, function_id.name) if source_module is not None else None,
             )
         finally:
             popped = self._active_stack.pop()

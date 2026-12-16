@@ -270,6 +270,7 @@ class AnalyzedCall:
     extension_state: object | None = None
 
     structured_arguments: tuple[tuple[int, tuple[str | int, ...]], ...] = ()
+    receiver_path: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         """Freeze normalized fields and reject non-core call targets."""

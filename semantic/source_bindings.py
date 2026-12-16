@@ -67,9 +67,12 @@ class SourceDefinitionBinding:
         if (not isinstance(self.snapshot, SourceModuleSnapshot)
                 or not isinstance(self.definition, SourceDefinitionRef)
                 or self.definition.module != self.snapshot.module_id
-                or self.definition.name != self.canonical_name
-                or self.definition.name not in self.snapshot.definitions):
+                or self.definition.name != self.canonical_name):
             raise ValueError("Source definition binding needs a matching declared member")
+        try:
+            self.snapshot.definition(self.definition)
+        except CompileError as exc:
+            raise ValueError("Source definition binding needs a matching declared member") from exc
 
 
 @dataclass(frozen=True)

@@ -341,3 +341,23 @@ def test_class_interface_schema_changes_without_changing_pass_through_ir():
     assert len(first.interface.class_schemas) == 1
     assert first.interface.class_schemas[0][0] == second.interface.class_schemas[0][0] == LEAF
     assert first.interface.class_schemas != second.interface.class_schemas
+
+
+def test_method_vertices_are_dependency_only():
+    from NodeForge.semantic.source_modules import (
+        parse_source_module, resolve_source_module, resolve_source_call_graph,
+    )
+    snap = parse_source_module("""
+class Shape:
+    width: Float
+    def value(self) -> Float:
+        return helper(self.width)
+def helper(x: Float) -> Float:
+    return x
+def entry(x: Float) -> Float:
+    return x
+""", MODULE)
+    graph = resolve_source_call_graph(resolve_source_module(snap))
+    assert set(item.name for item in graph.vertices) == {"Shape.value", "helper", "entry"}
+    assert [(a.name, b.name) for a, b in graph.edges] == [("Shape.value", "helper")]
+    assert tuple(item.name for item in graph.entries) == ("entry",)

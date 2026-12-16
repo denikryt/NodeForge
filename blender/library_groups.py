@@ -38,6 +38,12 @@ def display_name_for_function(name: str) -> str:
 def display_name_for_group(group) -> str:
     """Return a clean title for a generated function node group."""
     try:
+        module_name = group.get("nodeforge_module_name")
+        if isinstance(module_name, str) and "." in module_name:
+            return module_name
+    except Exception:
+        pass
+    try:
         local_name = group.get("nodeforge_local_function_name")
     except Exception:
         local_name = None

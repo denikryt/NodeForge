@@ -422,6 +422,7 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
                     extension_materialization=analyzed.extension_materialization,
                     static_arguments=static_arguments,
                     structured_arguments=analyzed.structured_arguments,
+                    receiver_path=analyzed.receiver_path,
                     extension_state_type=extension_state_type,
                     extension_state=extension_state,
                     result_names=(tuple(name for name, _ in analyzed.result.items)

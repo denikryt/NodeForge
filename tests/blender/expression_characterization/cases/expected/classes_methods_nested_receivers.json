@@ -1,0 +1,318 @@
+{
+  "graph": {
+    "interface": [],
+    "links": [
+      {
+        "from": [
+          "n0",
+          "Bundle"
+        ],
+        "to": [
+          "n1",
+          "Item_1"
+        ]
+      },
+      {
+        "from": [
+          "n1",
+          "Bundle"
+        ],
+        "to": [
+          "n2",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n1",
+          "Bundle"
+        ],
+        "to": [
+          "n4",
+          "Socket_0"
+        ]
+      },
+      {
+        "from": [
+          "n2",
+          "Item_1"
+        ],
+        "to": [
+          "n3",
+          "Socket_0"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Shape@7d261c7f0eee3eeff044fd6ecef9aad1c0a57e76e2aa9a0a108dba1f482455ad",
+          "Item_1": 1.0
+        },
+        "id": "n0",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Leaf@7d261c7f0eee3eeff044fd6ecef9aad1c0a57e76e2aa9a0a108dba1f482455ad"
+        },
+        "id": "n1",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "shape",
+              "BUNDLE",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n2",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "shape",
+              "BUNDLE",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeGroup",
+        "group": {
+          "graph": {
+            "interface": [
+              {
+                "in_out": "OUTPUT",
+                "name": "Value",
+                "socket_type": "NodeSocketFloat"
+              },
+              {
+                "class_schema_id": "v1:7486b87a2268802d3e783a4f6d410492b8aed7094c99ad4ef0dbede1fd3b2463",
+                "class_type": {
+                  "class": {
+                    "module": {
+                      "kind": "ROOT_TEXT",
+                      "origin": "test:characterization:classes_methods_nested_receivers",
+                      "package_id": ""
+                    },
+                    "name": "Shape"
+                  }
+                },
+                "in_out": "INPUT",
+                "name": "Self",
+                "socket_type": "NodeSocketBundle"
+              }
+            ],
+            "links": [
+              {
+                "from": [
+                  "n0",
+                  "Socket_0"
+                ],
+                "to": [
+                  "n2",
+                  "Bundle"
+                ]
+              },
+              {
+                "from": [
+                  "n2",
+                  "Item_1"
+                ],
+                "to": [
+                  "n1",
+                  "Socket_1"
+                ]
+              }
+            ],
+            "nodes": [
+              {
+                "bl_idname": "NodeGroupInput",
+                "id": "n0",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeGroupOutput",
+                "id": "n1",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeSeparateBundle",
+                "id": "n2",
+                "payload": {
+                  "define_signature": true,
+                  "items": [
+                    [
+                      "Type",
+                      "STRING",
+                      "AUTO"
+                    ],
+                    [
+                      "width",
+                      "FLOAT",
+                      "AUTO"
+                    ]
+                  ]
+                },
+                "properties": {}
+              }
+            ]
+          },
+          "id": "g1",
+          "unique": false
+        },
+        "id": "n3",
+        "label": "Shape.leaf.shape.measured",
+        "method": "Shape.measured",
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeGroup",
+        "group": {
+          "graph": {
+            "interface": [
+              {
+                "in_out": "OUTPUT",
+                "name": "Value",
+                "socket_type": "NodeSocketFloat"
+              },
+              {
+                "class_schema_id": "v1:875d23fcdc7c80a9fb8a6dbe1af34ea01f076d6556b0f23b59c5c0309a44a77c",
+                "class_type": {
+                  "class": {
+                    "module": {
+                      "kind": "ROOT_TEXT",
+                      "origin": "test:characterization:classes_methods_nested_receivers",
+                      "package_id": ""
+                    },
+                    "name": "Leaf"
+                  }
+                },
+                "in_out": "INPUT",
+                "name": "Self",
+                "socket_type": "NodeSocketBundle"
+              }
+            ],
+            "links": [
+              {
+                "from": [
+                  "n0",
+                  "Socket_0"
+                ],
+                "to": [
+                  "n2",
+                  "Bundle"
+                ]
+              },
+              {
+                "from": [
+                  "n2",
+                  "Item_1"
+                ],
+                "to": [
+                  "n3",
+                  "Socket_0"
+                ]
+              },
+              {
+                "from": [
+                  "n3",
+                  "Socket_1"
+                ],
+                "to": [
+                  "n1",
+                  "Socket_1"
+                ]
+              }
+            ],
+            "nodes": [
+              {
+                "bl_idname": "NodeGroupInput",
+                "id": "n0",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeGroupOutput",
+                "id": "n1",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeSeparateBundle",
+                "id": "n2",
+                "payload": {
+                  "define_signature": true,
+                  "items": [
+                    [
+                      "Type",
+                      "STRING",
+                      "AUTO"
+                    ],
+                    [
+                      "shape",
+                      "BUNDLE",
+                      "AUTO"
+                    ]
+                  ]
+                },
+                "properties": {}
+              },
+              {
+                "bl_idname": "GeometryNodeGroup",
+                "group": {
+                  "id": "g1",
+                  "unique": false
+                },
+                "id": "n3",
+                "label": "Shape.self.shape.measured",
+                "method": "Shape.measured",
+                "properties": {}
+              }
+            ]
+          },
+          "id": "g2",
+          "unique": false
+        },
+        "id": "n4",
+        "label": "Leaf.alias.measured",
+        "method": "Leaf.measured",
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

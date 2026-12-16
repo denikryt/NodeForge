@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import TypeAlias
 
@@ -405,6 +405,7 @@ class IRCall:
     result_names: tuple[str, ...] | None = None
 
     structured_arguments: tuple[tuple[int, tuple[str | int, ...]], ...] = ()
+    receiver_path: tuple[str, ...] | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         """Validate call records before backend realization."""
@@ -420,6 +421,12 @@ class IRCall:
             raise ValueError("IRCall result IDs must be unique")
         if not isinstance(self.target, IRCallableTarget):
             raise TypeError("IRCall.target must be an IRCallableTarget")
+        if self.receiver_path is not None and (
+                self.target.kind is not IRCallableKind.SOURCE_FUNCTION
+                or self.target.function_id.kind != "MODULE_DEF" or "." not in self.target.function_id.name
+                or not isinstance(self.receiver_path, tuple) or not self.receiver_path
+                or any(not isinstance(part, str) or not part.isidentifier() for part in self.receiver_path)):
+            raise ValueError("Invalid source method receiver path")
         if not all(isinstance(item, IRCallArgument) for item in self.arguments):
             raise TypeError("IRCall arguments must be IRCallArgument records")
         if self.target.kind in {IRCallableKind.BUILTIN, IRCallableKind.EXTENSION} and (

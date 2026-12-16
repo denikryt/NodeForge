@@ -463,3 +463,232 @@ def test_prepared_class_interface_materializes_without_source_session():
     finally:
         for group in groups:
             bpy.data.node_groups.remove(group, do_unlink=True)
+
+
+def _remove_method_test_groups(before):
+    """Remove only groups created for this test, including private method definitions."""
+    for group in tuple(bpy.data.node_groups):
+        if group.as_pointer() not in before:
+            bpy.data.node_groups.remove(group, do_unlink=True)
+
+
+def test_shared_method_receivers_return_types_and_definition_names():
+    from NodeForge import compiler
+    from NodeForge.compiler_identities import parse_module_definition_function_id
+    from NodeForge.class_socket_contracts import read_class_socket_contracts
+    before = {group.as_pointer() for group in bpy.data.node_groups}
+    root = bpy.data.node_groups.new("NFClassMethodSharing", "GeometryNodeTree")
+    try:
+        root = compiler.compile_source_in_tree("""
+class Shape:
+    width: Float
+    def measure(self) -> Float:
+        return self.width
+    def moved(self, other: Shape) -> Shape:
+        return Shape(self.width + other.width)
+class Other:
+    width: Float
+    def measure(self) -> Float:
+        return self.width
+def measure(width: Float) -> Float:
+    return width
+original=Shape(1.0)
+alias=original
+moved=original.moved(Shape(2.0))
+first=alias.measure()
+second=moved.measure()
+third=Other(4.0).measure()
+x=measure(first + second)
+output(point(vector(x,third,moved.width)))
+""", root, module_context="test:method-sharing").published_tree
+        calls = {node.label: node for node in root.nodes if node.bl_idname == "GeometryNodeGroup"}
+        assert {"Shape.original.moved", "Shape.alias.measure", "Shape.moved.measure", "Other.measure"} <= calls.keys()
+        shared = calls["Shape.alias.measure"].node_tree
+        assert shared == calls["Shape.moved.measure"].node_tree
+        assert shared != calls["Other.measure"].node_tree
+        assert shared.name == "Shape.measure"
+        fid = parse_module_definition_function_id(shared["nodeforge_module_definition"])
+        assert fid.name == "Shape.measure"
+        inputs = [item for item in shared.interface.items_tree if item.item_type == "SOCKET" and item.in_out == "INPUT"]
+        assert [item.name for item in inputs] == ["Self"]
+        assert len(read_class_socket_contracts(shared)) == 1
+        assert _evaluate(root) == pytest.approx((4.0, 4.0, 3.0))
+    finally:
+        _remove_method_test_groups(before)
+
+
+@pytest.mark.parametrize("kind", ["LOCAL", "EXAMPLES", "PACKAGE"])
+def test_private_method_reload_from_class_only_source_owner(kind, tmp_path, monkeypatch):
+    from NodeForge import compiler, local_sources, packages
+    from NodeForge.compiler_identities import parse_module_definition_function_id
+    from NodeForge.class_socket_contracts import read_class_socket_contracts
+    import json
+    source = "class Shape:\n    width: Float\n    def measure(self) -> Float:\n        return self.width + 1.0\n"
+    if kind == "LOCAL":
+        local = tmp_path / "local"
+        local.mkdir()
+        monkeypatch.setattr(local_sources, "_default_local_catalog_dir", lambda: local)
+        monkeypatch.setattr(local_sources, "_local_sources_registry_path", lambda: tmp_path / "registry.json")
+        file = local / "class_sample.nf"
+        file.write_text(source, encoding="utf-8")
+        script = "from local import class_sample\nshape=class_sample.Shape(2.0)\n"
+    else:
+        package = tmp_path / "source_package"
+        namespace = "examples" if kind == "EXAMPLES" else "functions"
+        folder = package / namespace
+        folder.mkdir(parents=True)
+        (folder / "class_sample.nf").write_text(source, encoding="utf-8")
+        (package / "nodeforge_package.json").write_text(json.dumps({
+            "schema_version": 1, "id": "vendor.class_sample", "import_name": "class_sample_pkg",
+            "name": "Class Sample", "version": "1.0.0", "author": "Test",
+            "description": "Method Reload fixture", "contents": {namespace: namespace},
+            "nodeforge_min_version": "0.65.0",
+        }), encoding="utf-8")
+        manifest = packages.install_package_directory(package)
+        file = manifest.root_for(namespace) / "class_sample.nf"
+        script = ("from examples import class_sample\nshape=class_sample.Shape(2.0)\n" if kind == "EXAMPLES"
+                  else "from packages import class_sample_pkg\nshape=class_sample_pkg.class_sample.Shape(2.0)\n")
+    script += "output(point(vector(shape.measure(),0,0)))"
+    before = {group.as_pointer() for group in bpy.data.node_groups}
+    root = bpy.data.node_groups.new("NFClassPrivateMethodReload", "GeometryNodeTree")
+    try:
+        root = compiler.compile_source_in_tree(script, root, module_context="test:method-import:" + kind).published_tree
+        node = next(node for node in root.nodes if node.bl_idname == "GeometryNodeGroup")
+        group = node.node_tree
+        fid = parse_module_definition_function_id(group["nodeforge_module_definition"])
+        assert (fid.module.kind, fid.name) == (kind, "Shape.measure")
+        contracts = read_class_socket_contracts(group)
+        pointer = group.as_pointer()
+        assert _evaluate(root) == pytest.approx((3.0, 0.0, 0.0))
+        assert compiler.update_library_catalog_group(group).as_pointer() == pointer
+        file.write_text(source.replace("1.0", "4.0"), encoding="utf-8")
+        packages.invalidate_caches()
+        group = compiler.update_library_catalog_group(group)
+        assert group.as_pointer() != pointer
+        assert node.node_tree == group
+        assert read_class_socket_contracts(group) == contracts
+        assert _evaluate(root) == pytest.approx((6.0, 0.0, 0.0))
+    finally:
+        _remove_method_test_groups(before)
+
+
+def test_root_text_private_method_reload_after_save_reopen(tmp_path):
+    from NodeForge import compiler
+    from NodeForge.compiler_identities import parse_module_definition_function_id
+    from NodeForge.class_socket_contracts import read_class_socket_contracts
+    source = """class Shape:
+    width: Float
+    def measure(self) -> Float:
+        return self.width + 1.0
+shape = Shape(2.0)
+output(point(vector(shape.measure(), 0, 0)))
+"""
+    text = bpy.data.texts.new("NFClassMethodRootText")
+    text.write(source)
+    context = compiler.ensure_source_text_context(text)
+    root = bpy.data.node_groups.new("NFClassMethodReopen", "GeometryNodeTree")
+    root = compiler.compile_source_in_tree(source, root, module_context=context).published_tree
+    group = next(node.node_tree for node in root.nodes if node.bl_idname == "GeometryNodeGroup")
+    root_name, text_name = root.name, text.name
+    definition = group["nodeforge_module_definition"]
+    contracts = read_class_socket_contracts(group)
+    root.use_fake_user = True
+    text.use_fake_user = True
+    filename = str(tmp_path / "class-method-reopen.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=filename)
+    bpy.ops.wm.open_mainfile(filepath=filename)
+    root = bpy.data.node_groups[root_name]
+    text = bpy.data.texts[text_name]
+    group = next(node.node_tree for node in root.nodes if node.bl_idname == "GeometryNodeGroup")
+    try:
+        assert group["nodeforge_module_definition"] == definition
+        assert parse_module_definition_function_id(definition).module.origin == context
+        assert read_class_socket_contracts(group) == contracts
+        assert compiler.ensure_source_text_context(text) == context
+        assert _evaluate(root) == pytest.approx((3.0, 0, 0))
+        text.clear()
+        text.write(source.replace("1.0", "5.0"))
+        group = compiler.update_library_catalog_group(group)
+        assert group["nodeforge_module_definition"] == definition
+        assert read_class_socket_contracts(group) == contracts
+        assert _evaluate(root) == pytest.approx((7.0, 0, 0))
+    finally:
+        bpy.data.node_groups.remove(root, do_unlink=True)
+        bpy.data.node_groups.remove(group, do_unlink=True)
+        bpy.data.texts.remove(text)
+
+
+@pytest.mark.parametrize("statement", [
+    "result=shape.measure(self=shape)",
+    "result=shape.measure(1.0)",
+    "result=shape.no_such_method()",
+    "result=Shape.measure()",
+    "result=shape.blend(Other(1.0))",
+    "result=shape.blend(input())",
+])
+def test_invalid_method_calls_leave_root_unchanged(statement):
+    from NodeForge import compiler
+    from NodeForge.errors import CompileError
+    root = bpy.data.node_groups.new("NFInvalidClassMethod", "GeometryNodeTree")
+    before = {group.as_pointer() for group in bpy.data.node_groups}
+    source = """class Shape:
+    width: Float
+    def measure(self) -> Float:
+        return self.width
+    def blend(self, other: Shape) -> Shape:
+        return other
+class Other:
+    width: Float
+shape=Shape(2.0)
+"""
+    try:
+        existing = root.nodes.new("ShaderNodeMath")
+        with pytest.raises(CompileError):
+            compiler.compile_source_in_tree(source + statement, root, module_context="test:invalid-method")
+        assert list(root.nodes) == [existing]
+        assert {group.as_pointer() for group in bpy.data.node_groups} == before
+    finally:
+        bpy.data.node_groups.remove(root, do_unlink=True)
+
+
+def test_methods_with_same_declaration_path_in_distinct_modules(tmp_path, monkeypatch):
+    from NodeForge import compiler, local_sources
+    from NodeForge.compiler_identities import parse_module_definition_function_id
+    local = tmp_path / "local"
+    local.mkdir()
+    monkeypatch.setattr(local_sources, "_default_local_catalog_dir", lambda: local)
+    monkeypatch.setattr(local_sources, "_local_sources_registry_path", lambda: tmp_path / "registry.json")
+    for name, offset in (("a", 0), ("b", 1)):
+        (local / (name + ".nf")).write_text(
+            f"class Shape:\n    width: Float\n    def measure(self, offset: Float) -> Float:\n"
+            f'        panel([offset], name="Options")\n        return self.width + offset + {offset}.0\n',
+            encoding="utf-8",
+        )
+    before = {group.as_pointer() for group in bpy.data.node_groups}
+    root = bpy.data.node_groups.new("NFClassMethodModuleSharing", "GeometryNodeTree")
+    try:
+        root = compiler.compile_source_in_tree("""
+from local import a, b
+left=a.Shape(1.0)
+right=b.Shape(2.0)
+x=left.measure(0.0)
+y=right.measure(0.0)
+z=left.measure(1.0)
+output(point(vector(x,y,z)))
+""", root, module_context="test:method-module-sharing").published_tree
+        calls = [node for node in root.nodes if node.bl_idname == "GeometryNodeGroup"]
+        left = [node.node_tree for node in calls if node.label == "Shape.left.measure"]
+        right = [node.node_tree for node in calls if node.label == "Shape.right.measure"]
+        assert len(left) == 2 and len(right) == 1
+        assert left[0] == left[1] and left[0] != right[0]
+        ids = [parse_module_definition_function_id(group["nodeforge_module_definition"]) for group in (left[0], right[0])]
+        assert ids[0].name == ids[1].name == "Shape.measure"
+        assert ids[0].module != ids[1].module
+        for group in (left[0], right[0]):
+            inputs = [item for item in group.interface.items_tree if item.item_type == "SOCKET" and item.in_out == "INPUT"]
+            assert [item.name for item in inputs] == ["Self", "offset"]
+            assert inputs[0].parent.item_type != "PANEL" or inputs[0].parent.name != "Options"
+            assert inputs[1].parent.name == "Options"
+        assert _evaluate(root) == pytest.approx((1.0, 3.0, 2.0))
+    finally:
+        _remove_method_test_groups(before)

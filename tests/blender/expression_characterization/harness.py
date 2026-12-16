@@ -196,6 +196,11 @@ def _node_snapshot(node, node_id):
         row["enum_items"] = [str(item.name) for item in node.enum_items]
     elif node.bl_idname == "GeometryNodeIndexSwitch":
         row["item_count"] = len(node.index_switch_items)
+    if node.bl_idname == "GeometryNodeGroup" and node.node_tree is not None:
+        definition = node.node_tree.get("nodeforge_module_name")
+        if isinstance(definition, str) and "." in definition:
+            row["method"] = definition
+            row["label"] = str(node.label)
     defaults = _semantic_unlinked_defaults(node)
     if defaults:
         row["defaults"] = defaults
@@ -483,6 +488,47 @@ def _case_local_sources(case_id):
             yield fixture.is_dir()
 
 
+def _normalize_local_class_identity(result, fixture):
+    """Keep Local class snapshots portable while preserving distinct owner/schema IDs."""
+    from NodeForge.catalog import _path_key
+    from NodeForge.compiler_identities import ModuleId
+    from NodeForge.semantic.class_types import ClassType, class_type_marker
+    origins = {}
+    markers = {}
+    schemas = {}
+    for path in sorted(fixture.rglob("*.nf")):
+        origin = _path_key(path)
+        short = "fixture:" + path.relative_to(fixture).as_posix()
+        origins[origin] = short
+        marker = class_type_marker(ClassType(ModuleId("LOCAL", origin), "Placeholder"))
+        markers[marker.rsplit("@", 1)[1]] = short
+
+    def visit(value):
+        if isinstance(value, list):
+            return [visit(item) for item in value]
+        if isinstance(value, dict):
+            output = {}
+            for key, item in value.items():
+                if key == "class_schema_id":
+                    output[key] = schemas.setdefault(item, f"schema:{len(schemas)}")
+                else:
+                    output[key] = visit(item)
+            return output
+        if isinstance(value, str):
+            if value in origins:
+                return origins[value]
+            if value.startswith("NodeForge.") and "@" in value:
+                prefix, digest = value.rsplit("@", 1)
+                if digest in markers:
+                    return prefix + "@" + markers[digest]
+            # Diagnostics may include one of the exact physical source origins.
+            for origin, short in origins.items():
+                value = value.replace(origin, short)
+        return value
+
+    return visit(result)
+
+
 def run_case(case):
     """Compile one case and return its normalized graph or controlled failure result."""
     if isinstance(case, str):
@@ -544,6 +590,8 @@ def run_case(case):
                          "graph": group_snapshot(g, include_dependencies=True)}
                         for g in sorted(published, key=lambda g: str(g.get("nodeforge_module_name") or g.name))
                     ]
+        if "class-imports" in case["tags"]:
+            result = _normalize_local_class_identity(result, CASES_DIR / "local" / case_id)
         _assert_json_native(result)
         if actual_outcome != expected_outcome:
             raise AssertionError(

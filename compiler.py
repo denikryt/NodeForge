@@ -615,6 +615,7 @@ def _reload_selected_module_definition(
     verified = compile_function_signature(
         fn, owner_scope=owner_scope, declaration_owner=function_id.stable_key(),
         compile_time_values=compile_time, type_resolver=session.type_resolver(environment),
+        self_type=session.method_self_type(snapshot, function_id.name),
     )
     if tuple(item.target_name for item in verified.declarations) != tuple(name for name, _ in signature_items):
         raise CompileError('Selected module function signature is incompatible with saved specialization')

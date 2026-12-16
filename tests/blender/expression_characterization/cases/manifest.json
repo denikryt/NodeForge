@@ -1423,5 +1423,121 @@
       "top-level"
     ],
     "outcome": "graph"
+  },
+  {
+    "id": "classes_methods",
+    "description": "Shared method definitions with distinct receiver labels",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_method_chain",
+    "description": "Chained method results use temporary receiver labels",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_method_rebind",
+    "description": "Method field store updates only local self",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_method_recursion",
+    "description": "Demanded method recursion is rejected",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_methods_inline_unique",
+    "description": "Inline and Unique reuse the ordinary method materialization policy",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_methods_nested_receivers",
+    "description": "Nested, aliased, and self receiver labels are distinct",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_methods_invalid_self",
+    "description": "Implicit self cannot be supplied explicitly",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_methods_invalid_argument",
+    "description": "Methods reject a different nominal class type",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_methods_import_cycle",
+    "description": "Finite cyclic module imports allow actual instance method calls and aliases",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level",
+      "class-imports",
+      "local"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_methods_unused_dependency",
+    "description": "Constructor does not demand unrelated method-body imports",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level",
+      "class-imports",
+      "local"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_methods_missing_dependency",
+    "description": "Demanded method resolves its defining module dependencies",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level",
+      "class-imports",
+      "local"
+    ],
+    "outcome": "compile_error"
   }
 ]

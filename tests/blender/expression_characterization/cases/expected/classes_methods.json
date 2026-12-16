@@ -1,0 +1,542 @@
+{
+  "graph": {
+    "interface": [
+      {
+        "in_out": "OUTPUT",
+        "name": "Geometry",
+        "socket_type": "NodeSocketGeometry"
+      }
+    ],
+    "links": [
+      {
+        "from": [
+          "n1",
+          "Bundle"
+        ],
+        "to": [
+          "n2",
+          "Socket_0"
+        ]
+      },
+      {
+        "from": [
+          "n1",
+          "Bundle"
+        ],
+        "to": [
+          "n4",
+          "Socket_0"
+        ]
+      },
+      {
+        "from": [
+          "n2",
+          "Socket_2"
+        ],
+        "to": [
+          "n3",
+          "Socket_0"
+        ]
+      },
+      {
+        "from": [
+          "n3",
+          "Socket_2"
+        ],
+        "to": [
+          "n6",
+          "Position"
+        ]
+      },
+      {
+        "from": [
+          "n5",
+          "Mesh"
+        ],
+        "to": [
+          "n6",
+          "Geometry"
+        ]
+      },
+      {
+        "from": [
+          "n6",
+          "Geometry"
+        ],
+        "to": [
+          "n0",
+          "Socket_0"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "bl_idname": "NodeGroupOutput",
+        "id": "n0",
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Segment@e0b8df77900735f40f15632ad94fb9668de1b770aac7dbfd2e2e394d2ada6af2",
+          "Item_1": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "Item_2": [
+            2.0,
+            0.0,
+            0.0
+          ]
+        },
+        "id": "n1",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "start",
+              "VECTOR",
+              "AUTO"
+            ],
+            [
+              "end",
+              "VECTOR",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeGroup",
+        "group": {
+          "graph": {
+            "interface": [
+              {
+                "class_schema_id": "v1:5bc3288bcb32388952d5b7cec984d67c060410207a982a9f1def2263ea491afa",
+                "class_type": {
+                  "class": {
+                    "module": {
+                      "kind": "ROOT_TEXT",
+                      "origin": "test:characterization:classes_methods",
+                      "package_id": ""
+                    },
+                    "name": "Segment"
+                  }
+                },
+                "in_out": "OUTPUT",
+                "name": "Value",
+                "socket_type": "NodeSocketBundle"
+              },
+              {
+                "class_schema_id": "v1:5bc3288bcb32388952d5b7cec984d67c060410207a982a9f1def2263ea491afa",
+                "class_type": {
+                  "class": {
+                    "module": {
+                      "kind": "ROOT_TEXT",
+                      "origin": "test:characterization:classes_methods",
+                      "package_id": ""
+                    },
+                    "name": "Segment"
+                  }
+                },
+                "in_out": "INPUT",
+                "name": "Self",
+                "socket_type": "NodeSocketBundle"
+              },
+              {
+                "default": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "in_out": "INPUT",
+                "name": "offset",
+                "socket_type": "NodeSocketVector"
+              }
+            ],
+            "links": [
+              {
+                "from": [
+                  "n0",
+                  "Socket_0"
+                ],
+                "to": [
+                  "n2",
+                  "Bundle"
+                ]
+              },
+              {
+                "from": [
+                  "n0",
+                  "Socket_1"
+                ],
+                "to": [
+                  "n3",
+                  "Vector_001"
+                ]
+              },
+              {
+                "from": [
+                  "n0",
+                  "Socket_1"
+                ],
+                "to": [
+                  "n4",
+                  "Vector_001"
+                ]
+              },
+              {
+                "from": [
+                  "n2",
+                  "Item_1"
+                ],
+                "to": [
+                  "n3",
+                  "Vector"
+                ]
+              },
+              {
+                "from": [
+                  "n2",
+                  "Item_2"
+                ],
+                "to": [
+                  "n4",
+                  "Vector"
+                ]
+              },
+              {
+                "from": [
+                  "n3",
+                  "Vector"
+                ],
+                "to": [
+                  "n5",
+                  "Item_1"
+                ]
+              },
+              {
+                "from": [
+                  "n4",
+                  "Vector"
+                ],
+                "to": [
+                  "n5",
+                  "Item_2"
+                ]
+              },
+              {
+                "from": [
+                  "n5",
+                  "Bundle"
+                ],
+                "to": [
+                  "n1",
+                  "Socket_2"
+                ]
+              }
+            ],
+            "nodes": [
+              {
+                "bl_idname": "NodeGroupInput",
+                "id": "n0",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeGroupOutput",
+                "id": "n1",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeSeparateBundle",
+                "id": "n2",
+                "payload": {
+                  "define_signature": true,
+                  "items": [
+                    [
+                      "Type",
+                      "STRING",
+                      "AUTO"
+                    ],
+                    [
+                      "start",
+                      "VECTOR",
+                      "AUTO"
+                    ],
+                    [
+                      "end",
+                      "VECTOR",
+                      "AUTO"
+                    ]
+                  ]
+                },
+                "properties": {}
+              },
+              {
+                "bl_idname": "ShaderNodeVectorMath",
+                "id": "n3",
+                "properties": {
+                  "operation": "ADD"
+                }
+              },
+              {
+                "bl_idname": "ShaderNodeVectorMath",
+                "id": "n4",
+                "properties": {
+                  "operation": "ADD"
+                }
+              },
+              {
+                "bl_idname": "NodeCombineBundle",
+                "defaults": {
+                  "Item_0": "NodeForge.Segment@e0b8df77900735f40f15632ad94fb9668de1b770aac7dbfd2e2e394d2ada6af2"
+                },
+                "id": "n5",
+                "payload": {
+                  "define_signature": true,
+                  "items": [
+                    [
+                      "Type",
+                      "STRING",
+                      "AUTO"
+                    ],
+                    [
+                      "start",
+                      "VECTOR",
+                      "AUTO"
+                    ],
+                    [
+                      "end",
+                      "VECTOR",
+                      "AUTO"
+                    ]
+                  ]
+                },
+                "properties": {}
+              }
+            ]
+          },
+          "id": "g1",
+          "unique": false
+        },
+        "id": "n2",
+        "label": "Segment.segment.translated",
+        "method": "Segment.translated",
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeGroup",
+        "group": {
+          "graph": {
+            "interface": [
+              {
+                "in_out": "OUTPUT",
+                "name": "Value",
+                "socket_type": "NodeSocketVector"
+              },
+              {
+                "class_schema_id": "v1:5bc3288bcb32388952d5b7cec984d67c060410207a982a9f1def2263ea491afa",
+                "class_type": {
+                  "class": {
+                    "module": {
+                      "kind": "ROOT_TEXT",
+                      "origin": "test:characterization:classes_methods",
+                      "package_id": ""
+                    },
+                    "name": "Segment"
+                  }
+                },
+                "in_out": "INPUT",
+                "name": "Self",
+                "socket_type": "NodeSocketBundle"
+              },
+              {
+                "default": 0.0,
+                "in_out": "INPUT",
+                "name": "factor",
+                "socket_type": "NodeSocketFloat"
+              }
+            ],
+            "links": [
+              {
+                "from": [
+                  "n0",
+                  "Socket_0"
+                ],
+                "to": [
+                  "n2",
+                  "Bundle"
+                ]
+              },
+              {
+                "from": [
+                  "n0",
+                  "Socket_1"
+                ],
+                "to": [
+                  "n4",
+                  "Scale"
+                ]
+              },
+              {
+                "from": [
+                  "n2",
+                  "Item_1"
+                ],
+                "to": [
+                  "n3",
+                  "Vector_001"
+                ]
+              },
+              {
+                "from": [
+                  "n2",
+                  "Item_1"
+                ],
+                "to": [
+                  "n5",
+                  "Vector"
+                ]
+              },
+              {
+                "from": [
+                  "n2",
+                  "Item_2"
+                ],
+                "to": [
+                  "n3",
+                  "Vector"
+                ]
+              },
+              {
+                "from": [
+                  "n3",
+                  "Vector"
+                ],
+                "to": [
+                  "n4",
+                  "Vector"
+                ]
+              },
+              {
+                "from": [
+                  "n4",
+                  "Vector"
+                ],
+                "to": [
+                  "n5",
+                  "Vector_001"
+                ]
+              },
+              {
+                "from": [
+                  "n5",
+                  "Vector"
+                ],
+                "to": [
+                  "n1",
+                  "Socket_2"
+                ]
+              }
+            ],
+            "nodes": [
+              {
+                "bl_idname": "NodeGroupInput",
+                "id": "n0",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeGroupOutput",
+                "id": "n1",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeSeparateBundle",
+                "id": "n2",
+                "payload": {
+                  "define_signature": true,
+                  "items": [
+                    [
+                      "Type",
+                      "STRING",
+                      "AUTO"
+                    ],
+                    [
+                      "start",
+                      "VECTOR",
+                      "AUTO"
+                    ],
+                    [
+                      "end",
+                      "VECTOR",
+                      "AUTO"
+                    ]
+                  ]
+                },
+                "properties": {}
+              },
+              {
+                "bl_idname": "ShaderNodeVectorMath",
+                "id": "n3",
+                "properties": {
+                  "operation": "SUBTRACT"
+                }
+              },
+              {
+                "bl_idname": "ShaderNodeVectorMath",
+                "id": "n4",
+                "properties": {
+                  "operation": "SCALE"
+                }
+              },
+              {
+                "bl_idname": "ShaderNodeVectorMath",
+                "id": "n5",
+                "properties": {
+                  "operation": "ADD"
+                }
+              }
+            ]
+          },
+          "id": "g2",
+          "unique": false
+        },
+        "id": "n3",
+        "label": "Segment.moved.point",
+        "method": "Segment.point",
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeGroup",
+        "group": {
+          "id": "g2",
+          "unique": false
+        },
+        "id": "n4",
+        "label": "Segment.segment.point",
+        "method": "Segment.point",
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeMeshLine",
+        "id": "n5",
+        "properties": {
+          "mode": "OFFSET"
+        }
+      },
+      {
+        "bl_idname": "GeometryNodeSetPosition",
+        "id": "n6",
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

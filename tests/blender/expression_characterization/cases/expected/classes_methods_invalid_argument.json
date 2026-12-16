@@ -1,0 +1,5 @@
+{
+  "exception": "CompileError",
+  "kind": "compile_error",
+  "message": "Shape.blend() parameter 'other' expects Shape (ROOT_TEXT:test:characterization:classes_methods_invalid_argument), got Other (ROOT_TEXT:test:characterization:classes_methods_invalid_argument)"
+}

@@ -1,0 +1,5 @@
+{
+  "exception": "CompileError",
+  "kind": "compile_error",
+  "message": "Shape.measured() cannot accept an explicit self argument"
+}

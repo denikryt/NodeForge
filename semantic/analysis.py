@@ -1348,7 +1348,8 @@ def analyze_expression(expr, environment):
                 raise CompileError("input() promotion requires an authorized root body")
             binding_id = effects.promote(child, declaration, environment.const_eval_values)
             return binding_id, declaration.typ, NOT_FOLDABLE
-        child_fact = analyze(child)
+        # The implicit method receiver has already been analyzed for dispatch.
+        child_fact = facts.get(child) or analyze(child)
         if child_fact.semantic_payload is not None:
             if context == "module definition argument":
                 raise CompileError(f"{name}() arguments must have supported runtime types")
@@ -1390,7 +1391,7 @@ def analyze_expression(expr, environment):
             bound_nodes[parameter.source_name] = (operand, actual, folded)
         return bound_nodes
 
-    def typed_source_call_fact(name, resolved, bound_nodes, prepared, function_id, materialization):
+    def typed_source_call_fact(name, resolved, bound_nodes, prepared, function_id, materialization, receiver_path=None):
         """Map logical arguments to the prepared physical contract and build the call fact."""
         physical_parameters = {parameter.source_name: parameter for parameter in prepared.contract.parameters}
         runtime_nodes = []
@@ -1414,10 +1415,50 @@ def analyze_expression(expr, environment):
             analyzed_call=AnalyzedCall(
                 target=resolved, runtime_operands=tuple(runtime_operands), options=(),
                 result=result_spec, source_function_id=function_id,
-                materialization=materialization, static_operands=tuple(static_operands),
+                materialization=materialization, static_operands=tuple(static_operands), receiver_path=receiver_path,
             ),
             call_operand_nodes=tuple(runtime_nodes),
         )
+
+    def analyze_method_call(node, receiver_type):
+        """Prepare the canonical method once using the existing source-call binder."""
+        from .class_declarations import annotation_path
+        from .function_signatures import compile_function_signature
+        from .source_bindings import SourceDefinitionBinding
+        session = environment.source_callable_session
+        if session is None or not callable(environment.source_call_site_allocator):
+            raise CompileError("Internal error: method call requires source session and occurrence allocator")
+        snapshot = session.module_snapshots[receiver_type.module]
+        declaration = snapshot.classes[receiver_type.name]
+        method = node.func.attr
+        if method not in declaration.methods:
+            raise CompileError(f"Unknown method {receiver_type.name}.{method}")
+        name = f"{receiver_type.name}.{method}"
+        definition = snapshot.definition_ref(name)
+        owner = definition.stable_key()
+        module_env, values = session.callable_environment_for_module(snapshot)
+        fn = snapshot.definition(definition)
+        signature = compile_function_signature(fn, owner_scope=owner, declaration_owner=owner,
+                                               compile_time_values=values, type_resolver=session.type_resolver(module_env),
+                                               self_type=receiver_type)
+        cleaned, modifiers = extract_function_call_modifiers(node, name, environment.const_eval_values)
+        if any(keyword.arg == "self" for keyword in cleaned.keywords):
+            raise CompileError(f"{name}() cannot accept an explicit self argument")
+        cleaned.args.insert(0, node.func.value)
+        bound = bind_typed_source_arguments(signature, cleaned, name, node, context="module definition argument")
+        types = {item.target_name: item.typ for item in signature.declarations}
+        function_id = module_definition_function_id(definition, serialize_local_signature(tuple(types), types))
+        materialization = _resolve_source_materialization(function_id, modifiers, signature.inline_default,
+                                                           environment.source_call_site_allocator)
+        scope = _source_materialization_owner_scope(materialization)
+        identity = GroupCompilationIdentity(None, scope, owner, function_id.stable_key(),
+            physical_owner_scope=environment.physical_owner_scope if materialization.mode is IRFunctionMaterializationMode.INLINE else scope)
+        prepared = session.prepare_definition(function_id=function_id, identity=identity, fn=fn,
+            callable_environment=module_env, compile_time_values=values, helper_namespace=name, source_module=snapshot)
+        resolved = ResolvedCallable(CallableKind.MODULE_DEFINITION, name,
+            SourceDefinitionBinding(snapshot.module_id.kind.lower(), name, None, definition, snapshot))
+        return typed_source_call_fact(name, resolved, bound, prepared, function_id, materialization,
+                                      receiver_path=annotation_path(node.func.value))
 
     def analyze(node):
         if isinstance(node, ClassStoreExpression):
@@ -1949,10 +1990,12 @@ def analyze_expression(expr, environment):
                             f"Namespace {namespace!r} is not imported; use "
                             f"'from {namespace} import {member}' and call its declared function."
                         )
+                    receiver = analyze(node.func.value)
+                    if isinstance(receiver.result_shape, RuntimeResultShape) and isinstance(receiver.result_shape.typ, ClassType):
+                        return record(node, analyze_method_call(node, receiver.result_shape.typ))
                     if node.func.attr != "info":
                         raise CompileError("Object values support only the .info() method")
                     require_body_object_semantics()
-                    receiver = analyze(node.func.value)
                     if _require_runtime_type(receiver, ".info() receiver") != TYPE_OBJECT:
                         raise CompileError(".info() can only be used on Object values")
                     object_id = receiver.result_shape.object_id
