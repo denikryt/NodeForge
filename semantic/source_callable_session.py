@@ -21,6 +21,9 @@ class SourceCallableSession:
         self.module_environments = {}
         self.module_final_compile_time = {}
         self.validated_module_contracts = set()
+        self.class_layouts = {}
+        self.class_schema_ids = {}
+        self._active_class_layouts = []
         self.prepared: dict[SourceCallablePreparationKey, PreparedSourceCallable] = {}
         self._active_stack: list[FunctionId] = []
 
@@ -61,13 +64,11 @@ class SourceCallableSession:
                 raise CompileError('Selected package module definition is no longer exported')
             # Reload uses its saved physical module, never an ambiguous leaf
             # alias that may now belong to another package module.
-            matches = [export for export in package.canonical_records()
-                       if export.definition is not None
-                       and export.definition.module == module
-                       and export.definition.name == function_id.name]
-            if len(matches) != 1:
+            if package.failure is not None:
+                package.failure.raise_error()
+            snapshot = package.source_modules.get(module)
+            if snapshot is None:
                 raise CompileError('Selected package module definition is no longer exported')
-            snapshot = matches[0].source_snapshot
         elif module.kind in {'LOCAL', 'EXAMPLES'}:
             catalog = self.resolved_environment.catalog(module.kind.lower())
             catalog._raise_if_failed()
@@ -93,10 +94,10 @@ class SourceCallableSession:
                         'supply new source with its original module context'
                     )
                 snapshot = parse_source_module(matches[0].as_string(), module)
-        if function_id.name not in snapshot.definitions:
-            raise CompileError(
-                f'Selected source module no longer declares {function_id.name!r}'
-            )
+        try:
+            snapshot.definition_ref(function_id.name)
+        except CompileError as exc:
+            raise CompileError(f'Selected source module no longer declares {function_id.name!r}') from exc
         stored = self.module_snapshots.setdefault(module, snapshot)
         if stored is not snapshot:
             raise CompileError('Source revision changed during selected Reload')
@@ -146,16 +147,133 @@ class SourceCallableSession:
         if snapshot.module_id in self.validated_module_contracts:
             return values
         from .source_definition_contract import validate_source_definition_contract
-        for name, fn in snapshot.definitions.items():
+        for declaration in snapshot.classes.values():
+            self.resolve_class_layout(declaration.typ)
+        definitions = [(name, fn, None) for name, fn in snapshot.definitions.items()]
+        definitions.extend((f"{decl.typ.name}.{name}", fn, decl.typ)
+                           for decl in snapshot.classes.values() for name, fn in decl.methods.items())
+        def resolve_type(token):
+            typ = self.resolve_class_annotation(snapshot, token)
+            self.resolve_class_layout(typ)
+            return typ
+        for name, fn, self_type in definitions:
             definition_owner = snapshot.definition_ref(name).stable_key()
             validate_source_definition_contract(
                 fn, owner_scope=definition_owner,
                 declaration_owner=definition_owner,
                 compile_time_values=values,
                 module_origin=snapshot.module_id.origin,
+                type_resolver=resolve_type,
+                self_type=self_type,
             )
         self.validated_module_contracts.add(snapshot.module_id)
         return values
+
+    def resolve_class_annotation(self, snapshot, token):
+        """Resolve only the import named by this type reference, without preflight recursion."""
+        from .class_declarations import annotation_path
+        from .parsing import _extract_function_imports
+        from .group import _validate_import_bindings, _validate_package_import_bindings
+        from .source_bindings import SourceModuleNamespaceBinding, LocalDirectoryNamespaceBinding
+        path = annotation_path(token)
+        if path is None:
+            raise CompileError("Invalid class type annotation")
+        first, *rest = path
+        if not rest and first in snapshot.classes:
+            return snapshot.classes[first].typ
+        _, imports, packages = _extract_function_imports(snapshot.tree.body)
+        selected = [item for item in imports if item.exposed_name == first]
+        selected_packages = [item for item in packages if item.exposed_name == first]
+        if selected and selected_packages:
+            raise CompileError(f"Ambiguous class type reference {first!r}")
+        if selected_packages and rest:
+            bindings = _validate_package_import_bindings(selected_packages, (), {}, self.resolved_environment)
+            namespace = bindings[first].namespace
+            typ = namespace.find_class(".".join(rest))
+            if typ is not None:
+                self.module_snapshots.setdefault(typ.module, namespace.source_modules[typ.module])
+                return typ
+        elif selected:
+            classes, namespaces = {}, {}
+            _validate_import_bindings(
+                selected, (), {}, self.resolved_environment, class_bindings=classes,
+                directory_bindings=namespaces, source_callable_session=self,
+                allow_local_runtime=False, type_only=True,
+            )
+            if not rest and first in classes:
+                return classes[first]
+            binding = namespaces.get(first)
+            if isinstance(binding, SourceModuleNamespaceBinding) and len(rest) == 1:
+                declaration = binding.snapshot.classes.get(rest[0])
+                if declaration is not None:
+                    return declaration.typ
+            if isinstance(binding, LocalDirectoryNamespaceBinding) and len(rest) >= 2:
+                index = binding.index_snapshot
+                record = binding.directory
+                from ..local_index import LocalDirectoryCandidate
+                for name in rest[:-1]:
+                    if not isinstance(record, LocalDirectoryCandidate):
+                        raise CompileError(f"Class type path is not a source directory: {name}")
+                    record = index.resolve_member(record, name)
+                if record is None or isinstance(record, LocalDirectoryCandidate):
+                    raise CompileError(f"Unknown source module in class type path: {'.'.join(path)}")
+                target = self.capture_source_module(record)
+                declaration = target.classes.get(rest[-1])
+                if declaration is not None:
+                    return declaration.typ
+        raise CompileError(f"Unsupported function parameter annotation: {'.'.join(path)} (unknown class)")
+
+    def resolve_class_layout(self, typ):
+        """Resolve the finite field graph and memoize transitive layout identities."""
+        from .class_types import ClassType, ClassField, ClassLayout, class_schema_id
+        from .constants import TYPE_TOKEN_NAMES
+        from .source_modules import resolve_source_module
+        from .consteval import _const_eval, ConstEvalUnavailable
+        from ..nf_types import NFType
+        import ast
+        if typ in self.class_layouts:
+            return self.class_layouts[typ]
+        if typ in self._active_class_layouts:
+            chain = " -> ".join(item.name for item in (*self._active_class_layouts, typ))
+            raise CompileError(f"Recursive class fields are unsupported: {chain}")
+        snapshot = self.module_snapshots[typ.module]
+        declaration = snapshot.classes[typ.name]
+        values = self.module_final_compile_time.get(typ.module)
+        if values is None:
+            values = self.remember_module_final_compile_time(
+                snapshot, resolve_source_module(snapshot).preprocessed.final_compile_time.values,
+            )
+        self._active_class_layouts.append(typ)
+        try:
+            fields = []
+            for field in declaration.fields:
+                token = field.annotation
+                field_type = TYPE_TOKEN_NAMES.get(token.id) if isinstance(token, ast.Name) else None
+                if field_type is None:
+                    field_type = self.resolve_class_annotation(snapshot, token)
+                if field_type is NFType.BUNDLE:
+                    raise CompileError("Raw Bundle class fields are unsupported")
+                if isinstance(field_type, ClassType):
+                    self.resolve_class_layout(field_type)
+                has_default = field.value is not None
+                default = None
+                if has_default:
+                    if isinstance(field_type, ClassType):
+                        raise CompileError(f"Class field {typ.name}.{field.target.id} cannot have a class default")
+                    try:
+                        default = _const_eval(field.value, values)
+                    except ConstEvalUnavailable as exc:
+                        raise CompileError(f"Field {typ.name}.{field.target.id} requires a compile-time default") from exc
+                try:
+                    fields.append(ClassField(field.target.id, field_type, has_default, default))
+                except (ValueError, TypeError, CompileError) as exc:
+                    raise CompileError(f"Invalid field {typ.name}.{field.target.id}: {exc}") from exc
+            layout = ClassLayout(typ, tuple(fields))
+            self.class_schema_ids[typ] = class_schema_id(layout, self.class_schema_ids)
+            self.class_layouts[typ] = layout
+            return layout
+        finally:
+            self._active_class_layouts.pop()
 
     def defining_module_compile_time(self, snapshot):
         """Resolve only the authoritative final CT context for one module."""

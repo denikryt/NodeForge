@@ -202,6 +202,8 @@ class ResolvedPackageNamespace:
     failure: ResolvedCatalogFailure | None = None
     qualified_exports: Mapping[str, PackageCallableExport] | None = None
     short_ambiguities: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    class_exports: Mapping[str, object] = field(default_factory=dict)
+    source_modules: Mapping[object, object] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Freeze both callable lookup views from one selected package revision."""
@@ -218,14 +220,23 @@ class ResolvedPackageNamespace:
         for path, export in qualified.items():
             if path != export.qualified_name or export.package_id != self.package_id:
                 raise ValueError("resolved canonical path does not match export owner")
-        if self.failure is not None and (copied or qualified or ambiguities):
+        classes = dict(self.class_exports)
+        modules = dict(self.source_modules)
+        for export in qualified.values():
+            if export.source_snapshot is not None:
+                modules.setdefault(export.source_snapshot.module_id, export.source_snapshot)
+        if set(classes) & set(qualified):
+            raise ValueError("Conflicting class and function exports")
+        if self.failure is not None and (copied or qualified or ambiguities or classes or modules):
             raise ValueError("Failed package namespace cannot publish partial exports")
         if any(name in copied for name in ambiguities):
             raise ValueError("An ambiguous short alias cannot also be a selected export")
         object.__setattr__(self, "exports", MappingProxyType(copied))
         object.__setattr__(self, "qualified_exports", MappingProxyType(qualified))
         object.__setattr__(self, "short_ambiguities", MappingProxyType(ambiguities))
-        prefixes = {".".join(parts[:length]) for path in qualified
+        object.__setattr__(self, "class_exports", MappingProxyType(classes))
+        object.__setattr__(self, "source_modules", MappingProxyType(modules))
+        prefixes = {".".join(parts[:length]) for path in (*qualified, *classes)
                     for parts in [path.split(".")] for length in range(1, len(parts))}
         object.__setattr__(self, "namespace_prefixes", frozenset(prefixes))
 
@@ -246,6 +257,24 @@ class ResolvedPackageNamespace:
         if self.failure is not None:
             self.failure.raise_error()
         return self.qualified_exports.get(path)
+
+    def find_class(self, path):
+        """Resolve exact or short class references in the same owner namespace."""
+        if self.failure is not None:
+            self.failure.raise_error()
+        if "." in path:
+            return self.class_exports.get(path)
+        alternatives = self.short_ambiguities.get(path)
+        if alternatives:
+            raise CompileError(f"Ambiguous class {path!r} in package {self.import_name}: " + ", ".join(alternatives))
+        if path in self.exports:
+            return None
+        candidates = [(name, typ) for name, typ in self.class_exports.items() if typ.name == path]
+        direct = [item for item in candidates if item[0].count(".") == 1]
+        options = direct or candidates
+        if len(options) > 1:
+            raise CompileError(f"Ambiguous class {path!r} in package {self.import_name}")
+        return options[0][1] if options else None
 
     def canonical_records(self) -> tuple[PackageCallableExport, ...]:
         """Enumerate every canonical callable, including duplicate short leaves."""

@@ -161,3 +161,143 @@ def test_class_parameter_cannot_be_promoted_at_root():
     with pytest.raises(CompileError, match="cannot be promoted"):
         normalize_promotion(PromotionRequest(marker, False, None, None),
                             "shape", "Shape", SHAPE, None)
+
+
+def _preflight(source, module=MODULE, session=None):
+    from NodeForge.semantic.source_modules import parse_source_module
+    from NodeForge.semantic.source_callable_session import SourceCallableSession
+    if session is None:
+        session = SourceCallableSession(resolved_environment=None)
+    snapshot = parse_source_module(source, module)
+    session.preflight_module_contracts(snapshot)
+    return snapshot, session
+
+
+def test_class_declarations_forward_refs_defaults_and_methods():
+    snapshot, session = _preflight("""
+scale = 2.0
+class Leaf:
+    shape: Shape
+    height: Float = scale
+    def translate(self, other: Shape) -> Leaf:
+        return self
+
+class Shape:
+    width: Float = scale + 1.0
+
+scale = 4.0
+def identity(x: Leaf) -> Leaf:
+    return x
+""")
+    assert tuple(snapshot.classes) == ("Leaf", "Shape")
+    assert tuple(snapshot.definitions) == ("identity",)
+    assert snapshot.definition(snapshot.definition_ref("Leaf.translate")).name == "translate"
+    leaf = session.class_layouts[LEAF]
+    assert leaf.fields[0].typ == SHAPE
+    assert leaf.fields[1].default == 4.0
+    assert session.class_layouts[SHAPE].fields[0].default == 5.0
+    assert session.resolve_class_layout(LEAF) is leaf
+    assert len(session.class_schema_ids) == 2
+
+
+@pytest.mark.parametrize("source, message", [
+    ("class Shape:\n    Type: Float", "Invalid field"),
+    ("class Shape:\n    width: Float\n    width: Int", "Duplicate class member"),
+    ("class Shape:\n    shape: Shape", "Recursive class fields"),
+    ("class Shape:\n    shape: Missing", "unknown class"),
+    ("class Shape:\n    width: Float = missing", "compile-time default"),
+    ("class Shape:\n    def point(self):\n        return 1", "at least one field"),
+    ("class Shape:\n    width: Float\n    def point(x: Float):\n        return x", "first self"),
+    ("class Shape:\n    data: Bundle", "Raw Bundle"),
+    ("class Shape:\n    data: Float\ndef identity(shape: Shape = None):\n    return shape", "cannot have a default"),
+])
+def test_invalid_class_contracts(source, message):
+    with pytest.raises(CompileError, match=message):
+        _preflight(source)
+
+
+def test_class_only_package_owner_type_lookup():
+    from NodeForge.resolved_environment import ResolvedPackageNamespace
+    from NodeForge.semantic.source_modules import parse_source_module
+    from NodeForge.semantic.source_callable_session import SourceCallableSession
+    module = ModuleId("PACKAGE", "shape.nf", "flora")
+    owner = parse_source_module("class Shape:\n    width: Float", module)
+    typ = owner.classes["Shape"].typ
+    namespace = ResolvedPackageNamespace(
+        "flora", "flora", "Flora", "1", {},
+        class_exports={"shape.Shape": typ}, source_modules={module: owner},
+    )
+    from types import SimpleNamespace
+    env = SimpleNamespace(package_by_import_name=lambda name: namespace if name == "flora" else None)
+    session = SourceCallableSession(resolved_environment=env)
+    _, session = _preflight("from packages import flora as f\nclass Leaf:\n    shape: f.shape.Shape", session=session)
+    assert session.class_layouts[LEAF].fields[0].typ == typ
+    assert not namespace.canonical_records()
+    assert namespace.find_class("Shape") == typ
+
+
+def _local_class_environment(tmp_path, files):
+    from NodeForge import catalog
+    from NodeForge.local_index import LocalSourceIndex
+    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    for name, source in files.items():
+        (tmp_path / name).write_text(source)
+    index = LocalSourceIndex.from_discovery(*catalog.discover_local_sources((tmp_path,), ()))
+    return ResolvedEnvironment({
+        "local": ResolvedCatalog("local", {}, local_index=index),
+        "examples": ResolvedCatalog("examples", {}),
+        "functions": ResolvedCatalog("functions", {}),
+    })
+
+
+def test_mutual_imports_with_finite_layout_and_lazy_dependencies(tmp_path):
+    from NodeForge.semantic.source_callable_session import SourceCallableSession
+    env = _local_class_environment(tmp_path, {
+        "a.nf": "from local import b\nfrom local import missing\nclass Shape:\n    width: Float\n    def leaf(self) -> b.Leaf:\n        return b.Leaf(self)",
+        "b.nf": "from local import a\nclass Leaf:\n    shape: a.Shape",
+    })
+    session = SourceCallableSession(resolved_environment=env)
+    snapshot, _ = _preflight("from local.a import Shape as S\nclass Container:\n    shape: S", session=session)
+    container = session.class_layouts[snapshot.classes["Container"].typ]
+    shape = container.fields[0].typ
+    owner = session.module_snapshots[shape.module]
+    session.preflight_module_contracts(owner)
+    assert len(session.class_layouts) == 3
+    assert session.class_layouts[shape].fields[0].typ is NFType.FLOAT
+    with pytest.raises(CompileError, match="missing"):
+        session.callable_environment_for_module(owner)
+
+
+def test_cross_module_class_field_cycle(tmp_path):
+    from NodeForge.semantic.source_callable_session import SourceCallableSession
+    env = _local_class_environment(tmp_path, {
+        "a.nf": "from local import b\nclass Shape:\n    leaf: b.Leaf",
+        "b.nf": "from local import a\nclass Leaf:\n    shape: a.Shape",
+    })
+    session = SourceCallableSession(resolved_environment=env)
+    with pytest.raises(CompileError, match="Recursive class fields.*Shape.*Leaf.*Shape"):
+        _preflight("from local import a\nclass Container:\n    value: a.Shape", session=session)
+
+
+def test_same_name_classes_and_aliases_are_nominal(tmp_path):
+    from NodeForge.semantic.source_callable_session import SourceCallableSession
+    env = _local_class_environment(tmp_path, {
+        "a.nf": "class Shape:\n    width: Float",
+        "b.nf": "class Shape:\n    width: Float",
+    })
+    session = SourceCallableSession(resolved_environment=env)
+    snap, _ = _preflight("""
+from local.a import Shape as First
+from local import a
+from local.b import Shape as Second
+class Container:
+    first: First
+    alias: a.Shape
+    second: Second
+""", session=session)
+    fields = session.class_layouts[snap.classes["Container"].typ].fields
+    assert fields[0].typ == fields[1].typ
+    assert fields[0].typ != fields[2].typ
+    bindings, _ = session.callable_environment_for_module(snap)
+    assert bindings.class_types["First"] == fields[0].typ
+    assert bindings.class_types["Second"] == fields[2].typ

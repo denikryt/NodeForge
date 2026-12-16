@@ -75,10 +75,13 @@ def _validate_import_bindings(
     directory_bindings=None,
     allow_local_runtime=True,
     source_callable_session=None,
+    class_bindings=None,
+    type_only=False,
 ):
     """Validate and return source-local namespace-aware catalog bindings."""
     imported: dict[str, LibraryBinding | SourceDefinitionBinding] = {}
     directories = {}
+    classes = {} if class_bindings is None else class_bindings
     local_bindings = _binding_names(body_stmts)
     reserved_names = (
         set(builtin_registry.BUILTIN_NAMES)
@@ -165,20 +168,23 @@ def _validate_import_bindings(
             else:
                 capture_session = source_callable_session
             snapshot = capture_session.capture_source_module(record)
-            capture_session.preflight_module_contracts(snapshot)
+            if not type_only:
+                capture_session.preflight_module_contracts(snapshot)
             if source_member is None:
                 binding = SourceModuleNamespaceBinding(exposed_name, record, snapshot, namespace=base_namespace)
-                if exposed_name in imported or exposed_name in directories or exposed_name in local_bindings or exposed_name in local_function_defs or exposed_name in reserved_names:
+                if exposed_name in classes or exposed_name in imported or exposed_name in directories or exposed_name in local_bindings or exposed_name in local_function_defs or exposed_name in reserved_names:
                     raise CompileError(f"{base_namespace.title()} module import alias {exposed_name!r} conflicts with an existing binding")
                 directories[exposed_name] = binding
             else:
-                binding = SourceDefinitionBinding(base_namespace, source_member, record, snapshot.definition_ref(source_member), snapshot)
-                if exposed_name in imported or exposed_name in directories or exposed_name in local_bindings or exposed_name in local_function_defs or exposed_name in reserved_names:
+                if exposed_name in classes or exposed_name in imported or exposed_name in directories or exposed_name in local_bindings or exposed_name in local_function_defs or exposed_name in reserved_names:
                     raise CompileError(f"{base_namespace.title()} function import alias {exposed_name!r} conflicts with an existing binding")
-                imported[exposed_name] = binding
+                if source_member in snapshot.classes:
+                    classes[exposed_name] = snapshot.classes[source_member].typ
+                else:
+                    imported[exposed_name] = SourceDefinitionBinding(base_namespace, source_member, record, snapshot.definition_ref(source_member), snapshot)
             return
         if isinstance(record, LocalDirectoryCandidate):
-            if exposed_name in imported or exposed_name in directories:
+            if exposed_name in classes or exposed_name in imported or exposed_name in directories:
                 raise CompileError(f"Duplicate function import name: {exposed_name}")
             if exposed_name in _assigned_names(body_stmts) or exposed_name in local_function_defs:
                 raise CompileError(f"Directory import name conflicts with local binding: {exposed_name}")
@@ -208,7 +214,7 @@ def _validate_import_bindings(
             if not resolved_environment.extension_registry.contains(extension_callable_id):
                 raise CompileError("Internal error: selected native library extension is missing from registry")
         binding = LibraryBinding(namespace, canonical_name, record, extension_callable_id)
-        if exposed_name in imported or exposed_name in directories:
+        if exposed_name in classes or exposed_name in imported or exposed_name in directories:
             if inherited and imported.get(exposed_name) == binding:
                 return
             raise CompileError(f"Duplicate function import name: {exposed_name}")
@@ -235,7 +241,7 @@ def _validate_import_bindings(
                           has_explicit_alias=import_request.has_explicit_alias)
     for exposed_name, inherited_binding in dict(inherited_imports or {}).items():
         if isinstance(inherited_binding, SourceDefinitionBinding):
-            if exposed_name in imported or exposed_name in directories or exposed_name in local_function_defs:
+            if exposed_name in classes or exposed_name in imported or exposed_name in directories or exposed_name in local_function_defs:
                 raise CompileError(f"Inherited Local function {exposed_name!r} conflicts with a source declaration")
             imported[exposed_name] = inherited_binding
         elif isinstance(inherited_binding, LibraryBinding):
@@ -252,7 +258,7 @@ def _validate_import_bindings(
         if not isinstance(binding, (LocalDirectoryNamespaceBinding, SourceModuleNamespaceBinding)) or binding.source_name != alias:
             raise CompileError("Internal error: invalid inherited source namespace")
         if isinstance(binding, SourceModuleNamespaceBinding):
-            if alias in directories or alias in imported or alias in local_function_defs or alias in reserved_names:
+            if alias in classes or alias in directories or alias in imported or alias in local_function_defs or alias in reserved_names:
                 raise CompileError(f"Inherited Local module {alias!r} conflicts with an existing binding")
             directories[alias] = binding
             continue
@@ -260,7 +266,7 @@ def _validate_import_bindings(
         index = catalog.local_index if binding.namespace == "local" else catalog.examples_index
         if binding.index_snapshot is not index:
             raise CompileError(f"Internal error: inherited {binding.namespace.title()} namespace does not match resolved environment")
-        if alias in imported or alias in reserved_names or alias in _assigned_names(body_stmts) or alias in local_function_defs:
+        if alias in classes or alias in imported or alias in reserved_names or alias in _assigned_names(body_stmts) or alias in local_function_defs:
             raise CompileError(f"Local namespace import name conflicts with source binding: {alias}")
         if alias in directories and directories[alias] != binding:
             raise CompileError(f"Duplicate Local namespace import name: {alias}")
@@ -327,7 +333,7 @@ def _validate_package_import_bindings(
     return bindings
 
 
-def _registered_name_labels(local_function_defs, imported_library_functions, package_namespaces):
+def _registered_name_labels(local_function_defs, imported_library_functions, package_namespaces, class_bindings=()):
     """Return active DSL-owned names and their established reservation labels."""
     labels = {}
 
@@ -343,6 +349,7 @@ def _registered_name_labels(local_function_defs, imported_library_functions, pac
     add(TYPE_TOKEN_NAMES, "type token")
     add(imported_library_functions, "imported function")
     add(local_function_defs, "local function")
+    add(class_bindings, "class type")
     return labels
 
 
@@ -381,7 +388,7 @@ def _validate_registered_name_bindings(stmts, labels, *, top_level_function_name
             for item in target.elts:
                 check_target(item, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
 
-    def visit(stmt, *, top_level=False, in_local_function=False):
+    def visit(stmt, *, top_level=False, in_local_function=False, method=False):
         """Traverse one statement while preserving top-level/local shadowing rules."""
         allow_existing_shadow = not in_local_function
         if isinstance(stmt, ast.Assign):
@@ -410,7 +417,7 @@ def _validate_registered_name_bindings(stmts, labels, *, top_level_function_name
                 and stmt.name in top_level_function_names
                 and labels.get(stmt.name) == "DSL builtin"
             )
-            if not package_builtin_definition and not (
+            if not method and not package_builtin_definition and not (
                 top_level and stmt.name in top_level_function_names
                 and labels.get(stmt.name) == "local function"
             ):
@@ -429,7 +436,12 @@ def _validate_registered_name_bindings(stmts, labels, *, top_level_function_name
                 visit(sub, in_local_function=True)
 
     for stmt in stmts:
-        visit(stmt, top_level=True)
+        if isinstance(stmt, ast.ClassDef):
+            for member in stmt.body:
+                if isinstance(member, ast.FunctionDef):
+                    visit(member, method=True)
+        else:
+            visit(stmt, top_level=True)
 
 
 def _without_definition_alias_declarations(stmts, resolved):
@@ -488,14 +500,17 @@ def resolve_module_callable_environment(source_module, resolved_environment, sou
         package_imports, raw_body_stmts, definitions, resolved_environment,
     )
     namespaces = {}
+    classes = {name: decl.typ for name, decl in source_module.classes.items()}
+    if classes.keys() & package_bindings.keys():
+        raise CompileError("Class name conflicts with package import")
     imported = _validate_import_bindings(
         import_pairs, raw_body_stmts, definitions, resolved_environment,
-        additional_reserved_names=frozenset(package_bindings),
-        directory_bindings=namespaces, source_callable_session=source_callable_session,
+        additional_reserved_names=frozenset(package_bindings) | frozenset(classes),
+        class_bindings=classes, directory_bindings=namespaces, source_callable_session=source_callable_session,
     )
     _validate_registered_name_bindings(
-        _without_definition_alias_declarations(raw_body_stmts, resolved),
-        _registered_name_labels(definitions, imported, package_bindings),
+        _without_definition_alias_declarations(raw_body_stmts, resolved) + [stmt for stmt in raw_stmts if isinstance(stmt, ast.ClassDef)],
+        _registered_name_labels(definitions, imported, package_bindings, classes),
         top_level_function_names=definitions,
         qualified_package_definitions=source_module.module_id.kind == "PACKAGE",
     )
@@ -505,7 +520,7 @@ def resolve_module_callable_environment(source_module, resolved_environment, sou
         imported_functions=imported,
         package_namespaces=package_bindings,
         local_namespaces=namespaces,
-        local_definition_refs=resolved.definition_refs,
+        local_definition_refs=resolved.definition_refs, class_types=classes,
     ), resolved.preprocessed.final_compile_time.values
 
 
@@ -541,6 +556,9 @@ def analyze_group_source(
         )
     elif source_module.source != source:
         raise CompileError("Source module snapshot does not match the requested source revision")
+    if source_callable_session is None and (source_module.classes or source_module.imports):
+        from .source_callable_session import SourceCallableSession
+        source_callable_session = SourceCallableSession(resolved_environment=resolved_environment)
     if source_callable_session is not None:
         stored = source_callable_session.module_snapshots.setdefault(source_module.module_id, source_module)
         if stored is not source_module:
@@ -572,24 +590,27 @@ def analyze_group_source(
         inherited_package_bindings=inherited_package_namespaces,
     )
     local_directories = {}
+    classes = {name: decl.typ for name, decl in source_module.classes.items()}
+    if classes.keys() & package_bindings.keys():
+        raise CompileError("Class name conflicts with package import")
     imported = _validate_import_bindings(
         import_pairs,
         raw_body_stmts,
         local_function_defs,
         resolved_environment,
         inherited_imports=inherited_imported_library_functions,
-        additional_reserved_names=frozenset(package_bindings),
-        inherited_local_namespaces=inherited_local_namespaces,
+        additional_reserved_names=frozenset(package_bindings) | frozenset(classes),
+        class_bindings=classes, inherited_local_namespaces=inherited_local_namespaces,
         directory_bindings=local_directories,
         allow_local_runtime=True,
         source_callable_session=source_callable_session,
     )
-    reserved_name_labels = _registered_name_labels(local_function_defs, imported, package_bindings)
+    reserved_name_labels = _registered_name_labels(local_function_defs, imported, package_bindings, classes)
     binding_validation_stmts = _without_definition_alias_declarations(
         raw_body_stmts, resolved_source_module,
     )
     _validate_registered_name_bindings(
-        binding_validation_stmts,
+        binding_validation_stmts + [stmt for stmt in raw_stmts if isinstance(stmt, ast.ClassDef)],
         reserved_name_labels,
         top_level_function_names=local_function_defs,
     )
@@ -631,7 +652,7 @@ def analyze_group_source(
         imported_functions=imported,
         package_namespaces=package_bindings,
         local_namespaces=local_directories,
-        local_definition_refs=resolved_source_module.definition_refs,
+        local_definition_refs=resolved_source_module.definition_refs, class_types=classes,
     )
     extension_dependencies: dict[tuple[str, ...], str] = {}
     body_compilation = lower_basic_body(

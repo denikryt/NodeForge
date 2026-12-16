@@ -101,15 +101,17 @@ def _parse_source_tree(source: str) -> ast.Module:
                 "Direct 'import' statements are unsupported; use "
                 "'from examples import name' or the corresponding local/package import instead."
             )
-    allowed = (ast.Assign, ast.AugAssign, ast.Expr, ast.For, ast.If, ast.FunctionDef, ast.ImportFrom)
+    allowed = (ast.Assign, ast.AugAssign, ast.Expr, ast.For, ast.If, ast.FunctionDef, ast.ClassDef, ast.ImportFrom)
     if not tree.body or any(not isinstance(stmt, allowed) for stmt in tree.body):
-        raise CompileError("Only function imports, assignments, function definitions, for/if blocks, and expression/call statements are supported")
+        raise CompileError("Only function imports, assignments, function/class definitions, for/if blocks, and expression/call statements are supported")
     _validate_no_type_token_bindings(tree.body)
     for stmt in tree.body:
         if not isinstance(stmt, ast.ImportFrom):
             for nested in ast.walk(stmt):
                 if nested is stmt:
                     continue
+                if isinstance(nested, ast.ClassDef):
+                    raise CompileError("Class declarations are only supported at top level")
                 if isinstance(nested, (ast.Import, ast.ImportFrom)):
                     raise CompileError("Import statements are only supported at top level")
         if isinstance(stmt, ast.Assign):
@@ -169,7 +171,7 @@ def _extract_function_imports(stmts):
                         stmt.module, alias.name, alias.asname or alias.name,
                         has_explicit_alias=alias.asname is not None,
                     ))
-        else:
+        elif not isinstance(stmt, ast.ClassDef):
             body.append(stmt)
     return body, imports, package_imports
 

@@ -78,6 +78,7 @@ def compile_function_definition(
             callable_environment.callable_builtins, functions,
             callable_environment.imported_functions,
             callable_environment.package_namespaces, callable_environment.local_namespaces, refs,
+            callable_environment.class_types,
         )
     preprocessed = _preprocess_compile_time(
         body_stmts,
@@ -104,6 +105,7 @@ def compile_function_definition(
                      if name not in inventory.owned_names})
     reserved.update({name: "local directory" for name in callable_environment.local_namespaces
                      if name not in inventory.owned_names})
+    reserved.update({name: "class type" for name in callable_environment.class_types})
     dependencies: dict[tuple[str, ...], str] = {}
     body = lower_basic_body(
         list(preprocessed.statements),

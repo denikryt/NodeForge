@@ -399,3 +399,22 @@ def test_nested_inline_definitions_keep_exact_module_and_frozen_ct_owners(tmp_pa
         assert all(session.get_prepared(key).group.source for key in keys)
     finally:
         packages.set_packages_dir_for_tests(None)
+
+
+def test_class_only_package_owners_are_retained_without_function_exports(tmp_path):
+    from NodeForge.environment_resolution import resolve_environment
+    try:
+        _install_namespace_package(tmp_path, {
+            'a.nf': 'class Shape:\n    width: Float\n    def size(self):\n        return self.width',
+            'inner/b.nf': 'class Shape:\n    width: Int',
+            'inner/c.nf': 'def Shape(value: Float):\n    return value',
+        })
+        namespace = resolve_environment().package_by_import_name('nested')
+        assert set(namespace.class_exports) == {'a.Shape', 'inner.b.Shape'}
+        assert set(namespace.qualified_exports) == {'inner.c.Shape'}
+        assert namespace.find_class('Shape') == namespace.find_class('a.Shape')
+        assert namespace.find_class('a.Shape') != namespace.find_class('inner.b.Shape')
+        owner = namespace.source_modules[namespace.find_class('Shape').module]
+        assert owner.definition(owner.definition_ref('Shape.size')).name == 'size'
+    finally:
+        packages.set_packages_dir_for_tests(None)

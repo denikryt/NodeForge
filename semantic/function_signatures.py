@@ -16,6 +16,8 @@ from ..errors import CompileError
 from ..nf_types import NFType
 from .callable_contracts import GroupInputContract, canonicalize_group_input_default, project_group_input_layout
 from .constants import TYPE_TOKEN_NAMES, _ALLOWED_CONSTS
+from .class_types import ClassType, RuntimeType
+from .class_declarations import annotation_path
 from .builtin_registry import BUILTIN_NAMES
 from .consteval import ConstEvalUnavailable, _const_eval
 from .ir import IRInputDeclaration, IRPanelDeclaration
@@ -46,7 +48,7 @@ class FunctionSignature:
             raise ValueError("Function signature panel projection changed interface identities")
 
 
-def resolve_parameter_annotation(annotation: ast.expr | None) -> tuple[NFType | None, str | None]:
+def resolve_parameter_annotation(annotation: ast.expr | None, *, type_resolver=None) -> tuple[RuntimeType | None, str | None]:
     """Read ``Type`` or ``Type[\"Display Label\"]`` without evaluating Python code."""
     if annotation is None:
         return None, None
@@ -58,9 +60,11 @@ def resolve_parameter_annotation(annotation: ast.expr | None) -> tuple[NFType | 
         if not isinstance(label_node, ast.Constant) or not isinstance(label_node.value, str) or not label_node.value.strip():
             raise CompileError(f"Type display label must be one non-empty string literal at line {annotation.lineno}")
         label = label_node.value
-    if not isinstance(token, ast.Name) or token.id not in TYPE_TOKEN_NAMES:
-        raise CompileError(f"Unsupported function parameter annotation: {ast.unparse(annotation)}")
-    return TYPE_TOKEN_NAMES[token.id], label
+    if isinstance(token, ast.Name) and token.id in TYPE_TOKEN_NAMES:
+        return TYPE_TOKEN_NAMES[token.id], label
+    if type_resolver is not None and annotation_path(token) is not None:
+        return type_resolver(token), label
+    raise CompileError(f"Unsupported function parameter annotation: {ast.unparse(annotation)}")
 
 
 def _panel_declaration(call: ast.Call, origins: Mapping[str, InputDeclarationId], values: Mapping[str, object]) -> IRPanelDeclaration:
@@ -97,7 +101,7 @@ def _panel_declaration(call: ast.Call, origins: Mapping[str, InputDeclarationId]
     return IRPanelDeclaration(tuple(origins[item] for item in names), name, collapsed)
 
 
-def validate_function_parameters(fn: ast.FunctionDef) -> None:
+def validate_function_parameters(fn: ast.FunctionDef, *, allow_class_annotations=False, self_type=None) -> None:
     """Reject unsupported parameter declarations at the source AST boundary.
 
     Every declaration is checked, including definitions that are never called
@@ -106,8 +110,14 @@ def validate_function_parameters(fn: ast.FunctionDef) -> None:
     """
     if fn.args.posonlyargs or fn.args.kwonlyargs or fn.args.vararg or fn.args.kwarg or fn.args.kw_defaults:
         raise CompileError(f"{fn.name}() accepts only ordinary named positional-or-keyword parameters")
+    if self_type is not None:
+        if (not fn.args.args or fn.args.args[0].arg != "self" or fn.args.args[0].annotation is not None
+                or len(fn.args.defaults) == len(fn.args.args)):
+            raise CompileError(f"{fn.name}() requires an unannotated first self parameter")
     for index, arg in enumerate(fn.args.args):
         name = arg.arg
+        if self_type is not None and index == 0:
+            continue
         if name == "__inline__":
             location = f"line {arg.lineno}, column {arg.col_offset + 1}"
             if index != len(fn.args.args) - 1:
@@ -126,16 +136,20 @@ def validate_function_parameters(fn: ast.FunctionDef) -> None:
         if arg.annotation is None:
             raise CompileError(f"{fn.name}(): parameter {name!r} requires an explicit type annotation at {location}")
         try:
-            resolve_parameter_annotation(arg.annotation)
+            if allow_class_annotations:
+                resolve_parameter_annotation(arg.annotation, type_resolver=lambda token: None)
+            else:
+                resolve_parameter_annotation(arg.annotation)
         except CompileError as exc:
             raise CompileError(f"{fn.name}() parameter {name!r} at {location}: {exc}") from exc
 
 
 def resolve_declared_inline_default(
     fn: ast.FunctionDef, compile_time_values: Mapping[str, object] | None = None,
+    *, allow_class_annotations=False, self_type=None,
 ) -> bool:
     """Resolve a function-level compile policy from its defining final CT state."""
-    validate_function_parameters(fn)
+    validate_function_parameters(fn, allow_class_annotations=allow_class_annotations, self_type=self_type)
     if not fn.args.args or fn.args.args[-1].arg != "__inline__":
         return False
     expression = fn.args.defaults[-1]
@@ -157,6 +171,7 @@ def compile_function_signature(
     owner_scope: str,
     declaration_owner: str,
     compile_time_values: Mapping[str, object] | None = None,
+    type_resolver=None, self_type=None,
 ) -> FunctionSignature:
     """Compile typed parameters directly from a FunctionDef into existing IR.
 
@@ -165,9 +180,9 @@ def compile_function_signature(
     """
     if not isinstance(fn, ast.FunctionDef):
         raise TypeError("Function signature source must be ast.FunctionDef")
-    validate_function_parameters(fn)
+    validate_function_parameters(fn, allow_class_annotations=type_resolver is not None, self_type=self_type)
     values = dict(compile_time_values or {})
-    inline_default = resolve_declared_inline_default(fn, values)
+    inline_default = resolve_declared_inline_default(fn, values, allow_class_annotations=type_resolver is not None, self_type=self_type)
     arguments = tuple(arg for arg in fn.args.args if arg.arg != "__inline__")
     default_offset = len(fn.args.args) - len(fn.args.defaults)
     declarations = []
@@ -175,8 +190,10 @@ def compile_function_signature(
     origins = {}
     for index, arg in enumerate(arguments):
         name = arg.arg
-        typ, label = resolve_parameter_annotation(arg.annotation)
+        typ, label = (self_type, "Self") if self_type is not None and index == 0 else resolve_parameter_annotation(arg.annotation, type_resolver=type_resolver)
         has_default = index >= default_offset
+        if isinstance(typ, ClassType) and has_default:
+            raise CompileError(f"{fn.name}() class parameter {name!r} cannot have a default")
         default = None
         if has_default:
             expression = fn.args.defaults[index - default_offset]
@@ -217,6 +234,8 @@ def compile_function_signature(
             raise CompileError(f"{fn.name}() panel() declarations must precede executable statements")
         if is_panel:
             panel = _panel_declaration(statement.value, origins, values)
+            if self_type is not None and any(isinstance(item, ast.Name) and item.id == "self" for item in statement.value.args[0].elts):
+                raise CompileError("self cannot be included in a panel")
             if panel.name in panel_names:
                 raise CompileError(f"{fn.name}() duplicate panel name: {panel.name}")
             panel_names.add(panel.name)

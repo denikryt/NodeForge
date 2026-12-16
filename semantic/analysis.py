@@ -2131,7 +2131,7 @@ def analyze_expression(expr, environment):
                     raise CompileError("Internal error: module call requires source session and occurrence allocator")
                 binding = resolved.target
                 snapshot = binding.snapshot
-                fn = snapshot.definitions[binding.definition.name]
+                fn = snapshot.definition(binding.definition)
                 from .function_signatures import compile_function_signature
                 if fn.args.posonlyargs or fn.args.vararg or fn.args.kwarg or fn.args.kwonlyargs or fn.args.kw_defaults:
                     raise CompileError(f"{name}() accepts only ordinary named parameters")

@@ -1216,5 +1216,32 @@
       "negative"
     ],
     "outcome": "compile_error"
+  },
+  {
+    "id": "classes_declarations",
+    "description": "Class and method declarations have no physical graph work",
+    "tags": [
+      "classes",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_invalid_field",
+    "description": "Reserved class field name fails before materialization",
+    "tags": [
+      "classes",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_field_cycle",
+    "description": "Recursive field layout fails before materialization",
+    "tags": [
+      "classes",
+      "top-level"
+    ],
+    "outcome": "compile_error"
   }
 ]

@@ -85,7 +85,7 @@ def _prepare_mesh_compute_root(backend, source: str, *, name: str, existing_grou
             f"Mesh Compute modifier requires exactly one entry function; found {len(graph.entries)}"
         )
     definition = graph.entries[0]
-    fn = snapshot.definitions[definition.name]
+    fn = snapshot.definition(definition)
     session = backend.new_source_callable_session()
     environment, compile_time_values = session.callable_environment_for_module(snapshot)
     signature = compile_function_signature(
@@ -324,7 +324,7 @@ def _materialize_standalone_module_definition(snapshot, definition, backend):
     from .blender.group_backend import BlenderGroupBuildTransaction
     from .function_instances import FunctionCompilationTrace
 
-    fn = snapshot.definitions[definition.name]
+    fn = snapshot.definition(definition)
     session = backend.new_source_callable_session()
     environment, compile_time = session.callable_environment_for_module(snapshot)
     signature = compile_function_signature(
@@ -600,7 +600,7 @@ def _reload_selected_module_definition(
     snapshot = session.snapshot_for_selected_definition(
         function_id, explicit_source=explicit_source, module_context=module_context,
     )
-    fn = snapshot.definitions[function_id.name]
+    fn = snapshot.definition(snapshot.definition_ref(function_id.name))
     signature_items = deserialize_module_parameter_signature(function_id.signature)
     types = dict(signature_items)
     environment, compile_time = session.callable_environment_for_module(snapshot)

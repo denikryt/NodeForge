@@ -166,6 +166,7 @@ def _resolve_environment_parts(*, capture_local: bool):
             # Every export has one immutable canonical physical identity. Short
             # aliases are derived only after all declarations are frozen.
             canonical: dict[str, PackageCallableExport] = {}
+            class_exports = {}
             package_sessions: list[ExtensionOwnerSession] = []
 
             def publish(export: PackageCallableExport) -> None:
@@ -192,6 +193,11 @@ def _resolve_environment_parts(*, capture_local: bool):
                 owner = ".".join(filter(None, (record.folder_path.replace("/", "."), record.name)))
                 source_snapshot = frozen_sources.get(record)
                 if source_snapshot is not None:
+                    for name, declaration in source_snapshot.classes.items():
+                        path = f"{owner}.{name}"
+                        if path in class_exports:
+                            raise CompileError(f"Duplicate package class {path!r}")
+                        class_exports[path] = declaration.typ
                     for name in source_snapshot.definitions:
                         publish(PackageCallableExport(
                             package_id, name, record=record,
@@ -241,12 +247,30 @@ def _resolve_environment_parts(*, capture_local: bool):
                 else:
                     ambiguities[name] = tuple(sorted(e.qualified_name for e in candidates))
 
+            if set(canonical) & set(class_exports):
+                raise CompileError("Conflicting package class and callable paths")
+            # Preserve the current short alias precedence across both types of declarations.
+            for name in {typ.name for typ in class_exports.values()}:
+                function_paths = [e.qualified_name for e in leaf_candidates.get(name, ())]
+                class_paths = [path for path, typ in class_exports.items() if typ.name == name]
+                paths = function_paths + class_paths
+                direct = [path for path in function_paths if path == name]
+                root = [path for path in class_paths if path.count(".") == 1]
+                root += [e.qualified_name for e in leaf_candidates.get(name, ()) if e.definition is not None and e.record is not None and not e.record.folder_path]
+                selected = direct or root or paths
+                if len(selected) > 1:
+                    exports.pop(name, None)
+                    ambiguities[name] = tuple(sorted(paths))
+                elif selected and selected[0] in class_exports:
+                    exports.pop(name, None)
+                    ambiguities.pop(name, None)
             namespace = ResolvedPackageNamespace(
                 package_id=package_id,
                 import_name=manifest.import_name,
                 package_name=manifest.name,
                 package_version=manifest.version,
                 exports=exports, qualified_exports=canonical, short_ambiguities=ambiguities,
+                class_exports=class_exports, source_modules={snapshot.module_id: snapshot for snapshot in frozen_sources.values()},
             )
         except (CompileError, OSError, packages.PackageError) as exc:
             # Preserve the manifest import reservation. Explicit access to this

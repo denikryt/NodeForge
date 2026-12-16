@@ -42,7 +42,9 @@ class ClassField:
 
     def __post_init__(self):
         """Reject impossible field names, types and default shapes."""
-        if not isinstance(self.name, str) or not self.name.isidentifier() or self.name == "Type" or len(self.name.encode("utf-8")) > 63:
+        from ..result_keys import validate_named_result_key
+        validate_named_result_key(self.name)
+        if not self.name.isidentifier() or self.name == "Type":
             raise ValueError("Invalid class field name")
         if not isinstance(self.typ, RuntimeType):
             raise TypeError("Class field type must be NFType or ClassType")

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import ast
 from graphlib import CycleError, TopologicalSorter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping, TYPE_CHECKING
 
@@ -25,6 +25,7 @@ from .compile_time import (
 )
 from .residualization import PreprocessedBody, _preprocess_compile_time, _repeat_range_state_names
 from .source_bindings import collect_function_lexical_inventory
+from .class_declarations import ClassDeclaration, parse_class_declaration
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class SourceModuleSnapshot:
     definitions: Mapping[str, ast.FunctionDef]
     compile_time_candidates: tuple[ast.Assign, ...]
     statements: tuple[ast.stmt, ...]
+    classes: Mapping[str, ClassDeclaration] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Reject snapshots assembled from inconsistent declaration references."""
@@ -53,12 +55,27 @@ class SourceModuleSnapshot:
         if any(fn.name != name or fn not in self.tree.body for name, fn in self.definitions.items()):
             raise ValueError("Snapshot definitions must reference declared AST nodes")
         object.__setattr__(self, "definitions", MappingProxyType(dict(self.definitions)))
+        object.__setattr__(self, "classes", MappingProxyType(dict(self.classes)))
+
+    def definition(self, ref: SourceDefinitionRef) -> ast.FunctionDef:
+        """Recover an exact free or class-owned declaration from its canonical path."""
+        if ref.module != self.module_id:
+            raise CompileError("Definition belongs to a different module")
+        parts = ref.name.split(".")
+        if len(parts) == 1:
+            fn = self.definitions.get(parts[0])
+        else:
+            declaration = self.classes.get(parts[0])
+            fn = None if declaration is None else declaration.methods.get(parts[1])
+        if fn is None:
+            raise CompileError(f"Unknown function {ref.name!r} in module {self.module_id.origin!r}")
+        return fn
 
     def definition_ref(self, name: str) -> SourceDefinitionRef:
         """Return the stable identity of a declaration in this snapshot."""
-        if name not in self.definitions:
-            raise CompileError(f"Unknown function {name!r} in module {self.module_id.origin!r}")
-        return SourceDefinitionRef(self.module_id, name)
+        ref = SourceDefinitionRef(self.module_id, name)
+        self.definition(ref)
+        return ref
 
 
 
@@ -547,27 +564,42 @@ def parse_source_module(source: str, module_id: ModuleId) -> SourceModuleSnapsho
                           source=source)
     imports = []
     functions = {}
+    classes = {}
     assignments = []
     statements = []
     for statement in tree.body:
         if isinstance(statement, ast.ImportFrom):
             imports.append(statement)
         elif isinstance(statement, ast.FunctionDef):
-            validate_function_parameters(statement)
-            if statement.name in functions:
+            validate_function_parameters(statement, allow_class_annotations=True)
+            if statement.name in functions or statement.name in classes:
                 raise CompileError(
                     f"Duplicate function {statement.name!r} at "
                     f"line {statement.lineno}, column {statement.col_offset + 1}"
                 )
             functions[statement.name] = statement
+        elif isinstance(statement, ast.ClassDef):
+            if statement.name in functions or statement.name in classes:
+                raise CompileError(f"Duplicate declaration {statement.name!r} at line {statement.lineno}")
+            classes[statement.name] = parse_class_declaration(statement, module_id)
         else:
             statements.append(statement)
             if isinstance(statement, ast.Assign):
                 assignments.append(statement)
+    for statement in imports:
+        for alias in statement.names:
+            if (alias.asname or alias.name) in classes:
+                raise CompileError(f"Class name conflicts with import: {alias.asname or alias.name}")
+    if classes:
+        from .group import _validate_registered_name_bindings
+        _validate_registered_name_bindings(
+            tree.body, {name: "class type" for name in classes},
+            top_level_function_names=functions,
+        )
     return SourceModuleSnapshot(
         module_id=module_id, source=source, tree=tree,
         imports=tuple(imports), definitions=functions,
-        compile_time_candidates=tuple(assignments), statements=tuple(statements),
+        compile_time_candidates=tuple(assignments), statements=tuple(statements), classes=classes,
     )
 
 

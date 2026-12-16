@@ -73,11 +73,14 @@ class CallableEnvironment:
     local_namespaces: Mapping[str, object] = field(default_factory=dict)
     local_definition_refs: Mapping[str, SourceDefinitionRef] = field(default_factory=dict)
 
+    class_types: Mapping[str, ClassType] = field(default_factory=dict)
+
     def __post_init__(self) -> None:
         """Defensively freeze all name collections for one analysis invocation."""
         object.__setattr__(self, "callable_builtins", frozenset(self.callable_builtins))
         object.__setattr__(self, "local_functions", MappingProxyType(dict(self.local_functions)))
         object.__setattr__(self, "imported_functions", MappingProxyType(dict(self.imported_functions)))
+        object.__setattr__(self, "class_types", MappingProxyType(dict(self.class_types)))
         refs = dict(self.local_definition_refs)
         if not set(refs).issubset(self.local_functions) or any(
             not isinstance(ref, SourceDefinitionRef) or getattr(self.local_functions[name], "name", None) != ref.name
