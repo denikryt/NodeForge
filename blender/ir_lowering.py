@@ -795,6 +795,8 @@ def _lower_source_call(context, operation, operands, x, y):
         position = argument.parameter_index
         if position is None or position >= len(physical_inputs):
             raise CompileError("Internal error: source-call runtime input position is out of range")
+        if not source_argument_type_matches(prepared_callable.group.interface.inputs[position].typ, value.typ):
+            raise CompileError("Internal error: grouped source argument logical type mismatch")
         if not isinstance(value, AbsentOperand):
             context.input_intents[input_intent_key(physical_inputs[position])] = "actual"
         deliver_input(context.group, physical_inputs[position], value, context="grouped function argument")

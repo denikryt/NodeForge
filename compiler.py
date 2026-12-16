@@ -91,7 +91,7 @@ def _prepare_mesh_compute_root(backend, source: str, *, name: str, existing_grou
     signature = compile_function_signature(
         fn, owner_scope=identity.owner_scope,
         declaration_owner=identity.declaration_owner,
-        compile_time_values=compile_time_values,
+        compile_time_values=compile_time_values, type_resolver=session.type_resolver(environment),
     )
     types = {item.target_name: item.typ for item in signature.declarations}
     function_id = module_definition_function_id(
@@ -104,6 +104,9 @@ def _prepare_mesh_compute_root(backend, source: str, *, name: str, existing_grou
         runtime_role=RuntimeRole.ROOT,
     ).group
     inputs, outputs = prepared.interface.inputs, prepared.interface.outputs
+    from .semantic.class_types import ClassType
+    if any(isinstance(item.typ, ClassType) for item in (*inputs, *outputs)):
+        raise CompileError("Mesh Compute modifier entry cannot expose class sockets")
     if _requires_mesh_compute(prepared) and (
             not inputs or inputs[0].typ is not NFType.GEOMETRY
             or inputs[0].has_default
@@ -330,7 +333,7 @@ def _materialize_standalone_module_definition(snapshot, definition, backend):
     signature = compile_function_signature(
         fn, owner_scope=definition.stable_key(),
         declaration_owner=definition.stable_key(),
-        compile_time_values=compile_time,
+        compile_time_values=compile_time, type_resolver=session.type_resolver(environment),
     )
     types = {item.target_name: item.typ for item in signature.declarations}
     function_id = module_definition_function_id(
@@ -611,11 +614,11 @@ def _reload_selected_module_definition(
     )
     verified = compile_function_signature(
         fn, owner_scope=owner_scope, declaration_owner=function_id.stable_key(),
-        compile_time_values=compile_time,
+        compile_time_values=compile_time, type_resolver=session.type_resolver(environment),
     )
     if tuple(item.target_name for item in verified.declarations) != tuple(name for name, _ in signature_items):
         raise CompileError('Selected module function signature is incompatible with saved specialization')
-    if any(item.typ is not types[item.target_name] for item in verified.declarations):
+    if any(item.typ != types[item.target_name] for item in verified.declarations):
         raise CompileError('Selected module function types are incompatible with saved specialization')
     prepared = session.prepare_definition(
         function_id=function_id, identity=identity, fn=fn,

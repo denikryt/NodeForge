@@ -2191,7 +2191,7 @@ def analyze_expression(expr, environment):
                 definition_owner = binding.definition.stable_key()
                 initial_signature = compile_function_signature(
                     fn, owner_scope=definition_owner, declaration_owner=definition_owner,
-                    compile_time_values=module_values,
+                    compile_time_values=module_values, type_resolver=session.type_resolver(module_callable_environment),
                 )
                 bound_nodes = bind_typed_source_arguments(
                     initial_signature, cleaned_call, name, node, context="module definition argument",
@@ -2238,7 +2238,7 @@ def analyze_expression(expr, environment):
                     raise CompileError("Internal error: source call has no definition owner")
                 preliminary_signature = compile_function_signature(
                     fn, owner_scope=definition_owner, declaration_owner=definition_owner,
-                    compile_time_values=environment.const_eval_values,
+                    compile_time_values=environment.const_eval_values, type_resolver=session.type_resolver(environment.callable_environment),
                 )
                 bound_nodes = bind_typed_source_arguments(
                     preliminary_signature, cleaned_call, name, node, context="source function argument",

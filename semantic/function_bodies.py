@@ -52,10 +52,11 @@ def compile_function_definition(
     if not isinstance(fn, ast.FunctionDef):
         raise TypeError("Function compilation requires FunctionDef")
     values = detached_compile_time_mapping(compile_time_values or {})
+    type_resolver = source_callable_session.type_resolver(callable_environment) if source_callable_session is not None else None
     signature, shape = validate_source_definition_contract(
         fn, owner_scope=compilation_identity.owner_scope,
         declaration_owner=compilation_identity.declaration_owner,
-        compile_time_values=values,
+        compile_time_values=values, type_resolver=type_resolver,
     )
     inventory = collect_function_lexical_inventory(
         fn, callable_environment.local_definition_refs,
@@ -146,7 +147,7 @@ def compile_function_definition(
         if len(outputs) != 1:
             raise CompileError(f"{fn.name}() scalar return annotation is incompatible with tuple return")
         from .function_signatures import resolve_parameter_annotation
-        declared, _ = resolve_parameter_annotation(fn.returns)
+        declared, _ = resolve_parameter_annotation(fn.returns, type_resolver=type_resolver)
         if declared is None:
             raise CompileError(f"{fn.name}() return annotation must be one runtime type")
         if not source_argument_type_matches(declared, outputs[0].typ):
@@ -159,7 +160,8 @@ def compile_function_definition(
         identity=compilation_identity,
         normalized_lowered_source=normalized_statements(fn.body),
         body=result_body,
-        interface=GroupInterfaceContract(signature.physical_inputs, outputs),
+        interface=GroupInterfaceContract(signature.physical_inputs, outputs,
+            source_callable_session.interface_class_schemas(signature.physical_inputs, outputs) if source_callable_session else ()),
         geometry_mode=False,
         extension_dependencies=tuple(sorted(dependencies.items(), key=lambda item: item[0])),
     )

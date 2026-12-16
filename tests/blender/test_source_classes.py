@@ -368,3 +368,98 @@ def test_class_invalid_store_preserves_original_graph(statement):
         assert list(group.nodes) == [original]
     finally:
         bpy.data.node_groups.remove(group, do_unlink=True)
+
+
+def test_class_schema_reload_removes_only_incompatible_native_links():
+    """Same nominal signature, changed nested schema: reallocate Bundle IDs."""
+    from NodeForge import compiler
+    from NodeForge.class_socket_contracts import read_class_socket_contracts
+    from NodeForge.function_instances import interface_contract
+    source = """class Shape:
+    width: Float = 1.0
+class Leaf:
+    shape: Shape
+def identity(value: Leaf) -> Leaf:
+    return value
+"""
+    group = compiler.create_expression_group(source, "NFClassSchemaReload")
+    consumer = bpy.data.node_groups.new("NFClassConsumer", "GeometryNodeTree")
+    try:
+        call = consumer.nodes.new("GeometryNodeGroup")
+        call.node_tree = group
+        bundle = _signature(consumer, "NodeCombineBundle", (("Type", "STRING"),))
+        sep = _signature(consumer, "NodeSeparateBundle", (("Type", "STRING"),))
+        _link(consumer, bundle.outputs["Bundle"], call.inputs[0])
+        _link(consumer, call.outputs[0], sep.inputs["Bundle"])
+        old = read_class_socket_contracts(group)
+        old_interface = interface_contract(group)
+        assert len(old) == 2 and len(set(old.values())) == 1
+        group = compiler.update_expression_group(group, source.replace("1.0", "2.0"))
+        assert read_class_socket_contracts(group) == old
+        assert len(consumer.links) == 2
+        group = compiler.update_expression_group(group, source.replace("Float = 1.0", "Int = 1"))
+        new = read_class_socket_contracts(group)
+        assert not (new.keys() & old.keys())
+        assert next(iter(new.values()))[0] == next(iter(old.values()))[0]
+        assert next(iter(new.values()))[1] != next(iter(old.values()))[1]
+        assert interface_contract(group) != old_interface
+        assert call.node_tree == group
+        assert len(consumer.links) == 0
+    finally:
+        bpy.data.node_groups.remove(consumer, do_unlink=True)
+        bpy.data.node_groups.remove(group, do_unlink=True)
+
+
+def test_class_group_metadata_corruption_is_controlled():
+    from NodeForge import compiler
+    from NodeForge.class_socket_contracts import CLASS_SOCKET_CONTRACT_PROP
+    from NodeForge.errors import CompileError
+    source = "class Shape:\n    width: Float\ndef identity(shape: Shape) -> Shape:\n    return shape"
+    group = compiler.create_expression_group(source, "NFClassCorrupt")
+    try:
+        del group[CLASS_SOCKET_CONTRACT_PROP]
+        with pytest.raises(CompileError, match="class socket metadata"):
+            compiler.update_expression_group(group, source)
+    finally:
+        bpy.data.node_groups.remove(group, do_unlink=True)
+
+
+def test_prepared_class_interface_materializes_without_source_session():
+    from NodeForge import compiler
+    from NodeForge.compiler_identities import ModuleId, GroupCompilationIdentity, module_definition_function_id
+    from NodeForge.semantic.source_callables import serialize_local_signature
+    from NodeForge.semantic.function_signatures import compile_function_signature
+    from NodeForge.semantic.source_modules import parse_source_module
+    from NodeForge.semantic.function_bodies import compile_function_definition
+    from NodeForge.blender.group_backend import BlenderGroupBuildRequest
+    from NodeForge.class_socket_contracts import read_class_socket_contracts
+    from NodeForge.function_instances import inline_semantic_fingerprint
+    backend = compiler._new_group_backend()
+    source = "class Shape:\n    width: Float\nclass Leaf:\n    shape: Shape\ndef identity(value: Leaf) -> Leaf:\n    return value"
+    def prepare(text):
+        snapshot = parse_source_module(text, ModuleId("ROOT_TEXT", "test:detached-class"))
+        session = backend.new_source_callable_session()
+        env, values = session.callable_environment_for_module(snapshot)
+        fn = snapshot.definitions["identity"]
+        definition = snapshot.definition_ref("identity")
+        sig = compile_function_signature(fn, owner_scope="owner", declaration_owner=definition.stable_key(),
+                                         type_resolver=session.type_resolver(env))
+        types = {item.target_name: item.typ for item in sig.declarations}
+        function_id = module_definition_function_id(definition, serialize_local_signature(tuple(types), types))
+        return session.prepare_definition(function_id=function_id,
+            identity=GroupCompilationIdentity(None, "owner", definition.stable_key(), function_id.stable_key()),
+            fn=fn, callable_environment=env, compile_time_values=values, source_module=snapshot,
+            helper_namespace="identity")
+    first = prepare(source)
+    second = prepare(source.replace("Float", "Int"))
+    assert inline_semantic_fingerprint(first) != inline_semantic_fingerprint(second)
+    groups = []
+    try:
+        for prepared in (first, second):
+            group = backend.create_or_update(BlenderGroupBuildRequest(prepared_compilation=prepared.group,
+                                     name="NFDetachedClass", source_callable_session=None))
+            groups.append(group)
+            assert set(read_class_socket_contracts(group).values()) == set(prepared.group.interface.class_schemas)
+    finally:
+        for group in groups:
+            bpy.data.node_groups.remove(group, do_unlink=True)

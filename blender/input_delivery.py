@@ -176,7 +176,7 @@ def require_output(group, operand, *, context: str = "constant", allow_native_co
             if (runtime_socket_owner_tree(source) is not group
                     or not getattr(source, "is_output", False)
                     or physical is None
-                    or physical is not operand.typ and not (
+                    or physical is not physical_type(operand.typ) and not (
                         operand.typ is NFType.VECTOR and physical is NFType.ROTATION
                     )):
                 # Object Info's Rotation output has an existing Blender-native

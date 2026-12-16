@@ -315,3 +315,29 @@ def test_field_store_target_is_a_write_to_the_root_binding():
     for source in ("Shape().width", "leaf[0].width", "leaf"):
         with pytest.raises(CompileError):
             class_store_target(ast.parse(source, mode="eval").body)
+
+
+def test_class_interface_schema_changes_without_changing_pass_through_ir():
+    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.semantic.source_modules import parse_source_module
+    from NodeForge.semantic.source_callable_session import SourceCallableSession
+    from NodeForge.semantic.function_bodies import compile_function_definition
+    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    env = ResolvedEnvironment({name: ResolvedCatalog(name, {}) for name in ("functions", "examples", "local")})
+    source = "class Shape:\n    width: Float\nclass Leaf:\n    shape: Shape\ndef identity(value: Leaf) -> Leaf:\n    return value"
+    def prepare(text):
+        snapshot = parse_source_module(text, MODULE)
+        session = SourceCallableSession(resolved_environment=env)
+        callable_environment, values = session.callable_environment_for_module(snapshot)
+        return compile_function_definition(snapshot.definitions["identity"],
+            compilation_identity=GroupCompilationIdentity(None, "owner", "definition", "declaration"),
+            callable_environment=callable_environment, resolved_environment=env,
+            compile_time_values=values, source_callable_session=session)
+    first = prepare(source)
+    second = prepare(source.replace("Float", "Int"))
+    assert first.body == second.body
+    assert first.interface.inputs == second.interface.inputs
+    assert first.interface.outputs == second.interface.outputs
+    assert len(first.interface.class_schemas) == 1
+    assert first.interface.class_schemas[0][0] == second.interface.class_schemas[0][0] == LEAF
+    assert first.interface.class_schemas != second.interface.class_schemas

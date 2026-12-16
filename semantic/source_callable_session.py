@@ -251,6 +251,27 @@ class SourceCallableSession:
         finally:
             self._active_class_layouts.pop()
 
+    def type_resolver(self, environment):
+        """Create a type resolver using the defining lexical namespace."""
+        from .class_declarations import annotation_path, resolve_visible_class
+        def resolve(token):
+            path = annotation_path(token)
+            typ = resolve_visible_class(path, environment.class_types, environment.local_namespaces,
+                                        environment.package_namespaces, self)
+            if typ is None:
+                raise CompileError(f"Unsupported function parameter annotation: {'.'.join(path or ())}")
+            self.resolve_class_layout(typ)
+            return typ
+        return resolve
+
+    def interface_class_schemas(self, inputs, outputs):
+        """Detach the unique transitive schema IDs needed by the prepared interface."""
+        from .class_types import ClassType
+        types = {item.typ for item in (*inputs, *outputs) if isinstance(item.typ, ClassType)}
+        for typ in types:
+            self.resolve_class_layout(typ)
+        return tuple((typ, self.class_schema_ids[typ]) for typ in types)
+
     def defining_module_compile_time(self, snapshot):
         """Resolve only the authoritative final CT context for one module."""
         cached = self.module_final_compile_time.get(snapshot.module_id)

@@ -1353,5 +1353,75 @@
       "top-level"
     ],
     "outcome": "compile_error"
+  },
+  {
+    "id": "classes_function_transport",
+    "description": "Pass-through class function preserves nominal Bundle type",
+    "tags": [
+      "classes",
+      "class-functions",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_schema_shared_interface",
+    "description": "Multiple class sockets share the same detached schema",
+    "tags": [
+      "classes",
+      "class-functions",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_invalid_nominal_argument",
+    "description": "Function rejects nominally different class",
+    "tags": [
+      "classes",
+      "class-functions",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_inline_transport",
+    "description": "Inline source calls carry class values without a physical group",
+    "tags": [
+      "classes",
+      "class-functions",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_named_tuple_transport",
+    "description": "Class leaves in tuple and named return contracts",
+    "tags": [
+      "classes",
+      "class-functions",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_schema_passthrough",
+    "description": "One detached nested schema row for pass-through class sockets",
+    "tags": [
+      "classes",
+      "class-functions",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_unique_transport",
+    "description": "Unique source instance retains typed class inputs and outputs",
+    "tags": [
+      "classes",
+      "class-functions",
+      "top-level"
+    ],
+    "outcome": "graph"
   }
 ]

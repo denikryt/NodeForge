@@ -40,6 +40,14 @@ def _assert_prepared_interface_parity(group, prepared: SemanticGroupCompilation)
         raise CompileError("Internal error: physical input count disagrees with semantic interface")
     if len(physical_outputs) != len(prepared.interface.outputs):
         raise CompileError("Internal error: physical output count disagrees with semantic interface")
+    from ..class_socket_contracts import read_class_socket_contracts
+    from ..semantic.class_types import ClassType
+    expected = {(item.in_out, item.identifier): (contract.typ, dict(prepared.interface.class_schemas)[contract.typ])
+                for physical, contracts in ((physical_inputs, prepared.interface.inputs),
+                                            (physical_outputs, prepared.interface.outputs))
+                for item, contract in zip(physical, contracts) if isinstance(contract.typ, ClassType)}
+    if read_class_socket_contracts(group) != expected:
+        raise CompileError("Internal error: physical class metadata disagrees with the prepared interface")
     for physical, contract in zip(physical_inputs, prepared.interface.inputs):
         if getattr(physical, "name", "") != contract.display_name:
             raise CompileError("Internal error: physical input order/name disagrees with semantic interface")
@@ -94,7 +102,7 @@ def _populate_group(
                    if isinstance(statement, IRPanelDeclaration))
     inputs, outputs = reconcile_group_interface(
         group, prepared.interface.inputs, prepared.interface.outputs,
-        panels=panels,
+        panels=panels, class_schemas=prepared.interface.class_schemas,
     )
     group_input = _new_node(group, "NodeGroupInput", -1100, 0)
     group_output = _new_node(group, "NodeGroupOutput", 1100, 0)

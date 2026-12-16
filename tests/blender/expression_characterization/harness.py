@@ -92,6 +92,9 @@ def _socket_ref(sockets, socket):
 
 def _interface_snapshot(group):
     """Return ordered interface-socket state relevant to compilation behavior."""
+    from NodeForge.class_socket_contracts import read_class_socket_contracts
+    from NodeForge.semantic.class_types import runtime_type_payload
+    class_contracts = read_class_socket_contracts(group)
     result = []
     for item in group.interface.items_tree:
         if getattr(item, "item_type", None) != "SOCKET":
@@ -101,6 +104,9 @@ def _interface_snapshot(group):
             "in_out": str(item.in_out),
             "socket_type": str(item.socket_type),
         }
+        entry = class_contracts.get((item.in_out, item.identifier))
+        if entry is not None:
+            row["class_type"], row["class_schema_id"] = runtime_type_payload(entry[0]), entry[1]
         if str(item.in_out) == "INPUT" and hasattr(item, "default_value"):
             try:
                 row["default"] = _json_value(item.default_value)

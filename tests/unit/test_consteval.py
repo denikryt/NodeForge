@@ -291,7 +291,7 @@ def test_preprocessing_written_name_collector_is_recursive_and_binding_only():
         "arr[0] = 1\n"
         "if flag:\n    h = 1\nelse:\n    for i in values:\n        j = i\n"
     ).body
-    assert _collect_preprocessing_written_names(stmts) == {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}
+    assert _collect_preprocessing_written_names(stmts) == {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "obj"}
 
 
 @pytest.mark.parametrize(
