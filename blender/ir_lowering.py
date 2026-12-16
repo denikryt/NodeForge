@@ -35,7 +35,6 @@ from .geometry import (
     _transform_geometry,
 )
 from .nodes import _id as _field_id, _index as _field_index, _normal as _field_normal, _position as _field_position
-from .bundle import build_bundle, build_bundle_get, build_bundle_set
 from .object_info import resolve_object_property_explicit
 from .raw_nodes import build_materialized_raw_node, read_existing_raw_group_input
 from .extension_backend import lower_extension_call
@@ -520,12 +519,6 @@ def _lower_builtin_call(context, operation, operands, x, y):
         )
     if name == "realize_instances":
         return _realize_instances(group, operands[0], x, y)
-    if name == "bundle":
-        return build_bundle(group, list(zip(options["item_names"], operands)), x=x, y=y)
-    if name == "bundle_get":
-        return build_bundle_get(group, operands[0], operands[1], options["item_type"], x=x, y=y)
-    if name == "bundle_set":
-        return build_bundle_set(group, operands[0], operands[1], operands[2], x=x, y=y)
     if name == "node":
         raw_inputs = []
         for selector, spec in options["inputs"]:

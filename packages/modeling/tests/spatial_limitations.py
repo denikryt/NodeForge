@@ -20,10 +20,13 @@ packages.install_package_zip(args.package)
 packages.install_package_directory(args.nodeforge/'packages'/'nodes')
 header='from packages import modeling as m\nfrom packages import nodes\n'
 cases={
- 'rotation_bundle':'''def main() -> Geometry:
+ 'rotation_bundle':'''class Frame:
+    origin: Vector
+    rotation: Rotation
+def main() -> Geometry:
     f = m.frame()
-    b = bundle(origin=f.origin, rotation=f.rotation)
-    return m.transform(m.cube(), bundle_get(b, "origin", typ=Vector),bundle_get(b,"rotation",typ=Rotation))
+    b = Frame(f.origin, f.rotation)
+    return m.transform(m.cube(), b.origin, b.rotation)
 ''',
  'rotation_runtime_if':'''def main(flag: Bool = True) -> Geometry:
     if flag:
@@ -73,8 +76,8 @@ for name,fn in [
  except Exception as e:out[name]={'supported':False,'error':str(e)}
 
 (args.output/'limitations_probe.json').write_text(json.dumps({'nodeforge':results,'native_socket_configuration':out},indent=2))
-assert all(not x['compiled'] for x in results.values()),results
+assert results['rotation_bundle']['compiled'],results
+assert all(not x['compiled'] for name,x in results.items() if name != 'rotation_bundle'),results
 assert all(x['supported'] for x in out.values()),out
-assert 'unsupported Bundle item type ROTATION' in results['rotation_bundle']['error']
 assert 'unsupported type ROTATION' in results['rotation_repeat']['error']
-print('PASS confirmed compiler restrictions and native Rotation socket configurations')
+print('PASS confirmed class Rotation fields and remaining compiler restrictions')

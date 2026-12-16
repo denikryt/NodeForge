@@ -1629,5 +1629,55 @@
       "top-level"
     ],
     "outcome": "compile_error"
+  },
+  {
+    "id": "classes_native_bundle_after_removal",
+    "description": "Native raw Bundle path and Repeat transport remain available",
+    "tags": [
+      "classes",
+      "bundle-removal",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_removed_builtin_bundle",
+    "description": "Removed bundle is an ordinary unresolved callable",
+    "tags": [
+      "classes",
+      "bundle-removal",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_removed_builtin_bundle_get",
+    "description": "Removed bundle_get is an ordinary unresolved callable",
+    "tags": [
+      "classes",
+      "bundle-removal",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_removed_builtin_bundle_set",
+    "description": "Removed bundle_set is an ordinary unresolved callable",
+    "tags": [
+      "classes",
+      "bundle-removal",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_removed_builtin_input_bundle",
+    "description": "Removed input_bundle is an ordinary unresolved callable",
+    "tags": [
+      "classes",
+      "bundle-removal",
+      "top-level"
+    ],
+    "outcome": "compile_error"
   }
 ]

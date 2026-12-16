@@ -2,16 +2,29 @@
 from ..errors import CompileError
 from ..nf_types import NFType
 from ..semantic.class_types import class_type_marker, physical_type
-from .bundle import _BUNDLE_SOCKET_TYPES
 from .nodes import _new_node
 from .input_delivery import deliver_input
 from .values import make_value, DeferredConstant, Value
 
 
+_CLASS_BUNDLE_ITEM_TYPES = {
+    NFType.FLOAT: "FLOAT",
+    NFType.INT: "INT",
+    NFType.BOOL: "BOOLEAN",
+    NFType.VECTOR: "VECTOR",
+    NFType.COLOR: "RGBA",
+    NFType.GEOMETRY: "GEOMETRY",
+    NFType.MATERIAL: "MATERIAL",
+    NFType.OBJECT: "OBJECT",
+    NFType.STRING: "STRING",
+    NFType.ROTATION: "ROTATION",
+    NFType.BUNDLE: "BUNDLE",
+}
+
+
 def _signature(group, node_type, layout, x, y):
     """Create the exact ordered native signature, including the Type marker."""
-    socket_types = {**_BUNDLE_SOCKET_TYPES, NFType.ROTATION: "ROTATION"}
-    rows = (("Type", "STRING"), *((item.name, socket_types[physical_type(item.typ)]) for item in layout.fields))
+    rows = (("Type", "STRING"), *((item.name, _CLASS_BUNDLE_ITEM_TYPES[physical_type(item.typ)]) for item in layout.fields))
     node = _new_node(group, node_type, x, y)
     try:
         for name, typ in rows:
@@ -57,9 +70,8 @@ def read_class_field(group, layout, value, name, cache, x, y):
 def store_class_field(group, operation, value, item, x, y):
     """Create a Store Bundle Item using the declared leaf type and exact path."""
     node = _new_node(group, "NodeStoreBundleItem", x, y)
-    socket_types = {**_BUNDLE_SOCKET_TYPES, NFType.ROTATION: "ROTATION"}
     try:
-        node.socket_type = socket_types[physical_type(operation.leaf_type)]
+        node.socket_type = _CLASS_BUNDLE_ITEM_TYPES[physical_type(operation.leaf_type)]
         node.structure_type = "AUTO"
     except (RuntimeError, ValueError, KeyError, TypeError) as exc:
         raise CompileError(f"Failed to configure class field store: {exc}") from exc

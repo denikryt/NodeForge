@@ -209,10 +209,12 @@ def nf_fixture(value: Float['Value'] = 1.0):
         (
             "object_bundle",
             '''
+class State:
+    value: Float
 def nf_fixture(obj: Object['Object']):
     obj.info(as_instance=False)
-    state = bundle(value=obj.location.x)
-    value = bundle_get(state, "value", typ=Float)
+    state = State(obj.location.x)
+    value = state.value
     value = value
     return (value,)
 ''',

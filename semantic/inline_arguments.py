@@ -45,8 +45,8 @@ def inline_parameter_is_direct_single_sink(body, declaration_id):
                         return False
                     if op.target.name not in {
                         "node", "vector", "cube", "points", "point", "line", "grid",
-                        "set_position", "transform", "instance_on_points", "bundle",
-                        "bundle_get", "bundle_set", "store_named_attribute", "sample_index",
+                        "set_position", "transform", "instance_on_points",
+                        "store_named_attribute", "sample_index",
                     } and "vector_operation" not in dict(op.options):
                         return False
                     if op.target.name == "node":

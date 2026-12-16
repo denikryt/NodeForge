@@ -757,3 +757,15 @@ def test_optional_none_signature(editor_index):
     index, _ = editor_index
     signature = help_at_caret('def f(x: Geometry, y: Object=None):\n    return x\na=f(|', index).signatures[0]
     assert [parameter.default for parameter in signature.parameters] == [None, 'None']
+
+
+def test_removed_bundle_builtins_are_not_suggested(editor_index):
+    """Removed names produce no builtin completions or signature hints."""
+    index, _ = editor_index
+    for prefix in ("bundle", "bundle_g", "bundle_s", "input_bundle"):
+        hint = help_at_caret(f"x = {prefix}|", index)
+        assert not {"bundle", "bundle_get", "bundle_set", "input_bundle"} & {c.label for c in hint.candidates}
+    for name in ("bundle", "bundle_get", "bundle_set", "input_bundle"):
+        assert not help_at_caret(f"x = {name}(|", index).signatures
+        hint = help_at_caret(f"def {name}(v: Float) -> Float:\n    return v\nx = {name}(|", index)
+        assert hint.signatures[0].name == name

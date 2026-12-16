@@ -23,7 +23,6 @@ from .call_resolution import (
 )
 from .constants import (
     TYPE_BOOL,
-    TYPE_BUNDLE,
     TYPE_FLOAT,
     TYPE_GEOMETRY,
     TYPE_INT,
@@ -75,7 +74,6 @@ INPUT_DECLARATION_BUILTIN_NAMES = frozenset({
     "input_material",
     "input_object",
     "input_string",
-    "input_bundle",
 })
 
 IR_CAPABLE_BUILTIN_NAMES = frozenset(
@@ -102,9 +100,6 @@ IR_CAPABLE_BUILTIN_NAMES = frozenset(
         "polyline",
         "instance_on_points",
         "realize_instances",
-        "bundle",
-        "bundle_get",
-        "bundle_set",
         "node",
         "geometry_builder",
     }
@@ -906,56 +901,6 @@ def analyze_builtin_call(name: str, expr: ast.Call, consts, add_runtime: Runtime
         if typ != TYPE_GEOMETRY:
             raise CompileError("realize_instances() expects Geometry")
         return BuiltinCallSemantics(tuple(operands), (), RuntimeCallResult(TYPE_GEOMETRY))
-
-    if name == "bundle":
-        if expr.args:
-            raise CompileError("bundle(...) accepts named keyword items only")
-        if any(keyword.arg is None for keyword in expr.keywords):
-            raise CompileError("bundle(...) does not support **kwargs")
-        seen = set()
-        item_names = []
-        for keyword in expr.keywords:
-            item_name = keyword.arg
-            if item_name in seen:
-                raise CompileError(f"bundle() has duplicate item name {item_name!r}")
-            seen.add(item_name)
-            runtime(keyword.value, item_name, f"bundle() item {item_name!r}")
-            item_names.append(item_name)
-        return BuiltinCallSemantics(tuple(operands), (("item_names", tuple(item_names)),), RuntimeCallResult(TYPE_BUNDLE))
-
-    if name == "bundle_get":
-        if len(expr.args) != 2:
-            raise CompileError("bundle_get(bundle, path, typ=...) expects exactly two positional arguments")
-        if any(keyword.arg is None for keyword in expr.keywords):
-            raise CompileError("bundle_get(...) does not support **kwargs")
-        keywords = {keyword.arg: keyword.value for keyword in expr.keywords}
-        if set(keywords) != {"typ"}:
-            raise CompileError("bundle_get(...) requires exactly one keyword argument: typ=")
-        bundle_typ = runtime(expr.args[0], "bundle", "bundle_get() bundle")
-        if bundle_typ != TYPE_BUNDLE:
-            raise CompileError(f"bundle_get() first argument expects Bundle, got {bundle_typ}")
-        path_typ = runtime(expr.args[1], "path", "bundle_get() path")
-        if path_typ != TYPE_STRING:
-            raise CompileError(f"bundle_get() path expects String, got {path_typ}")
-        token = keywords["typ"]
-        if not isinstance(token, ast.Name) or token.id not in TYPE_TOKEN_NAMES:
-            raise CompileError(f"bundle_get() typ= must be one of: {', '.join(sorted(TYPE_TOKEN_NAMES))}")
-        result_typ = TYPE_TOKEN_NAMES[token.id]
-        return BuiltinCallSemantics(tuple(operands), (("item_type", result_typ),), RuntimeCallResult(result_typ))
-
-    if name == "bundle_set":
-        if len(expr.args) != 3:
-            raise CompileError("bundle_set(bundle, path, value) expects exactly three positional arguments")
-        if expr.keywords:
-            raise CompileError("bundle_set(...) does not accept keyword arguments")
-        bundle_typ = runtime(expr.args[0], "bundle", "bundle_set() bundle")
-        if bundle_typ != TYPE_BUNDLE:
-            raise CompileError(f"bundle_set() first argument expects Bundle, got {bundle_typ}")
-        path_typ = runtime(expr.args[1], "path", "bundle_set() path")
-        if path_typ != TYPE_STRING:
-            raise CompileError(f"bundle_set() path expects String, got {path_typ}")
-        runtime(expr.args[2], "value", "bundle_set() value")
-        return BuiltinCallSemantics(tuple(operands), (), RuntimeCallResult(TYPE_BUNDLE))
 
     if name == "node":
         return _analyze_raw_node(expr, consts, add_runtime, runtime_binding_names)

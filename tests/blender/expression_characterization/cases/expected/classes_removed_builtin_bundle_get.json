@@ -1,0 +1,5 @@
+{
+  "exception": "CompileError",
+  "kind": "compile_error",
+  "message": "Keyword arguments are only supported for builtins, library functions, local functions or local backend helpers; bundle_get is not registered as one"
+}
