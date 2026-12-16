@@ -1032,3 +1032,7 @@ lifecycle.
 ## 0.111.0
 
 - Add nominal classes with typed Bundle-backed instances, nested fields, functional field updates, instance methods, chained calls, group and control-flow transport, and editor support. Remove the legacy Bundle built-ins; native Bundle sockets and raw node calls remain available.
+
+## 0.111.1
+
+- Fix publication of class-typed entries, persisted class socket validation and Reload compatibility, native Bundle fields, qualified recursive-field diagnostics, and detached Typed Bundle markers. Add class regression cases.

@@ -208,12 +208,49 @@ def identity(x: Leaf) -> Leaf:
     ("class Shape:\n    width: Float = missing", "compile-time default"),
     ("class Shape:\n    def point(self):\n        return 1", "at least one field"),
     ("class Shape:\n    width: Float\n    def point(x: Float):\n        return x", "first self"),
-    ("class Shape:\n    data: Bundle", "Raw Bundle"),
+    ("class Shape:\n    data: Bundle = 1", "does not own a semantic group input default"),
     ("class Shape:\n    data: Float\ndef identity(shape: Shape = None):\n    return shape", "cannot have a default"),
 ])
 def test_invalid_class_contracts(source, message):
     with pytest.raises(CompileError, match=message):
         _preflight(source)
+
+
+def test_raw_bundle_field_has_exact_logical_type():
+    """A raw Bundle remains a native type, distinct from a nominal class."""
+    snapshot, session = _preflight("class Shape:\n    width: Float\nclass Wrapper:\n    data: Bundle")
+    shape = snapshot.classes["Shape"].typ
+    wrapper = snapshot.classes["Wrapper"].typ
+    layout = session.class_layouts[wrapper]
+    assert layout.fields[0].typ is NFType.BUNDLE
+    assert not source_argument_type_matches(NFType.BUNDLE, shape)
+    typed = ClassLayout(wrapper, (ClassField("data", shape),))
+    assert class_schema_id(typed, session.class_schema_ids) != session.class_schema_ids[wrapper]
+
+
+def test_class_marker_is_computed_once_per_prepared_layout(monkeypatch):
+    """One session reuses the detached marker across resolutions of a class."""
+    from NodeForge.semantic import class_types
+
+    calls = []
+    original = class_types.class_type_marker
+
+    def marker(typ):
+        calls.append(typ)
+        return original(typ)
+
+    monkeypatch.setattr(class_types, "class_type_marker", marker)
+    snapshot, session = _preflight("class Shape:\n    width: Float = 1.0")
+    typ = snapshot.classes["Shape"].typ
+    layout = session.resolve_class_layout(typ)
+    assert session.resolve_class_layout(typ) is layout
+    assert layout.type_marker == original(typ)
+    assert calls == [typ]
+    for source in ("class Shape:\n    width: Float = 2.0", "class Shape:\n    width: Int"):
+        _, edited = _preflight(source)
+        assert edited.resolve_class_layout(typ).type_marker == layout.type_marker
+    foreign = ClassLayout(ClassType(ModuleId("ROOT_TEXT", "foreign"), "Shape"), layout.fields)
+    assert foreign.type_marker != layout.type_marker
 
 
 def test_class_only_package_owner_type_lookup():
@@ -268,15 +305,21 @@ def test_mutual_imports_with_finite_layout_and_lazy_dependencies(tmp_path):
         session.callable_environment_for_module(owner)
 
 
-def test_cross_module_class_field_cycle(tmp_path):
+@pytest.mark.parametrize("other_name", ["Leaf", "Shape"])
+def test_cross_module_class_field_cycle(tmp_path, other_name):
+    """Diagnose canonical module origins and field edges, even for equal names."""
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     env = _local_class_environment(tmp_path, {
-        "a.nf": "from local import b\nclass Shape:\n    leaf: b.Leaf",
-        "b.nf": "from local import a\nclass Leaf:\n    shape: a.Shape",
+        "a.nf": f"from local import b\nclass Shape:\n    child: b.{other_name}",
+        "b.nf": f"from local import a\nclass {other_name}:\n    parent: a.Shape",
     })
     session = SourceCallableSession(resolved_environment=env)
-    with pytest.raises(CompileError, match="Recursive class fields.*Shape.*Leaf.*Shape"):
+    with pytest.raises(CompileError, match="Recursive class fields") as error:
         _preflight("from local import a\nclass Container:\n    value: a.Shape", session=session)
+    message = str(error.value)
+    assert "a.nf" in message and "b.nf" in message
+    assert ").child" in message and ").parent" in message
+    assert not session._active_class_layouts
 
 
 def test_same_name_classes_and_aliases_are_nominal(tmp_path):

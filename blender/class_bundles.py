@@ -1,7 +1,7 @@
 """Native typed Bundle realization for detached source class contracts."""
 from ..errors import CompileError
 from ..nf_types import NFType
-from ..semantic.class_types import class_type_marker, physical_type
+from ..semantic.class_types import physical_type
 from .nodes import _new_node
 from .input_delivery import deliver_input
 from .values import make_value, DeferredConstant, Value
@@ -44,7 +44,7 @@ def _signature(group, node_type, layout, x, y):
 def construct_class(group, layout, operands, x, y):
     """Create exactly one Combine Bundle for a constructor occurrence."""
     node = _signature(group, "NodeCombineBundle", layout, x, y)
-    deliver_input(group, node.inputs[0], DeferredConstant(NFType.STRING, class_type_marker(layout.typ)),
+    deliver_input(group, node.inputs[0], DeferredConstant(NFType.STRING, layout.type_marker),
                   context=f"{layout.typ.name}.Type")
     for index, (field, operand) in enumerate(zip(layout.fields, operands), 1):
         deliver_input(group, node.inputs[index], operand, context=f"{layout.typ.name}.{field.name}")

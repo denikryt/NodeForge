@@ -1689,5 +1689,36 @@
       "top-level"
     ],
     "outcome": "graph"
+  },
+  {
+    "id": "classes_definition_only_typed_entry",
+    "description": "Uncalled class-typed argument and return publish a group and preserve manual nodes",
+    "tags": [
+      "classes",
+      "top-level",
+      "plan-53-review",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_raw_bundle_field",
+    "description": "Raw Bundle field construction, typed projection and functional update",
+    "tags": [
+      "classes",
+      "top-level",
+      "plan-53-review"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_documented_segment",
+    "description": "Documented constructor defaults, chain and typed instance methods",
+    "tags": [
+      "classes",
+      "top-level",
+      "plan-53-review"
+    ],
+    "outcome": "graph"
   }
 ]

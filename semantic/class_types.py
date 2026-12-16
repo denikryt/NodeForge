@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 from typing import Mapping, TypeAlias
 
@@ -65,6 +65,7 @@ class ClassLayout:
 
     typ: ClassType
     fields: tuple[ClassField, ...]
+    type_marker: str = field(init=False, repr=False)
 
     def __post_init__(self):
         """Require an ordered nonempty set of distinct fields."""
@@ -73,6 +74,7 @@ class ClassLayout:
             raise ValueError("Class layout requires a class and one or more fields")
         if len({x.name for x in self.fields}) != len(self.fields):
             raise ValueError("Duplicate class field")
+        object.__setattr__(self, "type_marker", class_type_marker(self.typ))
 
 
 def physical_type(typ: RuntimeType) -> NFType:

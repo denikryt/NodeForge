@@ -199,19 +199,22 @@ class SourceCallableSession:
             return typ
         raise CompileError(f"Unsupported function parameter annotation: {'.'.join(path)} (unknown class)")
 
-    def resolve_class_layout(self, typ):
+    def resolve_class_layout(self, typ, *, incoming_field=None):
         """Resolve the finite field graph and memoize transitive layout identities."""
         from .class_types import ClassType, ClassField, ClassLayout, class_schema_id
         from .constants import TYPE_TOKEN_NAMES
         from .source_modules import resolve_source_module
         from .consteval import _const_eval, ConstEvalUnavailable
-        from ..nf_types import NFType
         import ast
         if typ in self.class_layouts:
             return self.class_layouts[typ]
-        if typ in self._active_class_layouts:
-            chain = " -> ".join(item.name for item in (*self._active_class_layouts, typ))
-            raise CompileError(f"Recursive class fields are unsupported: {chain}")
+        if any(active == typ for active, _ in self._active_class_layouts):
+            cycle_start = next(i for i, (active, _) in enumerate(self._active_class_layouts) if active == typ)
+            cycle = (*self._active_class_layouts[cycle_start:], (typ, incoming_field))
+            chain = " -> ".join(
+                f"{owner}.{field}" for (owner, _), (_, field) in zip(cycle, cycle[1:])
+            )
+            raise CompileError(f"Recursive class fields are unsupported: {chain} -> {typ}")
         snapshot = self.module_snapshots[typ.module]
         declaration = snapshot.classes[typ.name]
         values = self.module_final_compile_time.get(typ.module)
@@ -219,7 +222,7 @@ class SourceCallableSession:
             values = self.remember_module_final_compile_time(
                 snapshot, resolve_source_module(snapshot).preprocessed.final_compile_time.values,
             )
-        self._active_class_layouts.append(typ)
+        self._active_class_layouts.append((typ, incoming_field))
         try:
             fields = []
             for field in declaration.fields:
@@ -227,10 +230,8 @@ class SourceCallableSession:
                 field_type = TYPE_TOKEN_NAMES.get(token.id) if isinstance(token, ast.Name) else None
                 if field_type is None:
                     field_type = self.resolve_class_annotation(snapshot, token)
-                if field_type is NFType.BUNDLE:
-                    raise CompileError("Raw Bundle class fields are unsupported")
                 if isinstance(field_type, ClassType):
-                    self.resolve_class_layout(field_type)
+                    self.resolve_class_layout(field_type, incoming_field=field.target.id)
                 has_default = field.value is not None
                 default = None
                 if has_default:

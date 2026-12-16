@@ -1,0 +1,105 @@
+{
+  "definitions": [
+    {
+      "graph": {
+        "interface": [
+          {
+            "class_schema_id": "v1:fa58fac8abdf33466a3531c7805d5b76343fe986d89c6b2b9e28ec6974907be2",
+            "class_type": {
+              "class": {
+                "module": {
+                  "kind": "ROOT_TEXT",
+                  "origin": "test:characterization:classes_definition_only_typed_entry",
+                  "package_id": ""
+                },
+                "name": "Shape"
+              }
+            },
+            "in_out": "OUTPUT",
+            "name": "Shape",
+            "socket_type": "NodeSocketBundle"
+          },
+          {
+            "class_schema_id": "v1:fa58fac8abdf33466a3531c7805d5b76343fe986d89c6b2b9e28ec6974907be2",
+            "class_type": {
+              "class": {
+                "module": {
+                  "kind": "ROOT_TEXT",
+                  "origin": "test:characterization:classes_definition_only_typed_entry",
+                  "package_id": ""
+                },
+                "name": "Shape"
+              }
+            },
+            "in_out": "INPUT",
+            "name": "shape",
+            "socket_type": "NodeSocketBundle"
+          }
+        ],
+        "links": [
+          {
+            "from": [
+              "n0",
+              "Socket_0"
+            ],
+            "to": [
+              "n1",
+              "Socket_1"
+            ]
+          }
+        ],
+        "nodes": [
+          {
+            "bl_idname": "NodeGroupInput",
+            "id": "n0",
+            "properties": {}
+          },
+          {
+            "bl_idname": "NodeGroupOutput",
+            "id": "n1",
+            "properties": {}
+          }
+        ]
+      },
+      "name": "identity"
+    }
+  ],
+  "graph": {
+    "interface": [],
+    "links": [
+      {
+        "from": [
+          "n0",
+          "Value"
+        ],
+        "to": [
+          "n1",
+          "Value"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "bl_idname": "ShaderNodeMath",
+        "id": "n0",
+        "properties": {
+          "operation": "ADD"
+        }
+      },
+      {
+        "bl_idname": "ShaderNodeMath",
+        "id": "n1",
+        "properties": {
+          "operation": "ADD"
+        }
+      },
+      {
+        "bl_idname": "GeometryNodeGroup",
+        "definition": "identity",
+        "id": "n2",
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

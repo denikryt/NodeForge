@@ -1,6 +1,7 @@
 """Persist detached logical class contracts on native Bundle interface sockets."""
 
 import json
+from collections import Counter
 
 from .compiler_identities import _canonical_json
 from .errors import CompileError
@@ -37,27 +38,47 @@ def read_class_socket_contracts(group, *, verify_saved=False):
                 raise ValueError("Inconsistent class schema IDs")
             schema_by_type[typ] = schema
         if verify_saved:
-            saved = group.get("nodeforge_function_interface_contract")
-            if saved and (raw is not None or "class_type" in saved or "class_schema_id" in saved):
-                prior = json.loads(saved)["sockets"]
-                expected = [(item["class_type"], item["class_schema_id"])
-                            for item in prior if "class_type" in item or "class_schema_id" in item]
-                current = [(runtime_type_payload(typ), schema) for item in group.interface.items_tree
-                           if item.item_type == "SOCKET"
-                           and (item.in_out, item.identifier) in result
-                           for typ, schema in (result[(item.in_out, item.identifier)],)]
-                if expected != current:
-                    raise ValueError("Missing or incompatible saved class socket contract")
+            from .function_instances import FUNCTION_INTERFACE_CONTRACT_PROP, interface_contract_payload
+
+            saved = group.get(FUNCTION_INTERFACE_CONTRACT_PROP)
             definition = group.get("nodeforge_module_definition")
+            signature_types = None
             if isinstance(definition, str) and "v2:" in definition:
                 from .compiler_identities import parse_module_definition_function_id
                 from .semantic.source_callables import deserialize_module_parameter_signature
                 function_id = parse_module_definition_function_id(definition)
                 if function_id.signature.startswith("v2:"):
-                    expected_types = [typ for _, typ in deserialize_module_parameter_signature(function_id.signature)
-                                      if isinstance(typ, ClassType)]
-                    actual_types = [typ for (direction, _), (typ, _) in result.items() if direction == "INPUT"]
-                    if sorted(map(str, expected_types)) != sorted(map(str, actual_types)):
+                    signature_types = deserialize_module_parameter_signature(function_id.signature)
+            prior = None
+            if isinstance(saved, str) and saved:
+                try:
+                    prior = json.loads(saved)
+                except ValueError:
+                    if raw is not None or signature_types is not None or '"class_type"' in saved or '"class_schema_id"' in saved:
+                        raise
+            has_saved_class_rows = isinstance(prior, dict) and isinstance(prior.get("sockets"), list) and any(
+                isinstance(row, dict) and ("class_type" in row or "class_schema_id" in row)
+                for row in prior["sockets"]
+            )
+            class_aware = raw is not None or signature_types is not None or has_saved_class_rows
+            if class_aware:
+                # Compare the entire native socket order, including untyped Bundle
+                # sockets. A class row moved to a different identifier is corruption.
+                if not isinstance(saved, str) or not saved:
+                    raise ValueError("Missing saved class interface contract")
+                current = interface_contract_payload(group, result)
+                if prior != current:
+                    raise ValueError("Missing or incompatible saved class socket contract")
+                if signature_types is not None:
+                    expected = [typ for _, typ in signature_types if isinstance(typ, ClassType)]
+                    actual = [
+                        result[(item.in_out, item.identifier)][0]
+                        for item in physical.values() if item.in_out == "INPUT"
+                        and (item.in_out, item.identifier) in result
+                    ]
+                    # Panel layout can reorder physical inputs relative to the declaration.
+                    # Socket positions are checked above against the full saved snapshot.
+                    if Counter(expected) != Counter(actual):
                         raise ValueError("Class socket metadata disagrees with saved module signature")
         return result
     except (ValueError, TypeError, KeyError, AttributeError) as exc:

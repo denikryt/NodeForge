@@ -14,7 +14,7 @@ from .storage import _store_group_source
 from .interface import reconcile_group_interface, _runtime_output_for_interface_item, set_named_results
 from ..semantic.ir import IRInputDeclaration, IRPanelDeclaration
 from ..function_instances import (
-    FUNCTION_ROOT_OWNER_ID_PROP,
+    FUNCTION_ROOT_OWNER_ID_PROP, FUNCTION_INTERFACE_CONTRACT_PROP,
     function_group_owner_scope as make_function_group_owner_scope,
     interface_contract,
     stamp_function_metadata,
@@ -209,6 +209,9 @@ def _populate_group(
                 group.links.new(value.socket, socket)
 
         _assert_prepared_interface_parity(group, prepared)
+        # Detached class-aware groups also need a published interface snapshot.
+        if prepared.interface.class_schemas or FUNCTION_INTERFACE_CONTRACT_PROP in group:
+            group[FUNCTION_INTERFACE_CONTRACT_PROP] = interface_contract(group)
         if frame is not None:
             result = frame.finish(interface_contract(group))
             if not result.freshness_unproven:

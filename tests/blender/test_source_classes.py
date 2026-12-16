@@ -415,21 +415,143 @@ def identity(value: Leaf) -> Leaf:
         bpy.data.node_groups.remove(group, do_unlink=True)
 
 
-def test_class_group_metadata_corruption_is_controlled():
+@pytest.mark.parametrize("mode", ["EXPRESSION", "GROUPS_ONLY"])
+@pytest.mark.parametrize("fault", ["input_to_raw", "output_to_raw", "remove_row", "swap_classes",
+                                    "swap_directions", "remove_snapshot", "remove_all"])
+def test_class_group_metadata_corruption_is_controlled(mode, fault, monkeypatch):
+    """A damaged saved class contract must fail without native publication."""
+    import json
+
     from NodeForge import compiler
-    from NodeForge.class_socket_contracts import CLASS_SOCKET_CONTRACT_PROP
+    from NodeForge.blender.group_backend import BlenderGroupBuildTransaction
+    from NodeForge.class_socket_contracts import CLASS_SOCKET_CONTRACT_PROP, read_class_socket_contracts
+    from NodeForge.function_instances import FUNCTION_INTERFACE_CONTRACT_PROP
     from NodeForge.errors import CompileError
-    source = "class Shape:\n    width: Float\ndef identity(shape: Shape) -> Shape:\n    return shape"
-    group = compiler.create_expression_group(source, "NFClassCorrupt")
+
+    source = """class Shape:
+    width: Float
+class Leaf:
+    height: Float
+def identity(p: Shape, raw: Bundle, leaf: Leaf):
+    result = p
+    return {"shape": result, "raw": raw, "leaf": leaf}
+"""
+    changed = source.replace("result = p", "result = Shape(p.width + 1.0)")
+    before = {g.as_pointer() for g in bpy.data.node_groups}
+    consumer = bpy.data.node_groups.new("NFClassCorruptConsumer", "GeometryNodeTree")
     try:
-        del group[CLASS_SOCKET_CONTRACT_PROP]
+        if mode == "EXPRESSION":
+            group = compiler.create_expression_group(source, "NFClassCorrupt")
+            call = consumer.nodes.new("GeometryNodeGroup")
+            call.node_tree = group
+        else:
+            outcome = compiler.compile_source_in_tree(source, consumer, module_context="test:class-corruption")
+            assert outcome.outcome == "GROUPS_ONLY"
+            consumer = outcome.published_tree
+            call, = [n for n in consumer.nodes if n.bl_idname == "GeometryNodeGroup"]
+            group = call.node_tree
+        original = read_class_socket_contracts(group, verify_saved=True)
+        assert len(original) == 4
+        for socket in call.inputs:
+            bundle = _signature(consumer, "NodeCombineBundle", (("Value", "FLOAT"),))
+            _link(consumer, bundle.outputs["Bundle"], socket)
+        for socket in call.outputs:
+            separate = _signature(consumer, "NodeSeparateBundle", (("Value", "FLOAT"),))
+            _link(consumer, socket, separate.inputs["Bundle"])
+        rows = json.loads(group[CLASS_SOCKET_CONTRACT_PROP])
+        if fault in {"input_to_raw", "output_to_raw"}:
+            direction = "INPUT" if fault == "input_to_raw" else "OUTPUT"
+            raw, = [item for item in group.interface.items_tree if item.item_type == "SOCKET"
+                    and item.in_out == direction and (direction, item.identifier) not in original]
+            next(row for row in rows if row["direction"] == direction)["identifier"] = raw.identifier
+        elif fault == "remove_row":
+            rows.pop()
+        elif fault == "swap_classes":
+            first, second = [row for row in rows if row["direction"] == "INPUT"]
+            first["identifier"], second["identifier"] = second["identifier"], first["identifier"]
+        elif fault == "swap_directions":
+            first = next(row for row in rows if row["direction"] == "INPUT")
+            second = next(row for row in rows if row["direction"] == "OUTPUT" and row["type"] != first["type"])
+            first["direction"], second["direction"] = second["direction"], first["direction"]
+            first["identifier"], second["identifier"] = second["identifier"], first["identifier"]
+        if fault in {"remove_snapshot", "remove_all"}:
+            del group[FUNCTION_INTERFACE_CONTRACT_PROP]
+        if fault == "remove_all":
+            del group[CLASS_SOCKET_CONTRACT_PROP]
+        else:
+            group[CLASS_SOCKET_CONTRACT_PROP] = json.dumps(rows)
         with pytest.raises(CompileError, match="class socket metadata"):
-            compiler.update_expression_group(group, source)
+            read_class_socket_contracts(group, verify_saved=True)
+
+        def state():
+            return (
+                call.node_tree.as_pointer(),
+                tuple((i.in_out, i.identifier, i.name) for i in group.interface.items_tree if i.item_type == "SOCKET"),
+                tuple(sorted((link.from_node.name, link.from_socket.identifier,
+                              link.to_node.name, link.to_socket.identifier) for link in consumer.links)),
+                group.get(CLASS_SOCKET_CONTRACT_PROP),
+                group.get(FUNCTION_INTERFACE_CONTRACT_PROP),
+                {g.as_pointer() for g in bpy.data.node_groups},
+            )
+
+        saved = state()
+
+        def unexpected_remap(*args):
+            pytest.fail("Corrupted class metadata reached native remap")
+
+        monkeypatch.setattr(BlenderGroupBuildTransaction, "_remap_native", unexpected_remap)
+        with pytest.raises(CompileError, match="class socket metadata"):
+            if mode == "EXPRESSION":
+                compiler.update_expression_group(group, changed)
+            else:
+                compiler.compile_source_in_tree(changed, consumer, module_context="test:class-corruption")
+        assert state() == saved
     finally:
-        bpy.data.node_groups.remove(group, do_unlink=True)
+        _remove_method_test_groups(before)
 
 
-def test_prepared_class_interface_materializes_without_source_session():
+def test_mixed_class_raw_schema_update_preserves_compatible_links():
+    """Only sockets whose nominal schema changed receive replacement IDs."""
+    from NodeForge import compiler
+    from NodeForge.class_socket_contracts import read_class_socket_contracts
+
+    source = """class Shape:
+    width: Float = 1.0
+class Leaf:
+    height: Float
+def identity(shape: Shape, raw: Bundle, leaf: Leaf):
+    return {"shape": shape, "raw": raw, "leaf": leaf}
+"""
+    before = {g.as_pointer() for g in bpy.data.node_groups}
+    consumer = bpy.data.node_groups.new("NFClassMixedConsumer", "GeometryNodeTree")
+    try:
+        group = compiler.create_expression_group(source, "NFClassMixed")
+        call = consumer.nodes.new("GeometryNodeGroup")
+        call.node_tree = group
+        for socket in call.inputs:
+            bundle = _signature(consumer, "NodeCombineBundle", (("Value", "FLOAT"),))
+            _link(consumer, bundle.outputs["Bundle"], socket)
+        for socket in call.outputs:
+            sep = _signature(consumer, "NodeSeparateBundle", (("Value", "FLOAT"),))
+            _link(consumer, socket, sep.inputs["Bundle"])
+        old = read_class_socket_contracts(group, verify_saved=True)
+        assert len(consumer.links) == 6
+        group = compiler.update_expression_group(group, source.replace("1.0", "2.0"))
+        assert read_class_socket_contracts(group, verify_saved=True) == old
+        assert len(consumer.links) == 6
+        group = compiler.update_expression_group(group, source.replace("Float = 1.0", "Int = 1"))
+        new = read_class_socket_contracts(group, verify_saved=True)
+        assert len(consumer.links) == 4
+        assert {key for key in old if old[key][0].name == "Leaf"} == {
+            key for key in new if new[key][0].name == "Leaf"
+        }
+        assert not ({key for key in old if old[key][0].name == "Shape"}
+                    & {key for key in new if new[key][0].name == "Shape"})
+    finally:
+        _remove_method_test_groups(before)
+
+
+def test_prepared_class_interface_materializes_without_source_session(monkeypatch):
     from NodeForge import compiler
     from NodeForge.compiler_identities import ModuleId, GroupCompilationIdentity, module_definition_function_id
     from NodeForge.semantic.source_callables import serialize_local_signature
@@ -440,7 +562,7 @@ def test_prepared_class_interface_materializes_without_source_session():
     from NodeForge.class_socket_contracts import read_class_socket_contracts
     from NodeForge.function_instances import inline_semantic_fingerprint
     backend = compiler._new_group_backend()
-    source = "class Shape:\n    width: Float\nclass Leaf:\n    shape: Shape\ndef identity(value: Leaf) -> Leaf:\n    return value"
+    source = "class Shape:\n    width: Float\nclass Leaf:\n    shape: Shape\ndef identity(value: Leaf) -> Leaf:\n    return Leaf(Shape(value.shape.width))"
     def prepare(text):
         snapshot = parse_source_module(text, ModuleId("ROOT_TEXT", "test:detached-class"))
         session = backend.new_source_callable_session()
@@ -458,13 +580,21 @@ def test_prepared_class_interface_materializes_without_source_session():
     first = prepare(source)
     second = prepare(source.replace("Float", "Int"))
     assert inline_semantic_fingerprint(first) != inline_semantic_fingerprint(second)
+    from NodeForge.semantic import class_types
+
+    def unexpected_marker(*args):
+        pytest.fail("Detached constructor attempted to compute a marker during lowering")
+
+    monkeypatch.setattr(class_types, "class_type_marker", unexpected_marker)
     groups = []
     try:
         for prepared in (first, second):
             group = backend.create_or_update(BlenderGroupBuildRequest(prepared_compilation=prepared.group,
                                      name="NFDetachedClass", source_callable_session=None))
             groups.append(group)
-            assert set(read_class_socket_contracts(group).values()) == set(prepared.group.interface.class_schemas)
+            assert set(read_class_socket_contracts(group, verify_saved=True).values()) == set(prepared.group.interface.class_schemas)
+            markers = [n.inputs["Type"].default_value for n in group.nodes if n.bl_idname == "NodeCombineBundle"]
+            assert len(markers) == 2 and all(marker.startswith("NodeForge.") for marker in markers)
     finally:
         for group in groups:
             bpy.data.node_groups.remove(group, do_unlink=True)
@@ -879,5 +1009,110 @@ def test_class_method_statements_do_not_mutate_receiver_or_create_builder_state(
         repeat = next(node for node in root.nodes if node.bl_idname == "GeometryNodeRepeatOutput")
         assert [(item.name, item.socket_type) for item in repeat.repeat_items] == [("total", "FLOAT")]
         assert _evaluate(root) == pytest.approx((2, 2, 0))
+    finally:
+        _remove_method_test_groups(before)
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+@pytest.mark.parametrize("imported", [False, True])
+def test_class_input_independent_entry(mixed, imported, tmp_path, monkeypatch):
+    """Compile uncalled class-typed definitions through the ordinary Text path."""
+    from NodeForge import compiler, local_sources
+    from NodeForge.class_socket_contracts import read_class_socket_contracts
+
+    declaration = "class Shape:\n    width: Float\n"
+    if imported:
+        local = tmp_path / "local"
+        local.mkdir()
+        (local / "record.nf").write_text(declaration)
+        monkeypatch.setattr(local_sources, "_default_local_catalog_dir", lambda: local)
+        monkeypatch.setattr(local_sources, "_local_sources_registry_path", lambda: tmp_path / "registry.json")
+        declaration = "from local.record import Shape as S\n"
+    typ = "S" if imported else "Shape"
+    source = declaration + f"def identity(p: {typ}) -> {typ}:\n    return p\n"
+    if mixed:
+        source += "output(point(vector(1,2,3)))\n"
+    before = {g.as_pointer() for g in bpy.data.node_groups}
+    root = bpy.data.node_groups.new("NFClassEntry", "GeometryNodeTree")
+    try:
+        manual = root.nodes.new("ShaderNodeMath").name
+        result = compiler.compile_source_in_tree(source, root, module_context="test:class-independent")
+        root = result.published_tree
+        assert result.outcome == ("ROOT_REPLACEMENT" if mixed else "GROUPS_ONLY")
+        if not mixed:
+            assert manual in root.nodes
+        call, = [n for n in root.nodes if n.bl_idname == "GeometryNodeGroup"]
+        group = call.node_tree
+        contracts = read_class_socket_contracts(group, verify_saved=True)
+        assert len(call.inputs) == len(call.outputs) == 1
+        assert len(contracts) == 2 and len(set(contracts.values())) == 1
+        if not mixed:
+            native = _signature(root, "NodeCombineBundle", (("width", "FLOAT"),))
+            separate = _signature(root, "NodeSeparateBundle", (("width", "FLOAT"),))
+            _link(root, native.outputs["Bundle"], call.inputs[0])
+            _link(root, call.outputs[0], separate.inputs["Bundle"])
+            pointer = group.as_pointer()
+            again = compiler.compile_source_in_tree(source, root, module_context="test:class-independent")
+            assert again.outcome == "GROUPS_ONLY"
+            assert call.node_tree.as_pointer() == pointer
+            assert len(root.links) == 2
+    finally:
+        _remove_method_test_groups(before)
+
+
+def test_raw_bundle_class_field_round_trip():
+    """Construct, read and replace a raw Bundle field without class coercion."""
+    from NodeForge import compiler
+
+    before = {g.as_pointer() for g in bpy.data.node_groups}
+    root = bpy.data.node_groups.new("NFRawBundleField", "GeometryNodeTree")
+    source = '''
+class Wrapper:
+    data: Bundle
+    width: Float
+raw = node("NodeCombineBundle", output="Bundle", typ=Bundle)
+raw = node("NodeStoreBundleItem", props={"socket_type":"FLOAT"}, inputs={"Bundle":raw,"Path":"value","Item":2.0}, output="Bundle", typ=Bundle)
+wrapper = Wrapper(raw, 7.0)
+old = wrapper
+replacement = node("NodeStoreBundleItem", props={"socket_type":"FLOAT"}, inputs={"Bundle":raw,"Path":"value","Item":4.0}, output="Bundle", typ=Bundle)
+wrapper.data = replacement
+a = node("NodeGetBundleItem", props={"socket_type":"FLOAT"}, inputs={"Bundle":old.data,"Path":"value"}, output="Item", typ=Float)
+b = node("NodeGetBundleItem", props={"socket_type":"FLOAT"}, inputs={"Bundle":wrapper.data,"Path":"value"}, output="Item", typ=Float)
+output(point(vector(a,b,wrapper.width)))
+'''
+    try:
+        root = compiler.compile_source_in_tree(source, root, module_context="test:raw-bundle-field").published_tree
+        assert _evaluate(root) == pytest.approx((2, 4, 7))
+        typed = [n for n in root.nodes if n.bl_idname == "NodeCombineBundle" and n.define_signature]
+        assert any(("data", "BUNDLE") in [(i.name, i.socket_type) for i in n.bundle_items] for n in typed)
+        assert any(n.bl_idname == "NodeStoreBundleItem" and n.socket_type == "BUNDLE"
+                   and n.inputs["Path"].default_value == "data" for n in root.nodes)
+        assert any(n.bl_idname == "NodeSeparateBundle" and n.define_signature
+                   and ("data", "BUNDLE") in [(i.name, i.socket_type) for i in n.bundle_items] for n in root.nodes)
+    finally:
+        _remove_method_test_groups(before)
+
+
+@pytest.mark.parametrize("statement", ["wrapper = Wrapper(Shape(2))", "wrapper.data = Shape(2)"])
+def test_raw_bundle_field_rejects_class_coercion(statement):
+    """A nominal class cannot substitute for a raw Bundle field."""
+    from NodeForge import compiler
+    from NodeForge.errors import CompileError
+
+    before = {g.as_pointer() for g in bpy.data.node_groups}
+    root = bpy.data.node_groups.new("NFRawBundleMismatch", "GeometryNodeTree")
+    try:
+        manual = root.nodes.new("ShaderNodeMath")
+        source = '''
+class Wrapper:
+    data: Bundle
+class Shape:
+    width: Float
+raw = node("NodeCombineBundle", output="Bundle", typ=Bundle)
+wrapper = Wrapper(raw)
+'''
+        with pytest.raises(CompileError):
+            compiler.compile_source_in_tree(source + statement, root, module_context="test:raw-bundle-mismatch")
+        assert list(root.nodes) == [manual]
     finally:
         _remove_method_test_groups(before)

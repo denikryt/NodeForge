@@ -222,8 +222,12 @@ def interface_contract(group) -> str:
     """Serialize ordered public sockets of one compiled group."""
 
     from .class_socket_contracts import read_class_socket_contracts
+    return _canonical_json(interface_contract_payload(group, read_class_socket_contracts(group)))
+
+
+def interface_contract_payload(group, contracts) -> dict:
+    """Build the ordered interface snapshot from already decoded class rows."""
     from .semantic.class_types import runtime_type_payload
-    contracts = read_class_socket_contracts(group)
     sockets = []
     for item in getattr(group.interface, "items_tree", []):
         if getattr(item, "item_type", None) != "SOCKET":
@@ -237,7 +241,7 @@ def interface_contract(group) -> str:
         if entry is not None:
             row["class_type"], row["class_schema_id"] = runtime_type_payload(entry[0]), entry[1]
         sockets.append(row)
-    return _canonical_json({"schema": 1, "sockets": sockets})
+    return {"schema": 1, "sockets": sockets}
 
 
 def stored_interface_contract(group) -> str:

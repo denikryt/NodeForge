@@ -210,8 +210,8 @@ def _matching_instance_socket(old_node, old_socket, new_node, *, output):
         return _resolve_socket(new_node, _socket_ref(old_node, old_socket, output=output), output=output)
     old_group, new_group = old_node.node_tree, new_node.node_tree
     from ..class_socket_contracts import read_class_socket_contracts
-    old_contracts = read_class_socket_contracts(old_group)
-    new_contracts = read_class_socket_contracts(new_group)
+    old_contracts = read_class_socket_contracts(old_group, verify_saved=True)
+    new_contracts = read_class_socket_contracts(new_group, verify_saved=True)
     old_contract = old_contracts.get((direction, old_socket.identifier))
     def compatible(socket):
         return new_contracts.get((direction, socket.identifier)) == old_contract
