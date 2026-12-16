@@ -551,7 +551,13 @@ def identity(shape: Shape, raw: Bundle, leaf: Leaf):
         _remove_method_test_groups(before)
 
 
-def test_prepared_class_interface_materializes_without_source_session(monkeypatch):
+@pytest.mark.parametrize(
+    ("expression", "constructor_count"),
+    [("value", 0), ("Leaf(Shape(value.shape.width))", 2)],
+    ids=["pass-through", "constructors"],
+)
+def test_prepared_class_interface_materializes_without_source_session(monkeypatch, expression, constructor_count):
+    """Materialize both pass-through and constructed class values without a source session."""
     from NodeForge import compiler
     from NodeForge.compiler_identities import ModuleId, GroupCompilationIdentity, module_definition_function_id
     from NodeForge.semantic.source_callables import serialize_local_signature
@@ -562,7 +568,7 @@ def test_prepared_class_interface_materializes_without_source_session(monkeypatc
     from NodeForge.class_socket_contracts import read_class_socket_contracts
     from NodeForge.function_instances import inline_semantic_fingerprint
     backend = compiler._new_group_backend()
-    source = "class Shape:\n    width: Float\nclass Leaf:\n    shape: Shape\ndef identity(value: Leaf) -> Leaf:\n    return Leaf(Shape(value.shape.width))"
+    source = f"class Shape:\n    width: Float\nclass Leaf:\n    shape: Shape\ndef identity(value: Leaf) -> Leaf:\n    return {expression}"
     def prepare(text):
         snapshot = parse_source_module(text, ModuleId("ROOT_TEXT", "test:detached-class"))
         session = backend.new_source_callable_session()
@@ -594,7 +600,8 @@ def test_prepared_class_interface_materializes_without_source_session(monkeypatc
             groups.append(group)
             assert set(read_class_socket_contracts(group, verify_saved=True).values()) == set(prepared.group.interface.class_schemas)
             markers = [n.inputs["Type"].default_value for n in group.nodes if n.bl_idname == "NodeCombineBundle"]
-            assert len(markers) == 2 and all(marker.startswith("NodeForge.") for marker in markers)
+            assert len(markers) == constructor_count
+            assert all(marker.startswith("NodeForge.") for marker in markers)
     finally:
         for group in groups:
             bpy.data.node_groups.remove(group, do_unlink=True)

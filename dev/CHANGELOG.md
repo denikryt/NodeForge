@@ -1036,3 +1036,7 @@ lifecycle.
 ## 0.111.1
 
 - Fix publication of class-typed entries, persisted class socket validation and Reload compatibility, native Bundle fields, qualified recursive-field diagnostics, and detached Typed Bundle markers. Add class regression cases.
+
+## 0.111.2
+
+- Preserve both detached class pass-through and constructor regression cases.
