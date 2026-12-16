@@ -1040,3 +1040,7 @@ lifecycle.
 ## 0.111.2
 
 - Preserve both detached class pass-through and constructor regression cases.
+
+## 0.111.3
+
+- Share one module-definition call preparation path for functions and methods, and freeze package class and callable short-alias selection together for compiler and editor lookup.

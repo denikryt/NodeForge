@@ -941,3 +941,29 @@ def blend(value: Float) -> Float:
     assert hint.signatures[0].outputs[0].typ == "Shape"
     hint = help_at_caret(source + "x = cube().blend(|", index)
     assert not hint.signatures
+
+
+def test_package_class_alias_completion_matches_frozen_selection(editor_index):
+    """Show selected class/function aliases and every canonical constructor path."""
+    from NodeForge.tests.unit.test_nested_package_functions import _install_class_alias_package
+    _, tmp_path = editor_index
+    _install_class_alias_package(tmp_path)
+    index = SymbolIndex(resolve_environment())
+    prefix = "from packages import nested as n\nx = "
+    root = help_at_caret(prefix + "n.|", index)
+    labels = {candidate.label for candidate in root.candidates}
+    assert {"Direct", "Root", "Only", "root", "inner", "other"} <= labels
+    assert not {"Tie", "Nested", "Call"} & labels
+    for spelling, parameter in (
+        ("Direct", "value"), ("root.Direct", "width"),
+        ("Root", "width"), ("root.Root", "width"), ("inner.a.Root", "height"),
+        ("Only", "depth"), ("inner.a.Only", "depth"),
+        ("root.Tie", "width"), ("other.Tie", "value"),
+        ("inner.a.Nested", "width"), ("inner.b.Nested", "height"),
+        ("inner.a.Call", "value"),
+    ):
+        signature = help_at_caret(prefix + f"n.{spelling}(|", index).signatures
+        assert len(signature) == 1
+        assert [p.name for p in signature[0].parameters] == [parameter]
+    for name in ("Tie", "Nested", "Call"):
+        assert not help_at_caret(prefix + f"n.{name}(|", index).signatures

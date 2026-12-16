@@ -1123,3 +1123,71 @@ wrapper = Wrapper(raw)
         assert list(root.nodes) == [manual]
     finally:
         _remove_method_test_groups(before)
+
+
+@pytest.mark.parametrize("modifiers,group_count,unique_count", [
+    ("", 4, 2), (", __unique__=True", 4, 4), (", __inline__=True", 0, 0),
+], ids=["shared", "unique", "inline"])
+def test_imported_method_and_function_call_parity(tmp_path, monkeypatch, modifiers, group_count, unique_count):
+    """Free and receiver calls share defining constants, nominal types and materialization policy."""
+    from NodeForge import compiler, local_sources
+    from NodeForge.compiler_identities import parse_module_definition_function_id
+    from NodeForge.semantic.source_callables import deserialize_module_parameter_signature
+    from NodeForge.class_socket_contracts import read_class_socket_contracts
+
+    local = tmp_path / "local"
+    local.mkdir()
+    monkeypatch.setattr(local_sources, "_default_local_catalog_dir", lambda: local)
+    monkeypatch.setattr(local_sources, "_local_sources_registry_path", lambda: tmp_path / "registry.json")
+    (local / "shapes.nf").write_text("""
+OFFSET = 4.0
+class Shape:
+    width: Float
+    def measure(self, other: Shape, offset: Float = OFFSET) -> Float:
+        panel([offset], name="Options")
+        return self.width + other.width + offset
+def measure(shape: Shape, other: Shape, offset: Float = OFFSET) -> Float:
+    panel([offset], name="Options")
+    return shape.width + other.width + offset
+""")
+    before = {group.as_pointer() for group in bpy.data.node_groups}
+    root = bpy.data.node_groups.new("NFClassCallParity", "GeometryNodeTree")
+    try:
+        root = compiler.compile_source_in_tree(f"""
+from local import shapes as s
+OFFSET = 99.0
+shape = s.Shape(2.0)
+other = s.Shape(3.0)
+a = shape.measure(other{modifiers})
+b = s.Shape(2.0).measure(other{modifiers})
+c = s.measure(shape, other{modifiers})
+d = s.measure(shape, other{modifiers})
+output(point(vector(a+b, c+d, a-c)))
+""", root, module_context="test:module-call-parity").published_tree
+        calls = [node for node in root.nodes if node.bl_idname == "GeometryNodeGroup"]
+        groups = {node.node_tree for node in calls}
+        assert len(calls) == group_count
+        assert len(groups) == unique_count
+        assert sum(node.bl_idname == "NodeCombineBundle" for node in root.nodes) == 3
+        ids = []
+        for group in groups:
+            fid = parse_module_definition_function_id(group["nodeforge_module_definition"])
+            ids.append(fid)
+            first = "self" if fid.name == "Shape.measure" else "shape"
+            signature = deserialize_module_parameter_signature(fid.signature)
+            assert [name for name, _ in signature] == [first, "other", "offset"]
+            assert signature[0][1] == signature[1][1]
+            assert signature[0][1].module == fid.module
+            inputs = [item for item in group.interface.items_tree if item.item_type == "SOCKET" and item.in_out == "INPUT"]
+            assert [item.name for item in inputs] == ["Self" if first == "self" else "shape", "other", "offset"]
+            assert inputs[2].default_value == 4.0
+            assert inputs[2].parent.name == "Options"
+            assert len(read_class_socket_contracts(group, verify_saved=True)) == 2
+        if groups:
+            assert {fid.name for fid in ids} == {"Shape.measure", "measure"}
+            assert len(set(ids)) == 2
+            assert len({fid.module for fid in ids}) == 1
+            assert {node.label for node in calls if node.label.startswith("Shape.")} == {"Shape.shape.measure", "Shape.measure"}
+        assert _evaluate(root) == pytest.approx((18.0, 18.0, 0.0))
+    finally:
+        _remove_method_test_groups(before)

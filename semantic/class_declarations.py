@@ -86,13 +86,7 @@ def resolve_visible_class(path, class_types, local_namespaces, package_namespace
     package = package_namespaces.get(first)
     if package is not None:
         namespace = package.namespace
-        # Ordinary callable paths are not class references.
-        member = ".".join(rest)
-        if len(rest) == 1 and not any(typ.name == member for typ in namespace.class_exports.values()):
-            return None
-        if len(rest) > 1 and member not in namespace.class_exports:
-            return None
-        typ = namespace.find_class(member)
+        typ = namespace.find_class(".".join(rest))
         if typ is not None:
             session.module_snapshots.setdefault(typ.module, namespace.source_modules[typ.module])
         return typ

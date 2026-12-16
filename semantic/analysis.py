@@ -1420,10 +1420,55 @@ def analyze_expression(expr, environment):
             call_operand_nodes=tuple(runtime_nodes),
         )
 
-    def analyze_method_call(node, receiver_type):
-        """Prepare the canonical method once using the existing source-call binder."""
-        from .class_declarations import annotation_path
+    def analyze_module_definition_call(node, name, resolved, cleaned_call, modifiers, *, receiver_path=None):
+        """Bind and prepare an ordinary source definition or an implicit-receiver method."""
         from .function_signatures import compile_function_signature
+        session = environment.source_callable_session
+        if session is None or not callable(environment.source_call_site_allocator):
+            raise CompileError("Internal error: module call requires source session and occurrence allocator")
+        binding = resolved.target
+        snapshot = binding.snapshot
+        fn = snapshot.definition(binding.definition)
+        if fn.args.posonlyargs or fn.args.vararg or fn.args.kwarg or fn.args.kwonlyargs or fn.args.kw_defaults:
+            raise CompileError(f"{name}() accepts only ordinary named parameters")
+        # Use the defining module's lexical imports and final CT values.
+        module_env, values = session.callable_environment_for_module(snapshot)
+        owner = binding.definition.stable_key()
+        signature = compile_function_signature(
+            fn, owner_scope=owner, declaration_owner=owner, compile_time_values=values,
+            type_resolver=session.type_resolver(module_env),
+            self_type=session.method_self_type(snapshot, binding.definition.name),
+        )
+        bound = bind_typed_source_arguments(
+            signature, cleaned_call, name, node, context="module definition argument",
+        )
+        types = {item.target_name: item.typ for item in signature.declarations}
+        function_id = module_definition_function_id(
+            binding.definition, serialize_local_signature(tuple(types), types),
+        )
+        materialization = _resolve_source_materialization(
+            function_id, modifiers, signature.inline_default, environment.source_call_site_allocator,
+        )
+        scope = _source_materialization_owner_scope(materialization)
+        identity = GroupCompilationIdentity(
+            None, scope, owner, function_id.stable_key(),
+            physical_owner_scope=(
+                environment.physical_owner_scope
+                if materialization.mode is IRFunctionMaterializationMode.INLINE else scope
+            ),
+        )
+        prepared = session.prepare_definition(
+            function_id=function_id, identity=identity, fn=fn,
+            callable_environment=module_env, compile_time_values=values,
+            helper_namespace=binding.definition.name, source_record=binding.record, source_module=snapshot,
+        )
+        return typed_source_call_fact(
+            name, resolved, bound, prepared, function_id, materialization, receiver_path=receiver_path,
+        )
+
+    def analyze_method_call(node, receiver_type):
+        """Resolve a private method and insert the already analyzed receiver."""
+        from .class_declarations import annotation_path
         from .source_bindings import SourceDefinitionBinding
         session = environment.source_callable_session
         if session is None or not callable(environment.source_call_site_allocator):
@@ -1435,30 +1480,15 @@ def analyze_expression(expr, environment):
             raise CompileError(f"Unknown method {receiver_type.name}.{method}")
         name = f"{receiver_type.name}.{method}"
         definition = snapshot.definition_ref(name)
-        owner = definition.stable_key()
-        module_env, values = session.callable_environment_for_module(snapshot)
-        fn = snapshot.definition(definition)
-        signature = compile_function_signature(fn, owner_scope=owner, declaration_owner=owner,
-                                               compile_time_values=values, type_resolver=session.type_resolver(module_env),
-                                               self_type=receiver_type)
         cleaned, modifiers = extract_function_call_modifiers(node, name, environment.const_eval_values)
         if any(keyword.arg == "self" for keyword in cleaned.keywords):
             raise CompileError(f"{name}() cannot accept an explicit self argument")
         cleaned.args.insert(0, node.func.value)
-        bound = bind_typed_source_arguments(signature, cleaned, name, node, context="module definition argument")
-        types = {item.target_name: item.typ for item in signature.declarations}
-        function_id = module_definition_function_id(definition, serialize_local_signature(tuple(types), types))
-        materialization = _resolve_source_materialization(function_id, modifiers, signature.inline_default,
-                                                           environment.source_call_site_allocator)
-        scope = _source_materialization_owner_scope(materialization)
-        identity = GroupCompilationIdentity(None, scope, owner, function_id.stable_key(),
-            physical_owner_scope=environment.physical_owner_scope if materialization.mode is IRFunctionMaterializationMode.INLINE else scope)
-        prepared = session.prepare_definition(function_id=function_id, identity=identity, fn=fn,
-            callable_environment=module_env, compile_time_values=values, helper_namespace=name, source_module=snapshot)
         resolved = ResolvedCallable(CallableKind.MODULE_DEFINITION, name,
             SourceDefinitionBinding(snapshot.module_id.kind.lower(), name, None, definition, snapshot))
-        return typed_source_call_fact(name, resolved, bound, prepared, function_id, materialization,
-                                      receiver_path=annotation_path(node.func.value))
+        return analyze_module_definition_call(
+            node, name, resolved, cleaned, modifiers, receiver_path=annotation_path(node.func.value),
+        )
 
     def analyze(node):
         if isinstance(node, ClassStoreExpression):
@@ -2215,55 +2245,8 @@ def analyze_expression(expr, environment):
                 resolved = ResolvedCallable(CallableKind.MODULE_DEFINITION, name, binding)
 
             if resolved.kind is CallableKind.MODULE_DEFINITION:
-                session = environment.source_callable_session
-                if session is None or not callable(environment.source_call_site_allocator):
-                    raise CompileError("Internal error: module call requires source session and occurrence allocator")
-                binding = resolved.target
-                snapshot = binding.snapshot
-                fn = snapshot.definition(binding.definition)
-                from .function_signatures import compile_function_signature
-                if fn.args.posonlyargs or fn.args.vararg or fn.args.kwarg or fn.args.kwonlyargs or fn.args.kw_defaults:
-                    raise CompileError(f"{name}() accepts only ordinary named parameters")
-                # The authoritative signature precedes argument binding and uses
-                # the defining module's own compile-time values, not the caller's.
-                if binding.definition.module in environment.callable_environment.local_definition_refs.values():
-                    module_callable_environment = environment.callable_environment
-                    module_values = session.defining_module_compile_time(snapshot)
-                else:
-                    module_callable_environment, module_values = session.callable_environment_for_module(snapshot)
-                definition_owner = binding.definition.stable_key()
-                initial_signature = compile_function_signature(
-                    fn, owner_scope=definition_owner, declaration_owner=definition_owner,
-                    compile_time_values=module_values, type_resolver=session.type_resolver(module_callable_environment),
-                )
-                bound_nodes = bind_typed_source_arguments(
-                    initial_signature, cleaned_call, name, node, context="module definition argument",
-                )
-                types_by_name = {item.target_name: item.typ for item in initial_signature.declarations}
-                function_id = module_definition_function_id(
-                    binding.definition, serialize_local_signature(tuple(types_by_name), types_by_name)
-                )
-                materialization = _resolve_source_materialization(
-                    function_id, modifiers, initial_signature.inline_default,
-                    environment.source_call_site_allocator,
-                )
-                owner_scope = _source_materialization_owner_scope(materialization)
-                identity = GroupCompilationIdentity(
-                    None, owner_scope, definition_owner, function_id.stable_key(),
-                    physical_owner_scope=(environment.physical_owner_scope if
-                        materialization.mode is IRFunctionMaterializationMode.INLINE else owner_scope),
-                )
-                # Imported source modules have independent lexical imports and
-                # constants; never inherit caller bindings or run imported body.
-                prepared = session.prepare_definition(
-                    function_id=function_id, identity=identity, fn=fn,
-                    callable_environment=module_callable_environment,
-                    compile_time_values=module_values,
-                    helper_namespace=fn.name,
-                    source_record=binding.record, source_module=snapshot,
-                )
-                return record(node, typed_source_call_fact(
-                    name, resolved, bound_nodes, prepared, function_id, materialization,
+                return record(node, analyze_module_definition_call(
+                    node, name, resolved, cleaned_call, modifiers,
                 ))
 
             if resolved.kind is CallableKind.LOCAL_FUNCTION:

@@ -595,21 +595,17 @@ class SymbolIndex:
         if namespace.class_exports:
             session = self._class_session()
             session.module_snapshots.update(namespace.source_modules)
+            constructors = {}
             for path, typ in namespace.class_exports.items():
-                parts = path.split('.')
-                for i, part in enumerate(parts[:-1]):
-                    qualifier = '.'.join((alias, *parts[:i]))
-                    namespaces.setdefault(qualifier, {}).setdefault(part, ())
-                parent_key = '.'.join((alias, *parts[:-1]))
-                signatures = _class_signature(session, typ, parts[-1])
+                parent, _, leaf = path.rpartition('.')
+                key = f'{alias}.{parent}' if parent else alias
+                signatures = _class_signature(session, typ, leaf)
                 if signatures:
-                    namespaces.setdefault(parent_key, {})[parts[-1]] = signatures
-                try:
-                    short = namespace.find_class(typ.name)
-                except CompileError:
-                    continue
-                if short == typ and signatures:
-                    root.setdefault(typ.name, signatures)
+                    namespaces.setdefault(key, {})[leaf] = signatures
+                    constructors[typ] = signatures
+            for name, typ in namespace.short_class_exports.items():
+                if typ in constructors:
+                    root[name] = constructors[typ]
 
     def _directory_members(self, index, directory, alias, namespaces):
         """Expose module and directory members without treating files as callables."""

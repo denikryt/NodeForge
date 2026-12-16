@@ -192,7 +192,7 @@ class PackageCallableExport:
 
 @dataclass(frozen=True)
 class ResolvedPackageNamespace:
-    """Immutable callable namespace published by one canonical package owner."""
+    """Immutable class and callable namespace of one canonical package owner."""
 
     package_id: str
     import_name: str
@@ -201,17 +201,17 @@ class ResolvedPackageNamespace:
     exports: Mapping[str, PackageCallableExport]
     failure: ResolvedCatalogFailure | None = None
     qualified_exports: Mapping[str, PackageCallableExport] | None = None
-    short_ambiguities: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    short_ambiguities: Mapping[str, tuple[str, ...]] = field(init=False)
     class_exports: Mapping[str, object] = field(default_factory=dict)
     source_modules: Mapping[object, object] = field(default_factory=dict)
+    short_class_exports: Mapping[str, object] = field(init=False)
 
     def __post_init__(self) -> None:
-        """Freeze both callable lookup views from one selected package revision."""
+        """Freeze canonical exports and derive their eligible short aliases."""
         copied = dict(self.exports)
         qualified = dict(self.qualified_exports) if self.qualified_exports is not None else {
             export.qualified_name: export for export in copied.values()
         }
-        ambiguities = {name: tuple(sorted(paths)) for name, paths in self.short_ambiguities.items()}
         if not self.package_id or not self.import_name:
             raise ValueError("resolved package namespace requires package_id and import_name")
         for name, export in copied.items():
@@ -227,11 +227,31 @@ class ResolvedPackageNamespace:
                 modules.setdefault(export.source_snapshot.module_id, export.source_snapshot)
         if set(classes) & set(qualified):
             raise ValueError("Conflicting class and function exports")
-        if self.failure is not None and (copied or qualified or ambiguities or classes or modules):
+        if self.failure is not None and (copied or qualified or classes or modules):
             raise ValueError("Failed package namespace cannot publish partial exports")
-        if any(name in copied for name in ambiguities):
-            raise ValueError("An ambiguous short alias cannot also be a selected export")
-        object.__setattr__(self, "exports", MappingProxyType(copied))
+        # Publish short aliases from the combined canonical namespace. Direct
+        # callables win over root source declarations, then a unique leaf wins.
+        candidates: dict[str, list[str]] = {}
+        for path in (*qualified, *classes):
+            candidates.setdefault(path.rsplit(".", 1)[-1], []).append(path)
+        exports = {}
+        short_classes = {}
+        ambiguities = {}
+        for name, paths in sorted(candidates.items()):
+            roots = [
+                path for path in paths
+                if path.count(".") == 1
+                and (path in classes or qualified[path].definition is not None)
+            ]
+            options = [name] if name in qualified else roots or paths
+            if len(options) > 1:
+                ambiguities[name] = tuple(sorted(paths))
+            elif options[0] in classes:
+                short_classes[name] = classes[options[0]]
+            else:
+                exports[name] = qualified[options[0]]
+        object.__setattr__(self, "exports", MappingProxyType(exports))
+        object.__setattr__(self, "short_class_exports", MappingProxyType(short_classes))
         object.__setattr__(self, "qualified_exports", MappingProxyType(qualified))
         object.__setattr__(self, "short_ambiguities", MappingProxyType(ambiguities))
         object.__setattr__(self, "class_exports", MappingProxyType(classes))
@@ -264,17 +284,10 @@ class ResolvedPackageNamespace:
             self.failure.raise_error()
         if "." in path:
             return self.class_exports.get(path)
-        alternatives = self.short_ambiguities.get(path)
-        if alternatives:
+        alternatives = self.short_ambiguities.get(path, ())
+        if any(candidate in self.class_exports for candidate in alternatives):
             raise CompileError(f"Ambiguous class {path!r} in package {self.import_name}: " + ", ".join(alternatives))
-        if path in self.exports:
-            return None
-        candidates = [(name, typ) for name, typ in self.class_exports.items() if typ.name == path]
-        direct = [item for item in candidates if item[0].count(".") == 1]
-        options = direct or candidates
-        if len(options) > 1:
-            raise CompileError(f"Ambiguous class {path!r} in package {self.import_name}")
-        return options[0][1] if options else None
+        return self.short_class_exports.get(path)
 
     def canonical_records(self) -> tuple[PackageCallableExport, ...]:
         """Enumerate every canonical callable, including duplicate short leaves."""
