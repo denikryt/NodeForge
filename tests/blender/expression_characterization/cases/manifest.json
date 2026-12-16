@@ -1243,5 +1243,85 @@
       "top-level"
     ],
     "outcome": "compile_error"
+  },
+  {
+    "id": "classes_construct",
+    "description": "Two nominal record instances with defaults and projections",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_nested",
+    "description": "Nested nominal record field projection and alias sharing",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_invalid_constructor",
+    "description": "Class constructor rejects missing required field",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_invalid_member",
+    "description": "Class projection rejects unknown field",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_runtime_constructor",
+    "description": "Runtime socket and compile-time defaults in one typed signature",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_nominal_mismatch",
+    "description": "Same physical layout does not satisfy a different nominal class field",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_array_boundary",
+    "description": "Structural arrays reject class values",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_root_output_boundary",
+    "description": "Root output rejects class values",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "compile_error"
   }
 ]

@@ -61,7 +61,7 @@ from .consteval import NOT_FOLDABLE, ConstEvalUnavailable, _const_eval, try_runt
 from .compile_time import CompileTimeSnapshot, detached_compile_time_mapping, _is_const_vector
 from ..errors import CompileError
 from ..nf_types import NFType
-from .class_types import ClassType, RuntimeType, physical_type
+from .class_types import ClassType, ClassLayout, RuntimeType, physical_type
 from ..nf_types import NUMERIC_NF_TYPES
 from ..extension_result_api import ResultRuntimeArg, ResultStaticArg
 from ..extension_semantic_api import RuntimeRef
@@ -225,6 +225,8 @@ class ExpressionFact:
     object_info_state: ObjectInfoState | None = None
     array_id: StructuralArrayId | None = None
     semantic_payload: ExtensionSemanticPayload | None = None
+    class_layout: ClassLayout | None = None
+    class_arguments: tuple[ast.expr | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1584,6 +1586,16 @@ def analyze_expression(expr, environment):
                     ),
                 )
             base_typ = _require_runtime_type(base, "attribute access")
+            if isinstance(base_typ, ClassType):
+                layout = environment.source_callable_session.resolve_class_layout(base_typ)
+                field = next((item for item in layout.fields if item.name == node.attr), None)
+                if field is None:
+                    raise CompileError(f"Unknown field {base_typ.name}.{node.attr}")
+                return record(node, runtime_fact(
+                    field.typ, operation="class_field", class_layout=layout,
+                    literal_value=node.attr,
+                    object_id=allocate_object_id() if field.typ is NFType.OBJECT else None,
+                ))
             if base_typ == TYPE_OBJECT:
                 require_body_object_semantics()
                 if node.attr not in OBJECT_PROPERTY_TYPES:
@@ -1831,6 +1843,21 @@ def analyze_expression(expr, environment):
             return record(node, runtime_fact(true_typ, operation="select"))
 
         if isinstance(node, ast.Call):
+            from .class_declarations import annotation_path, resolve_visible_class, bind_constructor_arguments
+            path = annotation_path(node.func)
+            env = environment.callable_environment
+            if path and path[0] not in environment.runtime_bindings and path[0] not in environment.lexical_owned_names and path[0] not in environment.const_eval_values and environment.source_callable_session is not None:
+                typ = resolve_visible_class(path, env.class_types, env.local_namespaces, env.package_namespaces, environment.source_callable_session)
+                if typ is not None:
+                    layout = environment.source_callable_session.resolve_class_layout(typ)
+                    bound = {param.input_index: operand for param, operand in bind_constructor_arguments(node, layout)}
+                    for index, child in bound.items():
+                        field = layout.fields[index]
+                        actual = _require_runtime_type(analyze(child), "class constructor field")
+                        if not source_argument_type_matches(field.typ, actual):
+                            raise CompileError(f"{typ.name}() field {field.name!r} expects {field.typ}, got {actual}")
+                    return record(node, runtime_fact(typ, operation="class_construct", class_layout=layout,
+                                                       class_arguments=tuple(bound.get(i) for i in range(len(layout.fields)))))
             from .root_inputs import is_geometry_request
             if is_geometry_request(node):
                 if environment.root_input_effects is None or node.keywords:

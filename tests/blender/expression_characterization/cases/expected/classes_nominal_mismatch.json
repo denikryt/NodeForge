@@ -1,0 +1,5 @@
+{
+  "exception": "CompileError",
+  "kind": "compile_error",
+  "message": "Container() field 'shape' expects Shape (ROOT_TEXT:test:characterization:classes_nominal_mismatch), got Other (ROOT_TEXT:test:characterization:classes_nominal_mismatch)"
+}

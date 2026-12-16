@@ -8,7 +8,7 @@ from typing import TypeAlias
 
 from ..compiler_identities import BindingId, CallSiteId, ExtensionCallSiteId, FunctionId, InputDeclarationId, InterfaceInputOrigin
 from ..nf_types import NFType
-from .class_types import ClassType, RuntimeType, physical_type
+from .class_types import ClassLayout, ClassType, RuntimeType, physical_type
 from ..type_capabilities import REPEAT_ITEM_TYPES
 from .group_context import GROUP_CONTEXT_SPECS, GroupContextSlot
 from ..extensions.contracts import ExtensionCallableId, PythonScalarKind, TypeSpec, validate_extension_argument_positions, validate_structured_static_positions
@@ -726,6 +726,38 @@ class IRVectorComponent:
     component: str
 
 
+@dataclass(frozen=True)
+class IRClassConstruct:
+    """Construct one nominal record from ordered runtime operands."""
+    result: IRValue
+    depth: int
+    layout: ClassLayout
+    operands: tuple[IRValue, ...]
+
+    def __post_init__(self):
+        from .callable_contracts import source_argument_type_matches
+        if self.result.typ != self.layout.typ or len(self.operands) != len(self.layout.fields):
+            raise ValueError("Invalid class construction IR")
+        if any(not source_argument_type_matches(field.typ, value.typ)
+               for field, value in zip(self.layout.fields, self.operands)):
+            raise ValueError("Class construction field type mismatch")
+
+
+@dataclass(frozen=True)
+class IRClassField:
+    """Read a field using a detached, ordered native signature."""
+    result: IRValue
+    depth: int
+    layout: ClassLayout
+    value: IRValue
+    name: str
+
+    def __post_init__(self):
+        if self.value.typ != self.layout.typ or not any(
+                field.name == self.name and field.typ == self.result.typ for field in self.layout.fields):
+            raise ValueError("Invalid class field IR")
+
+
 IROperation: TypeAlias = (
     IRLiteral
     | IRBinding
@@ -737,6 +769,8 @@ IROperation: TypeAlias = (
     | IRVectorLiteral
     | IRObjectProperty
     | IRVectorComponent
+    | IRClassConstruct
+    | IRClassField
     | IRCall
 )
 
@@ -1084,6 +1118,8 @@ __all__ = [
     "validate_extension_ir_state",
     "IRObjectProperty",
     "IRVectorComponent",
+    "IRClassConstruct",
+    "IRClassField",
     "IRAssign",
     "IRInputDeclaration",
     "IROutput",

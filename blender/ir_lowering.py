@@ -53,7 +53,7 @@ from ..semantic.ir import (
     IRContextRead,
     IRContextWrite,
     IRLiteral,
-    IRObjectProperty,
+    IRObjectProperty, IRClassConstruct, IRClassField,
     IRUnary,
     IRVectorComponent,
     IRVectorLiteral,
@@ -159,6 +159,7 @@ class BlenderIRLoweringContext:
     layout_origin: tuple[float, float] = (0.0, 0.0)
     root_input_endpoint: RootInputEndpoint | None = None
     input_intents: dict | None = None
+    class_projections: dict | None = None
 
     def __post_init__(self):
         """Freeze value bindings while retaining explicit mutable backend-owned maps."""
@@ -167,6 +168,8 @@ class BlenderIRLoweringContext:
         if not all(isinstance(slot, GroupContextSlot) and isinstance(value, (Value, AbsentOperand)) for slot, value in initial.items()):
             raise TypeError("group_context_values must map GroupContextSlot to a runtime operand")
         object.__setattr__(self, "group_context_values", initial)
+        if self.class_projections is None:
+            object.__setattr__(self, "class_projections", {})
         if self.input_intents is None:
             object.__setattr__(self, "input_intents", {})
         if len(self.layout_origin) != 2:
@@ -672,6 +675,7 @@ def _lower_inline_source_call(context, operation, operands, prepared, x, y):
         layout_origin=child_origin,
         root_input_endpoint=context.root_input_endpoint,
         input_intents=context.input_intents,
+        class_projections=context.class_projections,
     )
     result = lower_body(bound_context, prepared.group.body, inputs, base_depth=0,
                         physical_outputs=False)
@@ -870,6 +874,18 @@ def _execute_operation(context, operation, materialized, base_depth, runtime_bin
         return
     if isinstance(operation, IRVectorLiteral):
         _lower_vector_literal(context, operation, materialized, x, y)
+        return
+    if isinstance(operation, IRClassConstruct):
+        from .class_bundles import construct_class
+        result = construct_class(context.group, operation.layout,
+                                 [_materialized_value(materialized, value) for value in operation.operands], x, y)
+        _store_result(materialized, operation.result, result)
+        return
+    if isinstance(operation, IRClassField):
+        from .class_bundles import read_class_field
+        result = read_class_field(context.group, operation.layout, _materialized_value(materialized, operation.value),
+                                  operation.name, context.class_projections, x, y)
+        _store_result(materialized, operation.result, result)
         return
     if isinstance(operation, IRObjectProperty):
         _lower_object_property(context, operation, materialized, x, y)

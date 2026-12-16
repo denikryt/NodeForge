@@ -1,0 +1,127 @@
+{
+  "graph": {
+    "interface": [],
+    "links": [
+      {
+        "from": [
+          "n0",
+          "Bundle"
+        ],
+        "to": [
+          "n1",
+          "Item_1"
+        ]
+      },
+      {
+        "from": [
+          "n1",
+          "Bundle"
+        ],
+        "to": [
+          "n2",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n2",
+          "Item_1"
+        ],
+        "to": [
+          "n3",
+          "Bundle"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Shape@ea761fea7a2695bd0ccc399ec6c14717aa5ae2a8904de0753433e16a4432d480",
+          "Item_1": 2.0
+        },
+        "id": "n0",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Leaf@ea761fea7a2695bd0ccc399ec6c14717aa5ae2a8904de0753433e16a4432d480"
+        },
+        "id": "n1",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "shape",
+              "BUNDLE",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n2",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "shape",
+              "BUNDLE",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n3",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

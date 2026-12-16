@@ -228,3 +228,88 @@ def test_native_bundle_signature_accepts_all_planned_field_types(tree):
         assert hasattr(combine.inputs[name], "default_value")
     for name in ("mesh", "nested"):
         assert not hasattr(combine.inputs[name], "default_value")
+
+
+def test_class_constructor_and_nested_projection_evaluated_geometry():
+    """Runtime and constant values survive typed Bundle projection and alias reuse."""
+    from NodeForge import compiler
+    group = bpy.data.node_groups.new("NFClassProjection", "GeometryNodeTree")
+    try:
+        group = compiler.compile_source_in_tree("""
+class Dimensions:
+    width: Float
+    height: Float = 2.0
+    depth: Int = 3
+class Leaf:
+    dimensions: Dimensions
+width = input(4.0)
+leaf = Leaf(Dimensions(width))
+alias = leaf
+w = leaf.dimensions.width
+h = alias.dimensions.height
+d = alias.dimensions.depth
+output(point(vector(w, h, d)))
+""", group, module_context="test:class-projection").published_tree
+        combines = [node for node in group.nodes if node.bl_idname == "NodeCombineBundle"]
+        separates = [node for node in group.nodes if node.bl_idname == "NodeSeparateBundle"]
+        assert len(combines) == len(separates) == 2
+        dimensions = next(node for node in combines if node.inputs.get("width"))
+        assert dimensions.inputs["width"].is_linked
+        assert dimensions.inputs["height"].default_value == 2.0
+        assert dimensions.inputs["depth"].default_value == 3
+        assert _evaluate(group) == pytest.approx((4.0, 2.0, 3.0))
+    finally:
+        bpy.data.node_groups.remove(group, do_unlink=True)
+
+
+@pytest.mark.parametrize("statement", [
+    "value = Shape()",
+    "value = Shape(width=1, unexpected=2)",
+    "value = Shape(1, width=2)",
+    "value = Shape('not a width')",
+    "value = Shape(1).missing",
+    "value = Shape",
+    "output(Shape(1))",
+    "value = [Shape(1)]",
+])
+def test_class_invalid_use_preserves_original_graph(statement):
+    from NodeForge import compiler
+    from NodeForge.errors import CompileError
+    group = bpy.data.node_groups.new("NFClassInvalidUse", "GeometryNodeTree")
+    try:
+        original = group.nodes.new("ShaderNodeMath")
+        before = {item.as_pointer() for item in bpy.data.node_groups}
+        with pytest.raises(CompileError):
+            compiler.compile_source_in_tree("class Shape:\n    width: Float\n" + statement,
+                                            group, module_context="test:class-invalid")
+        assert list(group.nodes) == [original]
+        assert {item.as_pointer() for item in bpy.data.node_groups} == before
+    finally:
+        bpy.data.node_groups.remove(group, do_unlink=True)
+
+
+def test_class_object_projection_preserves_independent_info_configuration():
+    from NodeForge import compiler
+    group = bpy.data.node_groups.new("NFClassObjectProjection", "GeometryNodeTree")
+    try:
+        group = compiler.compile_source_in_tree("""
+class Target:
+    obj: Object
+target = Target(node("GeometryNodeInputObject", output="Object", typ=Object))
+first = target.obj
+first.info(transform_space="ORIGINAL", as_instance=False)
+alias = first
+a = alias.location
+b = first.geometry
+second = target.obj
+second.info(transform_space="RELATIVE", as_instance=True)
+c = second.geometry
+""", group, module_context="test:class-object").published_tree
+        assert len([node for node in group.nodes if node.bl_idname == "NodeSeparateBundle"]) == 1
+        info = [node for node in group.nodes if node.bl_idname == "GeometryNodeObjectInfo"]
+        assert len(info) == 2
+        assert {(node.transform_space, node.inputs["As Instance"].default_value) for node in info} == {
+            ("ORIGINAL", False), ("RELATIVE", True),
+        }
+    finally:
+        bpy.data.node_groups.remove(group, do_unlink=True)

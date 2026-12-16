@@ -171,10 +171,9 @@ class SourceCallableSession:
 
     def resolve_class_annotation(self, snapshot, token):
         """Resolve only the import named by this type reference, without preflight recursion."""
-        from .class_declarations import annotation_path
+        from .class_declarations import annotation_path, resolve_visible_class
         from .parsing import _extract_function_imports
         from .group import _validate_import_bindings, _validate_package_import_bindings
-        from .source_bindings import SourceModuleNamespaceBinding, LocalDirectoryNamespaceBinding
         path = annotation_path(token)
         if path is None:
             raise CompileError("Invalid class type annotation")
@@ -186,41 +185,18 @@ class SourceCallableSession:
         selected_packages = [item for item in packages if item.exposed_name == first]
         if selected and selected_packages:
             raise CompileError(f"Ambiguous class type reference {first!r}")
+        classes, namespaces, package_bindings = {}, {}, {}
         if selected_packages and rest:
-            bindings = _validate_package_import_bindings(selected_packages, (), {}, self.resolved_environment)
-            namespace = bindings[first].namespace
-            typ = namespace.find_class(".".join(rest))
-            if typ is not None:
-                self.module_snapshots.setdefault(typ.module, namespace.source_modules[typ.module])
-                return typ
+            package_bindings = _validate_package_import_bindings(selected_packages, (), {}, self.resolved_environment)
         elif selected:
-            classes, namespaces = {}, {}
             _validate_import_bindings(
                 selected, (), {}, self.resolved_environment, class_bindings=classes,
                 directory_bindings=namespaces, source_callable_session=self,
                 allow_local_runtime=False, type_only=True,
             )
-            if not rest and first in classes:
-                return classes[first]
-            binding = namespaces.get(first)
-            if isinstance(binding, SourceModuleNamespaceBinding) and len(rest) == 1:
-                declaration = binding.snapshot.classes.get(rest[0])
-                if declaration is not None:
-                    return declaration.typ
-            if isinstance(binding, LocalDirectoryNamespaceBinding) and len(rest) >= 2:
-                index = binding.index_snapshot
-                record = binding.directory
-                from ..local_index import LocalDirectoryCandidate
-                for name in rest[:-1]:
-                    if not isinstance(record, LocalDirectoryCandidate):
-                        raise CompileError(f"Class type path is not a source directory: {name}")
-                    record = index.resolve_member(record, name)
-                if record is None or isinstance(record, LocalDirectoryCandidate):
-                    raise CompileError(f"Unknown source module in class type path: {'.'.join(path)}")
-                target = self.capture_source_module(record)
-                declaration = target.classes.get(rest[-1])
-                if declaration is not None:
-                    return declaration.typ
+        typ = resolve_visible_class(path, classes, namespaces, package_bindings, self)
+        if typ is not None:
+            return typ
         raise CompileError(f"Unsupported function parameter annotation: {'.'.join(path)} (unknown class)")
 
     def resolve_class_layout(self, typ):

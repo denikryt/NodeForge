@@ -118,6 +118,8 @@ def _node_payload(node):
         return {"value": str(node.string)}
     if node.bl_idname == "FunctionNodeInputInt":
         return {"value": int(node.integer)}
+    if node.bl_idname in {"NodeCombineBundle", "NodeSeparateBundle"} and node.define_signature:
+        return {"define_signature": True, "items": [[item.name, item.socket_type, item.structure_type] for item in node.bundle_items]}
     return {}
 
 
@@ -132,6 +134,8 @@ def _semantic_unlinked_defaults(node):
     refs = []
     if node.bl_idname == "ShaderNodeCombineXYZ":
         refs = [socket for socket in node.inputs[:3] if not socket.is_linked]
+    elif node.bl_idname == "NodeCombineBundle" and node.define_signature:
+        refs = [socket for socket in node.inputs if not socket.is_linked and hasattr(socket, "default_value")]
     elif node.bl_idname == "GeometryNodeObjectInfo":
         socket = node.inputs.get("As Instance")
         if socket is not None and not socket.is_linked:

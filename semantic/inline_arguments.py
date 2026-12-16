@@ -4,7 +4,7 @@ from ..compiler_identities import InputDeclarationId
 from ..errors import CompileError
 from .ir import (
     IRBinary, IRBinding, IRBoolBinary, IRCall, IRCallableKind, IRCompare,
-    IRConditional, IRIf, IRInputDeclaration, IRRepeat, IRUnary, IRVectorComponent,
+    IRConditional, IRIf, IRInputDeclaration, IRRepeat, IRUnary, IRVectorComponent, IRClassConstruct, IRClassField,
 )
 
 
@@ -55,10 +55,13 @@ def inline_parameter_is_direct_single_sink(body, declaration_id):
                             return False
                     used += 1
                 continue
+            if isinstance(op, IRClassConstruct):
+                used += sum(value.id == ref for value in op.operands)
+                continue
             for attribute in ("operand", "left", "right", "condition", "true_value", "false_value", "value"):
                 if getattr(getattr(op, attribute, None), "id", None) == ref:
                     if not isinstance(op, (IRUnary, IRBinary, IRBoolBinary, IRCompare,
-                                           IRConditional, IRVectorComponent)):
+                                           IRConditional, IRVectorComponent, IRClassField)):
                         return False
                     used += 1
         # A reference without an admitted consumer may be part of a structural

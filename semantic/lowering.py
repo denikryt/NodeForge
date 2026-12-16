@@ -44,7 +44,7 @@ from .ir import (
     IRContextWrite,
     IRLiteral,
     IRNamedOutputs,
-    IRObjectProperty,
+    IRObjectProperty, IRClassConstruct, IRClassField,
     IRProgram,
     IRRawNodeOutputMode,
     IRTuple,
@@ -239,6 +239,8 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
             if not isinstance(value, IRValue):
                 raise CompileError("Internal error: attribute base lowered to a structural result")
             result = builder.new_value(runtime_type(node_fact))
+            if node_fact.operation == "class_field":
+                return builder.emit(IRClassField(result, depth, node_fact.class_layout, value, node.attr))
             if value.typ == TYPE_OBJECT:
                 state = node_fact.object_info_state
                 if state is None:
@@ -291,6 +293,18 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
             return builder.emit(IRVectorComponent(result, depth, base, node_fact.operation))
 
         if isinstance(node, ast.Call):
+            if node_fact.operation == "class_construct":
+                layout = node_fact.class_layout
+                operands = []
+                for field, child in zip(layout.fields, node_fact.class_arguments):
+                    if child is None:
+                        value = builder.new_value(field.typ)
+                        builder.emit(IRLiteral(value, depth + 1, field.default))
+                    else:
+                        value = emit(child, depth + 1)
+                    operands.append(value)
+                result = builder.new_value(layout.typ)
+                return builder.emit(IRClassConstruct(result, depth, layout, tuple(operands)))
             resolved = node_fact.resolved_name
             if resolved is not None and resolved.kind == "runtime_binding":
                 return emit_runtime_source(resolved.binding_id, runtime_type(node_fact), depth)
