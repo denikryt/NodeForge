@@ -1028,3 +1028,7 @@ lifecycle.
 ## 0.110.0
 
 - Version bump
+
+## 0.111.0
+
+- Add nominal classes with typed Bundle-backed instances, nested fields, functional field updates, instance methods, chained calls, group and control-flow transport, and editor support. Remove the legacy Bundle built-ins; native Bundle sockets and raw node calls remain available.

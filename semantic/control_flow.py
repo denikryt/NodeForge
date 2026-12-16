@@ -64,11 +64,11 @@ def repeat_body_has_nonruntime_for(stmts) -> bool:
                 return True
     return False
 
-def repeat_mutation_names(stmts) -> tuple[str, ...]:
+def repeat_mutation_names(stmts, *, builder_names=()) -> tuple[str, ...]:
     """Return assignment targets in recursive first-mutation traversal order.
 
     This is a classification pre-scan only. It allocates no compiler identities and
-    does not inspect backend state.
+    does not inspect backend state. Only known builders contribute method-call mutations.
     """
     names: list[str] = []
     seen: set[str] = set()
@@ -106,6 +106,7 @@ def repeat_mutation_names(stmts) -> tuple[str, ...]:
                 and isinstance(call.func, ast.Attribute)
                 and call.func.attr in {"add", "extend"}
                 and isinstance(call.func.value, ast.Name)
+                and call.func.value.id in builder_names
             ):
                 name = call.func.value.id
                 if name not in seen:

@@ -228,12 +228,13 @@ def _handle_compile_time_stmt(
         return
     if isinstance(stmt, ast.Expr):
         call = stmt.value
-        if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "append":
-            if not isinstance(call.func.value, ast.Name) or len(call.args) != 1:
-                raise CompileError("append must look like items.append(value)")
+        if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                and call.func.attr == "append" and isinstance(call.func.value, ast.Name)):
             list_name = call.func.value.id
             current = state.get(list_name)
             if isinstance(current, list):
+                if len(call.args) != 1:
+                    raise CompileError("append must look like items.append(value)")
                 try:
                     append_value = _const_eval(call.args[0], env)
                 except ConstEvalUnavailable:

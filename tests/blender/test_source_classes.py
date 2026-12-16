@@ -864,3 +864,20 @@ output(point(vector(shape.width,shape.height,0)))
         assert _evaluate(root) == pytest.approx((5,5,0))
     finally:
         _remove_method_test_groups(before)
+
+
+def test_class_method_statements_do_not_mutate_receiver_or_create_builder_state():
+    """Class methods named like built-ins retain normal value semantics."""
+    from pathlib import Path
+    from NodeForge import compiler
+
+    source = (Path(__file__).parent / "expression_characterization/cases/scripts/classes_method_statement_dispatch.nf").read_text()
+    before = {group.as_pointer() for group in bpy.data.node_groups}
+    root = bpy.data.node_groups.new("NFClassMethodStatements", "GeometryNodeTree")
+    try:
+        root = compiler.compile_source_in_tree(source, root, module_context="test:class-method-statements").published_tree
+        repeat = next(node for node in root.nodes if node.bl_idname == "GeometryNodeRepeatOutput")
+        assert [(item.name, item.socket_type) for item in repeat.repeat_items] == [("total", "FLOAT")]
+        assert _evaluate(root) == pytest.approx((2, 2, 0))
+    finally:
+        _remove_method_test_groups(before)

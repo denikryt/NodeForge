@@ -1679,5 +1679,15 @@
       "top-level"
     ],
     "outcome": "compile_error"
+  },
+  {
+    "id": "classes_method_statement_dispatch",
+    "description": "Class methods sharing collection names do not mutate the receiver or carry builder state",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "graph"
   }
 ]
