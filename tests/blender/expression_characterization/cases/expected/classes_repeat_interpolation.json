@@ -1,0 +1,1007 @@
+{
+  "graph": {
+    "interface": [
+      {
+        "in_out": "OUTPUT",
+        "name": "Geometry",
+        "socket_type": "NodeSocketGeometry"
+      },
+      {
+        "default": 3,
+        "in_out": "INPUT",
+        "name": "count",
+        "socket_type": "NodeSocketInt"
+      }
+    ],
+    "links": [
+      {
+        "from": [
+          "n1",
+          "Socket_0"
+        ],
+        "to": [
+          "n4",
+          "Socket_2"
+        ]
+      },
+      {
+        "from": [
+          "n2",
+          "Bundle"
+        ],
+        "to": [
+          "n4",
+          "Socket_0"
+        ]
+      },
+      {
+        "from": [
+          "n3",
+          "Bundle"
+        ],
+        "to": [
+          "n4",
+          "Socket_1"
+        ]
+      },
+      {
+        "from": [
+          "n4",
+          "Socket_3"
+        ],
+        "to": [
+          "n0",
+          "Socket_1"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "bl_idname": "NodeGroupOutput",
+        "id": "n0",
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeGroupInput",
+        "id": "n1",
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Leaf@5ef728fa07e653780c57bcc3c207c05e71ea4fbd5fa70073122332a7db96b987",
+          "Item_1": 1.0,
+          "Item_2": 2.0
+        },
+        "id": "n2",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "length",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Leaf@5ef728fa07e653780c57bcc3c207c05e71ea4fbd5fa70073122332a7db96b987",
+          "Item_1": 3.0,
+          "Item_2": 6.0
+        },
+        "id": "n3",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "length",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeGroup",
+        "group": {
+          "graph": {
+            "interface": [
+              {
+                "in_out": "OUTPUT",
+                "name": "Geometry",
+                "socket_type": "NodeSocketGeometry"
+              },
+              {
+                "class_schema_id": "v1:b29763924be2eed9ac552af2c4b5e51d4c9fcbd6859c3b4f63d270bbf5605dfd",
+                "class_type": {
+                  "class": {
+                    "module": {
+                      "kind": "ROOT_TEXT",
+                      "origin": "test:characterization:classes_repeat_interpolation",
+                      "package_id": ""
+                    },
+                    "name": "Leaf"
+                  }
+                },
+                "in_out": "INPUT",
+                "name": "start",
+                "socket_type": "NodeSocketBundle"
+              },
+              {
+                "class_schema_id": "v1:b29763924be2eed9ac552af2c4b5e51d4c9fcbd6859c3b4f63d270bbf5605dfd",
+                "class_type": {
+                  "class": {
+                    "module": {
+                      "kind": "ROOT_TEXT",
+                      "origin": "test:characterization:classes_repeat_interpolation",
+                      "package_id": ""
+                    },
+                    "name": "Leaf"
+                  }
+                },
+                "in_out": "INPUT",
+                "name": "end",
+                "socket_type": "NodeSocketBundle"
+              },
+              {
+                "default": 0,
+                "in_out": "INPUT",
+                "name": "count",
+                "socket_type": "NodeSocketInt"
+              }
+            ],
+            "links": [
+              {
+                "from": [
+                  "n0",
+                  "Socket_0"
+                ],
+                "to": [
+                  "n9",
+                  "Socket_0"
+                ]
+              },
+              {
+                "from": [
+                  "n0",
+                  "Socket_1"
+                ],
+                "to": [
+                  "n9",
+                  "Socket_1"
+                ]
+              },
+              {
+                "from": [
+                  "n0",
+                  "Socket_2"
+                ],
+                "to": [
+                  "n3",
+                  "Iterations"
+                ]
+              },
+              {
+                "from": [
+                  "n0",
+                  "Socket_2"
+                ],
+                "to": [
+                  "n5",
+                  "A"
+                ]
+              },
+              {
+                "from": [
+                  "n0",
+                  "Socket_2"
+                ],
+                "to": [
+                  "n6",
+                  "Value"
+                ]
+              },
+              {
+                "from": [
+                  "n10",
+                  "Socket_1"
+                ],
+                "to": [
+                  "n13",
+                  "Geometry"
+                ]
+              },
+              {
+                "from": [
+                  "n11",
+                  "Value"
+                ],
+                "to": [
+                  "n12",
+                  "X"
+                ]
+              },
+              {
+                "from": [
+                  "n12",
+                  "Vector"
+                ],
+                "to": [
+                  "n13",
+                  "Translation"
+                ]
+              },
+              {
+                "from": [
+                  "n13",
+                  "Geometry"
+                ],
+                "to": [
+                  "n14",
+                  "Geometry"
+                ]
+              },
+              {
+                "from": [
+                  "n14",
+                  "Geometry"
+                ],
+                "to": [
+                  "n4",
+                  "Item_1"
+                ]
+              },
+              {
+                "from": [
+                  "n2",
+                  "Mesh"
+                ],
+                "to": [
+                  "n3",
+                  "Item_1"
+                ]
+              },
+              {
+                "from": [
+                  "n3",
+                  "Item_1"
+                ],
+                "to": [
+                  "n14",
+                  "Geometry"
+                ]
+              },
+              {
+                "from": [
+                  "n3",
+                  "Iteration"
+                ],
+                "to": [
+                  "n11",
+                  "Value"
+                ]
+              },
+              {
+                "from": [
+                  "n3",
+                  "Iteration"
+                ],
+                "to": [
+                  "n8",
+                  "Value"
+                ]
+              },
+              {
+                "from": [
+                  "n4",
+                  "Item_1"
+                ],
+                "to": [
+                  "n1",
+                  "Socket_3"
+                ]
+              },
+              {
+                "from": [
+                  "n5",
+                  "Result"
+                ],
+                "to": [
+                  "n7",
+                  "Switch"
+                ]
+              },
+              {
+                "from": [
+                  "n6",
+                  "Value"
+                ],
+                "to": [
+                  "n7",
+                  "True"
+                ]
+              },
+              {
+                "from": [
+                  "n7",
+                  "Output"
+                ],
+                "to": [
+                  "n8",
+                  "Value_001"
+                ]
+              },
+              {
+                "from": [
+                  "n8",
+                  "Value"
+                ],
+                "to": [
+                  "n9",
+                  "Socket_2"
+                ]
+              },
+              {
+                "from": [
+                  "n9",
+                  "Socket_3"
+                ],
+                "to": [
+                  "n10",
+                  "Socket_0"
+                ]
+              }
+            ],
+            "nodes": [
+              {
+                "bl_idname": "NodeGroupInput",
+                "id": "n0",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeGroupOutput",
+                "id": "n1",
+                "properties": {}
+              },
+              {
+                "bl_idname": "GeometryNodeMeshLine",
+                "id": "n2",
+                "properties": {
+                  "mode": "OFFSET"
+                }
+              },
+              {
+                "bl_idname": "GeometryNodeRepeatInput",
+                "id": "n3",
+                "properties": {}
+              },
+              {
+                "bl_idname": "GeometryNodeRepeatOutput",
+                "id": "n4",
+                "properties": {},
+                "repeat_items": [
+                  {
+                    "name": "geometry",
+                    "socket_type": "GEOMETRY"
+                  }
+                ]
+              },
+              {
+                "bl_idname": "FunctionNodeCompare",
+                "id": "n5",
+                "properties": {
+                  "data_type": "INT",
+                  "mode": "ELEMENT",
+                  "operation": "GREATER_THAN"
+                }
+              },
+              {
+                "bl_idname": "FunctionNodeIntegerMath",
+                "id": "n6",
+                "properties": {
+                  "operation": "SUBTRACT"
+                }
+              },
+              {
+                "bl_idname": "GeometryNodeSwitch",
+                "id": "n7",
+                "properties": {
+                  "input_type": "INT"
+                }
+              },
+              {
+                "bl_idname": "ShaderNodeMath",
+                "id": "n8",
+                "properties": {
+                  "operation": "DIVIDE"
+                }
+              },
+              {
+                "bl_idname": "GeometryNodeGroup",
+                "group": {
+                  "graph": {
+                    "interface": [
+                      {
+                        "class_schema_id": "v1:b29763924be2eed9ac552af2c4b5e51d4c9fcbd6859c3b4f63d270bbf5605dfd",
+                        "class_type": {
+                          "class": {
+                            "module": {
+                              "kind": "ROOT_TEXT",
+                              "origin": "test:characterization:classes_repeat_interpolation",
+                              "package_id": ""
+                            },
+                            "name": "Leaf"
+                          }
+                        },
+                        "in_out": "OUTPUT",
+                        "name": "Value",
+                        "socket_type": "NodeSocketBundle"
+                      },
+                      {
+                        "class_schema_id": "v1:b29763924be2eed9ac552af2c4b5e51d4c9fcbd6859c3b4f63d270bbf5605dfd",
+                        "class_type": {
+                          "class": {
+                            "module": {
+                              "kind": "ROOT_TEXT",
+                              "origin": "test:characterization:classes_repeat_interpolation",
+                              "package_id": ""
+                            },
+                            "name": "Leaf"
+                          }
+                        },
+                        "in_out": "INPUT",
+                        "name": "Self",
+                        "socket_type": "NodeSocketBundle"
+                      },
+                      {
+                        "class_schema_id": "v1:b29763924be2eed9ac552af2c4b5e51d4c9fcbd6859c3b4f63d270bbf5605dfd",
+                        "class_type": {
+                          "class": {
+                            "module": {
+                              "kind": "ROOT_TEXT",
+                              "origin": "test:characterization:classes_repeat_interpolation",
+                              "package_id": ""
+                            },
+                            "name": "Leaf"
+                          }
+                        },
+                        "in_out": "INPUT",
+                        "name": "other",
+                        "socket_type": "NodeSocketBundle"
+                      },
+                      {
+                        "default": 0.0,
+                        "in_out": "INPUT",
+                        "name": "factor",
+                        "socket_type": "NodeSocketFloat"
+                      }
+                    ],
+                    "links": [
+                      {
+                        "from": [
+                          "n0",
+                          "Socket_0"
+                        ],
+                        "to": [
+                          "n2",
+                          "Bundle"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n0",
+                          "Socket_1"
+                        ],
+                        "to": [
+                          "n3",
+                          "Bundle"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n0",
+                          "Socket_2"
+                        ],
+                        "to": [
+                          "n5",
+                          "Value_001"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n0",
+                          "Socket_2"
+                        ],
+                        "to": [
+                          "n8",
+                          "Value_001"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n10",
+                          "Bundle"
+                        ],
+                        "to": [
+                          "n1",
+                          "Socket_3"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n2",
+                          "Item_1"
+                        ],
+                        "to": [
+                          "n4",
+                          "Value_001"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n2",
+                          "Item_1"
+                        ],
+                        "to": [
+                          "n6",
+                          "Value"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n2",
+                          "Item_2"
+                        ],
+                        "to": [
+                          "n7",
+                          "Value_001"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n2",
+                          "Item_2"
+                        ],
+                        "to": [
+                          "n9",
+                          "Value"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n3",
+                          "Item_1"
+                        ],
+                        "to": [
+                          "n4",
+                          "Value"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n3",
+                          "Item_2"
+                        ],
+                        "to": [
+                          "n7",
+                          "Value"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n4",
+                          "Value"
+                        ],
+                        "to": [
+                          "n5",
+                          "Value"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n5",
+                          "Value"
+                        ],
+                        "to": [
+                          "n6",
+                          "Value_001"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n6",
+                          "Value"
+                        ],
+                        "to": [
+                          "n10",
+                          "Item_1"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n7",
+                          "Value"
+                        ],
+                        "to": [
+                          "n8",
+                          "Value"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n8",
+                          "Value"
+                        ],
+                        "to": [
+                          "n9",
+                          "Value_001"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n9",
+                          "Value"
+                        ],
+                        "to": [
+                          "n10",
+                          "Item_2"
+                        ]
+                      }
+                    ],
+                    "nodes": [
+                      {
+                        "bl_idname": "NodeGroupInput",
+                        "id": "n0",
+                        "properties": {}
+                      },
+                      {
+                        "bl_idname": "NodeGroupOutput",
+                        "id": "n1",
+                        "properties": {}
+                      },
+                      {
+                        "bl_idname": "NodeSeparateBundle",
+                        "id": "n2",
+                        "payload": {
+                          "define_signature": true,
+                          "items": [
+                            [
+                              "Type",
+                              "STRING",
+                              "AUTO"
+                            ],
+                            [
+                              "width",
+                              "FLOAT",
+                              "AUTO"
+                            ],
+                            [
+                              "length",
+                              "FLOAT",
+                              "AUTO"
+                            ]
+                          ]
+                        },
+                        "properties": {}
+                      },
+                      {
+                        "bl_idname": "NodeSeparateBundle",
+                        "id": "n3",
+                        "payload": {
+                          "define_signature": true,
+                          "items": [
+                            [
+                              "Type",
+                              "STRING",
+                              "AUTO"
+                            ],
+                            [
+                              "width",
+                              "FLOAT",
+                              "AUTO"
+                            ],
+                            [
+                              "length",
+                              "FLOAT",
+                              "AUTO"
+                            ]
+                          ]
+                        },
+                        "properties": {}
+                      },
+                      {
+                        "bl_idname": "ShaderNodeMath",
+                        "id": "n4",
+                        "properties": {
+                          "operation": "SUBTRACT"
+                        }
+                      },
+                      {
+                        "bl_idname": "ShaderNodeMath",
+                        "id": "n5",
+                        "properties": {
+                          "operation": "MULTIPLY"
+                        }
+                      },
+                      {
+                        "bl_idname": "ShaderNodeMath",
+                        "id": "n6",
+                        "properties": {
+                          "operation": "ADD"
+                        }
+                      },
+                      {
+                        "bl_idname": "ShaderNodeMath",
+                        "id": "n7",
+                        "properties": {
+                          "operation": "SUBTRACT"
+                        }
+                      },
+                      {
+                        "bl_idname": "ShaderNodeMath",
+                        "id": "n8",
+                        "properties": {
+                          "operation": "MULTIPLY"
+                        }
+                      },
+                      {
+                        "bl_idname": "ShaderNodeMath",
+                        "id": "n9",
+                        "properties": {
+                          "operation": "ADD"
+                        }
+                      },
+                      {
+                        "bl_idname": "NodeCombineBundle",
+                        "defaults": {
+                          "Item_0": "NodeForge.Leaf@5ef728fa07e653780c57bcc3c207c05e71ea4fbd5fa70073122332a7db96b987"
+                        },
+                        "id": "n10",
+                        "payload": {
+                          "define_signature": true,
+                          "items": [
+                            [
+                              "Type",
+                              "STRING",
+                              "AUTO"
+                            ],
+                            [
+                              "width",
+                              "FLOAT",
+                              "AUTO"
+                            ],
+                            [
+                              "length",
+                              "FLOAT",
+                              "AUTO"
+                            ]
+                          ]
+                        },
+                        "properties": {}
+                      }
+                    ]
+                  },
+                  "id": "g2",
+                  "unique": false
+                },
+                "id": "n9",
+                "label": "Leaf.start.interpolate",
+                "method": "Leaf.interpolate",
+                "properties": {}
+              },
+              {
+                "bl_idname": "GeometryNodeGroup",
+                "group": {
+                  "graph": {
+                    "interface": [
+                      {
+                        "in_out": "OUTPUT",
+                        "name": "Value",
+                        "socket_type": "NodeSocketGeometry"
+                      },
+                      {
+                        "class_schema_id": "v1:b29763924be2eed9ac552af2c4b5e51d4c9fcbd6859c3b4f63d270bbf5605dfd",
+                        "class_type": {
+                          "class": {
+                            "module": {
+                              "kind": "ROOT_TEXT",
+                              "origin": "test:characterization:classes_repeat_interpolation",
+                              "package_id": ""
+                            },
+                            "name": "Leaf"
+                          }
+                        },
+                        "in_out": "INPUT",
+                        "name": "Self",
+                        "socket_type": "NodeSocketBundle"
+                      }
+                    ],
+                    "links": [
+                      {
+                        "from": [
+                          "n0",
+                          "Socket_0"
+                        ],
+                        "to": [
+                          "n3",
+                          "Bundle"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n2",
+                          "Mesh"
+                        ],
+                        "to": [
+                          "n5",
+                          "Geometry"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n3",
+                          "Item_1"
+                        ],
+                        "to": [
+                          "n4",
+                          "X"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n3",
+                          "Item_2"
+                        ],
+                        "to": [
+                          "n4",
+                          "Y"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n4",
+                          "Vector"
+                        ],
+                        "to": [
+                          "n5",
+                          "Scale"
+                        ]
+                      },
+                      {
+                        "from": [
+                          "n5",
+                          "Geometry"
+                        ],
+                        "to": [
+                          "n1",
+                          "Socket_1"
+                        ]
+                      }
+                    ],
+                    "nodes": [
+                      {
+                        "bl_idname": "NodeGroupInput",
+                        "id": "n0",
+                        "properties": {}
+                      },
+                      {
+                        "bl_idname": "NodeGroupOutput",
+                        "id": "n1",
+                        "properties": {}
+                      },
+                      {
+                        "bl_idname": "GeometryNodeMeshCube",
+                        "id": "n2",
+                        "properties": {}
+                      },
+                      {
+                        "bl_idname": "NodeSeparateBundle",
+                        "id": "n3",
+                        "payload": {
+                          "define_signature": true,
+                          "items": [
+                            [
+                              "Type",
+                              "STRING",
+                              "AUTO"
+                            ],
+                            [
+                              "width",
+                              "FLOAT",
+                              "AUTO"
+                            ],
+                            [
+                              "length",
+                              "FLOAT",
+                              "AUTO"
+                            ]
+                          ]
+                        },
+                        "properties": {}
+                      },
+                      {
+                        "bl_idname": "ShaderNodeCombineXYZ",
+                        "defaults": {
+                          "Z": 0.10000000149011612
+                        },
+                        "id": "n4",
+                        "properties": {}
+                      },
+                      {
+                        "bl_idname": "GeometryNodeTransform",
+                        "id": "n5",
+                        "properties": {}
+                      }
+                    ]
+                  },
+                  "id": "g3",
+                  "unique": false
+                },
+                "id": "n10",
+                "label": "Leaf.leaf.mesh",
+                "method": "Leaf.mesh",
+                "properties": {}
+              },
+              {
+                "bl_idname": "FunctionNodeIntegerMath",
+                "id": "n11",
+                "properties": {
+                  "operation": "MULTIPLY"
+                }
+              },
+              {
+                "bl_idname": "ShaderNodeCombineXYZ",
+                "defaults": {
+                  "Y": 0.0,
+                  "Z": 0.0
+                },
+                "id": "n12",
+                "properties": {}
+              },
+              {
+                "bl_idname": "GeometryNodeTransform",
+                "id": "n13",
+                "properties": {}
+              },
+              {
+                "bl_idname": "GeometryNodeJoinGeometry",
+                "id": "n14",
+                "properties": {}
+              }
+            ]
+          },
+          "id": "g1",
+          "unique": false
+        },
+        "id": "n4",
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

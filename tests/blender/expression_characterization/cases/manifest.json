@@ -688,7 +688,7 @@
   },
   {
     "id": "top_level_reachable_subgraph",
-    "description": "Mixed root nodes and A→B→C plus direct C reuse; independent standalone and B-calling definitions appear at root",
+    "description": "Mixed root nodes and A\u2192B\u2192C plus direct C reuse; independent standalone and B-calling definitions appear at root",
     "tags": [
       "top-level",
       "mixed",
@@ -1537,6 +1537,96 @@
       "top-level",
       "class-imports",
       "local"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_if_and_unrolled",
+    "description": "Same-class Switch merges and separate constructors in compile-time loops",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_repeat_nested_store",
+    "description": "One native Bundle state carries nested field updates and root replacement",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_repeat_interpolation",
+    "description": "Interpolate two record parameters and generate per-iteration geometry",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_switch_invalid_nominal",
+    "description": "Conditional rejects a distinct same-layout class",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_branch_invalid_nominal",
+    "description": "Runtime if cannot merge distinct nominal class types",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_repeat_invalid_nominal",
+    "description": "Repeat state cannot change to a distinct class",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_repeat_invalid_raw_bundle",
+    "description": "Raw Bundle cannot replace nominal Repeat state",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_array_invalid_nested",
+    "description": "Class-valued nested structural arrays are rejected",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_array_invalid_append",
+    "description": "Append rejects a class nested inside fixed tuple results",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
     ],
     "outcome": "compile_error"
   }

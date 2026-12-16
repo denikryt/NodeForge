@@ -190,6 +190,11 @@ def _node_snapshot(node, node_id):
             {"name": str(item.name), "data_type": str(item.data_type)}
             for item in node.capture_items
         ]
+    if node.bl_idname == "GeometryNodeRepeatOutput":
+        row["repeat_items"] = [
+            {"name": str(item.name), "socket_type": str(item.socket_type)}
+            for item in node.repeat_items
+        ]
     if node.bl_idname == "GeometryNodeAttributeDomainSize":
         row["properties"]["component"] = str(node.component)
     elif node.bl_idname == "GeometryNodeMenuSwitch":

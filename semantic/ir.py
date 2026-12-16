@@ -9,7 +9,7 @@ from typing import TypeAlias
 from ..compiler_identities import BindingId, CallSiteId, ExtensionCallSiteId, FunctionId, InputDeclarationId, InterfaceInputOrigin
 from ..nf_types import NFType
 from .class_types import ClassLayout, ClassType, RuntimeType, physical_type
-from ..type_capabilities import REPEAT_ITEM_TYPES
+from ..type_capabilities import REPEAT_ITEM_TYPES, SWITCH_INPUT_TYPES
 from .group_context import GROUP_CONTEXT_SPECS, GroupContextSlot
 from ..extensions.contracts import ExtensionCallableId, PythonScalarKind, TypeSpec, validate_extension_argument_positions, validate_structured_static_positions
 
@@ -687,6 +687,18 @@ class IRConditional:
     true_value: IRValue
     false_value: IRValue
 
+    def __post_init__(self) -> None:
+        """Validate the nominal result contract before physical Switch lowering."""
+        if not all(isinstance(value, IRValue) for value in
+                   (self.result, self.condition, self.true_value, self.false_value)):
+            raise TypeError("IRConditional requires IRValue operands and result")
+        if self.condition.typ is not NFType.BOOL:
+            raise TypeError("IRConditional condition must have Bool type")
+        if self.true_value.typ != self.false_value.typ or self.result.typ != self.true_value.typ:
+            raise ValueError("IRConditional branches and result must have the same logical type")
+        if physical_type(self.result.typ) not in SWITCH_INPUT_TYPES:
+            raise TypeError("IRConditional uses an unsupported Switch type")
+
 
 @dataclass(frozen=True)
 class IRVectorLiteral:
@@ -1007,6 +1019,8 @@ class IRBranchMerge:
             raise ValueError("source_name must be a non-empty string")
         if not isinstance(self.typ, RuntimeType):
             raise TypeError("typ must be an NFType or ClassType")
+        if physical_type(self.typ) not in SWITCH_INPUT_TYPES:
+            raise TypeError("IRBranchMerge uses an unsupported Switch type")
 
 
 @dataclass(frozen=True)

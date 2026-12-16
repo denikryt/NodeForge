@@ -1,0 +1,5 @@
+{
+  "exception": "CompileError",
+  "kind": "compile_error",
+  "message": "repeat_range state 'value' changed type from Shape (ROOT_TEXT:test:characterization:classes_repeat_invalid_nominal) to Other (ROOT_TEXT:test:characterization:classes_repeat_invalid_nominal)"
+}

@@ -34,6 +34,11 @@ def _link(group, out, inp):
 
 def _evaluate(group):
     """Evaluate a geometry modifier and return its first vertex position."""
+    return _evaluate_positions(group)[0]
+
+
+def _evaluate_positions(group):
+    """Evaluate a geometry modifier and return all mesh vertex positions."""
     mesh = bpy.data.meshes.new("NFClassNativeVertex")
     mesh.from_pydata([(0, 0, 0)], [], [])
     obj = bpy.data.objects.new("NFClassNativeObject", mesh)
@@ -45,7 +50,7 @@ def _evaluate(group):
         evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
         out = evaluated.to_mesh()
         try:
-            return tuple(out.vertices[0].co)
+            return tuple(tuple(vertex.co) for vertex in out.vertices)
         finally:
             evaluated.to_mesh_clear()
     finally:
@@ -690,5 +695,172 @@ output(point(vector(x,y,z)))
             assert inputs[0].parent.item_type != "PANEL" or inputs[0].parent.name != "Options"
             assert inputs[1].parent.name == "Options"
         assert _evaluate(root) == pytest.approx((1.0, 3.0, 2.0))
+    finally:
+        _remove_method_test_groups(before)
+
+
+@pytest.mark.parametrize("enabled,expected", [(True, (2,5,3)), (False, (5,14,13))])
+def test_class_switches_and_unrolled_construction(enabled, expected):
+    """Both branch forms preserve nominal type and unroll compile-time constructors."""
+    from NodeForge import compiler
+    root = bpy.data.node_groups.new("NFClassSwitches", "GeometryNodeTree")
+    try:
+        root = compiler.compile_source_in_tree(f"""
+class Shape:
+    width: Float
+    height: Float
+enabled=input({enabled})
+if enabled:
+    shape=Shape(2.0,3.0)
+else:
+    shape=Shape(5.0,7.0)
+selected=shape if enabled else Shape(11.0,13.0)
+for i in range(3):
+    selected=Shape(selected.width+1.0,selected.height)
+output(point(vector(shape.width,selected.width,selected.height)))
+""", root, module_context="test:class-switches").published_tree
+        switches = [node for node in root.nodes if node.bl_idname == "GeometryNodeSwitch"]
+        assert len(switches) == 2
+        assert all(node.input_type == "BUNDLE" for node in switches)
+        assert len([node for node in root.nodes if node.bl_idname == "NodeCombineBundle"]) == 6
+        assert not any(node.bl_idname == "GeometryNodeRepeatOutput" for node in root.nodes)
+        assert _evaluate(root) == pytest.approx(expected)
+    finally:
+        bpy.data.node_groups.remove(root, do_unlink=True)
+
+
+@pytest.mark.parametrize("count", [0, 1, 3])
+def test_class_repeat_nested_field_update(count):
+    """One Bundle state carries nested stores; old aliases remain independent."""
+    from NodeForge import compiler
+    root = bpy.data.node_groups.new("NFClassRepeat", "GeometryNodeTree")
+    try:
+        root = compiler.compile_source_in_tree(f"""
+class Dimensions:
+    width: Float
+    height: Float
+class Leaf:
+    dimensions: Dimensions
+count=input({count})
+leaf=Leaf(Dimensions(1.0,2.0))
+alias=leaf
+before=leaf.dimensions.width
+for i in repeat_range(count):
+    if i > 0:
+        leaf.dimensions.width=leaf.dimensions.width+2.0
+    else:
+        leaf.dimensions.width=leaf.dimensions.width+1.0
+    leaf=Leaf(Dimensions(leaf.dimensions.width,leaf.dimensions.height+1.0))
+output(point(vector(before,leaf.dimensions.width,leaf.dimensions.height+alias.dimensions.height)))
+""", root, module_context="test:class-repeat").published_tree
+        repeat = next(node for node in root.nodes if node.bl_idname == "GeometryNodeRepeatOutput")
+        assert [(item.name, item.socket_type) for item in repeat.repeat_items] == [("leaf","BUNDLE")]
+        ri = next(node for node in root.nodes if node.bl_idname == "GeometryNodeRepeatInput")
+        assert ri.inputs["Iterations"].is_linked
+        assert ri.inputs["leaf"].links[0].from_node.bl_idname == "NodeCombineBundle"
+        assert repeat.inputs["leaf"].links[0].from_node.bl_idname == "NodeCombineBundle"
+        separates = [node for node in root.nodes if node.bl_idname == "NodeSeparateBundle"]
+        assert sum(node.inputs["Bundle"].links[0].from_node == repeat for node in separates) == 1
+        assert sum(node.inputs["Bundle"].links[0].from_node == ri for node in separates) == 1
+        assert _evaluate(root) == pytest.approx((1,1+max(0,2*count-1),4+count))
+    finally:
+        bpy.data.node_groups.remove(root, do_unlink=True)
+
+
+@pytest.mark.parametrize("statement", [
+    "value = Shape(1.0) if cond else Other(2.0)",
+    "value = Shape(1.0) if cond else node(\"NodeCombineBundle\",output=\"Bundle\",typ=Bundle)",
+    "if cond:\n    value=Shape(1.0)\nelse:\n    value=Other(2.0)",
+    "value=Shape(1.0)\nfor i in repeat_range(count):\n    value=Other(2.0)",
+    "value=Shape(1.0)\nfor i in repeat_range(count):\n    value=node(\"NodeCombineBundle\",output=\"Bundle\",typ=Bundle)",
+    "value=node(\"NodeCombineBundle\",output=\"Bundle\",typ=Bundle)\nfor i in repeat_range(count):\n    value=Shape(1.0)",
+    "value=[(1.0,Shape(2.0))]",
+    "value=[[Shape(1.0)]]",
+    "value=[]\nvalue.append(Shape(1.0))",
+    "value=[]\nvalue.append((1.0,Shape(1.0)))",
+])
+def test_invalid_class_control_flow_preserves_root(statement):
+    """Physical Bundle compatibility cannot bypass nominal state or array checks."""
+    from NodeForge import compiler
+    from NodeForge.errors import CompileError
+    root = bpy.data.node_groups.new("NFClassInvalidControlFlow", "GeometryNodeTree")
+    before = {group.as_pointer() for group in bpy.data.node_groups}
+    try:
+        existing = root.nodes.new("ShaderNodeMath")
+        with pytest.raises(CompileError):
+            compiler.compile_source_in_tree("""
+class Shape:
+    width: Float
+class Other:
+    width: Float
+cond=input(True)
+count=input(3)
+""" + statement, root, module_context="test:class-invalid-flow")
+        assert list(root.nodes) == [existing]
+        assert {group.as_pointer() for group in bpy.data.node_groups} == before
+    finally:
+        bpy.data.node_groups.remove(root, do_unlink=True)
+
+
+def test_repeat_interpolates_class_parameters_before_mesh_construction():
+    """Generate differently sized leaves from interpolated parameters in a runtime loop."""
+    from pathlib import Path
+    from NodeForge import compiler
+    source = (Path(__file__).parent / "expression_characterization/cases/scripts/classes_repeat_interpolation.nf").read_text()
+    before = {group.as_pointer() for group in bpy.data.node_groups}
+    root = bpy.data.node_groups.new("NFLeafInterpolation", "GeometryNodeTree")
+    try:
+        root = compiler.compile_source_in_tree(source, root, module_context="test:leaf-interpolation").published_tree
+        plant = next(node.node_tree for node in root.nodes if node.bl_idname == "GeometryNodeGroup")
+        repeat = next(node for node in plant.nodes if node.bl_idname == "GeometryNodeRepeatOutput")
+        assert [(item.name, item.socket_type) for item in repeat.repeat_items] == [("geometry", "GEOMETRY")]
+        methods = [node for node in plant.nodes if node.bl_idname == "GeometryNodeGroup"]
+        assert sorted(node.node_tree.get("nodeforge_module_name") for node in methods) == ["Leaf.interpolate", "Leaf.mesh"]
+        assert len({node.node_tree.as_pointer() for node in methods}) == 2
+        interpolation = next(node for node in methods if node.node_tree.get("nodeforge_module_name") == "Leaf.interpolate")
+        mesh = next(node for node in methods if node.node_tree.get("nodeforge_module_name") == "Leaf.mesh")
+        assert interpolation.outputs[0].bl_idname == "NodeSocketBundle"
+        assert mesh.inputs[0].links[0].from_node == interpolation
+        positions = _evaluate_positions(root)
+        assert len(positions) == 24
+        for index, (width, length) in enumerate(((1,2),(2,4),(3,6))):
+            vertices = [pos for pos in positions if abs(pos[0]-10*index) < 4]
+            assert len(vertices) == 8
+            assert max(p[0] for p in vertices) - min(p[0] for p in vertices) == pytest.approx(width)
+            assert max(p[1] for p in vertices) - min(p[1] for p in vertices) == pytest.approx(length)
+    finally:
+        _remove_method_test_groups(before)
+
+
+def test_nested_repeat_carries_one_record_at_each_boundary():
+    """Nested repeat field writes reach the outer state and unchanged else arm."""
+    from NodeForge import compiler
+    before = {group.as_pointer() for group in bpy.data.node_groups}
+    root = bpy.data.node_groups.new("NFClassNestedRepeat", "GeometryNodeTree")
+    try:
+        root = compiler.compile_source_in_tree("""
+class Shape:
+    width: Float
+    height: Float
+def build(count: Int) -> Shape:
+    shape=Shape(1.0,2.0)
+    for i in range(count):
+        for j in repeat_range(2):
+            if i > 0:
+                shape.width=shape.width+1.0
+        shape.height=shape.height+1.0
+    return shape
+count=input(3)
+shape=build(count)
+output(point(vector(shape.width,shape.height,0)))
+""", root, module_context="test:class-nested-repeat").published_tree
+        inner = next(node.node_tree for node in root.nodes if node.bl_idname == "GeometryNodeGroup")
+        zones = [node for node in inner.nodes if node.bl_idname == "GeometryNodeRepeatOutput"]
+        assert len(zones) == 2
+        assert all([(item.name, item.socket_type) for item in node.repeat_items] == [("shape","BUNDLE")] for node in zones)
+        switch = next(node for node in inner.nodes if node.bl_idname == "GeometryNodeSwitch")
+        assert switch.input_type == "BUNDLE"
+        assert switch.inputs["False"].links[0].from_node.bl_idname == "GeometryNodeRepeatInput"
+        assert _evaluate(root) == pytest.approx((5,5,0))
     finally:
         _remove_method_test_groups(before)

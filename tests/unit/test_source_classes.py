@@ -361,3 +361,38 @@ def entry(x: Float) -> Float:
     assert set(item.name for item in graph.vertices) == {"Shape.value", "helper", "entry"}
     assert [(a.name, b.name) for a, b in graph.edges] == [("Shape.value", "helper")]
     assert tuple(item.name for item in graph.entries) == ("entry",)
+
+
+def test_class_control_flow_ir_requires_exact_nominal_type():
+    """A Bundle socket mapping cannot make unrelated logical operands interchangeable."""
+    from NodeForge.semantic.ir import IRBranchMerge, IRConditional
+    other = ClassType(MODULE, "Other")
+    equal = ClassType(MODULE, "Shape")
+    condition = IRValue(0, NFType.BOOL)
+    left = IRValue(1, SHAPE)
+    right = IRValue(2, equal)
+    result = IRValue(3, SHAPE)
+    assert IRConditional(result, 0, condition, left, right).result.typ == SHAPE
+    assert IRBranchMerge(BindingId("scope", 1), "shape", SHAPE).typ == SHAPE
+    for typ in (other, NFType.BUNDLE):
+        with pytest.raises(ValueError, match="same logical type"):
+            IRConditional(result, 0, condition, left, IRValue(2, typ))
+        with pytest.raises(ValueError, match="same logical type"):
+            IRConditional(IRValue(3, typ), 0, condition, left, right)
+
+
+def test_repeat_mutation_discovery_deduplicates_nested_field_and_root_writes():
+    """Nested field targets carry the outer record once, in first-write order."""
+    import ast
+    from NodeForge.semantic.control_flow import repeat_mutation_names
+    statements = ast.parse("""
+leaf.dimensions.width = 2.0
+if flag:
+    leaf = other
+else:
+    for j in repeat_range(2):
+        leaf.dimensions.height = 4.0
+        other.width = 1.0
+leaf.dimensions.height = 3.0
+""").body
+    assert repeat_mutation_names(statements) == ("leaf", "other")
