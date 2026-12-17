@@ -55,7 +55,7 @@ This document shows core NodeForge language and workflow coverage. For individua
 | Rotation utilities | Partial | Helper functions only |
 | Matrix utilities | No | No `Matrix` socket |
 | Menu Switch / enum sockets | No | No menu/enum model |
-| Bundle operations | Partial | `bundle(...)`, `bundle_get(...)`, `bundle_set(...)` |
+| Bundle operations | Partial | [Classes](CLASSES.md) carry typed fields in Bundle sockets. [Raw nodes](BUILTINS.md#bundles) support native `Bundle` values. |
 | Geometry primitives | Partial | `empty_geometry`, `points`, `point`, `line`, `polyline`, `grid`, `cube` |
 | Geometry join | Yes | `join(...)` |
 | Geometry transform | Yes | `transform(...)` |

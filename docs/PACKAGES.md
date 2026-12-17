@@ -152,9 +152,7 @@ value = shapes  # invalid
 The `functions` root accepts `.nf` and `.nodeforge` files, as well as
 owner directories containing `source.nf` (see [Package layout](#package-layout)).
 
-Every top-level `def` is exported, including definitions whose names begin
-with `_`. One file may define several functions. Their public paths follow
-[Importing package callables](#importing-package-callables).
+Top-level `def` and `class` declarations are exported, including names that start with `_`. A file can export several definitions. See [package paths](#importing-package-callables) and [class imports](CLASSES.md#import-classes).
 
 Function parameters and `return` define the Group Node sockets. Top-level
 node-building statements in package source files are skipped when their

@@ -1048,3 +1048,7 @@ lifecycle.
 ## 0.111.4
 
 - Consolidate assignment-target name traversal, remove redundant signature validation and derive package aliases exclusively from canonical exports. Remove obsolete class-related imports and unused compiler artifacts.
+
+## 0.111.5
+
+- Document classes and add a linked index of core built-ins.

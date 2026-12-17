@@ -2,6 +2,51 @@
 
 Core built-ins are primitive operations registered by the NodeForge add-on and available without imports.
 
+## Built-in index
+
+| Built-in | Use |
+| --- | --- |
+| [`input()`](#base-tree-group-input) | Declare modifier inputs or read incoming geometry. |
+| [`output()`](#base-tree-group-output) | Connect geometry to the main tree’s outputs. |
+| [`panel()`](#interface-panels) | Group function inputs in a panel. |
+| [`range()`](#range-loops) | Generate loop indices. |
+| [`repeat_range()`](#runtime-loops) | Create a Repeat Zone. |
+| [`len()`](#lenvalue) | Count items in a compile-time value. |
+| [`sum()`](#sumvalue) | Add compile-time numeric values. |
+| [`object.info()`](#objectinfotransform_spaceoriginal-as_instancetrue) | Read geometry and transforms from an Object. |
+| [`position()`](#position) | Read the Position field. |
+| [`normal()`](#normal) | Read the Normal field. |
+| [`index()`](#index) | Read the element index. |
+| [`id()`](#id) | Read the element ID. |
+| [`vector()`](#vectorx-y-z) | Construct a vector. |
+| [`length()`](#vector-functions) | Measure vector length. |
+| [`distance()`](#vector-functions) | Measure distance between vectors. |
+| [`dot()`](#vector-functions) | Calculate a dot product. |
+| [`normalize()`](#vector-functions) | Normalize a vector. |
+| [`cross()`](#vector-functions) | Calculate a cross product. |
+| [`reflect()`](#vector-functions) | Reflect a vector. |
+| [`project()`](#vector-functions) | Project one vector onto another. |
+| [`points()`](#pointscount) | Create a point cloud. |
+| [`grid()`](#gridwidth-height) | Create a mesh grid. |
+| [`grid_uv()`](#grid_uv) | Read the UV map from a generated grid. |
+| [`set_position()`](#set_positiongeometry-position-selectiontrue) | Set point positions. |
+| [`store_named_attribute()`](#store_named_attributegeometry-name-value-selectiontrue-domainpoint-typenone) | Write a named attribute. |
+| [`capture_attribute()`](#capture_attributegeometry-value-selectiontrue-domainpoint-typenone) | Capture a field for use later in the graph. |
+| [`sample_index()`](#sample_indexgeometry-value-index-domainpoint-clampfalse) | Read a field from a geometry element by index. |
+| [`set_material()`](#set_materialgeometry-material) | Assign a material. |
+| [`empty_geometry()`](#empty_geometry) | Create empty geometry. |
+| [`geometry_builder()`](#geometry_builder) | Accumulate geometry in a script. |
+| [`point()`](#pointposition) | Create a single point. |
+| [`line()`](#linestart-end) | Create a line. |
+| [`cube()`](#cubesize10) | Create a cube. |
+| [`join()`](#joingeometry) | Combine geometry. |
+| [`transform()`](#transformgeometry-translationnone-scalenone-rotationnone) | Move, rotate, or scale geometry. |
+| [`polyline()`](#polylinepoints) | Create a curve through a list of points. |
+| [`instance_on_points()`](#instance_on_pointsinstance-points-selectiontrue-scalenone-rotationnone-realizetrue) | Place instances on points. |
+| [`realize_instances()`](#realize_instancesgeometry) | Convert instances to geometry. |
+| [`node()`](#raw-blender-node-construction) | Create a Blender node by its type ID. |
+| [`ID()`](#socket-selectors) | Select a raw node socket by its identifier. |
+
 ## Type Names
 
 | Type | Meaning |
@@ -11,12 +56,14 @@ Core built-ins are primitive operations registered by the NodeForge add-on and a
 | `Int` | Signed 32-bit integer value or field. |
 | `Bool` | Boolean value or field. |
 | `Vector` | 3-component vector value or field. |
+| `Color` | Linear RGBA color value or field. |
+| `Rotation` | Blender rotation socket. |
 | `Material` | Blender material socket. |
 | `Object` | Blender object socket with Object Info access. |
 | `String` | Blender string socket. String literals can also be used as compile-time names and options. |
 | `Bundle` | Blender bundle socket containing named runtime values. |
 
-The type names above also serve as tokens for APIs such as `node(..., typ=...)`, `node(..., outputs=...)`, local parameter annotations, and `bundle_get(..., typ=...)`. NodeForge values are typed socket wrappers: a value may be a lowered constant, a linked runtime field, or geometry. Most built-ins accept literals or runtime values of the declared type.
+The type names above also serve as tokens for APIs such as `node(..., typ=...)`, `node(..., outputs=...)` and function parameter annotations. NodeForge values are typed socket wrappers: a value may be a lowered constant, a linked runtime field, or geometry. Most built-ins accept literals or runtime values of the declared type.
 
 ## Compile-Time Constants
 
@@ -173,62 +220,7 @@ def example(source: Object):
 
 ## Bundles
 
-Bundles carry named runtime values through one Blender socket. Bundle items support `Float`, `Int`, `Bool`, `Vector`, `Color`, `Geometry`, `Material`, `Object`, `String`, and nested `Bundle` values. Bundles can cross group and reusable-function sockets and can be carried through runtime `if` and `repeat_range(...)` state.
-
-### `bundle(**items)`
-
-Creates a Bundle from named keyword items. The keyword names become item names.
-
-Returns: `Bundle`.
-
-```python
-def example(weight: Float = 0.5):
-    data = bundle(
-        geometry=cube(size=1.0),
-        weight=weight,
-    )
-    return data
-```
-
-### `bundle_get(bundle, path, typ=Type)`
-
-Reads an item from a Bundle.
-
-| Parameter | Type | Description |
-| --- | --- | --- |
-| `bundle` | `Bundle` | Bundle to read. |
-| `path` | `String` | Runtime bundle item path. |
-| `typ` | type token | Expected item type and output socket type. |
-
-Returns: the runtime type selected by `typ`.
-
-`typ=` is required because an incoming Bundle does not declare the type of each item to the script. The path can be a string literal or a runtime `String`.
-
-```python
-def example(data: Bundle, path: String = 'weight'):
-    weight = bundle_get(data, path, typ=Float)
-    return weight
-```
-
-### `bundle_set(bundle, path, value)`
-
-Stores or replaces one item and returns the resulting Bundle.
-
-| Parameter | Type | Description |
-| --- | --- | --- |
-| `bundle` | `Bundle` | Input Bundle. |
-| `path` | `String` | Runtime bundle item path. |
-| `value` | supported runtime value | Item value to store. |
-
-Returns: `Bundle`.
-
-The stored item type is inferred from `value`.
-
-```python
-def example(data: Bundle, path: String = 'weight', weight: Float = 1.0):
-    updated = bundle_set(data, path, weight)
-    return updated
-```
+Use [classes](CLASSES.md) to group named, typed values in a script. The legacy `bundle()`, `bundle_get()`, `bundle_set()`, and `input_bundle()` calls have been removed. For a native `Bundle` socket, use [`node()`](#raw-blender-node-construction) with the `Bundle` type and Blender's Bundle nodes.
 
 ## Field inputs
 
@@ -991,14 +983,14 @@ Each compile with `output()` replaces the full output list and its incoming link
 
 ### `for i in repeat_range(steps): ...`
 
-Updates existing Geometry, Vector, Color, Float, Int, Bool, and Bundle variables inside one Repeat Zone. A carried value must keep exactly the same type on every assignment throughout the loop. The body supports assignments, `geometry_builder` method statements, nested `if` blocks, and nested `repeat_range(...)` loops. It must update at least one existing variable or builder state. Assigned names that did not exist before the loop are iteration-local temporaries rather than Repeat Zone state items.
+Updates existing Geometry, Vector, Color, Float, Int, Bool, Bundle, and [class](CLASSES.md#use-instances-in-branches-and-loops) variables inside one Repeat Zone. A carried value must keep exactly the same type on every assignment throughout the loop. The body supports assignments, `geometry_builder` method statements, nested `if` blocks, and nested `repeat_range(...)` loops. It must update at least one existing variable or builder state. Assigned names that did not exist before the loop are iteration-local temporaries rather than Repeat Zone state items.
 
 State item order follows first assignment in the loop body, including nested branches. Conditional branches preserve omitted state values and merge changed state through Switch nodes. The loop index name cannot also be state, and state names cannot collide with Repeat Zone system socket names such as `Iterations` or `Iteration`.
 
 | Part | Type | Description |
 | --- | --- | --- |
 | `steps` | `Int` | Repeat count. May be an integer literal, compile-time integer, or runtime `Int` value. |
-| state variables | `Geometry`, `Vector`, `Color`, `Float`, `Int`, `Bool`, or `Bundle` | Existing variables assigned inside the loop. |
+| state variables | `Geometry`, `Vector`, `Color`, `Float`, `Int`, `Bool`, `Bundle`, or a class | Existing variables assigned inside the loop. |
 
 ```python
 def example(n: Int = 8, angle: Float = 45):
