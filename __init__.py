@@ -1,6 +1,6 @@
 """NodeForge Blender addon package."""
 
-NODEFORGE_VERSION = (0, 111, 5)
+NODEFORGE_VERSION = (0, 111, 6)
 
 bl_info = {
     "name": "NodeForge",
