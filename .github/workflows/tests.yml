@@ -1,0 +1,131 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: NodeForge
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: NodeForge
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.13'
+      - name: Install unit test dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/nodeforge-unit/venv"
+          python="$RUNNER_TEMP/nodeforge-unit/venv/bin/python"
+          "$python" -m pip install -r requirements-test.txt
+          "$python" -m pip check
+      - name: Run unit tests
+        run: |
+          work="$RUNNER_TEMP/nodeforge-unit"
+          mkdir -p quality-reports "$work/home" "$work/tmp"
+          export HOME="$work/home"
+          export TMPDIR="$work/tmp" TMP="$work/tmp" TEMP="$work/tmp"
+          export PYTHONPATH="$(dirname "$PWD")"
+          "$work/venv/bin/python" -m pytest tests/unit --strict-markers -ra \
+            --basetemp="$TMPDIR/pytest" --junitxml=quality-reports/unit.xml \
+            --cov=NodeForge.semantic --cov-branch --cov-report=term-missing \
+            --cov-report=xml:quality-reports/coverage-unit.xml
+      - name: Check runtime quality
+        run: |
+          venv="$RUNNER_TEMP/nodeforge-unit/venv"
+          "$venv/bin/python" tools/quality/metrics.py check
+          runtime_dirs=(semantic/ blender/ extensions/ editor/)
+          if [ -d ui ]; then runtime_dirs+=(ui/); fi
+          "$venv/bin/ruff" check ./*.py "${runtime_dirs[@]}"
+      - name: Upload unit test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-quality-reports
+          path: NodeForge/quality-reports/
+          if-no-files-found: error
+
+  blender:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: NodeForge
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.13'
+      - name: Cache Blender 5.2
+        id: blender-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/blender-dist
+          key: tests-blender-${{ runner.os }}-${{ runner.arch }}-5.2.0-linux-x64-v1
+      - name: Install Blender 5.2
+        if: steps.blender-cache.outputs.cache-hit != 'true'
+        run: |
+          curl --fail --location --retry 3 https://download.blender.org/release/Blender5.2/blender-5.2.0-linux-x64.tar.xz -o "$RUNNER_TEMP/blender.tar.xz"
+          mkdir -p "$RUNNER_TEMP/blender-dist"
+          tar -xJf "$RUNNER_TEMP/blender.tar.xz" -C "$RUNNER_TEMP/blender-dist" --strip-components=1
+          rm "$RUNNER_TEMP/blender.tar.xz"
+      - name: Install Blender test dependencies
+        run: |
+          python -m pip install --target "$RUNNER_TEMP/nodeforge-blender/pytest" -c requirements-test.txt pytest
+      - name: Verify Blender environment and run tests
+        run: |
+          work="$RUNNER_TEMP/nodeforge-blender"
+          BLENDER="$RUNNER_TEMP/blender-dist/blender"
+          test -x "$BLENDER"
+          mkdir -p quality-reports "$work/home" "$work/tmp"
+          export HOME="$work/home"
+          export BLENDER_USER_CONFIG="$HOME/config"
+          export BLENDER_USER_SCRIPTS="$HOME/scripts"
+          export BLENDER_USER_DATAFILES="$HOME/datafiles"
+          export TMPDIR="$work/tmp" TMP="$work/tmp" TEMP="$work/tmp"
+          export PYTEST_TARGET="$work/pytest"
+          export PYTHONPATH="$(dirname "$PWD"):$PYTEST_TARGET"
+          "$BLENDER" -b --factory-startup --python-use-system-env --python-exit-code 1 \
+            --python-expr '
+          import os
+          import sys
+          from pathlib import Path
+          import bpy, numpy, pytest, NodeForge
+          assert bpy.app.version[:3] == (5, 2, 0), bpy.app.version
+          assert sys.version_info[:3] == (3, 13, 13), sys.version
+          assert numpy.__version__ == "2.3.4", numpy.__version__
+          assert Path(numpy.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()), numpy.__file__
+          assert pytest.__version__ == "9.2.0", pytest.__version__
+          assert Path(pytest.__file__).resolve().is_relative_to(Path(os.environ["PYTEST_TARGET"]).resolve()), pytest.__file__
+          assert Path(NodeForge.__file__).resolve() == Path.cwd() / "__init__.py", NodeForge.__file__
+          print("Blender:", bpy.app.version_string, "Python:", sys.version)
+          print("NumPy:", numpy.__version__, numpy.__file__, "pytest:", pytest.__version__, pytest.__file__)
+          '
+          "$BLENDER" -b --factory-startup --python-use-system-env --python-exit-code 1 \
+            --python tests/run_pytest_in_blender.py -- tests/blender --strict-markers -ra \
+            --basetemp="$TMPDIR/pytest" --junitxml=quality-reports/blender.xml
+      - name: Upload Blender test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blender-quality-reports
+          path: NodeForge/quality-reports/
+          if-no-files-found: error
