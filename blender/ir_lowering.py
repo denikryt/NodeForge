@@ -7,7 +7,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from ..semantic.constants import TYPE_BOOL, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT, TYPE_OBJECT, TYPE_STRING, TYPE_VECTOR
-from ..nf_types import NFType
+from ..semantic.class_types import RuntimeType, physical_type
 from ..type_capabilities import REPEAT_ITEM_TYPES
 from ..errors import CompileError
 from ..compiler_identities import BindingId
@@ -34,7 +34,6 @@ from .geometry import (
     _transform_geometry,
 )
 from .nodes import _id as _field_id, _index as _field_index, _normal as _field_normal, _position as _field_position
-from .bundle import build_bundle, build_bundle_get, build_bundle_set
 from .object_info import resolve_object_property_explicit
 from .raw_nodes import build_materialized_raw_node, read_existing_raw_group_input
 from .extension_backend import lower_extension_call
@@ -52,7 +51,7 @@ from ..semantic.ir import (
     IRContextRead,
     IRContextWrite,
     IRLiteral,
-    IRObjectProperty,
+    IRObjectProperty, IRClassConstruct, IRClassField, IRClassStore,
     IRUnary,
     IRVectorComponent,
     IRVectorLiteral,
@@ -82,10 +81,10 @@ from .function_materializer import FunctionMaterializationContext, FunctionMater
 from ..semantic.source_callables import SourceCallablePreparationKey
 
 
-def _repeat_item_type_for_nf_type(typ: NFType) -> str:
+def _repeat_item_type_for_nf_type(typ: RuntimeType) -> str:
     """Map one supported semantic type to the exact Blender Repeat item token."""
     try:
-        return REPEAT_ITEM_TYPES[typ]
+        return REPEAT_ITEM_TYPES[physical_type(typ)]
     except KeyError as exc:
         raise CompileError(f"repeat_range state has unsupported type {typ}") from exc
 
@@ -158,6 +157,7 @@ class BlenderIRLoweringContext:
     layout_origin: tuple[float, float] = (0.0, 0.0)
     root_input_endpoint: RootInputEndpoint | None = None
     input_intents: dict | None = None
+    class_projections: dict | None = None
 
     def __post_init__(self):
         """Freeze value bindings while retaining explicit mutable backend-owned maps."""
@@ -166,6 +166,8 @@ class BlenderIRLoweringContext:
         if not all(isinstance(slot, GroupContextSlot) and isinstance(value, (Value, AbsentOperand)) for slot, value in initial.items()):
             raise TypeError("group_context_values must map GroupContextSlot to a runtime operand")
         object.__setattr__(self, "group_context_values", initial)
+        if self.class_projections is None:
+            object.__setattr__(self, "class_projections", {})
         if self.input_intents is None:
             object.__setattr__(self, "input_intents", {})
         if len(self.layout_origin) != 2:
@@ -516,12 +518,6 @@ def _lower_builtin_call(context, operation, operands, x, y):
         )
     if name == "realize_instances":
         return _realize_instances(group, operands[0], x, y)
-    if name == "bundle":
-        return build_bundle(group, list(zip(options["item_names"], operands)), x=x, y=y)
-    if name == "bundle_get":
-        return build_bundle_get(group, operands[0], operands[1], options["item_type"], x=x, y=y)
-    if name == "bundle_set":
-        return build_bundle_set(group, operands[0], operands[1], operands[2], x=x, y=y)
     if name == "node":
         raw_inputs = []
         for selector, spec in options["inputs"]:
@@ -671,6 +667,7 @@ def _lower_inline_source_call(context, operation, operands, prepared, x, y):
         layout_origin=child_origin,
         root_input_endpoint=context.root_input_endpoint,
         input_intents=context.input_intents,
+        class_projections=context.class_projections,
     )
     result = lower_body(bound_context, prepared.group.body, inputs, base_depth=0,
                         physical_outputs=False)
@@ -681,7 +678,7 @@ def _lower_inline_source_call(context, operation, operands, prepared, x, y):
         raise CompileError("Internal error: inline body result count disagrees with source contract")
     values = []
     for (_name, value), output in zip(outputs, prepared.contract.outputs):
-        if value.typ is not output.typ:
+        if value.typ != output.typ:
             raise CompileError("Internal error: inline return type disagrees with source contract")
         if isinstance(value, AbsentOperand):
             values.append(value.copy())
@@ -730,7 +727,7 @@ def _lower_source_call(context, operation, operands, x, y):
     if operation.result_names != expected_names:
         raise CompileError("Internal error: source-call result names changed before Blender lowering")
     for result, output in zip(operation.results, contract.outputs):
-        if result.typ is not output.typ:
+        if result.typ != output.typ:
             raise CompileError("Internal error: source-call result type changed before Blender lowering")
 
     if inline:
@@ -776,6 +773,9 @@ def _lower_source_call(context, operation, operands, x, y):
     node.location = (x, y)
     node.node_tree = materialized_group.group
     apply_function_node_display_name(node, materialized_group.group)
+    if function_id.kind == "MODULE_DEF" and "." in function_id.name:
+        class_name, method = function_id.name.split(".")
+        node.label = ".".join((class_name, *(operation.receiver_path or ()), method))
     physical_inputs = _group_node_inputs(node)
     # Only current authored operands suppress manual override reconciliation.
     supplied = {argument.parameter_index for argument in (*operation.static_arguments, *operation.arguments)}
@@ -790,6 +790,8 @@ def _lower_source_call(context, operation, operands, x, y):
         position = argument.parameter_index
         if position is None or position >= len(physical_inputs):
             raise CompileError("Internal error: source-call runtime input position is out of range")
+        if not source_argument_type_matches(prepared_callable.group.interface.inputs[position].typ, value.typ):
+            raise CompileError("Internal error: grouped source argument logical type mismatch")
         if not isinstance(value, AbsentOperand):
             context.input_intents[input_intent_key(physical_inputs[position])] = "actual"
         deliver_input(context.group, physical_inputs[position], value, context="grouped function argument")
@@ -870,6 +872,24 @@ def _execute_operation(context, operation, materialized, base_depth, runtime_bin
     if isinstance(operation, IRVectorLiteral):
         _lower_vector_literal(context, operation, materialized, x, y)
         return
+    if isinstance(operation, IRClassConstruct):
+        from .class_bundles import construct_class
+        result = construct_class(context.group, operation.layout,
+                                 [_materialized_value(materialized, value) for value in operation.operands], x, y)
+        _store_result(materialized, operation.result, result)
+        return
+    if isinstance(operation, IRClassStore):
+        from .class_bundles import store_class_field
+        result = store_class_field(context.group, operation, _materialized_value(materialized, operation.value),
+                                   _materialized_value(materialized, operation.item), x, y)
+        _store_result(materialized, operation.result, result)
+        return
+    if isinstance(operation, IRClassField):
+        from .class_bundles import read_class_field
+        result = read_class_field(context.group, operation.layout, _materialized_value(materialized, operation.value),
+                                  operation.name, context.class_projections, x, y)
+        _store_result(materialized, operation.result, result)
+        return
     if isinstance(operation, IRObjectProperty):
         _lower_object_property(context, operation, materialized, x, y)
         return
@@ -911,7 +931,7 @@ def _require_body_value_type(value, expected_type):
     """Reject impossible backend/body semantic type mismatches before publication."""
     if not isinstance(value, BackendOperand):
         raise CompileError("Internal error: IRBody expression did not produce a backend operand")
-    if value.typ is not expected_type:
+    if value.typ != expected_type:
         raise CompileError(
             f"Internal error: IRBody backend type {value.typ} does not match semantic type {expected_type}"
         )
@@ -951,7 +971,7 @@ def _lower_body_internal(
         layout_index = index if legacy_index_override is None else legacy_index_override
         if isinstance(statement, IRInputDeclaration):
             value = runtime_bindings.get(statement.target_binding_id)
-            if not isinstance(value, BackendOperand) or value.typ is not statement.typ:
+            if not isinstance(value, BackendOperand) or value.typ != statement.typ:
                 raise CompileError("Internal error: missing or incompatible prebound input")
             if statement.target_name is not None:
                 auto_output = (statement.target_name, value)
@@ -1027,7 +1047,7 @@ def _lower_body_internal(
                     false_value = false_result.runtime_bindings[merge.binding_id]
                 except KeyError as exc:
                     raise CompileError("Internal error: IRIf merge binding missing from branch backend state") from exc
-                if true_value.typ is not merge.typ or false_value.typ is not merge.typ:
+                if true_value.typ != merge.typ or false_value.typ != merge.typ:
                     raise CompileError("Internal error: IRIf backend merge type does not match semantic contract")
                 merged = _switch(
                     context.group,
@@ -1068,7 +1088,7 @@ def _lower_body_internal(
                     initial = runtime_bindings[state.binding_id]
                 except KeyError as exc:
                     raise CompileError(f"Internal error: missing Repeat entry state {state.source_name!r}") from exc
-                if initial.typ is not state.typ:
+                if initial.typ != state.typ:
                     raise CompileError("Internal error: Repeat backend entry type does not match semantic input type")
                 initial = materialize_if_present(context.group, initial, context="Repeat entry state")
                 deliver_input(context.group, _socket_by_name(ri.inputs, state.source_name), initial, context="Repeat entry state")
@@ -1090,7 +1110,7 @@ def _lower_body_internal(
                     final_value = body_result.runtime_bindings[state.binding_id]
                 except KeyError as exc:
                     raise CompileError(f"Internal error: missing Repeat exit state {state.source_name!r}") from exc
-                if final_value.typ is not state.typ:
+                if final_value.typ != state.typ:
                     raise CompileError("Internal error: Repeat backend exit type violates semantic state contract")
                 final_value = materialize_if_present(context.group, final_value, context="Repeat exit state")
                 deliver_input(context.group, _socket_by_name(ro.inputs, state.source_name), final_value, context="Repeat exit state")

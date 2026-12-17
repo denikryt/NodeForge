@@ -200,7 +200,7 @@ class FunctionMaterializer:
 
         request = BlenderGroupBuildRequest(
             prepared_compilation=prepared,
-            name=f"NodeForge.fn.{function_id.name}", existing_group=existing,
+            name=function_id.name if "." in function_id.name else f"NodeForge.fn.{function_id.name}", existing_group=existing,
             function_group_cache=cache,
             function_group_transaction=context.function_group_transaction,
             function_compilation_trace=context.function_compilation_trace,

@@ -85,13 +85,13 @@ def _prepare_mesh_compute_root(backend, source: str, *, name: str, existing_grou
             f"Mesh Compute modifier requires exactly one entry function; found {len(graph.entries)}"
         )
     definition = graph.entries[0]
-    fn = snapshot.definitions[definition.name]
+    fn = snapshot.definition(definition)
     session = backend.new_source_callable_session()
     environment, compile_time_values = session.callable_environment_for_module(snapshot)
     signature = compile_function_signature(
         fn, owner_scope=identity.owner_scope,
         declaration_owner=identity.declaration_owner,
-        compile_time_values=compile_time_values,
+        compile_time_values=compile_time_values, type_resolver=session.type_resolver(environment),
     )
     types = {item.target_name: item.typ for item in signature.declarations}
     function_id = module_definition_function_id(
@@ -104,6 +104,9 @@ def _prepare_mesh_compute_root(backend, source: str, *, name: str, existing_grou
         runtime_role=RuntimeRole.ROOT,
     ).group
     inputs, outputs = prepared.interface.inputs, prepared.interface.outputs
+    from .semantic.class_types import ClassType
+    if any(isinstance(item.typ, ClassType) for item in (*inputs, *outputs)):
+        raise CompileError("Mesh Compute modifier entry cannot expose class sockets")
     if _requires_mesh_compute(prepared) and (
             not inputs or inputs[0].typ is not NFType.GEOMETRY
             or inputs[0].has_default
@@ -324,13 +327,13 @@ def _materialize_standalone_module_definition(snapshot, definition, backend):
     from .blender.group_backend import BlenderGroupBuildTransaction
     from .function_instances import FunctionCompilationTrace
 
-    fn = snapshot.definitions[definition.name]
+    fn = snapshot.definition(definition)
     session = backend.new_source_callable_session()
     environment, compile_time = session.callable_environment_for_module(snapshot)
     signature = compile_function_signature(
         fn, owner_scope=definition.stable_key(),
         declaration_owner=definition.stable_key(),
-        compile_time_values=compile_time,
+        compile_time_values=compile_time, type_resolver=session.type_resolver(environment),
     )
     types = {item.target_name: item.typ for item in signature.declarations}
     function_id = module_definition_function_id(
@@ -600,7 +603,7 @@ def _reload_selected_module_definition(
     snapshot = session.snapshot_for_selected_definition(
         function_id, explicit_source=explicit_source, module_context=module_context,
     )
-    fn = snapshot.definitions[function_id.name]
+    fn = snapshot.definition(snapshot.definition_ref(function_id.name))
     signature_items = deserialize_module_parameter_signature(function_id.signature)
     types = dict(signature_items)
     environment, compile_time = session.callable_environment_for_module(snapshot)
@@ -611,11 +614,12 @@ def _reload_selected_module_definition(
     )
     verified = compile_function_signature(
         fn, owner_scope=owner_scope, declaration_owner=function_id.stable_key(),
-        compile_time_values=compile_time,
+        compile_time_values=compile_time, type_resolver=session.type_resolver(environment),
+        self_type=session.method_self_type(snapshot, function_id.name),
     )
     if tuple(item.target_name for item in verified.declarations) != tuple(name for name, _ in signature_items):
         raise CompileError('Selected module function signature is incompatible with saved specialization')
-    if any(item.typ is not types[item.target_name] for item in verified.declarations):
+    if any(item.typ != types[item.target_name] for item in verified.declarations):
         raise CompileError('Selected module function types are incompatible with saved specialization')
     prepared = session.prepare_definition(
         function_id=function_id, identity=identity, fn=fn,

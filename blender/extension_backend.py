@@ -16,6 +16,7 @@ from ..extensions.values import type_spec_accepts_nf
 from ..extensions.values import unpack_value
 from ..semantic.ir import IRCallOperandRef
 from ..nf_types import NFType
+from ..semantic.class_types import ClassType
 from .values import Value, AbsentOperand, make_value
 
 def _selected_spec(registry, operation) -> ExtensionCallableSpec:
@@ -181,6 +182,8 @@ def _validate_result(value, result_spec: TypeSpec, context: ExtensionBackendCont
 
 def lower_extension_call(context, operation, operands, x, y):
     """Resolve and invoke one extension implementation from the current registry snapshot."""
+    if any(isinstance(getattr(value, "typ", None), ClassType) for value in operands):
+        raise CompileError("Class values cannot cross the extension backend boundary")
     registry = context.extension_registry
     if registry is None:
         raise CompileError("Internal error: EXTENSION Call IR reached backend without ExtensionRegistry")

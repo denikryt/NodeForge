@@ -11,6 +11,7 @@ from ..compiler_identities import BindingId
 from ..errors import CompileError
 from ..extensions.contracts import ExtensionTypeId
 from ..nf_types import NFType
+from .class_types import ClassType, RuntimeType
 
 
 @dataclass(frozen=True, order=True)
@@ -72,13 +73,13 @@ class StructuralArrayRef:
 class RuntimeResultShape:
     """Describe one runtime result leaf and its Object provenance when applicable."""
 
-    typ: NFType
+    typ: RuntimeType
     object_id: ObjectSemanticId | None = None
 
     def __post_init__(self) -> None:
         """Enforce the bidirectional Object identity invariant."""
-        if not isinstance(self.typ, NFType):
-            raise TypeError("typ must be an NFType")
+        if not isinstance(self.typ, RuntimeType):
+            raise TypeError("typ must be an NFType or ClassType")
         if self.typ is NFType.OBJECT:
             if not isinstance(self.object_id, ObjectSemanticId):
                 raise ValueError("Object result requires object_id")
@@ -93,8 +94,10 @@ class ArrayResultShape:
     items: tuple["SemanticResultShape", ...]
 
     def __post_init__(self) -> None:
-        """Freeze recursive array members."""
+        """Freeze array members; class records are not structural array elements."""
         object.__setattr__(self, "items", tuple(self.items))
+        if any(_contains_class_result(item) for item in self.items):
+            raise CompileError("Structural arrays cannot contain class values")
 
 
 @dataclass(frozen=True)
@@ -170,14 +173,14 @@ class StructuralLeafBinding:
 
     projection_key: tuple[str, int | str]
     binding_id: BindingId
-    typ: NFType
+    typ: RuntimeType
 
     def __post_init__(self) -> None:
         """Validate detached structural leaf metadata."""
         if not isinstance(self.binding_id, BindingId):
             raise TypeError("binding_id must be a BindingId")
-        if not isinstance(self.typ, NFType):
-            raise TypeError("typ must be an NFType")
+        if not isinstance(self.typ, RuntimeType):
+            raise TypeError("typ must be an NFType or ClassType")
         if not isinstance(self.projection_key, tuple) or len(self.projection_key) != 2:
             raise TypeError("projection_key must be a two-item tuple")
         kind, key = self.projection_key
@@ -189,6 +192,17 @@ class StructuralLeafBinding:
                 raise ValueError("named-output projection key requires a non-empty string")
         else:
             raise ValueError("unsupported structural projection kind")
+
+
+def _contains_class_result(shape):
+    """Identify class leaves including fixed callable results inside arrays."""
+    if isinstance(shape, RuntimeResultShape):
+        return isinstance(shape.typ, ClassType)
+    if isinstance(shape, (TupleResultShape, ArrayResultShape)):
+        return any(_contains_class_result(item) for item in shape.items)
+    if isinstance(shape, NamedOutputsResultShape):
+        return any(_contains_class_result(item) for _, item in shape.items)
+    return False
 
 
 @dataclass(frozen=True)
@@ -273,6 +287,8 @@ class StructuralArrayState:
         allowed = (StructuralRuntimeLeaf, StructuralBindingSymbol, StructuralArrayRef)
         if not all(isinstance(item, allowed) for item in self.items):
             raise TypeError("StructuralArrayState contains an unsupported item")
+        if any(isinstance(item, StructuralBindingSymbol) and any(isinstance(leaf.typ, ClassType) for leaf in item.leaves) for item in self.items):
+            raise CompileError("Structural arrays cannot contain class values")
 
     def result_shape(
         self,

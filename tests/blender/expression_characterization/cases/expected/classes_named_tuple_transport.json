@@ -1,0 +1,312 @@
+{
+  "graph": {
+    "interface": [],
+    "links": [
+      {
+        "from": [
+          "n0",
+          "Bundle"
+        ],
+        "to": [
+          "n1",
+          "Socket_0"
+        ]
+      },
+      {
+        "from": [
+          "n1",
+          "Socket_1"
+        ],
+        "to": [
+          "n2",
+          "Socket_0"
+        ]
+      },
+      {
+        "from": [
+          "n2",
+          "Socket_1"
+        ],
+        "to": [
+          "n3",
+          "Bundle"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Shape@0ce14f60b91b993196ebfd3d756f0f26e370c7aa37c5e62febafe9edf88815dd",
+          "Item_1": 2.0
+        },
+        "id": "n0",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeGroup",
+        "group": {
+          "graph": {
+            "interface": [
+              {
+                "class_schema_id": "v1:1c9e6e68b611e6e0f47e175cc1e37a5556a618da2233b66a2a3e4dbd0977fa2d",
+                "class_type": {
+                  "class": {
+                    "module": {
+                      "kind": "ROOT_TEXT",
+                      "origin": "test:characterization:classes_named_tuple_transport",
+                      "package_id": ""
+                    },
+                    "name": "Shape"
+                  }
+                },
+                "in_out": "OUTPUT",
+                "name": "Shape",
+                "socket_type": "NodeSocketBundle"
+              },
+              {
+                "in_out": "OUTPUT",
+                "name": "Value 2",
+                "socket_type": "NodeSocketFloat"
+              },
+              {
+                "class_schema_id": "v1:1c9e6e68b611e6e0f47e175cc1e37a5556a618da2233b66a2a3e4dbd0977fa2d",
+                "class_type": {
+                  "class": {
+                    "module": {
+                      "kind": "ROOT_TEXT",
+                      "origin": "test:characterization:classes_named_tuple_transport",
+                      "package_id": ""
+                    },
+                    "name": "Shape"
+                  }
+                },
+                "in_out": "INPUT",
+                "name": "shape",
+                "socket_type": "NodeSocketBundle"
+              }
+            ],
+            "links": [
+              {
+                "from": [
+                  "n0",
+                  "Socket_0"
+                ],
+                "to": [
+                  "n1",
+                  "Socket_1"
+                ]
+              },
+              {
+                "from": [
+                  "n0",
+                  "Socket_0"
+                ],
+                "to": [
+                  "n2",
+                  "Bundle"
+                ]
+              },
+              {
+                "from": [
+                  "n2",
+                  "Item_1"
+                ],
+                "to": [
+                  "n1",
+                  "Socket_2"
+                ]
+              }
+            ],
+            "nodes": [
+              {
+                "bl_idname": "NodeGroupInput",
+                "id": "n0",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeGroupOutput",
+                "id": "n1",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeSeparateBundle",
+                "id": "n2",
+                "payload": {
+                  "define_signature": true,
+                  "items": [
+                    [
+                      "Type",
+                      "STRING",
+                      "AUTO"
+                    ],
+                    [
+                      "width",
+                      "FLOAT",
+                      "AUTO"
+                    ]
+                  ]
+                },
+                "properties": {}
+              }
+            ]
+          },
+          "id": "g1",
+          "unique": false
+        },
+        "id": "n1",
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeGroup",
+        "group": {
+          "graph": {
+            "interface": [
+              {
+                "class_schema_id": "v1:1c9e6e68b611e6e0f47e175cc1e37a5556a618da2233b66a2a3e4dbd0977fa2d",
+                "class_type": {
+                  "class": {
+                    "module": {
+                      "kind": "ROOT_TEXT",
+                      "origin": "test:characterization:classes_named_tuple_transport",
+                      "package_id": ""
+                    },
+                    "name": "Shape"
+                  }
+                },
+                "in_out": "OUTPUT",
+                "name": "shape",
+                "socket_type": "NodeSocketBundle"
+              },
+              {
+                "in_out": "OUTPUT",
+                "name": "width",
+                "socket_type": "NodeSocketFloat"
+              },
+              {
+                "class_schema_id": "v1:1c9e6e68b611e6e0f47e175cc1e37a5556a618da2233b66a2a3e4dbd0977fa2d",
+                "class_type": {
+                  "class": {
+                    "module": {
+                      "kind": "ROOT_TEXT",
+                      "origin": "test:characterization:classes_named_tuple_transport",
+                      "package_id": ""
+                    },
+                    "name": "Shape"
+                  }
+                },
+                "in_out": "INPUT",
+                "name": "shape",
+                "socket_type": "NodeSocketBundle"
+              }
+            ],
+            "links": [
+              {
+                "from": [
+                  "n0",
+                  "Socket_0"
+                ],
+                "to": [
+                  "n1",
+                  "Socket_1"
+                ]
+              },
+              {
+                "from": [
+                  "n0",
+                  "Socket_0"
+                ],
+                "to": [
+                  "n2",
+                  "Bundle"
+                ]
+              },
+              {
+                "from": [
+                  "n2",
+                  "Item_1"
+                ],
+                "to": [
+                  "n1",
+                  "Socket_2"
+                ]
+              }
+            ],
+            "nodes": [
+              {
+                "bl_idname": "NodeGroupInput",
+                "id": "n0",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeGroupOutput",
+                "id": "n1",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeSeparateBundle",
+                "id": "n2",
+                "payload": {
+                  "define_signature": true,
+                  "items": [
+                    [
+                      "Type",
+                      "STRING",
+                      "AUTO"
+                    ],
+                    [
+                      "width",
+                      "FLOAT",
+                      "AUTO"
+                    ]
+                  ]
+                },
+                "properties": {}
+              }
+            ]
+          },
+          "id": "g2",
+          "unique": false
+        },
+        "id": "n2",
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n3",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

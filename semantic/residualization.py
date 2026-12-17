@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from ..errors import CompileError
 from .compile_time import CompileTimeSnapshot, CompileTimeState
+from .parsing import _target_binding_names
 from .consteval import (
     NOT_FOLDABLE,
     ConstEvalUnavailable,
@@ -91,30 +92,23 @@ def _collect_preprocessing_written_names(stmts):
     """Return binding names that retained runtime control flow may write."""
     names = set()
 
-    def add_target(target):
-        if isinstance(target, ast.Name):
-            names.add(target.id)
-        elif isinstance(target, (ast.Tuple, ast.List)):
-            for item in target.elts:
-                add_target(item)
-
     def visit(stmt):
         if isinstance(stmt, ast.Assign):
             for target in stmt.targets:
-                add_target(target)
+                names.update(_target_binding_names(target))
             return
         if isinstance(stmt, ast.AnnAssign):
-            add_target(stmt.target)
+            names.update(_target_binding_names(stmt.target))
             return
         if isinstance(stmt, ast.AugAssign):
-            add_target(stmt.target)
+            names.update(_target_binding_names(stmt.target))
             return
         if isinstance(stmt, ast.If):
             for child in (*stmt.body, *stmt.orelse):
                 visit(child)
             return
         if isinstance(stmt, ast.For):
-            add_target(stmt.target)
+            names.update(_target_binding_names(stmt.target))
             for child in (*stmt.body, *stmt.orelse):
                 visit(child)
 
@@ -178,6 +172,9 @@ def _handle_compile_time_stmt(
             recorder.retain(stmt)
             return
         if not isinstance(target, ast.Name):
+            if isinstance(target, ast.Attribute):
+                from .class_declarations import class_store_target
+                state.discard(class_store_target(target)[0])
             recorder.retain(stmt)
             return
         if target.id in preserve_names:
@@ -222,12 +219,13 @@ def _handle_compile_time_stmt(
         return
     if isinstance(stmt, ast.Expr):
         call = stmt.value
-        if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "append":
-            if not isinstance(call.func.value, ast.Name) or len(call.args) != 1:
-                raise CompileError("append must look like items.append(value)")
+        if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                and call.func.attr == "append" and isinstance(call.func.value, ast.Name)):
             list_name = call.func.value.id
             current = state.get(list_name)
             if isinstance(current, list):
+                if len(call.args) != 1:
+                    raise CompileError("append must look like items.append(value)")
                 try:
                     append_value = _const_eval(call.args[0], env)
                 except ConstEvalUnavailable:
@@ -331,6 +329,9 @@ def _flat_assignment_names(target):
     """Return simple names from a flat assignment target used by repeat state."""
     if isinstance(target, ast.Name):
         return (target.id,)
+    if isinstance(target, ast.Attribute):
+        from .class_declarations import class_store_target
+        return (class_store_target(target)[0],)
     if isinstance(target, (ast.Tuple, ast.List)) and all(isinstance(item, ast.Name) for item in target.elts):
         return tuple(item.id for item in target.elts)
     return ()

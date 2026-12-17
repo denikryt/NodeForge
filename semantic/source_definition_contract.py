@@ -19,6 +19,7 @@ def validate_source_definition_contract(
     fn: ast.FunctionDef, *, owner_scope: str, declaration_owner: str,
     compile_time_values: Mapping[str, object] | None = None,
     module_origin: str = "",
+    type_resolver=None, self_type=None,
 ):
     """Validate a selected definition's source-only contract without lowering IR.
 
@@ -31,14 +32,14 @@ def validate_source_definition_contract(
     try:
         signature = compile_function_signature(
             fn, owner_scope=owner_scope, declaration_owner=declaration_owner,
-            compile_time_values=compile_time_values,
+            compile_time_values=compile_time_values, type_resolver=type_resolver, self_type=self_type,
         )
         if any(isinstance(node, ast.Name) and node.id == "__inline__"
                for statement in fn.body for node in ast.walk(statement)):
             raise CompileError(f"{fn.name}() cannot read compiler-only __inline__ in the function body")
         output_label = None
         if fn.returns is not None:
-            declared_type, output_label = resolve_parameter_annotation(fn.returns)
+            declared_type, output_label = resolve_parameter_annotation(fn.returns, type_resolver=type_resolver)
             if declared_type is None:
                 raise CompileError("scalar return annotation must be one runtime type")
         shape = analyze_local_return_shape(fn, output_label=output_label)

@@ -1,0 +1,5 @@
+{
+  "exception": "CompileError",
+  "kind": "compile_error",
+  "message": "identity() parameter 'shape' expects Shape (ROOT_TEXT:test:characterization:classes_invalid_nominal_argument), got Other (ROOT_TEXT:test:characterization:classes_invalid_nominal_argument)"
+}

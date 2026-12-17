@@ -166,6 +166,7 @@ def _resolve_environment_parts(*, capture_local: bool):
             # Every export has one immutable canonical physical identity. Short
             # aliases are derived only after all declarations are frozen.
             canonical: dict[str, PackageCallableExport] = {}
+            class_exports = {}
             package_sessions: list[ExtensionOwnerSession] = []
 
             def publish(export: PackageCallableExport) -> None:
@@ -192,6 +193,11 @@ def _resolve_environment_parts(*, capture_local: bool):
                 owner = ".".join(filter(None, (record.folder_path.replace("/", "."), record.name)))
                 source_snapshot = frozen_sources.get(record)
                 if source_snapshot is not None:
+                    for name, declaration in source_snapshot.classes.items():
+                        path = f"{owner}.{name}"
+                        if path in class_exports:
+                            raise CompileError(f"Duplicate package class {path!r}")
+                        class_exports[path] = declaration.typ
                     for name in source_snapshot.definitions:
                         publish(PackageCallableExport(
                             package_id, name, record=record,
@@ -223,30 +229,15 @@ def _resolve_environment_parts(*, capture_local: bool):
                     extension_callable_id=extension_callable_id, qualified_name=owner,
                 ))
 
-            leaf_candidates: dict[str, list[PackageCallableExport]] = {}
-            for export in canonical.values():
-                leaf_candidates.setdefault(export.name, []).append(export)
-            exports: dict[str, PackageCallableExport] = {}
-            ambiguities: dict[str, tuple[str, ...]] = {}
-            for name, candidates in sorted(leaf_candidates.items()):
-                # An exact root callable has priority over module-qualified
-                # source exports. Otherwise one root .nf source wins, followed
-                # by the only candidate across the entire package.
-                direct = [e for e in candidates if e.qualified_name == name]
-                root_sources = [e for e in candidates if e.record is not None
-                                and e.definition is not None and not e.record.folder_path]
-                options = direct or root_sources or candidates
-                if len(options) == 1:
-                    exports[name] = options[0]
-                else:
-                    ambiguities[name] = tuple(sorted(e.qualified_name for e in candidates))
-
+            if set(canonical) & set(class_exports):
+                raise CompileError("Conflicting package class and callable paths")
             namespace = ResolvedPackageNamespace(
                 package_id=package_id,
                 import_name=manifest.import_name,
                 package_name=manifest.name,
                 package_version=manifest.version,
-                exports=exports, qualified_exports=canonical, short_ambiguities=ambiguities,
+                qualified_exports=canonical,
+                class_exports=class_exports, source_modules={snapshot.module_id: snapshot for snapshot in frozen_sources.values()},
             )
         except (CompileError, OSError, packages.PackageError) as exc:
             # Preserve the manifest import reservation. Explicit access to this
@@ -254,7 +245,7 @@ def _resolve_environment_parts(*, capture_local: bool):
             package_namespaces[package_id] = ResolvedPackageNamespace(
                 package_id=package_id, import_name=manifest.import_name,
                 package_name=manifest.name, package_version=manifest.version,
-                exports={}, failure=_resolved_failure_from_exception(exc),
+                qualified_exports={}, failure=_resolved_failure_from_exception(exc),
             )
             continue
 

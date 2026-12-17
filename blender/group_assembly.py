@@ -14,7 +14,7 @@ from .storage import _store_group_source
 from .interface import reconcile_group_interface, _runtime_output_for_interface_item, set_named_results
 from ..semantic.ir import IRInputDeclaration, IRPanelDeclaration
 from ..function_instances import (
-    FUNCTION_ROOT_OWNER_ID_PROP,
+    FUNCTION_ROOT_OWNER_ID_PROP, FUNCTION_INTERFACE_CONTRACT_PROP,
     function_group_owner_scope as make_function_group_owner_scope,
     interface_contract,
     stamp_function_metadata,
@@ -40,6 +40,14 @@ def _assert_prepared_interface_parity(group, prepared: SemanticGroupCompilation)
         raise CompileError("Internal error: physical input count disagrees with semantic interface")
     if len(physical_outputs) != len(prepared.interface.outputs):
         raise CompileError("Internal error: physical output count disagrees with semantic interface")
+    from ..class_socket_contracts import read_class_socket_contracts
+    from ..semantic.class_types import ClassType
+    expected = {(item.in_out, item.identifier): (contract.typ, dict(prepared.interface.class_schemas)[contract.typ])
+                for physical, contracts in ((physical_inputs, prepared.interface.inputs),
+                                            (physical_outputs, prepared.interface.outputs))
+                for item, contract in zip(physical, contracts) if isinstance(contract.typ, ClassType)}
+    if read_class_socket_contracts(group) != expected:
+        raise CompileError("Internal error: physical class metadata disagrees with the prepared interface")
     for physical, contract in zip(physical_inputs, prepared.interface.inputs):
         if getattr(physical, "name", "") != contract.display_name:
             raise CompileError("Internal error: physical input order/name disagrees with semantic interface")
@@ -94,7 +102,7 @@ def _populate_group(
                    if isinstance(statement, IRPanelDeclaration))
     inputs, outputs = reconcile_group_interface(
         group, prepared.interface.inputs, prepared.interface.outputs,
-        panels=panels,
+        panels=panels, class_schemas=prepared.interface.class_schemas,
     )
     group_input = _new_node(group, "NodeGroupInput", -1100, 0)
     group_output = _new_node(group, "NodeGroupOutput", 1100, 0)
@@ -153,6 +161,9 @@ def _populate_group(
         own_inputs["semantic_ir"] = hashlib.sha256(
             repr(prepared.body).encode("utf-8")
         ).hexdigest()
+        if prepared.interface.class_schemas:
+            from ..semantic.class_types import runtime_type_payload
+            own_inputs["class_schemas"] = [(runtime_type_payload(typ), schema_id) for typ, schema_id in prepared.interface.class_schemas]
         trace_context = request.function_compilation_trace.group(identity.declaration_owner, own_inputs)
 
     with trace_context as frame:
@@ -189,7 +200,7 @@ def _populate_group(
             raise CompileError("Internal error: physical body output count disagrees with semantic summary")
         out_items = outputs[1:] if prepared.geometry_mode else outputs
         for (_source_name, value), contract, item in zip(body_outputs, expected_outputs, out_items):
-            if value.typ is not contract.typ:
+            if value.typ != contract.typ:
                 raise CompileError("Internal error: physical output type disagrees with semantic output contract")
             socket = next(s for s in group_output.inputs if s.identifier == item.identifier)
             if isinstance(value, AbsentOperand):
@@ -198,6 +209,9 @@ def _populate_group(
                 group.links.new(value.socket, socket)
 
         _assert_prepared_interface_parity(group, prepared)
+        # Detached class-aware groups also need a published interface snapshot.
+        if prepared.interface.class_schemas or FUNCTION_INTERFACE_CONTRACT_PROP in group:
+            group[FUNCTION_INTERFACE_CONTRACT_PROP] = interface_contract(group)
         if frame is not None:
             result = frame.finish(interface_contract(group))
             if not result.freshness_unproven:

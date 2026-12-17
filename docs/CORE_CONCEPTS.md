@@ -19,6 +19,8 @@ A function's typed parameters become its group inputs, and `return` defines its 
 
 A call normally creates a Group Node. With `__inline__=True`, the nodes go into the caller's tree. See [Writing Functions](WRITING_FUNCTIONS.md).
 
+Use [classes](CLASSES.md) to carry several named values through one group socket.
+
 ## Modules and functions
 
 A `.nf` file is a module. It can define functions and build nodes at the top level. Importing a function skips its module's top-level code.

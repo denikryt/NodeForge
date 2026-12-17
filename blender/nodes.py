@@ -2,6 +2,7 @@
 
 from ..semantic.constants import *
 from ..type_capabilities import SWITCH_INPUT_TYPES
+from ..semantic.class_types import physical_type
 from .socket_types import socket_type_for_nf_type
 from ..errors import CompileError
 from ..semantic.numeric_semantics import normalize_float_constant, normalize_int_constant
@@ -206,8 +207,11 @@ def _switch(group, cond, false_val, true_val, x=0, y=0):
         raise CompileError("select(cond, true, false): cond must be Bool")
     if false_val.typ != true_val.typ:
         raise CompileError("select() true/false values must have same type")
+    input_type = SWITCH_INPUT_TYPES.get(physical_type(false_val.typ))
+    if input_type is None:
+        raise CompileError("select() result type is not supported")
     node = _new_node(group, "GeometryNodeSwitch", x, y)
-    node.input_type = SWITCH_INPUT_TYPES[false_val.typ]
+    node.input_type = input_type
     deliver_input(group, node.inputs[0], cond, context="Switch condition")
     deliver_input(group, node.inputs[1], false_val, context="Switch false input")
     deliver_input(group, node.inputs[2], true_val, context="Switch true input")

@@ -209,11 +209,17 @@ def _matching_instance_socket(old_node, old_socket, new_node, *, output):
     if old_node.bl_idname != "GeometryNodeGroup" or not old_node.node_tree or not new_node.node_tree:
         return _resolve_socket(new_node, _socket_ref(old_node, old_socket, output=output), output=output)
     old_group, new_group = old_node.node_tree, new_node.node_tree
+    from ..class_socket_contracts import read_class_socket_contracts
+    old_contracts = read_class_socket_contracts(old_group, verify_saved=True)
+    new_contracts = read_class_socket_contracts(new_group, verify_saved=True)
+    old_contract = old_contracts.get((direction, old_socket.identifier))
+    def compatible(socket):
+        return new_contracts.get((direction, socket.identifier)) == old_contract
     old_key = old_group.get("nodeforge_function_definition_owner")
     new_key = new_group.get("nodeforge_function_definition_owner")
     if old_key == new_key and (old_key or old_group.name == new_group.name or old_group == new_group):
         matches = [socket for socket in sockets if socket.identifier == old_socket.identifier
-                   and socket.bl_idname == old_socket.bl_idname]
+                   and socket.bl_idname == old_socket.bl_idname and compatible(socket)]
         return matches[0] if len(matches) == 1 else None
     if not output:
         from .interface import _get_group_input_declarations, _interface_socket_key
@@ -236,9 +242,9 @@ def _matching_instance_socket(old_node, old_socket, new_node, *, output):
             if len(items) != 1:
                 return None
             return next((socket for socket in sockets if socket.identifier == items[0].identifier
-                         and socket.bl_idname == old_socket.bl_idname), None)
+                         and socket.bl_idname == old_socket.bl_idname and compatible(socket)), None)
     matches = [socket for socket in sockets if socket.name == old_socket.name
-               and socket.bl_idname == old_socket.bl_idname]
+               and socket.bl_idname == old_socket.bl_idname and compatible(socket)]
     old_matches = [socket for socket in (old_node.outputs if output else old_node.inputs)
                    if socket.name == old_socket.name and socket.bl_idname == old_socket.bl_idname]
     return matches[0] if len(matches) == len(old_matches) == 1 else None

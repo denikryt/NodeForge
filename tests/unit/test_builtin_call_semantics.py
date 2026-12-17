@@ -52,7 +52,8 @@ def test_every_callable_builtin_is_explicitly_ir_capable_or_input_declaration():
     assert {"grid", "grid_uv", "sample_index"} <= IR_CAPABLE_BUILTIN_NAMES
     assert "sample_index" in CALLABLE_BUILTIN_NAMES
     assert "sample_index" in BUILTIN_NAMES
-    assert {"input_float", "input_bundle"} <= INPUT_DECLARATION_BUILTIN_NAMES
+    assert "input_float" in INPUT_DECLARATION_BUILTIN_NAMES
+    assert not {"bundle", "bundle_get", "bundle_set", "input_bundle"} & BUILTIN_NAMES
 
 
 def test_unknown_name_does_not_become_a_core_builtin_when_sample_index_is_registered():
@@ -610,10 +611,10 @@ def test_raw_outputs_reject_empty_named_mode():
         ("polyline", "polyline([(0, 0, 0), (1, 0, 0)])", {}, TYPE_GEOMETRY),
         ("instance_on_points", "instance_on_points(instance, pts, selection=sel, scale=scale, rotation=rot)", {"instance": TYPE_GEOMETRY, "pts": TYPE_GEOMETRY, "sel": TYPE_BOOL, "scale": TYPE_FLOAT, "rot": TYPE_VECTOR}, TYPE_GEOMETRY),
         ("realize_instances", "realize_instances(geo)", {"geo": TYPE_GEOMETRY}, TYPE_GEOMETRY),
-        ("bundle", "bundle(x=x, geo=geo)", {"x": TYPE_FLOAT, "geo": TYPE_GEOMETRY}, TYPE_BUNDLE),
-        ("bundle_get", "bundle_get(b, path, typ=Float)", {"b": TYPE_BUNDLE, "path": TYPE_STRING}, TYPE_FLOAT),
-        ("bundle_set", "bundle_set(b, path, value)", {"b": TYPE_BUNDLE, "path": TYPE_STRING, "value": TYPE_FLOAT}, TYPE_BUNDLE),
         ("node", 'node("ShaderNodeValue", output="Value", typ=Float)', {}, TYPE_FLOAT),
+        ("node", 'node("NodeCombineBundle", output="Bundle", typ=Bundle)', {}, TYPE_BUNDLE),
+        ("node", 'node("NodeGetBundleItem", props={"socket_type":"FLOAT"}, inputs={"Bundle":b,"Path":path}, output="Item", typ=Float)', {"b": TYPE_BUNDLE, "path": TYPE_STRING}, TYPE_FLOAT),
+        ("node", 'node("NodeStoreBundleItem", props={"socket_type":"FLOAT"}, inputs={"Bundle":b,"Path":path,"Item":value}, output="Bundle", typ=Bundle)', {"b": TYPE_BUNDLE, "path": TYPE_STRING, "value": TYPE_FLOAT}, TYPE_BUNDLE),
     ],
 )
 def test_ir_capable_builtin_families_have_blender_independent_success_contracts(name, source, types, result_type):
@@ -662,8 +663,6 @@ def test_capture_attribute_success_is_structural_and_typed_without_blender():
         ("transform", "transform(geo, translation=t)", {"geo": TYPE_GEOMETRY, "t": TYPE_FLOAT}, "translation= must be Vector"),
         ("instance_on_points", "instance_on_points(instance, pts, selection=sel)", {"instance": TYPE_GEOMETRY, "pts": TYPE_GEOMETRY, "sel": TYPE_FLOAT}, "selection= must be a Bool"),
         ("realize_instances", "realize_instances(value)", {"value": TYPE_FLOAT}, "expects Geometry"),
-        ("bundle_get", "bundle_get(value, path, typ=Float)", {"value": TYPE_FLOAT, "path": TYPE_STRING}, "first argument expects Bundle"),
-        ("bundle_set", "bundle_set(b, value, x)", {"b": TYPE_BUNDLE, "value": TYPE_FLOAT, "x": TYPE_FLOAT}, "path expects String"),
     ],
 )
 def test_migrated_builtin_families_preserve_relevant_public_failures(name, source, types, message):
@@ -758,14 +757,14 @@ def test_bundle_semantics_remain_opaque_runtime_type_without_schema_inference():
     assert not hasattr(NFType, "NODE_RESULT")
     assert not hasattr(NFType, "NAMED_OUTPUTS")
     runtime_path = _analyze(
-        "bundle_get",
-        "bundle_get(b, path, typ=Vector)",
+        "node",
+        'node("NodeGetBundleItem", props={"socket_type":"VECTOR"}, inputs={"Bundle":b,"Path":path}, output="Item", typ=Vector)',
         types={"b": TYPE_BUNDLE, "path": TYPE_STRING},
     )
     assert isinstance(runtime_path.result, RuntimeCallResult)
     assert runtime_path.result.typ is TYPE_VECTOR
     with pytest.raises(CompileError):
-        _analyze("bundle_get", "bundle_get(b, path)", types={"b": TYPE_BUNDLE, "path": TYPE_STRING})
+        _analyze("node", 'node("NodeGetBundleItem", inputs={"Bundle":b,"Path":path}, output="Item")', types={"b": TYPE_BUNDLE, "path": TYPE_STRING})
 
 
 @pytest.mark.parametrize("typ", [TYPE_INT, TYPE_FLOAT])

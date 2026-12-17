@@ -11,6 +11,7 @@ NodeForge is a Python-like language for building native Blender Geometry Nodes g
 - [Geometry Nodes Coverage](GEOMETRY_NODES_COVERAGE.md)
 - [Core DSL Built-ins](BUILTINS.md)
 - [Writing Functions](WRITING_FUNCTIONS.md)
+- [Classes](CLASSES.md)
 - [Mesh Compute (Experimental)](MESH_COMPUTE.md)
 - [Package Guide](PACKAGES.md)
 - [Extension API Reference](EXTENSION_API.md)

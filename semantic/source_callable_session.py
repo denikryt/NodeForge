@@ -21,6 +21,9 @@ class SourceCallableSession:
         self.module_environments = {}
         self.module_final_compile_time = {}
         self.validated_module_contracts = set()
+        self.class_layouts = {}
+        self.class_schema_ids = {}
+        self._active_class_layouts = []
         self.prepared: dict[SourceCallablePreparationKey, PreparedSourceCallable] = {}
         self._active_stack: list[FunctionId] = []
 
@@ -61,13 +64,11 @@ class SourceCallableSession:
                 raise CompileError('Selected package module definition is no longer exported')
             # Reload uses its saved physical module, never an ambiguous leaf
             # alias that may now belong to another package module.
-            matches = [export for export in package.canonical_records()
-                       if export.definition is not None
-                       and export.definition.module == module
-                       and export.definition.name == function_id.name]
-            if len(matches) != 1:
+            if package.failure is not None:
+                package.failure.raise_error()
+            snapshot = package.source_modules.get(module)
+            if snapshot is None:
                 raise CompileError('Selected package module definition is no longer exported')
-            snapshot = matches[0].source_snapshot
         elif module.kind in {'LOCAL', 'EXAMPLES'}:
             catalog = self.resolved_environment.catalog(module.kind.lower())
             catalog._raise_if_failed()
@@ -93,10 +94,10 @@ class SourceCallableSession:
                         'supply new source with its original module context'
                     )
                 snapshot = parse_source_module(matches[0].as_string(), module)
-        if function_id.name not in snapshot.definitions:
-            raise CompileError(
-                f'Selected source module no longer declares {function_id.name!r}'
-            )
+        try:
+            snapshot.definition_ref(function_id.name)
+        except CompileError as exc:
+            raise CompileError(f'Selected source module no longer declares {function_id.name!r}') from exc
         stored = self.module_snapshots.setdefault(module, snapshot)
         if stored is not snapshot:
             raise CompileError('Source revision changed during selected Reload')
@@ -146,26 +147,139 @@ class SourceCallableSession:
         if snapshot.module_id in self.validated_module_contracts:
             return values
         from .source_definition_contract import validate_source_definition_contract
-        for name, fn in snapshot.definitions.items():
+        for declaration in snapshot.classes.values():
+            self.resolve_class_layout(declaration.typ)
+        definitions = [(name, fn, None) for name, fn in snapshot.definitions.items()]
+        definitions.extend((f"{decl.typ.name}.{name}", fn, decl.typ)
+                           for decl in snapshot.classes.values() for name, fn in decl.methods.items())
+        def resolve_type(token):
+            typ = self.resolve_class_annotation(snapshot, token)
+            self.resolve_class_layout(typ)
+            return typ
+        for name, fn, self_type in definitions:
             definition_owner = snapshot.definition_ref(name).stable_key()
             validate_source_definition_contract(
                 fn, owner_scope=definition_owner,
                 declaration_owner=definition_owner,
                 compile_time_values=values,
                 module_origin=snapshot.module_id.origin,
+                type_resolver=resolve_type,
+                self_type=self_type,
             )
         self.validated_module_contracts.add(snapshot.module_id)
         return values
 
-    def defining_module_compile_time(self, snapshot):
-        """Resolve only the authoritative final CT context for one module."""
-        cached = self.module_final_compile_time.get(snapshot.module_id)
-        if cached is not None:
-            if self.module_snapshots.get(snapshot.module_id) is not snapshot:
-                raise CompileError("Conflicting module snapshot for defining CT context")
-            return cached
-        self.callable_environment_for_module(snapshot)
-        return self.module_final_compile_time[snapshot.module_id]
+    def resolve_class_annotation(self, snapshot, token):
+        """Resolve only the import named by this type reference, without preflight recursion."""
+        from .class_declarations import annotation_path, resolve_visible_class
+        from .parsing import _extract_function_imports
+        from .group import _validate_import_bindings, _validate_package_import_bindings
+        path = annotation_path(token)
+        if path is None:
+            raise CompileError("Invalid class type annotation")
+        first, *rest = path
+        if not rest and first in snapshot.classes:
+            return snapshot.classes[first].typ
+        _, imports, packages = _extract_function_imports(snapshot.tree.body)
+        selected = [item for item in imports if item.exposed_name == first]
+        selected_packages = [item for item in packages if item.exposed_name == first]
+        if selected and selected_packages:
+            raise CompileError(f"Ambiguous class type reference {first!r}")
+        classes, namespaces, package_bindings = {}, {}, {}
+        if selected_packages and rest:
+            package_bindings = _validate_package_import_bindings(selected_packages, (), {}, self.resolved_environment)
+        elif selected:
+            _validate_import_bindings(
+                selected, (), {}, self.resolved_environment, class_bindings=classes,
+                directory_bindings=namespaces, source_callable_session=self,
+                allow_local_runtime=False, type_only=True,
+            )
+        typ = resolve_visible_class(path, classes, namespaces, package_bindings, self)
+        if typ is not None:
+            return typ
+        raise CompileError(f"Unsupported function parameter annotation: {'.'.join(path)} (unknown class)")
+
+    def resolve_class_layout(self, typ, *, incoming_field=None):
+        """Resolve the finite field graph and memoize transitive layout identities."""
+        from .class_types import ClassType, ClassField, ClassLayout, class_schema_id
+        from .constants import TYPE_TOKEN_NAMES
+        from .source_modules import resolve_source_module
+        from .consteval import _const_eval, ConstEvalUnavailable
+        import ast
+        if typ in self.class_layouts:
+            return self.class_layouts[typ]
+        if any(active == typ for active, _ in self._active_class_layouts):
+            cycle_start = next(i for i, (active, _) in enumerate(self._active_class_layouts) if active == typ)
+            cycle = (*self._active_class_layouts[cycle_start:], (typ, incoming_field))
+            chain = " -> ".join(
+                f"{owner}.{field}" for (owner, _), (_, field) in zip(cycle, cycle[1:])
+            )
+            raise CompileError(f"Recursive class fields are unsupported: {chain} -> {typ}")
+        snapshot = self.module_snapshots[typ.module]
+        declaration = snapshot.classes[typ.name]
+        values = self.module_final_compile_time.get(typ.module)
+        if values is None:
+            values = self.remember_module_final_compile_time(
+                snapshot, resolve_source_module(snapshot).preprocessed.final_compile_time.values,
+            )
+        self._active_class_layouts.append((typ, incoming_field))
+        try:
+            fields = []
+            for field in declaration.fields:
+                token = field.annotation
+                field_type = TYPE_TOKEN_NAMES.get(token.id) if isinstance(token, ast.Name) else None
+                if field_type is None:
+                    field_type = self.resolve_class_annotation(snapshot, token)
+                if isinstance(field_type, ClassType):
+                    self.resolve_class_layout(field_type, incoming_field=field.target.id)
+                has_default = field.value is not None
+                default = None
+                if has_default:
+                    if isinstance(field_type, ClassType):
+                        raise CompileError(f"Class field {typ.name}.{field.target.id} cannot have a class default")
+                    try:
+                        default = _const_eval(field.value, values)
+                    except ConstEvalUnavailable as exc:
+                        raise CompileError(f"Field {typ.name}.{field.target.id} requires a compile-time default") from exc
+                try:
+                    fields.append(ClassField(field.target.id, field_type, has_default, default))
+                except (ValueError, TypeError, CompileError) as exc:
+                    raise CompileError(f"Invalid field {typ.name}.{field.target.id}: {exc}") from exc
+            layout = ClassLayout(typ, tuple(fields))
+            self.class_schema_ids[typ] = class_schema_id(layout, self.class_schema_ids)
+            self.class_layouts[typ] = layout
+            return layout
+        finally:
+            self._active_class_layouts.pop()
+
+    @staticmethod
+    def method_self_type(snapshot, name):
+        """Resolve a private declaration's implicit receiver without exposing it publicly."""
+        if "." not in name:
+            return None
+        snapshot.definition_ref(name)
+        return snapshot.classes[name.split(".")[0]].typ
+
+    def type_resolver(self, environment):
+        """Create a type resolver using the defining lexical namespace."""
+        from .class_declarations import annotation_path, resolve_visible_class
+        def resolve(token):
+            path = annotation_path(token)
+            typ = resolve_visible_class(path, environment.class_types, environment.local_namespaces,
+                                        environment.package_namespaces, self)
+            if typ is None:
+                raise CompileError(f"Unsupported function parameter annotation: {'.'.join(path or ())}")
+            self.resolve_class_layout(typ)
+            return typ
+        return resolve
+
+    def interface_class_schemas(self, inputs, outputs):
+        """Detach the unique transitive schema IDs needed by the prepared interface."""
+        from .class_types import ClassType
+        types = {item.typ for item in (*inputs, *outputs) if isinstance(item.typ, ClassType)}
+        for typ in types:
+            self.resolve_class_layout(typ)
+        return tuple((typ, self.class_schema_ids[typ]) for typ in types)
 
     def _source_snapshot(self, function_id: FunctionId, source_supplier) -> str:
         """Capture one coherent definition source snapshot for this root attempt."""
@@ -275,6 +389,7 @@ class SourceCallableSession:
                 source_callable_session=self,
                 helper_namespace=helper_namespace,
                 runtime_role=runtime_role,
+                self_type=self.method_self_type(source_module, function_id.name) if source_module is not None else None,
             )
         finally:
             popped = self._active_stack.pop()

@@ -1,0 +1,143 @@
+{
+  "graph": {
+    "interface": [],
+    "links": [
+      {
+        "from": [
+          "n0",
+          "Bundle"
+        ],
+        "to": [
+          "n1",
+          "Socket_0"
+        ]
+      },
+      {
+        "from": [
+          "n1",
+          "Socket_1"
+        ],
+        "to": [
+          "n2",
+          "Bundle"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Shape@4192de1783901d596af63582d29b95fe14aacaf46bae20d3c5a63dd240130e1d",
+          "Item_1": 2.0
+        },
+        "id": "n0",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeGroup",
+        "group": {
+          "graph": {
+            "interface": [
+              {
+                "class_schema_id": "v1:9632b9359fd09f0e16bf55d6140ddaa62f59d2bb73d6e8905f1fb75731046f2d",
+                "class_type": {
+                  "class": {
+                    "module": {
+                      "kind": "ROOT_TEXT",
+                      "origin": "test:characterization:classes_unique_transport",
+                      "package_id": ""
+                    },
+                    "name": "Shape"
+                  }
+                },
+                "in_out": "OUTPUT",
+                "name": "Shape",
+                "socket_type": "NodeSocketBundle"
+              },
+              {
+                "class_schema_id": "v1:9632b9359fd09f0e16bf55d6140ddaa62f59d2bb73d6e8905f1fb75731046f2d",
+                "class_type": {
+                  "class": {
+                    "module": {
+                      "kind": "ROOT_TEXT",
+                      "origin": "test:characterization:classes_unique_transport",
+                      "package_id": ""
+                    },
+                    "name": "Shape"
+                  }
+                },
+                "in_out": "INPUT",
+                "name": "shape",
+                "socket_type": "NodeSocketBundle"
+              }
+            ],
+            "links": [
+              {
+                "from": [
+                  "n0",
+                  "Socket_0"
+                ],
+                "to": [
+                  "n1",
+                  "Socket_1"
+                ]
+              }
+            ],
+            "nodes": [
+              {
+                "bl_idname": "NodeGroupInput",
+                "id": "n0",
+                "properties": {}
+              },
+              {
+                "bl_idname": "NodeGroupOutput",
+                "id": "n1",
+                "properties": {}
+              }
+            ]
+          },
+          "id": "g1",
+          "unique": true
+        },
+        "id": "n1",
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n2",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

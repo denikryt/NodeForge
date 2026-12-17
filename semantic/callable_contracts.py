@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ..compiler_identities import BindingId, FunctionId, InputDeclarationId, InterfaceInputOrigin
 from ..errors import CompileError
 from ..result_keys import validate_named_result_key
 from ..nf_types import NFType
+from .class_types import ClassType, RuntimeType, class_type_key, is_class_schema_id
 from .numeric_semantics import normalize_float_constant, normalize_int_constant
 from .ir import IRPanelDeclaration
 
@@ -19,7 +20,7 @@ class GroupInputContract:
 
     source_name: str | None
     display_name: str
-    typ: NFType
+    typ: RuntimeType
     default: object | None
     has_default: bool
     interface_origin: InterfaceInputOrigin | None
@@ -30,8 +31,10 @@ class GroupInputContract:
             raise TypeError("GroupInputContract.source_name must be a string or None")
         if not isinstance(self.display_name, str) or not self.display_name:
             raise ValueError("GroupInputContract.display_name must be a non-empty string")
-        if not isinstance(self.typ, NFType):
-            raise TypeError("GroupInputContract.typ must be an NFType")
+        if not isinstance(self.typ, RuntimeType):
+            raise TypeError("GroupInputContract.typ must be an NFType or ClassType")
+        if isinstance(self.typ, ClassType) and self.has_default:
+            raise ValueError("Class parameter cannot have a default")
         if not isinstance(self.has_default, bool):
             raise TypeError("GroupInputContract.has_default must be bool")
         if self.interface_origin is not None and not isinstance(
@@ -51,7 +54,7 @@ class GroupOutputContract:
 
     index: int
     display_name: str
-    typ: NFType
+    typ: RuntimeType
     result_name: str | None = None
 
     def __post_init__(self) -> None:
@@ -60,8 +63,8 @@ class GroupOutputContract:
             raise ValueError("GroupOutputContract.index must be a non-negative integer")
         if not isinstance(self.display_name, str) or not self.display_name:
             raise ValueError("GroupOutputContract.display_name must be a non-empty string")
-        if not isinstance(self.typ, NFType):
-            raise TypeError("GroupOutputContract.typ must be an NFType")
+        if not isinstance(self.typ, RuntimeType):
+            raise TypeError("GroupOutputContract.typ must be an NFType or ClassType")
         if self.result_name is not None:
             validate_named_result_key(self.result_name)
             if self.result_name != self.display_name:
@@ -83,6 +86,7 @@ class GroupInterfaceContract:
 
     inputs: tuple[GroupInputContract, ...]
     outputs: tuple[GroupOutputContract, ...]
+    class_schemas: tuple[tuple[ClassType, str], ...] = field(default=(), repr=False)
 
     def __post_init__(self) -> None:
         """Freeze ordered members and require contiguous physical output positions."""
@@ -93,6 +97,14 @@ class GroupInterfaceContract:
         if not all(isinstance(item, GroupOutputContract) for item in self.outputs):
             raise TypeError("GroupInterfaceContract.outputs must contain GroupOutputContract records")
         _validate_output_contracts(self.outputs)
+        rows = tuple(self.class_schemas)
+        if any(not isinstance(row, tuple) or len(row) != 2 or not isinstance(row[0], ClassType)
+               or not is_class_schema_id(row[1]) for row in rows):
+            raise ValueError("Invalid class schema row")
+        expected = {item.typ for item in (*self.inputs, *self.outputs) if isinstance(item.typ, ClassType)}
+        if len(rows) != len(expected) or {typ for typ, _ in rows} != expected:
+            raise ValueError("Class schema rows must cover exactly the interface class types")
+        object.__setattr__(self, "class_schemas", tuple(sorted(rows, key=lambda row: class_type_key(row[0]))))
         origins = [item.interface_origin for item in self.inputs if item.interface_origin is not None]
         if len(origins) != len(set(origins)):
             raise ValueError("GroupInterfaceContract interface origins must be unique")
@@ -106,7 +118,7 @@ class SourceCallableParameter:
     source_name: str | None
     display_name: str
     keyword_key: str | None
-    typ: NFType
+    typ: RuntimeType
     public: bool
     has_default: bool = False
     interface_origin: InterfaceInputOrigin | None = None
@@ -121,8 +133,10 @@ class SourceCallableParameter:
             raise ValueError("SourceCallableParameter.display_name must be a non-empty string")
         if self.keyword_key is not None and not isinstance(self.keyword_key, str):
             raise TypeError("SourceCallableParameter.keyword_key must be a string or None")
-        if not isinstance(self.typ, NFType):
-            raise TypeError("SourceCallableParameter.typ must be an NFType")
+        if not isinstance(self.typ, RuntimeType):
+            raise TypeError("SourceCallableParameter.typ must be an NFType or ClassType")
+        if isinstance(self.typ, ClassType) and self.has_default:
+            raise ValueError("Class parameter cannot have a default")
         if not isinstance(self.public, bool) or not isinstance(self.has_default, bool):
             raise TypeError("SourceCallableParameter public and has_default must be bool")
         if self.interface_origin is not None and not isinstance(self.interface_origin, (BindingId, InputDeclarationId)):
@@ -162,13 +176,13 @@ def normalize_callable_keyword(name: str) -> str | None:
     return key or None
 
 
-def source_argument_type_matches(expected: NFType, actual: NFType) -> bool:
+def source_argument_type_matches(expected: RuntimeType, actual: RuntimeType) -> bool:
     """Return whether one source-call argument satisfies an input semantic type."""
     if expected is NFType.FLOAT:
         return actual in {NFType.FLOAT, NFType.INT}
     if expected is NFType.INT:
         return actual is NFType.INT
-    return expected is actual
+    return expected == actual
 
 
 def canonicalize_color_components(value: object) -> tuple[float, float, float, float]:

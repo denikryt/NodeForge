@@ -86,6 +86,7 @@ def prepare_definition_entries(prepared, session, snapshot):
             fn, owner_scope=reference.stable_key(),
             declaration_owner=reference.stable_key(),
             compile_time_values=compile_time_values,
+            type_resolver=session.type_resolver(env),
         )
         types = {item.target_name: item.typ for item in signature.declarations}
         function_id = module_definition_function_id(

@@ -181,7 +181,7 @@ def inline_semantic_fingerprint(prepared) -> str:
     if not isinstance(prepared, PreparedSourceCallable):
         raise TypeError("inline fingerprint requires PreparedSourceCallable")
     group = prepared.group
-    return _digest_payload({
+    payload = {
         "schema": 1,
         "function": prepared.contract.function_id.stable_key(),
         "source": group.source,
@@ -190,7 +190,11 @@ def inline_semantic_fingerprint(prepared) -> str:
         "interface": repr(group.interface),
         "call_contract": repr(prepared.contract),
         "extensions": group.extension_dependencies,
-    })
+    }
+    if group.interface.class_schemas:
+        from .semantic.class_types import runtime_type_payload
+        payload["class_schemas"] = [(runtime_type_payload(typ), schema_id) for typ, schema_id in group.interface.class_schemas]
+    return _digest_payload(payload)
 
 
 def new_root_owner_id() -> str:
@@ -217,16 +221,27 @@ def validate_root_owner_id(value) -> str:
 def interface_contract(group) -> str:
     """Serialize ordered public sockets of one compiled group."""
 
+    from .class_socket_contracts import read_class_socket_contracts
+    return _canonical_json(interface_contract_payload(group, read_class_socket_contracts(group)))
+
+
+def interface_contract_payload(group, contracts) -> dict:
+    """Build the ordered interface snapshot from already decoded class rows."""
+    from .semantic.class_types import runtime_type_payload
     sockets = []
     for item in getattr(group.interface, "items_tree", []):
         if getattr(item, "item_type", None) != "SOCKET":
             continue
-        sockets.append({
+        row = {
             "name": getattr(item, "name", ""),
             "in_out": getattr(item, "in_out", ""),
             "socket_type": getattr(item, "socket_type", "") or getattr(item, "bl_socket_idname", ""),
-        })
-    return _canonical_json({"schema": 1, "sockets": sockets})
+        }
+        entry = contracts.get((getattr(item, "in_out", ""), getattr(item, "identifier", "")))
+        if entry is not None:
+            row["class_type"], row["class_schema_id"] = runtime_type_payload(entry[0]), entry[1]
+        sockets.append(row)
+    return {"schema": 1, "sockets": sockets}
 
 
 def stored_interface_contract(group) -> str:

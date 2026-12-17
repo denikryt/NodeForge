@@ -4,7 +4,7 @@ from ..compiler_identities import InputDeclarationId
 from ..errors import CompileError
 from .ir import (
     IRBinary, IRBinding, IRBoolBinary, IRCall, IRCallableKind, IRCompare,
-    IRConditional, IRIf, IRInputDeclaration, IRRepeat, IRUnary, IRVectorComponent,
+    IRConditional, IRIf, IRInputDeclaration, IRRepeat, IRUnary, IRVectorComponent, IRClassConstruct, IRClassField, IRClassStore,
 )
 
 
@@ -45,8 +45,8 @@ def inline_parameter_is_direct_single_sink(body, declaration_id):
                         return False
                     if op.target.name not in {
                         "node", "vector", "cube", "points", "point", "line", "grid",
-                        "set_position", "transform", "instance_on_points", "bundle",
-                        "bundle_get", "bundle_set", "store_named_attribute", "sample_index",
+                        "set_position", "transform", "instance_on_points",
+                        "store_named_attribute", "sample_index",
                     } and "vector_operation" not in dict(op.options):
                         return False
                     if op.target.name == "node":
@@ -55,10 +55,16 @@ def inline_parameter_is_direct_single_sink(body, declaration_id):
                             return False
                     used += 1
                 continue
+            if isinstance(op, IRClassStore):
+                used += int(op.value.id == ref) + int(op.item.id == ref)
+                continue
+            if isinstance(op, IRClassConstruct):
+                used += sum(value.id == ref for value in op.operands)
+                continue
             for attribute in ("operand", "left", "right", "condition", "true_value", "false_value", "value"):
                 if getattr(getattr(op, attribute, None), "id", None) == ref:
                     if not isinstance(op, (IRUnary, IRBinary, IRBoolBinary, IRCompare,
-                                           IRConditional, IRVectorComponent)):
+                                           IRConditional, IRVectorComponent, IRClassField)):
                         return False
                     used += 1
         # A reference without an admitted consumer may be part of a structural

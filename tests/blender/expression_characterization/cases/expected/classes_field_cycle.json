@@ -1,0 +1,5 @@
+{
+  "exception": "CompileError",
+  "kind": "compile_error",
+  "message": "Recursive class fields are unsupported: Shape (ROOT_TEXT:test:characterization:classes_field_cycle).leaf -> Leaf (ROOT_TEXT:test:characterization:classes_field_cycle).shape -> Shape (ROOT_TEXT:test:characterization:classes_field_cycle)"
+}

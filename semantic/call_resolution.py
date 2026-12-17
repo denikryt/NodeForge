@@ -12,6 +12,7 @@ from ..errors import CompileError
 from .group_context import GROUP_CONTEXT_SPECS, GroupContextSlot
 from ..extensions.contracts import ExtensionCallableId, TypeSpec, validate_extension_argument_positions, validate_structured_static_positions
 from ..nf_types import NFType
+from .class_types import ClassType, RuntimeType
 from .ir import IRFunctionMaterialization, IRExtensionMaterialization
 
 if TYPE_CHECKING:
@@ -72,11 +73,14 @@ class CallableEnvironment:
     local_namespaces: Mapping[str, object] = field(default_factory=dict)
     local_definition_refs: Mapping[str, SourceDefinitionRef] = field(default_factory=dict)
 
+    class_types: Mapping[str, ClassType] = field(default_factory=dict)
+
     def __post_init__(self) -> None:
         """Defensively freeze all name collections for one analysis invocation."""
         object.__setattr__(self, "callable_builtins", frozenset(self.callable_builtins))
         object.__setattr__(self, "local_functions", MappingProxyType(dict(self.local_functions)))
         object.__setattr__(self, "imported_functions", MappingProxyType(dict(self.imported_functions)))
+        object.__setattr__(self, "class_types", MappingProxyType(dict(self.class_types)))
         refs = dict(self.local_definition_refs)
         if not set(refs).issubset(self.local_functions) or any(
             not isinstance(ref, SourceDefinitionRef) or getattr(self.local_functions[name], "name", None) != ref.name
@@ -102,7 +106,7 @@ class AnalyzedCallOperand:
     """Describe one normalized runtime operand without retaining its AST node."""
 
     parameter_name: str | None
-    typ: NFType
+    typ: RuntimeType
     parameter_index: int | None = None
     # Indexed slot of either a variadic parameter or a declared container.
     variadic_index: int | None = None
@@ -111,8 +115,8 @@ class AnalyzedCallOperand:
         """Require canonical runtime type identity and optional source-call position."""
         if self.parameter_name is not None and not isinstance(self.parameter_name, str):
             raise TypeError("parameter_name must be a string or None")
-        if not isinstance(self.typ, NFType):
-            raise TypeError("typ must be an NFType")
+        if not isinstance(self.typ, RuntimeType):
+            raise TypeError("typ must be an NFType or ClassType")
         if self.parameter_index is not None and (
             not isinstance(self.parameter_index, int)
             or isinstance(self.parameter_index, bool)
@@ -156,25 +160,25 @@ class AnalyzedStaticCallOperand:
 class RuntimeCallResult:
     """Describe one ordinary runtime result of a normalized call."""
 
-    typ: NFType
+    typ: RuntimeType
 
     def __post_init__(self) -> None:
         """Require canonical runtime type identity."""
-        if not isinstance(self.typ, NFType):
-            raise TypeError("typ must be an NFType")
+        if not isinstance(self.typ, RuntimeType):
+            raise TypeError("typ must be an NFType or ClassType")
 
 
 @dataclass(frozen=True)
 class TupleCallResult:
     """Describe one fixed structural tuple returned by a normalized call."""
 
-    types: tuple[NFType, ...]
+    types: tuple[RuntimeType, ...]
 
     def __post_init__(self) -> None:
         """Require at least one canonically typed member."""
         object.__setattr__(self, "types", tuple(self.types))
-        if not self.types or not all(isinstance(typ, NFType) for typ in self.types):
-            raise TypeError("tuple call results require one or more NFType members")
+        if not self.types or not all(isinstance(typ, RuntimeType) for typ in self.types):
+            raise TypeError("tuple call results require one or more runtime types")
 
 
 @dataclass(frozen=True)
@@ -242,8 +246,8 @@ class NamedOutputsCallResult:
             raise ValueError("named outputs require one or more unique names")
         if any(not isinstance(name, str) or not name for name in names):
             raise ValueError("named output names must be non-empty strings")
-        if any(not isinstance(typ, NFType) for _, typ in self.items):
-            raise TypeError("named output types must be NFType members")
+        if any(not isinstance(typ, RuntimeType) for _, typ in self.items):
+            raise TypeError("named output types must be runtime types")
 
 
 CallResultSpec = RuntimeCallResult | TupleCallResult | NamedOutputsCallResult | ProjectedCallResult | ContextReadCallResult
@@ -266,6 +270,7 @@ class AnalyzedCall:
     extension_state: object | None = None
 
     structured_arguments: tuple[tuple[int, tuple[str | int, ...]], ...] = ()
+    receiver_path: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         """Freeze normalized fields and reject non-core call targets."""
@@ -283,6 +288,9 @@ class AnalyzedCall:
         object.__setattr__(self, "static_operands", tuple(self.static_operands))
         if not all(isinstance(item, AnalyzedCallOperand) for item in self.runtime_operands):
             raise TypeError("runtime_operands must contain AnalyzedCallOperand records")
+        if (self.target.kind in {CallableKind.BUILTIN, CallableKind.EXTENSION, CallableKind.TOP_LEVEL_ONLY}
+                and any(isinstance(item.typ, ClassType) for item in self.runtime_operands)):
+            raise CompileError("Class values cannot cross a built-in or extension boundary")
         if not all(isinstance(item, AnalyzedStaticCallOperand) for item in self.static_operands):
             raise TypeError("static_operands must contain AnalyzedStaticCallOperand records")
         validate_structured_static_positions(self.static_operands, self.structured_arguments)

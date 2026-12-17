@@ -1,0 +1,643 @@
+{
+  "graph": {
+    "interface": [
+      {
+        "in_out": "OUTPUT",
+        "name": "Geometry",
+        "socket_type": "NodeSocketGeometry"
+      },
+      {
+        "default": true,
+        "in_out": "INPUT",
+        "name": "enabled",
+        "socket_type": "NodeSocketBool"
+      }
+    ],
+    "links": [
+      {
+        "from": [
+          "n1",
+          "Socket_0"
+        ],
+        "to": [
+          "n4",
+          "Switch"
+        ]
+      },
+      {
+        "from": [
+          "n1",
+          "Socket_0"
+        ],
+        "to": [
+          "n6",
+          "Switch"
+        ]
+      },
+      {
+        "from": [
+          "n10",
+          "Item_1"
+        ],
+        "to": [
+          "n11",
+          "Value"
+        ]
+      },
+      {
+        "from": [
+          "n10",
+          "Item_2"
+        ],
+        "to": [
+          "n12",
+          "Item_2"
+        ]
+      },
+      {
+        "from": [
+          "n11",
+          "Value"
+        ],
+        "to": [
+          "n12",
+          "Item_1"
+        ]
+      },
+      {
+        "from": [
+          "n12",
+          "Bundle"
+        ],
+        "to": [
+          "n13",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n13",
+          "Item_1"
+        ],
+        "to": [
+          "n14",
+          "Value"
+        ]
+      },
+      {
+        "from": [
+          "n13",
+          "Item_2"
+        ],
+        "to": [
+          "n15",
+          "Item_2"
+        ]
+      },
+      {
+        "from": [
+          "n14",
+          "Value"
+        ],
+        "to": [
+          "n15",
+          "Item_1"
+        ]
+      },
+      {
+        "from": [
+          "n15",
+          "Bundle"
+        ],
+        "to": [
+          "n17",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n16",
+          "Item_1"
+        ],
+        "to": [
+          "n18",
+          "X"
+        ]
+      },
+      {
+        "from": [
+          "n17",
+          "Item_1"
+        ],
+        "to": [
+          "n18",
+          "Y"
+        ]
+      },
+      {
+        "from": [
+          "n17",
+          "Item_2"
+        ],
+        "to": [
+          "n18",
+          "Z"
+        ]
+      },
+      {
+        "from": [
+          "n18",
+          "Vector"
+        ],
+        "to": [
+          "n20",
+          "Position"
+        ]
+      },
+      {
+        "from": [
+          "n19",
+          "Mesh"
+        ],
+        "to": [
+          "n20",
+          "Geometry"
+        ]
+      },
+      {
+        "from": [
+          "n2",
+          "Bundle"
+        ],
+        "to": [
+          "n4",
+          "True"
+        ]
+      },
+      {
+        "from": [
+          "n20",
+          "Geometry"
+        ],
+        "to": [
+          "n0",
+          "Socket_1"
+        ]
+      },
+      {
+        "from": [
+          "n3",
+          "Bundle"
+        ],
+        "to": [
+          "n4",
+          "False"
+        ]
+      },
+      {
+        "from": [
+          "n4",
+          "Output"
+        ],
+        "to": [
+          "n16",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n4",
+          "Output"
+        ],
+        "to": [
+          "n6",
+          "True"
+        ]
+      },
+      {
+        "from": [
+          "n5",
+          "Bundle"
+        ],
+        "to": [
+          "n6",
+          "False"
+        ]
+      },
+      {
+        "from": [
+          "n6",
+          "Output"
+        ],
+        "to": [
+          "n7",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n7",
+          "Item_1"
+        ],
+        "to": [
+          "n8",
+          "Value"
+        ]
+      },
+      {
+        "from": [
+          "n7",
+          "Item_2"
+        ],
+        "to": [
+          "n9",
+          "Item_2"
+        ]
+      },
+      {
+        "from": [
+          "n8",
+          "Value"
+        ],
+        "to": [
+          "n9",
+          "Item_1"
+        ]
+      },
+      {
+        "from": [
+          "n9",
+          "Bundle"
+        ],
+        "to": [
+          "n10",
+          "Bundle"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "bl_idname": "NodeGroupOutput",
+        "id": "n0",
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeGroupInput",
+        "id": "n1",
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Shape@f15e4add188d3597d709c8fbe9db9955aa15913bd7818a7009722b59be7dae7a",
+          "Item_1": 2.0,
+          "Item_2": 3.0
+        },
+        "id": "n2",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Shape@f15e4add188d3597d709c8fbe9db9955aa15913bd7818a7009722b59be7dae7a",
+          "Item_1": 5.0,
+          "Item_2": 7.0
+        },
+        "id": "n3",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeSwitch",
+        "id": "n4",
+        "properties": {
+          "input_type": "BUNDLE"
+        }
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Shape@f15e4add188d3597d709c8fbe9db9955aa15913bd7818a7009722b59be7dae7a",
+          "Item_1": 11.0,
+          "Item_2": 13.0
+        },
+        "id": "n5",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeSwitch",
+        "id": "n6",
+        "properties": {
+          "input_type": "BUNDLE"
+        }
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n7",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "ShaderNodeMath",
+        "id": "n8",
+        "properties": {
+          "operation": "ADD"
+        }
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Shape@f15e4add188d3597d709c8fbe9db9955aa15913bd7818a7009722b59be7dae7a"
+        },
+        "id": "n9",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n10",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "ShaderNodeMath",
+        "id": "n11",
+        "properties": {
+          "operation": "ADD"
+        }
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Shape@f15e4add188d3597d709c8fbe9db9955aa15913bd7818a7009722b59be7dae7a"
+        },
+        "id": "n12",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n13",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "ShaderNodeMath",
+        "id": "n14",
+        "properties": {
+          "operation": "ADD"
+        }
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Shape@f15e4add188d3597d709c8fbe9db9955aa15913bd7818a7009722b59be7dae7a"
+        },
+        "id": "n15",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n16",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n17",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "ShaderNodeCombineXYZ",
+        "id": "n18",
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeMeshLine",
+        "id": "n19",
+        "properties": {
+          "mode": "OFFSET"
+        }
+      },
+      {
+        "bl_idname": "GeometryNodeSetPosition",
+        "id": "n20",
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

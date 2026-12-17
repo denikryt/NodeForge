@@ -1,0 +1,162 @@
+{
+  "graph": {
+    "interface": [],
+    "links": [
+      {
+        "from": [
+          "n0",
+          "Bundle"
+        ],
+        "to": [
+          "n2",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n1",
+          "Bundle"
+        ],
+        "to": [
+          "n3",
+          "Bundle"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Dimensions@adcd9f36748d9a4abcc0780fed717c761a3b4d567cdbc16891e9066d0472ab14",
+          "Item_1": 1.0,
+          "Item_2": 2.0,
+          "Item_3": 3
+        },
+        "id": "n0",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "depth",
+              "INT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Dimensions@adcd9f36748d9a4abcc0780fed717c761a3b4d567cdbc16891e9066d0472ab14",
+          "Item_1": 4.0,
+          "Item_2": 5.0,
+          "Item_3": 3
+        },
+        "id": "n1",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "depth",
+              "INT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n2",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "depth",
+              "INT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n3",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "depth",
+              "INT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

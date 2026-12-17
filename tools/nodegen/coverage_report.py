@@ -148,7 +148,7 @@ def render_coverage(spec, report):
         f'Runtime types exposed by Nodes: {runtime_types}. Blender socket subtypes (for example, `FloatAngle` and `VectorEuler`) '
         'use the corresponding NodeForge runtime type.', '',
         f'Blender socket classes observed in the catalogue but not supported as runtime values by this library: {socket_list(unavailable)}. '
-        'The core DSL also supports `Bundle` through its own [bundle operations](BUILTINS.md#bundles).', '',
+        'The core DSL supports native `Bundle` sockets through [raw nodes](BUILTINS.md#bundles) and typed records through [classes](CLASSES.md).', '',
         '`Menu` input options exposed by a wrapper are compile-time string arguments. Runtime Menu socket links and Menu-valued results are not supported. '
         'Dynamic node item collections are a separate mechanism from `Collection` data-block sockets.', '',
         'A fixed wrapper argument supplies one value to a native multi-input socket. '

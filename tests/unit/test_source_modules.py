@@ -216,8 +216,10 @@ def test_unresolved_forward_call_does_not_create_a_false_definition_ref():
 def test_every_module_definition_requires_a_valid_parameter_annotation(declaration):
     """Unused and non-entry definitions are validated before runtime compilation."""
     source = 'def used(value: Float):\n    return value\n\n' + declaration
+    from NodeForge.semantic.source_callable_session import SourceCallableSession
     with pytest.raises(CompileError, match='forgotten|Unsupported function parameter'):
-        parse_source_module(source, _module())
+        snapshot = parse_source_module(source, _module())
+        SourceCallableSession(resolved_environment=_empty_environment()).preflight_module_contracts(snapshot)
 
 
 def test_invalid_unused_definition_cannot_hide_behind_executable_statements():

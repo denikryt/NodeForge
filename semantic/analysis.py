@@ -60,7 +60,10 @@ from .constants import (
 from .consteval import NOT_FOLDABLE, ConstEvalUnavailable, _const_eval, try_runtime_fold
 from .compile_time import CompileTimeSnapshot, detached_compile_time_mapping, _is_const_vector
 from ..errors import CompileError
-from ..nf_types import NFType, NUMERIC_NF_TYPES
+from ..nf_types import NFType
+from .class_types import ClassType, ClassLayout, RuntimeType, physical_type
+from .class_declarations import ClassStoreExpression
+from ..nf_types import NUMERIC_NF_TYPES
 from ..extension_result_api import ResultRuntimeArg, ResultStaticArg
 from ..extension_semantic_api import RuntimeRef
 from .numeric_semantics import (
@@ -189,7 +192,7 @@ class ResolvedName:
     """Describe how one reached source name resolved in the semantic frontend."""
 
     kind: str
-    typ: NFType | None
+    typ: RuntimeType | None
     name: str | None = None
     value: object | None = None
     binding_id: BindingId | None = None
@@ -198,8 +201,8 @@ class ResolvedName:
 
     def __post_init__(self):
         """Reject inconsistent canonical source-name resolution metadata."""
-        if self.typ is not None and not isinstance(self.typ, NFType):
-            raise TypeError("typ must be an NFType or None")
+        if self.typ is not None and not isinstance(self.typ, RuntimeType):
+            raise TypeError("typ must be an NFType or ClassType or None")
         if self.kind == "structural_array":
             if self.typ is not None or not isinstance(self.array_id, StructuralArrayId):
                 raise ValueError("structural_array resolution requires array_id and no runtime type")
@@ -223,6 +226,8 @@ class ExpressionFact:
     object_info_state: ObjectInfoState | None = None
     array_id: StructuralArrayId | None = None
     semantic_payload: ExtensionSemanticPayload | None = None
+    class_layout: ClassLayout | None = None
+    class_arguments: tuple[ast.expr | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -541,6 +546,8 @@ def _analyze_extension_backend_call(
             raise CompileError("Internal error: extension evaluation selector returned unsupported state")
         fact = analyze(source_node)
         actual_type = _require_runtime_type(fact, f"{name}() argument")
+        if isinstance(actual_type, ClassType):
+            raise CompileError(f"{name}() cannot accept class-typed runtime arguments")
         return ResultRuntimeArg(actual_type)
 
     def static_leaf(value, item_spec):
@@ -595,7 +602,7 @@ def _analyze_extension_backend_call(
                 acquired_leaves.append(static_leaf(selection.value, item_spec))
             else:
                 if not type_spec_accepts_nf(item_spec, selection.typ):
-                    raise CompileError(f"{name}() structured leaf type {selection.typ.value} is not accepted")
+                    raise CompileError(f"{name}() structured leaf type {str(selection.typ)} is not accepted")
                 acquired[id(leaf)] = selection
                 acquired_leaves.append(leaf)
         structured[parameter.name] = (tuple(keys), tuple(acquired_leaves))
@@ -1341,7 +1348,8 @@ def analyze_expression(expr, environment):
                 raise CompileError("input() promotion requires an authorized root body")
             binding_id = effects.promote(child, declaration, environment.const_eval_values)
             return binding_id, declaration.typ, NOT_FOLDABLE
-        child_fact = analyze(child)
+        # The implicit method receiver has already been analyzed for dispatch.
+        child_fact = facts.get(child) or analyze(child)
         if child_fact.semantic_payload is not None:
             if context == "module definition argument":
                 raise CompileError(f"{name}() arguments must have supported runtime types")
@@ -1383,7 +1391,7 @@ def analyze_expression(expr, environment):
             bound_nodes[parameter.source_name] = (operand, actual, folded)
         return bound_nodes
 
-    def typed_source_call_fact(name, resolved, bound_nodes, prepared, function_id, materialization):
+    def typed_source_call_fact(name, resolved, bound_nodes, prepared, function_id, materialization, receiver_path=None):
         """Map logical arguments to the prepared physical contract and build the call fact."""
         physical_parameters = {parameter.source_name: parameter for parameter in prepared.contract.parameters}
         runtime_nodes = []
@@ -1407,12 +1415,100 @@ def analyze_expression(expr, environment):
             analyzed_call=AnalyzedCall(
                 target=resolved, runtime_operands=tuple(runtime_operands), options=(),
                 result=result_spec, source_function_id=function_id,
-                materialization=materialization, static_operands=tuple(static_operands),
+                materialization=materialization, static_operands=tuple(static_operands), receiver_path=receiver_path,
             ),
             call_operand_nodes=tuple(runtime_nodes),
         )
 
+    def analyze_module_definition_call(node, name, resolved, cleaned_call, modifiers, *, receiver_path=None):
+        """Bind and prepare an ordinary source definition or an implicit-receiver method."""
+        from .function_signatures import compile_function_signature
+        session = environment.source_callable_session
+        if session is None or not callable(environment.source_call_site_allocator):
+            raise CompileError("Internal error: module call requires source session and occurrence allocator")
+        binding = resolved.target
+        snapshot = binding.snapshot
+        fn = snapshot.definition(binding.definition)
+        if fn.args.posonlyargs or fn.args.vararg or fn.args.kwarg or fn.args.kwonlyargs or fn.args.kw_defaults:
+            raise CompileError(f"{name}() accepts only ordinary named parameters")
+        # Use the defining module's lexical imports and final CT values.
+        module_env, values = session.callable_environment_for_module(snapshot)
+        owner = binding.definition.stable_key()
+        signature = compile_function_signature(
+            fn, owner_scope=owner, declaration_owner=owner, compile_time_values=values,
+            type_resolver=session.type_resolver(module_env),
+            self_type=session.method_self_type(snapshot, binding.definition.name),
+        )
+        bound = bind_typed_source_arguments(
+            signature, cleaned_call, name, node, context="module definition argument",
+        )
+        types = {item.target_name: item.typ for item in signature.declarations}
+        function_id = module_definition_function_id(
+            binding.definition, serialize_local_signature(tuple(types), types),
+        )
+        materialization = _resolve_source_materialization(
+            function_id, modifiers, signature.inline_default, environment.source_call_site_allocator,
+        )
+        scope = _source_materialization_owner_scope(materialization)
+        identity = GroupCompilationIdentity(
+            None, scope, owner, function_id.stable_key(),
+            physical_owner_scope=(
+                environment.physical_owner_scope
+                if materialization.mode is IRFunctionMaterializationMode.INLINE else scope
+            ),
+        )
+        prepared = session.prepare_definition(
+            function_id=function_id, identity=identity, fn=fn,
+            callable_environment=module_env, compile_time_values=values,
+            helper_namespace=binding.definition.name, source_record=binding.record, source_module=snapshot,
+        )
+        return typed_source_call_fact(
+            name, resolved, bound, prepared, function_id, materialization, receiver_path=receiver_path,
+        )
+
+    def analyze_method_call(node, receiver_type):
+        """Resolve a private method and insert the already analyzed receiver."""
+        from .class_declarations import annotation_path
+        from .source_bindings import SourceDefinitionBinding
+        session = environment.source_callable_session
+        if session is None or not callable(environment.source_call_site_allocator):
+            raise CompileError("Internal error: method call requires source session and occurrence allocator")
+        snapshot = session.module_snapshots[receiver_type.module]
+        declaration = snapshot.classes[receiver_type.name]
+        method = node.func.attr
+        if method not in declaration.methods:
+            raise CompileError(f"Unknown method {receiver_type.name}.{method}")
+        name = f"{receiver_type.name}.{method}"
+        definition = snapshot.definition_ref(name)
+        cleaned, modifiers = extract_function_call_modifiers(node, name, environment.const_eval_values)
+        if any(keyword.arg == "self" for keyword in cleaned.keywords):
+            raise CompileError(f"{name}() cannot accept an explicit self argument")
+        cleaned.args.insert(0, node.func.value)
+        resolved = ResolvedCallable(CallableKind.MODULE_DEFINITION, name,
+            SourceDefinitionBinding(snapshot.module_id.kind.lower(), name, None, definition, snapshot))
+        return analyze_module_definition_call(
+            node, name, resolved, cleaned, modifiers, receiver_path=annotation_path(node.func.value),
+        )
+
     def analyze(node):
+        if isinstance(node, ClassStoreExpression):
+            root = analyze(node.root)
+            root_type = _require_runtime_type(root, "class field assignment")
+            if not isinstance(root_type, ClassType):
+                raise CompileError("Class field assignment requires an existing class instance")
+            typ = root_type
+            for name in node.path:
+                if not isinstance(typ, ClassType):
+                    raise CompileError(f"Class field path cannot traverse {typ}")
+                layout = environment.source_callable_session.resolve_class_layout(typ)
+                field = next((item for item in layout.fields if item.name == name), None)
+                if field is None:
+                    raise CompileError(f"Unknown field {typ.name}.{name}")
+                typ = field.typ
+            replacement = _require_runtime_type(analyze(node.value), "class field assignment value")
+            if not source_argument_type_matches(typ, replacement):
+                raise CompileError(f"Class field {'.'.join(node.path)} expects {typ}, got {replacement}")
+            return record(node, runtime_fact(root_type, operation="class_store", literal_value=typ))
         if isinstance(node, ast.Constant):
             if type(node.value) is bool:
                 return record(node, runtime_fact(TYPE_BOOL, literal_value=node.value))
@@ -1580,6 +1676,15 @@ def analyze_expression(expr, environment):
                     ),
                 )
             base_typ = _require_runtime_type(base, "attribute access")
+            if isinstance(base_typ, ClassType):
+                layout = environment.source_callable_session.resolve_class_layout(base_typ)
+                field = next((item for item in layout.fields if item.name == node.attr), None)
+                if field is None:
+                    raise CompileError(f"Unknown field {base_typ.name}.{node.attr}")
+                return record(node, runtime_fact(
+                    field.typ, operation="class_field", class_layout=layout,
+                    object_id=allocate_object_id() if field.typ is NFType.OBJECT else None,
+                ))
             if base_typ == TYPE_OBJECT:
                 require_body_object_semantics()
                 if node.attr not in OBJECT_PROPERTY_TYPES:
@@ -1822,11 +1927,26 @@ def analyze_expression(expr, environment):
                 raise CompileError("select(cond, true, false): cond must be Bool")
             if false_typ != true_typ:
                 raise CompileError("select() true/false values must have same type")
-            if false_typ not in SWITCH_INPUT_TYPES:
+            if physical_type(false_typ) not in SWITCH_INPUT_TYPES:
                 raise CompileError("select() result type is not supported")
             return record(node, runtime_fact(true_typ, operation="select"))
 
         if isinstance(node, ast.Call):
+            from .class_declarations import annotation_path, resolve_visible_class, bind_constructor_arguments
+            path = annotation_path(node.func)
+            env = environment.callable_environment
+            if path and path[0] not in environment.runtime_bindings and path[0] not in environment.lexical_owned_names and path[0] not in environment.const_eval_values and environment.source_callable_session is not None:
+                typ = resolve_visible_class(path, env.class_types, env.local_namespaces, env.package_namespaces, environment.source_callable_session)
+                if typ is not None:
+                    layout = environment.source_callable_session.resolve_class_layout(typ)
+                    bound = {param.input_index: operand for param, operand in bind_constructor_arguments(node, layout)}
+                    for index, child in bound.items():
+                        field = layout.fields[index]
+                        actual = _require_runtime_type(analyze(child), "class constructor field")
+                        if not source_argument_type_matches(field.typ, actual):
+                            raise CompileError(f"{typ.name}() field {field.name!r} expects {field.typ}, got {actual}")
+                    return record(node, runtime_fact(typ, operation="class_construct", class_layout=layout,
+                                                       class_arguments=tuple(bound.get(i) for i in range(len(layout.fields)))))
             from .root_inputs import is_geometry_request
             if is_geometry_request(node):
                 if environment.root_input_effects is None or node.keywords:
@@ -1899,10 +2019,12 @@ def analyze_expression(expr, environment):
                             f"Namespace {namespace!r} is not imported; use "
                             f"'from {namespace} import {member}' and call its declared function."
                         )
+                    receiver = analyze(node.func.value)
+                    if isinstance(receiver.result_shape, RuntimeResultShape) and isinstance(receiver.result_shape.typ, ClassType):
+                        return record(node, analyze_method_call(node, receiver.result_shape.typ))
                     if node.func.attr != "info":
                         raise CompileError("Object values support only the .info() method")
                     require_body_object_semantics()
-                    receiver = analyze(node.func.value)
                     if _require_runtime_type(receiver, ".info() receiver") != TYPE_OBJECT:
                         raise CompileError(".info() can only be used on Object values")
                     object_id = receiver.result_shape.object_id
@@ -2077,6 +2199,8 @@ def analyze_expression(expr, environment):
                 def add_runtime(child, parameter_name, context):
                     child_fact = analyze(child)
                     typ = _require_runtime_type(child_fact, context)
+                    if isinstance(typ, ClassType):
+                        raise CompileError(f"{context}: built-in cannot accept a class value")
                     runtime_nodes.append(child)
                     return typ
 
@@ -2120,55 +2244,8 @@ def analyze_expression(expr, environment):
                 resolved = ResolvedCallable(CallableKind.MODULE_DEFINITION, name, binding)
 
             if resolved.kind is CallableKind.MODULE_DEFINITION:
-                session = environment.source_callable_session
-                if session is None or not callable(environment.source_call_site_allocator):
-                    raise CompileError("Internal error: module call requires source session and occurrence allocator")
-                binding = resolved.target
-                snapshot = binding.snapshot
-                fn = snapshot.definitions[binding.definition.name]
-                from .function_signatures import compile_function_signature
-                if fn.args.posonlyargs or fn.args.vararg or fn.args.kwarg or fn.args.kwonlyargs or fn.args.kw_defaults:
-                    raise CompileError(f"{name}() accepts only ordinary named parameters")
-                # The authoritative signature precedes argument binding and uses
-                # the defining module's own compile-time values, not the caller's.
-                if binding.definition.module in environment.callable_environment.local_definition_refs.values():
-                    module_callable_environment = environment.callable_environment
-                    module_values = session.defining_module_compile_time(snapshot)
-                else:
-                    module_callable_environment, module_values = session.callable_environment_for_module(snapshot)
-                definition_owner = binding.definition.stable_key()
-                initial_signature = compile_function_signature(
-                    fn, owner_scope=definition_owner, declaration_owner=definition_owner,
-                    compile_time_values=module_values,
-                )
-                bound_nodes = bind_typed_source_arguments(
-                    initial_signature, cleaned_call, name, node, context="module definition argument",
-                )
-                types_by_name = {item.target_name: item.typ for item in initial_signature.declarations}
-                function_id = module_definition_function_id(
-                    binding.definition, serialize_local_signature(tuple(types_by_name), types_by_name)
-                )
-                materialization = _resolve_source_materialization(
-                    function_id, modifiers, initial_signature.inline_default,
-                    environment.source_call_site_allocator,
-                )
-                owner_scope = _source_materialization_owner_scope(materialization)
-                identity = GroupCompilationIdentity(
-                    None, owner_scope, definition_owner, function_id.stable_key(),
-                    physical_owner_scope=(environment.physical_owner_scope if
-                        materialization.mode is IRFunctionMaterializationMode.INLINE else owner_scope),
-                )
-                # Imported source modules have independent lexical imports and
-                # constants; never inherit caller bindings or run imported body.
-                prepared = session.prepare_definition(
-                    function_id=function_id, identity=identity, fn=fn,
-                    callable_environment=module_callable_environment,
-                    compile_time_values=module_values,
-                    helper_namespace=fn.name,
-                    source_record=binding.record, source_module=snapshot,
-                )
-                return record(node, typed_source_call_fact(
-                    name, resolved, bound_nodes, prepared, function_id, materialization,
+                return record(node, analyze_module_definition_call(
+                    node, name, resolved, cleaned_call, modifiers,
                 ))
 
             if resolved.kind is CallableKind.LOCAL_FUNCTION:
@@ -2186,7 +2263,7 @@ def analyze_expression(expr, environment):
                     raise CompileError("Internal error: source call has no definition owner")
                 preliminary_signature = compile_function_signature(
                     fn, owner_scope=definition_owner, declaration_owner=definition_owner,
-                    compile_time_values=environment.const_eval_values,
+                    compile_time_values=environment.const_eval_values, type_resolver=session.type_resolver(environment.callable_environment),
                 )
                 bound_nodes = bind_typed_source_arguments(
                     preliminary_signature, cleaned_call, name, node, context="source function argument",

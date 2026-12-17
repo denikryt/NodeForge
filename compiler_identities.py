@@ -59,6 +59,11 @@ class ModuleId:
         return _canonical_json({"kind": self.kind, "origin": self.origin, "package_id": self.package_id})
 
 
+def _is_declaration_path(name):
+    """Validate a free declaration or canonical Class.method declaration path."""
+    return isinstance(name, str) and len(name.split(".")) in (1, 2) and all(part.isidentifier() for part in name.split("."))
+
+
 @dataclass(frozen=True)
 class SourceDefinitionRef:
     """Identify a declared function within one canonical module."""
@@ -70,7 +75,7 @@ class SourceDefinitionRef:
         """Require a valid module and source function identifier."""
         if not isinstance(self.module, ModuleId):
             raise TypeError("SourceDefinitionRef.module must be ModuleId")
-        if not isinstance(self.name, str) or not self.name.isidentifier():
+        if not _is_declaration_path(self.name):
             raise ValueError("SourceDefinitionRef.name must be a valid identifier")
 
     def stable_key(self) -> str:
@@ -174,7 +179,7 @@ class FunctionId:
                 raise ValueError("Only Local and nested Examples identities may carry source_origin")
             return
         if self.kind == _MODULE_DEFINITION_KIND:
-            if (not isinstance(self.module, ModuleId) or not self.name.isidentifier()
+            if (not isinstance(self.module, ModuleId) or not _is_declaration_path(self.name)
                     or self.definition_owner or self.namespace or self.package_id or self.source_origin):
                 raise ValueError("Invalid module-definition FunctionId")
             return

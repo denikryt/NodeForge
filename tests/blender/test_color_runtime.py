@@ -174,18 +174,20 @@ def test_color_runtime_if_switch_and_repeat_carry_use_rgba():
     assert all(link.is_valid for link in repeat.links)
 
 
-def test_color_bundle_create_get_set_roundtrip():
-    """Existing Bundle operations carry typed RGBA nodes through their own item map."""
-    group = _group('''def roundtrip(color: Color) -> Color:
-    value = bundle(tint=color)
-    value = bundle_set(value, 'tint', color)
-    return bundle_get(value, 'tint', typ=Color)
+def test_color_class_create_get_set_roundtrip():
+    """Class fields preserve native RGBA types through construction, store and projection."""
+    group = _group('''class Tint:
+    tint: Color
+def roundtrip(color: Color) -> Color:
+    value = Tint(color)
+    value.tint = color
+    return value.tint
 ''')
     combination = next(node for node in group.nodes if node.bl_idname=='NodeCombineBundle')
-    getters = [n for n in group.nodes if n.bl_idname=='NodeGetBundleItem']
+    getters = [n for n in group.nodes if n.bl_idname=='NodeSeparateBundle']
     setters = [n for n in group.nodes if n.bl_idname=='NodeStoreBundleItem']
-    assert [(item.name,item.socket_type) for item in combination.bundle_items] == [('tint','RGBA')]
-    assert [x.socket_type for x in getters] == ['RGBA']
+    assert [(item.name,item.socket_type) for item in combination.bundle_items] == [('Type','STRING'),('tint','RGBA')]
+    assert [x.outputs['tint'].bl_idname for x in getters] == ['NodeSocketColor']
     assert [x.socket_type for x in setters] == ['RGBA']
     assert all(link.is_valid for link in group.links)
 

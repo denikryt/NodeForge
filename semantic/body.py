@@ -35,6 +35,7 @@ from .compile_time import CompileTimeSnapshot, CompileTimeState
 from ..errors import CompileError
 from ..extensions.semantics import ExtensionDependencySource, ExtensionSemanticPayload
 from ..nf_types import NFType
+from .class_types import ClassType, RuntimeType, physical_type
 from .numeric_semantics import normalize_float_constant, normalize_int_constant
 from .group_context import GroupContextAvailabilityCursor, GroupContextSlot
 from .parsing import _literal_string
@@ -107,8 +108,8 @@ from .values import (
 class BodyOutputSummary:
     """Describe final frontend-owned group output selection without backend Values."""
 
-    explicit_outputs: tuple[tuple[str, NFType], ...]
-    auto_output: tuple[str, NFType] | None
+    explicit_outputs: tuple[tuple[str, RuntimeType], ...]
+    auto_output: tuple[str, RuntimeType] | None
 
     def __post_init__(self) -> None:
         """Freeze output order and require canonical semantic types."""
@@ -117,20 +118,20 @@ class BodyOutputSummary:
             if not isinstance(item, tuple) or len(item) != 2:
                 raise TypeError("explicit_outputs must contain (name, NFType) pairs")
             name, typ = item
-            if not isinstance(name, str) or not name or not isinstance(typ, NFType):
+            if not isinstance(name, str) or not name or not isinstance(typ, RuntimeType):
                 raise TypeError("explicit output summary entries require name and NFType")
         if self.auto_output is not None:
             if not isinstance(self.auto_output, tuple) or len(self.auto_output) != 2:
                 raise TypeError("auto_output must be None or a (name, NFType) pair")
             name, typ = self.auto_output
-            if not isinstance(name, str) or not name or not isinstance(typ, NFType):
+            if not isinstance(name, str) or not name or not isinstance(typ, RuntimeType):
                 raise TypeError("auto output summary requires name and NFType")
 
 
 def _summarize_body_outputs(body: IRBody, *, clear_auto_final_output: bool) -> BodyOutputSummary:
     """Mirror existing backend output selection using semantic IR types only."""
-    explicit_outputs: list[tuple[str, NFType]] = []
-    auto_output: tuple[str, NFType] | None = None
+    explicit_outputs: list[tuple[str, RuntimeType]] = []
+    auto_output: tuple[str, RuntimeType] | None = None
     for statement in body.statements:
         if isinstance(statement, IRInputDeclaration):
             if statement.target_name is not None:
@@ -872,6 +873,8 @@ def lower_basic_body(
             return StructuralArrayRef(node_fact.array_id), ()
 
         if isinstance(shape, RuntimeResultShape):
+            if isinstance(shape.typ, ClassType):
+                raise CompileError("Structural arrays cannot contain class values")
             if not isinstance(result, IRValue):
                 raise CompileError("Internal error: runtime structural item has no IRValue")
             binding_id = identities.allocate_binding_id()
@@ -1309,7 +1312,7 @@ def lower_basic_body(
                 if not isinstance(value, IRValue):
                     raise CompileError("Internal error: contextual builtin operand lowered to structural result")
                 next_id += _program_value_extent(source)
-            if value.typ is not operand_meta.typ:
+            if value.typ != operand_meta.typ:
                 raise CompileError("Internal error: contextual builtin operand type changed during lowering")
             arguments.append(IRCallArgument(operand_meta.parameter_name, value))
         if not hasattr(semantics.result, "typ") or semantics.result.typ is not NFType.GEOMETRY:
@@ -1691,12 +1694,12 @@ def lower_basic_body(
 
                 if repeat_body_has_nonruntime_for(repeat_body):
                     # Preserve the current Repeat grammar as a controlled frontend diagnostic.
-                    repeat_mutation_names(repeat_body)
+                    repeat_mutation_names(repeat_body, builder_names=active.builder_states)
                     raise CompileError("repeat_range body supports assignments, builder methods, if blocks, and nested repeat_range loops")
                 repeat_region = ast.Module(body=list(repeat_body), type_ignores=[])
                 for builder_name in _builder_read_names(repeat_region, active):
                     ensure_builder_current(active, builder_name, statements)
-                candidate_names = repeat_mutation_names(repeat_body)
+                candidate_names = repeat_mutation_names(repeat_body, builder_names=active.builder_states)
                 for name in candidate_names:
                     if name in active.extension_bindings:
                         raise CompileError(
@@ -1723,7 +1726,7 @@ def lower_basic_body(
                     symbol = entry_symbols.get(name)
                     if symbol is None:
                         continue
-                    if symbol.typ not in REPEAT_ITEM_TYPES:
+                    if physical_type(symbol.typ) not in REPEAT_ITEM_TYPES:
                         raise CompileError(f"repeat_range state {name!r} has unsupported type {symbol.typ}")
                     state_records.append(
                         IRRepeatState(
@@ -1800,6 +1803,18 @@ def lower_basic_body(
                 if len(stmt.targets) != 1:
                     raise CompileError("Assignment supports one name or one flat unpacking target")
                 target_node = stmt.targets[0]
+                if isinstance(target_node, ast.Attribute):
+                    from .class_declarations import ClassStoreExpression
+                    expr = ClassStoreExpression(target_node, stmt.value)
+                    target = expr.root.id
+                    validate_runtime_binding_target(target, reserved_name_labels)
+                    analyzed = accept_expression(expr, active, active_compile_time, statements)
+                    active_compile_time.discard(target)
+                    validate_repeat_state_rebinding(target, analyzed.result_shape)
+                    symbol = bind_runtime(active, target, analyzed.result_shape, changed=True)
+                    active.explicitly_assigned_runtime_ids.add(symbol.binding_id)
+                    emit(IRAssign(symbol.binding_id, target, analyzed.program))
+                    continue
                 if isinstance(target_node, (ast.Tuple, ast.List)):
                     names = _tuple_target_names(target_node)
                     for name in names:
@@ -2105,9 +2120,11 @@ def lower_basic_body(
                     isinstance(stmt.value, ast.Call)
                     and isinstance(stmt.value.func, ast.Attribute)
                     and stmt.value.func.attr == "append"
+                    and isinstance(stmt.value.func.value, ast.Name)
+                    and not isinstance(getattr(active.runtime_bindings.get(stmt.value.func.value.id), "typ", None), ClassType)
                 ):
                     append_call = stmt.value
-                    if not isinstance(append_call.func.value, ast.Name) or len(append_call.args) != 1:
+                    if len(append_call.args) != 1:
                         raise CompileError("append must look like items.append(value)")
                     array_name = append_call.func.value.id
                     array_id = active.array_bindings.get(array_name)
@@ -2150,19 +2167,33 @@ def lower_basic_body(
                     if bind_statement is not None:
                         emit(bind_statement)
                     continue
+                analyzed = None
                 if isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Attribute):
-                    if stmt.value.func.attr != "info":
-                        raise CompileError("Object values support only the .info() method")
                     analyzed = accept_expression(stmt.value, active, active_compile_time, statements)
-                    if not isinstance(analyzed.result_shape, RuntimeResultShape) or analyzed.result_shape.typ is not TYPE_OBJECT:
-                        raise CompileError(".info() can only be used on Object values")
-                    emit(IRDiscardExpression(analyzed.program))
-                    continue
+                    operation = analyzed.program.operations[-1] if analyzed.program.operations else None
+                    method = (isinstance(operation, IRCall)
+                              and operation.target.kind is IRCallableKind.SOURCE_FUNCTION
+                              and operation.target.function_id.kind == "MODULE_DEF"
+                              and "." in operation.target.function_id.name)
+                    if method:
+                        # A class method returning a record never mutates the caller.
+                        # A stand-alone call outside the final expression discards its result.
+                        if not is_final:
+                            emit(IRDiscardExpression(analyzed.program))
+                            continue
+                    else:
+                        if stmt.value.func.attr != "info":
+                            raise CompileError("Object values support only the .info() method")
+                        if not isinstance(analyzed.result_shape, RuntimeResultShape) or analyzed.result_shape.typ is not TYPE_OBJECT:
+                            raise CompileError(".info() can only be used on Object values")
+                        emit(IRDiscardExpression(analyzed.program))
+                        continue
                 if not is_final:
                     raise CompileError(
                         "Only assignments, array append, for/if blocks, store(), set_position() and output() may appear before the final expression"
                     )
-                analyzed = accept_expression(stmt.value, active, active_compile_time, statements)
+                if analyzed is None:
+                    analyzed = accept_expression(stmt.value, active, active_compile_time, statements)
                 if isinstance(analyzed.result_shape, ArrayResultShape):
                     raise CompileError("A final expression cannot be an array; use join(array) or index it")
                 if not isinstance(analyzed.result_shape, RuntimeResultShape) or not isinstance(analyzed.program.result, IRValue):

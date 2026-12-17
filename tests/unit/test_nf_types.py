@@ -80,7 +80,7 @@ def test_type_bearing_runtime_records_reject_raw_strings():
         RuntimeResultShape("FLOAT")
     with pytest.raises(TypeError, match="typ must be an NFType or None"):
         SemanticConstant("scalar", "FLOAT", 1.0)
-    with pytest.raises(TypeError, match="typ must be an NFType or None"):
+    with pytest.raises(TypeError, match="typ must be an NFType or ClassType or None"):
         ResolvedName("runtime", "FLOAT")
 
     socket = SimpleNamespace()

@@ -466,3 +466,53 @@ def test_root_input_baselines_pin_physical_root_ownership():
     assert {"from": ["n1", "Socket_1"], "to": ["n2", "X"]} in runtime["links"]
     materialized = load_case_baseline("root_input_materialized_vector")["graph"]
     assert materialized["nodes"][1]["defaults"] == {"X": 2.0, "Y": 0.0, "Z": 0.0}
+
+
+def test_harness_repeat_items_change_snapshot():
+    """Native zone item type and order are observable independently of links."""
+    group = bpy.data.node_groups.new("NFCharRepeatItems", "GeometryNodeTree")
+    try:
+        node = group.nodes.new("GeometryNodeRepeatOutput")
+        node.repeat_items.clear()
+        node.repeat_items.new("BUNDLE", "leaf")
+        node.repeat_items.new("INT", "count")
+        first = harness.group_snapshot(group)["nodes"][0]
+        assert first["repeat_items"] == [
+            {"name": "leaf", "socket_type": "BUNDLE"},
+            {"name": "count", "socket_type": "INT"},
+        ]
+        node.repeat_items.move(0, 1)
+        second = harness.group_snapshot(group)["nodes"][0]
+        assert second["repeat_items"] == list(reversed(first["repeat_items"]))
+        node.repeat_items[1].socket_type = "FLOAT"
+        third = harness.group_snapshot(group)["nodes"][0]
+        assert third["repeat_items"][1] == {"name": "leaf", "socket_type": "FLOAT"}
+        assert third != second
+    finally:
+        bpy.data.node_groups.remove(group)
+
+
+def test_class_control_flow_characterizations_have_logical_graph_contracts():
+    """Check zone state, Switch type and method group transport independently of baselines."""
+    cases = {case["id"]: case for case in CASES}
+    branch = run_case(cases["classes_if_and_unrolled"])["graph"]
+    switches = [row for row in branch["nodes"] if row["bl_idname"] == "GeometryNodeSwitch"]
+    assert len(switches) == 2
+    assert all(row["properties"]["input_type"] == "BUNDLE" for row in switches)
+    assert sum(row["bl_idname"] == "NodeCombineBundle" for row in branch["nodes"]) == 6
+
+    repeat = run_case(cases["classes_repeat_nested_store"])["graph"]
+    zone = next(row for row in repeat["nodes"] if row["bl_idname"] == "GeometryNodeRepeatOutput")
+    assert zone["repeat_items"] == [{"name": "leaf", "socket_type": "BUNDLE"}]
+    assert sum(row["bl_idname"] == "NodeStoreBundleItem" for row in repeat["nodes"]) == 2
+
+    interpolation = run_case(cases["classes_repeat_interpolation"])["graph"]
+    plant = next(row["group"]["graph"] for row in interpolation["nodes"] if row["bl_idname"] == "GeometryNodeGroup")
+    zone = next(row for row in plant["nodes"] if row["bl_idname"] == "GeometryNodeRepeatOutput")
+    assert zone["repeat_items"] == [{"name": "geometry", "socket_type": "GEOMETRY"}]
+    methods = {row["method"]: row for row in plant["nodes"] if "method" in row}
+    assert set(methods) == {"Leaf.interpolate", "Leaf.mesh"}
+    assert methods["Leaf.interpolate"]["label"] == "Leaf.start.interpolate"
+    assert methods["Leaf.mesh"]["label"] == "Leaf.leaf.mesh"
+    assert any(link["from"][0] == methods["Leaf.interpolate"]["id"]
+               and link["to"][0] == methods["Leaf.mesh"]["id"] for link in plant["links"])

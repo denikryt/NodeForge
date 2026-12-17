@@ -1,0 +1,757 @@
+{
+  "graph": {
+    "interface": [
+      {
+        "in_out": "OUTPUT",
+        "name": "Geometry",
+        "socket_type": "NodeSocketGeometry"
+      },
+      {
+        "default": 3,
+        "in_out": "INPUT",
+        "name": "count",
+        "socket_type": "NodeSocketInt"
+      }
+    ],
+    "links": [
+      {
+        "from": [
+          "n1",
+          "Socket_0"
+        ],
+        "to": [
+          "n6",
+          "Iterations"
+        ]
+      },
+      {
+        "from": [
+          "n10",
+          "Item_1"
+        ],
+        "to": [
+          "n11",
+          "Value"
+        ]
+      },
+      {
+        "from": [
+          "n10",
+          "Item_1"
+        ],
+        "to": [
+          "n13",
+          "Value"
+        ]
+      },
+      {
+        "from": [
+          "n11",
+          "Value"
+        ],
+        "to": [
+          "n12",
+          "Item"
+        ]
+      },
+      {
+        "from": [
+          "n12",
+          "Bundle"
+        ],
+        "to": [
+          "n15",
+          "True"
+        ]
+      },
+      {
+        "from": [
+          "n13",
+          "Value"
+        ],
+        "to": [
+          "n14",
+          "Item"
+        ]
+      },
+      {
+        "from": [
+          "n14",
+          "Bundle"
+        ],
+        "to": [
+          "n15",
+          "False"
+        ]
+      },
+      {
+        "from": [
+          "n15",
+          "Output"
+        ],
+        "to": [
+          "n16",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n16",
+          "Item_1"
+        ],
+        "to": [
+          "n17",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n17",
+          "Item_1"
+        ],
+        "to": [
+          "n19",
+          "Item_1"
+        ]
+      },
+      {
+        "from": [
+          "n17",
+          "Item_2"
+        ],
+        "to": [
+          "n18",
+          "Value"
+        ]
+      },
+      {
+        "from": [
+          "n18",
+          "Value"
+        ],
+        "to": [
+          "n19",
+          "Item_2"
+        ]
+      },
+      {
+        "from": [
+          "n19",
+          "Bundle"
+        ],
+        "to": [
+          "n20",
+          "Item_1"
+        ]
+      },
+      {
+        "from": [
+          "n2",
+          "Bundle"
+        ],
+        "to": [
+          "n3",
+          "Item_1"
+        ]
+      },
+      {
+        "from": [
+          "n20",
+          "Bundle"
+        ],
+        "to": [
+          "n7",
+          "Item_1"
+        ]
+      },
+      {
+        "from": [
+          "n21",
+          "Item_1"
+        ],
+        "to": [
+          "n22",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n22",
+          "Item_1"
+        ],
+        "to": [
+          "n24",
+          "Y"
+        ]
+      },
+      {
+        "from": [
+          "n22",
+          "Item_2"
+        ],
+        "to": [
+          "n23",
+          "Value"
+        ]
+      },
+      {
+        "from": [
+          "n23",
+          "Value"
+        ],
+        "to": [
+          "n24",
+          "Z"
+        ]
+      },
+      {
+        "from": [
+          "n24",
+          "Vector"
+        ],
+        "to": [
+          "n26",
+          "Position"
+        ]
+      },
+      {
+        "from": [
+          "n25",
+          "Mesh"
+        ],
+        "to": [
+          "n26",
+          "Geometry"
+        ]
+      },
+      {
+        "from": [
+          "n26",
+          "Geometry"
+        ],
+        "to": [
+          "n0",
+          "Socket_1"
+        ]
+      },
+      {
+        "from": [
+          "n3",
+          "Bundle"
+        ],
+        "to": [
+          "n4",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n3",
+          "Bundle"
+        ],
+        "to": [
+          "n6",
+          "Item_1"
+        ]
+      },
+      {
+        "from": [
+          "n4",
+          "Item_1"
+        ],
+        "to": [
+          "n5",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n5",
+          "Item_1"
+        ],
+        "to": [
+          "n24",
+          "X"
+        ]
+      },
+      {
+        "from": [
+          "n5",
+          "Item_2"
+        ],
+        "to": [
+          "n23",
+          "Value_001"
+        ]
+      },
+      {
+        "from": [
+          "n6",
+          "Item_1"
+        ],
+        "to": [
+          "n12",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n6",
+          "Item_1"
+        ],
+        "to": [
+          "n14",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n6",
+          "Item_1"
+        ],
+        "to": [
+          "n9",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n6",
+          "Iteration"
+        ],
+        "to": [
+          "n8",
+          "A"
+        ]
+      },
+      {
+        "from": [
+          "n7",
+          "Item_1"
+        ],
+        "to": [
+          "n21",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n8",
+          "Result"
+        ],
+        "to": [
+          "n15",
+          "Switch"
+        ]
+      },
+      {
+        "from": [
+          "n9",
+          "Item_1"
+        ],
+        "to": [
+          "n10",
+          "Bundle"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "bl_idname": "NodeGroupOutput",
+        "id": "n0",
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeGroupInput",
+        "id": "n1",
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Dimensions@c4aa9419bfee89af25788d449653e7fab6d0487ac9eb2dbd3ecb696b0a87f70e",
+          "Item_1": 1.0,
+          "Item_2": 2.0
+        },
+        "id": "n2",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Leaf@c4aa9419bfee89af25788d449653e7fab6d0487ac9eb2dbd3ecb696b0a87f70e"
+        },
+        "id": "n3",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "dimensions",
+              "BUNDLE",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n4",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "dimensions",
+              "BUNDLE",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n5",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeRepeatInput",
+        "id": "n6",
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeRepeatOutput",
+        "id": "n7",
+        "properties": {},
+        "repeat_items": [
+          {
+            "name": "leaf",
+            "socket_type": "BUNDLE"
+          }
+        ]
+      },
+      {
+        "bl_idname": "FunctionNodeCompare",
+        "id": "n8",
+        "properties": {
+          "data_type": "INT",
+          "mode": "ELEMENT",
+          "operation": "GREATER_THAN"
+        }
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n9",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "dimensions",
+              "BUNDLE",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n10",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "ShaderNodeMath",
+        "id": "n11",
+        "properties": {
+          "operation": "ADD"
+        }
+      },
+      {
+        "bl_idname": "NodeStoreBundleItem",
+        "defaults": {
+          "Path": "dimensions/width"
+        },
+        "id": "n12",
+        "payload": {
+          "socket_type": "FLOAT",
+          "structure_type": "AUTO"
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "ShaderNodeMath",
+        "id": "n13",
+        "properties": {
+          "operation": "ADD"
+        }
+      },
+      {
+        "bl_idname": "NodeStoreBundleItem",
+        "defaults": {
+          "Path": "dimensions/width"
+        },
+        "id": "n14",
+        "payload": {
+          "socket_type": "FLOAT",
+          "structure_type": "AUTO"
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeSwitch",
+        "id": "n15",
+        "properties": {
+          "input_type": "BUNDLE"
+        }
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n16",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "dimensions",
+              "BUNDLE",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n17",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "ShaderNodeMath",
+        "id": "n18",
+        "properties": {
+          "operation": "ADD"
+        }
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Dimensions@c4aa9419bfee89af25788d449653e7fab6d0487ac9eb2dbd3ecb696b0a87f70e"
+        },
+        "id": "n19",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Leaf@c4aa9419bfee89af25788d449653e7fab6d0487ac9eb2dbd3ecb696b0a87f70e"
+        },
+        "id": "n20",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "dimensions",
+              "BUNDLE",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n21",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "dimensions",
+              "BUNDLE",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n22",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "ShaderNodeMath",
+        "id": "n23",
+        "properties": {
+          "operation": "ADD"
+        }
+      },
+      {
+        "bl_idname": "ShaderNodeCombineXYZ",
+        "id": "n24",
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeMeshLine",
+        "id": "n25",
+        "properties": {
+          "mode": "OFFSET"
+        }
+      },
+      {
+        "bl_idname": "GeometryNodeSetPosition",
+        "id": "n26",
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

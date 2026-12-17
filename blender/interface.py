@@ -419,13 +419,20 @@ def _runtime_output_for_interface_item(group_input, group, interface_item):
 
 
 def reconcile_group_interface(group, inputs: Sequence[GroupInputContract],
-                              outputs: Sequence[GroupOutputContract], *, panels=()):
+                              outputs: Sequence[GroupOutputContract], *, panels=(), class_schemas=()):
     """Reconcile a function's declared interface in its native working tree.
 
     Consume GroupInputContract and GroupOutputContract records directly.
     Preserve unambiguous native socket IDs, then resolve panel layout and
     record fresh provenance from the final schema.
     """
+    from ..class_socket_contracts import read_class_socket_contracts, write_class_socket_contracts
+    from ..semantic.class_types import ClassType, physical_type
+    previous_classes = read_class_socket_contracts(group, verify_saved=True)
+    schemas = dict(class_schemas)
+    def compatible(item, typ):
+        desired = (typ, schemas[typ]) if isinstance(typ, ClassType) else None
+        return previous_classes.get((item.in_out, item.identifier)) == desired
     old = [item for item in group.interface.items_tree if item.item_type == "SOCKET"]
     provenance = _get_group_input_declarations(group)
     by_locator = {_interface_socket_key(group, item): item for item in old if item.in_out == "INPUT"}
@@ -442,12 +449,12 @@ def reconcile_group_interface(group, inputs: Sequence[GroupInputContract],
         key = declaration.stable_key() if declaration is not None else None
         prior = by_declaration.get(key)
         if prior is not None:
-            if _interface_socket_type_name(prior) == native_type and prior.identifier not in used:
+            if _interface_socket_type_name(prior) == native_type and prior.identifier not in used and compatible(prior, typ):
                 return prior
             return None
         matches = [item for item in old if item.in_out == direction
                    and item.name == label and _interface_socket_type_name(item) == native_type
-                   and item.identifier not in used and item.identifier not in declared_old]
+                   and item.identifier not in used and item.identifier not in declared_old and compatible(item, typ)]
         return matches[0] if len(matches) == 1 else None
 
     def socket(direction, label, typ, declaration=None):
@@ -500,9 +507,14 @@ def reconcile_group_interface(group, inputs: Sequence[GroupInputContract],
         elif typ in {NFType.OBJECT, NFType.MATERIAL}:
             item.default_value = None
         if isinstance(decl, InputDeclarationId):
-            _record_group_input_declaration(group, decl, label, typ, default, interface_item=item)
+            _record_group_input_declaration(group, decl, label, physical_type(typ), default, interface_item=item)
         elif default is not None:
             _record_group_input_default(group, label, typ, default, interface_item=item)
+    write_class_socket_contracts(group, [
+        (item, contract.typ, schemas[contract.typ])
+        for contracts, items in ((inputs, in_items), (outputs, out_items))
+        for contract, item in zip(contracts, items) if isinstance(contract.typ, ClassType)
+    ])
     return tuple(in_items), tuple(out_items)
 
 

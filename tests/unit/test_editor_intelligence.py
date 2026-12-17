@@ -757,3 +757,213 @@ def test_optional_none_signature(editor_index):
     index, _ = editor_index
     signature = help_at_caret('def f(x: Geometry, y: Object=None):\n    return x\na=f(|', index).signatures[0]
     assert [parameter.default for parameter in signature.parameters] == [None, 'None']
+
+
+def test_removed_bundle_builtins_are_not_suggested(editor_index):
+    """Removed names produce no builtin completions or signature hints."""
+    index, _ = editor_index
+    for prefix in ("bundle", "bundle_g", "bundle_s", "input_bundle"):
+        hint = help_at_caret(f"x = {prefix}|", index)
+        assert not {"bundle", "bundle_get", "bundle_set", "input_bundle"} & {c.label for c in hint.candidates}
+    for name in ("bundle", "bundle_get", "bundle_set", "input_bundle"):
+        assert not help_at_caret(f"x = {name}(|", index).signatures
+        hint = help_at_caret(f"def {name}(v: Float) -> Float:\n    return v\nx = {name}(|", index)
+        assert hint.signatures[0].name == name
+
+
+_CLASS_EDITOR_SOURCE = """class Dimensions:
+    width: Float
+    height: Float = 2.0
+    def resized(self, factor: Float = 1.0) -> Dimensions:
+        return Dimensions(self.width * factor, self.height * factor)
+    def size(self) -> Vector:
+        return vector(self.width, self.height, 0)
+class Leaf:
+    shape: Dimensions
+    def changed(self, other: Dimensions) -> Leaf:
+        return Leaf(other)
+"""
+
+
+def test_class_constructor_signature_and_incomplete_member_chain(editor_index):
+    """Class constructors, nested fields and fluent methods retain their source types."""
+    index, _ = editor_index
+    source = _CLASS_EDITOR_SOURCE
+    hint = help_at_caret(source + "shape = Dim|", index)
+    assert "Dimensions" in {candidate.label for candidate in hint.candidates}
+    hint = help_at_caret(source + "shape = Dimensions(|", index)
+    assert [parameter.label() for parameter in hint.signatures[0].parameters] == ["width: Float", "height: Float = 2.0"]
+    assert hint.signatures[0].outputs[0].typ == "Dimensions"
+    hint = help_at_caret(source + "leaf = Leaf(Dimensions(1.0))\nalias = leaf\nx = alias.shape.|", index)
+    assert {item.label: item.kind for item in hint.candidates} == {
+        "width": "field", "height": "field", "resized": "function", "size": "function",
+    }
+    hint = help_at_caret(source + "x = Dimensions(1.0).resized(|", index)
+    assert hint.signatures[0].name == "resized"
+    assert [parameter.label() for parameter in hint.signatures[0].parameters] == ["factor: Float = 1.0"]
+    assert hint.signatures[0].outputs[0].typ == "Dimensions"
+    hint = help_at_caret(source + "x = Leaf(Dimensions(1.0)).changed(Dimensions(4.0)).shape.resized(2.0).wi|", index)
+    assert [candidate.label for candidate in hint.candidates] == ["width"]
+
+
+def test_class_member_completion_inside_typed_functions_and_methods(editor_index):
+    """Class annotations and implicit self use compiler nominal type resolution."""
+    index, _ = editor_index
+    hint = help_at_caret(_CLASS_EDITOR_SOURCE + "def measure(leaf: Leaf) -> Float:\n    return leaf.shape.|", index)
+    assert {"width", "height", "resized", "size"} == {candidate.label for candidate in hint.candidates}
+    hint = help_at_caret("""class Box:
+    width: Float
+    def scaled(self, factor: Float) -> Box:
+        return Box(self.width*factor)
+    def value(self) -> Float:
+        return self.scaled(2.0).wi|""", index)
+    assert [candidate.label for candidate in hint.candidates] == ["width"]
+    hint = help_at_caret("""class Box:
+    width: Float
+    def scaled(self, factor: Float) -> Box:
+        return Box(self.width*factor)
+    def value(self) -> Float:
+        return self.scaled(|""", index)
+    assert [parameter.name for parameter in hint.signatures[0].parameters] == ["factor"]
+
+
+def test_class_import_aliases_and_class_only_module_completion(editor_index):
+    """Use selected module identity, not coincidentally equal class spellings."""
+    _, tmp_path = editor_index
+    local = tmp_path / "local"
+    (local / "a.nf").write_text("class Shape:\n    width: Float\n    def change(self, width: Float) -> Shape:\n        return Shape(width)\n")
+    (local / "b.nf").write_text("class Shape:\n    height: Float\n")
+    index = SymbolIndex(resolve_environment())
+    hint = help_at_caret("from local.a import Sh|", index)
+    assert [candidate.label for candidate in hint.candidates] == ["Shape"]
+    hint = help_at_caret("from local import a\nx = a.Sh|", index)
+    assert [candidate.label for candidate in hint.candidates] == ["Shape"]
+    hint = help_at_caret("from local.a import Shape as A\nfrom local.b import Shape as B\nx=A(|", index)
+    assert [parameter.name for parameter in hint.signatures[0].parameters] == ["width"]
+    hint = help_at_caret("from local.a import Shape as A\nfrom local.b import Shape as B\nx=A(1.0).change(2.0).|", index)
+    assert {candidate.label for candidate in hint.candidates} == {"width", "change"}
+    hint = help_at_caret("from local.a import Shape as A\nfrom local.b import Shape as B\nx=B(1.0).|", index)
+    assert [candidate.label for candidate in hint.candidates] == ["height"]
+
+
+def test_class_only_package_namespaces_and_examples(editor_index):
+    """Class-only package owners remain navigable without exposing methods as functions."""
+    import json
+    _, tmp_path = editor_index
+    package = tmp_path / "flora"
+    functions = package / "functions"
+    functions.mkdir(parents=True)
+    (functions / "leaf.nf").write_text("class Shape:\n    width: Float\n    def resized(self, factor: Float) -> Shape:\n        return Shape(self.width*factor)\n")
+    (functions / "other.nf").write_text("class Shape:\n    height: Float\n")
+    (package / "nodeforge_package.json").write_text(json.dumps({
+        "schema_version": 1, "id": "test.flora", "import_name": "flora", "name": "Flora",
+        "version": "1.0.0", "author": "Test", "description": "Editor fixtures",
+        "contents": {"functions": "functions"}, "nodeforge_min_version": "0.65.0",
+    }))
+    packages.install_package_directory(package)
+    index = SymbolIndex(resolve_environment())
+    hint = help_at_caret("from packages import flora as f\nx = f.|", index)
+    assert {candidate.label for candidate in hint.candidates} == {"leaf", "other"}
+    hint = help_at_caret("from packages import flora as f\nx = f.leaf.Sh|", index)
+    assert [candidate.label for candidate in hint.candidates] == ["Shape"]
+    hint = help_at_caret("from packages import flora as f\nx = f.leaf.Shape(|", index)
+    assert [parameter.name for parameter in hint.signatures[0].parameters] == ["width"]
+    hint = help_at_caret("from packages import flora as f\nx = f.leaf.Shape(1.0).resized(2.0).|", index)
+    assert {candidate.label for candidate in hint.candidates} == {"width", "resized"}
+    hint = help_at_caret("from packages import flora as f\nx = f.Shape(|", index)
+    assert not hint.signatures
+
+    from NodeForge.tests.unit.test_examples_directory_index import selected
+    examples = tmp_path / "examples"
+    examples.mkdir()
+    (examples / "shapes.nf").write_text("class Size:\n    height: Float\n")
+    index = SymbolIndex(selected(examples))
+    assert [c.label for c in help_at_caret("from examples.shapes import Si|", index).candidates] == ["Size"]
+    hint = help_at_caret("from examples.shapes import Size as S\nx = S(1.0).|", index)
+    assert [c.label for c in hint.candidates] == ["height"]
+
+
+def test_class_inferred_return_and_new_field_value_completion(editor_index):
+    """The same semantic probe follows inferred method returns and functional field updates."""
+    index, _ = editor_index
+    source = """class Part:
+    width: Float
+    def rescale(self, factor: Float):
+        return Part(self.width * factor)
+def make(x: Float):
+    return Part(x)
+part = make(1.0)
+part.width = 2.0
+x = part.rescale(3.0).wi|"""
+    hint = help_at_caret(source, index)
+    assert [candidate.label for candidate in hint.candidates] == ["width"]
+    hint = help_at_caret(_CLASS_EDITOR_SOURCE + "x = Leaf(Dimensions(1.0)).changed(ot|", index)
+    assert [candidate.insert for candidate in hint.candidates] == ["other="]
+    assert hint.signatures[0].parameters[0].typ == "Dimensions"
+    hint = help_at_caret(_CLASS_EDITOR_SOURCE + "leaf=Leaf(Dimensions(1.0))\nleaf=2.0\nx=leaf.|", index)
+    assert not hint.candidates
+
+
+def test_class_preview_keeps_complete_methods_after_caret(editor_index):
+    """A complete declaration below the caret is visible without executing later statements."""
+    index, _ = editor_index
+    hint = help_at_caret("""class Shape:
+    width: Float
+    def value(self) -> Float:
+        return self.resi|zed(2.0).width
+    def resized(self, factor: Float) -> Shape:
+        return Shape(self.width*factor)
+""", index)
+    assert [candidate.label for candidate in hint.candidates] == ["resized"]
+    assert hint.replace_end - hint.replace_start == len("resized")
+    hint = help_at_caret("""shape = Shape(1.0)
+value = shape.wi|
+class Shape:
+    width: Float
+""", index)
+    assert [candidate.label for candidate in hint.candidates] == ["width"]
+
+
+def test_instance_signature_uses_class_annotations_and_never_bare_fallback(editor_index):
+    """Source display labels survive class method signature projection."""
+    index, _ = editor_index
+    source = """class Shape:
+    width: Float
+    def blend(self, other: Shape["Other Shape"]) -> Shape["Blended"]:
+        return other
+def blend(value: Float) -> Float:
+    return value
+"""
+    hint = help_at_caret(source + "x = Shape(1.0).blend(|", index)
+    parameter = hint.signatures[0].parameters[0]
+    assert parameter.name == "other" and parameter.typ == "Shape" and parameter.display_label == "Other Shape"
+    assert hint.signatures[0].outputs[0].name == "Blended"
+    assert hint.signatures[0].outputs[0].typ == "Shape"
+    hint = help_at_caret(source + "x = cube().blend(|", index)
+    assert not hint.signatures
+
+
+def test_package_class_alias_completion_matches_frozen_selection(editor_index):
+    """Show selected class/function aliases and every canonical constructor path."""
+    from NodeForge.tests.unit.test_nested_package_functions import _install_class_alias_package
+    _, tmp_path = editor_index
+    _install_class_alias_package(tmp_path)
+    index = SymbolIndex(resolve_environment())
+    prefix = "from packages import nested as n\nx = "
+    root = help_at_caret(prefix + "n.|", index)
+    labels = {candidate.label for candidate in root.candidates}
+    assert {"Direct", "Root", "Only", "root", "inner", "other"} <= labels
+    assert not {"Tie", "Nested", "Call"} & labels
+    for spelling, parameter in (
+        ("Direct", "value"), ("root.Direct", "width"),
+        ("Root", "width"), ("root.Root", "width"), ("inner.a.Root", "height"),
+        ("Only", "depth"), ("inner.a.Only", "depth"),
+        ("root.Tie", "width"), ("other.Tie", "value"),
+        ("inner.a.Nested", "width"), ("inner.b.Nested", "height"),
+        ("inner.a.Call", "value"),
+    ):
+        signature = help_at_caret(prefix + f"n.{spelling}(|", index).signatures
+        assert len(signature) == 1
+        assert [p.name for p in signature[0].parameters] == [parameter]
+    for name in ("Tie", "Nested", "Call"):
+        assert not help_at_caret(prefix + f"n.{name}(|", index).signatures

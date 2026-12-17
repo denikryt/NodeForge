@@ -1,0 +1,194 @@
+{
+  "graph": {
+    "interface": [
+      {
+        "in_out": "OUTPUT",
+        "name": "Geometry",
+        "socket_type": "NodeSocketGeometry"
+      },
+      {
+        "default": 5.0,
+        "in_out": "INPUT",
+        "name": "w",
+        "socket_type": "NodeSocketFloat"
+      }
+    ],
+    "links": [
+      {
+        "from": [
+          "n1",
+          "Socket_0"
+        ],
+        "to": [
+          "n2",
+          "Item_1"
+        ]
+      },
+      {
+        "from": [
+          "n2",
+          "Bundle"
+        ],
+        "to": [
+          "n3",
+          "Bundle"
+        ]
+      },
+      {
+        "from": [
+          "n3",
+          "Item_1"
+        ],
+        "to": [
+          "n4",
+          "X"
+        ]
+      },
+      {
+        "from": [
+          "n3",
+          "Item_2"
+        ],
+        "to": [
+          "n4",
+          "Y"
+        ]
+      },
+      {
+        "from": [
+          "n3",
+          "Item_3"
+        ],
+        "to": [
+          "n4",
+          "Z"
+        ]
+      },
+      {
+        "from": [
+          "n4",
+          "Vector"
+        ],
+        "to": [
+          "n6",
+          "Position"
+        ]
+      },
+      {
+        "from": [
+          "n5",
+          "Mesh"
+        ],
+        "to": [
+          "n6",
+          "Geometry"
+        ]
+      },
+      {
+        "from": [
+          "n6",
+          "Geometry"
+        ],
+        "to": [
+          "n0",
+          "Socket_1"
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "bl_idname": "NodeGroupOutput",
+        "id": "n0",
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeGroupInput",
+        "id": "n1",
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeCombineBundle",
+        "defaults": {
+          "Item_0": "NodeForge.Dimensions@2011c94b7cd3f11c73ebce0201dbaee2bdbc003d5bf6c5ff62ec6af829563029",
+          "Item_2": 2.0,
+          "Item_3": 3
+        },
+        "id": "n2",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "depth",
+              "INT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "NodeSeparateBundle",
+        "id": "n3",
+        "payload": {
+          "define_signature": true,
+          "items": [
+            [
+              "Type",
+              "STRING",
+              "AUTO"
+            ],
+            [
+              "width",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "height",
+              "FLOAT",
+              "AUTO"
+            ],
+            [
+              "depth",
+              "INT",
+              "AUTO"
+            ]
+          ]
+        },
+        "properties": {}
+      },
+      {
+        "bl_idname": "ShaderNodeCombineXYZ",
+        "id": "n4",
+        "properties": {}
+      },
+      {
+        "bl_idname": "GeometryNodeMeshLine",
+        "id": "n5",
+        "properties": {
+          "mode": "OFFSET"
+        }
+      },
+      {
+        "bl_idname": "GeometryNodeSetPosition",
+        "id": "n6",
+        "properties": {}
+      }
+    ]
+  },
+  "kind": "graph"
+}

@@ -1,0 +1,5 @@
+{
+  "exception": "CompileError",
+  "kind": "compile_error",
+  "message": "Recursive source function calls are not supported: Shape.size -> Shape.size"
+}

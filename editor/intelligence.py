@@ -9,6 +9,7 @@ complete fragments, never the physical backend.
 from __future__ import annotations
 
 import ast
+import copy
 import inspect
 import io
 import re
@@ -292,10 +293,10 @@ def _definition_signature(fn: ast.FunctionDef, display_name: str) -> Signature:
         typ = ast.unparse(arg.annotation) if arg.annotation is not None else ""
         label = None
         if (isinstance(arg.annotation, ast.Subscript)
-                and isinstance(arg.annotation.value, ast.Name)
+                and isinstance(arg.annotation.value, (ast.Name, ast.Attribute))
                 and isinstance(arg.annotation.slice, ast.Constant)
                 and isinstance(arg.annotation.slice.value, str)):
-            typ = arg.annotation.value.id
+            typ = ast.unparse(arg.annotation.value)
             label = arg.annotation.slice.value
         default = ast.unparse(fn.args.defaults[index - offset]) if index >= offset else None
         parameters.append(Parameter(arg.arg, typ, default, arg.arg, label))
@@ -309,12 +310,11 @@ def _definition_signature(fn: ast.FunctionDef, display_name: str) -> Signature:
         elif not isinstance(returned, ast.Tuple):
             label = None
             if (isinstance(fn.returns, ast.Subscript) and
-                    isinstance(fn.returns.value, ast.Name) and
+                    isinstance(fn.returns.value, (ast.Name, ast.Attribute)) and
                     isinstance(fn.returns.slice, ast.Constant) and
-                    isinstance(fn.returns.slice.value, str) and
-                    fn.returns.value.id in TYPE_TOKEN_NAMES):
+                    isinstance(fn.returns.slice.value, str)):
                 label = fn.returns.slice.value
-                annotation = fn.returns.value.id
+                annotation = ast.unparse(fn.returns.value)
             else:
                 annotation = ast.unparse(fn.returns) if fn.returns is not None else None
             inferred = outputs[0]
@@ -325,6 +325,58 @@ def _definition_signature(fn: ast.FunctionDef, display_name: str) -> Signature:
             outputs = (Output(label or (inferred.name if raw_socket else 'Value'),
                               annotation or inferred.typ),)
     return Signature(display_name, tuple(parameters), outputs, result_kind=result_kind)
+
+
+def _class_source_snapshot(source, session):
+    """Parse recoverable module declarations with the compiler's class parser.
+
+    A broken expression at the caret must not hide earlier class declarations.
+    Retain complete assignments because field defaults may use module constants.
+    """
+    from ..compiler_identities import ModuleId
+    from ..semantic.source_modules import parse_source_module
+
+    lines = source.splitlines()
+    while lines:
+        try:
+            tree = ast.parse("\n".join(lines))
+            break
+        except SyntaxError as exc:
+            end = min(len(lines) - 1, max(0, (exc.lineno or 1) - 1))
+            lines = lines[:end]
+    else:
+        return None
+    declarations = [stmt for stmt in tree.body if isinstance(stmt, (ast.ClassDef, ast.FunctionDef, ast.ImportFrom, ast.Assign))]
+    if not any(isinstance(stmt, ast.ClassDef) for stmt in declarations):
+        return None
+    module = ast.Module(body=declarations, type_ignores=[])
+    try:
+        snapshot = parse_source_module(ast.unparse(module), ModuleId("ROOT_TEXT", "editor"))
+    except (CompileError, SyntaxError, ValueError, TypeError):
+        return None
+    session.module_snapshots[snapshot.module_id] = snapshot
+    return snapshot
+
+
+def _class_signature(session, typ, name):
+    """Project the compiler-resolved ordered constructor fields and defaults."""
+    try:
+        layout = session.resolve_class_layout(typ)
+        declaration = session.module_snapshots[typ.module].classes[typ.name]
+    except (CompileError, OSError, ValueError, TypeError, KeyError):
+        return ()
+    parameters = tuple(
+        Parameter(field.name, ast.unparse(source.annotation),
+                  ast.unparse(source.value) if source.value is not None else None, field.name)
+        for field, source in zip(layout.fields, declaration.fields)
+    )
+    return (Signature(name, parameters, (Output("Value", typ.name),), result_kind="class"),)
+
+
+def _method_signature(fn, name):
+    """Use the ordinary source signature projection without the implicit self."""
+    signature = _definition_signature(fn, name)
+    return replace(signature, parameters=signature.parameters[1:])
 
 
 def _source_definitions(source: str) -> list[ast.FunctionDef]:
@@ -446,6 +498,23 @@ class SymbolIndex:
         self.environment = environment
         self._source_cache: dict[tuple[Path, str], tuple[int, Signature]] = {}
 
+    def _class_session(self):
+        """Create one detached compiler session for an editor declaration query."""
+        from ..semantic.source_callable_session import SourceCallableSession
+        return SourceCallableSession(resolved_environment=self.environment)
+
+    def _record_classes(self, record):
+        """Resolve class-only source files through the captured compiler owner."""
+        if getattr(getattr(record, "source_path", None), "suffix", None) != ".nf":
+            return {}
+        session = self._class_session()
+        try:
+            snapshot = session.capture_source_module(record)
+        except (CompileError, OSError, ValueError, TypeError):
+            return {}
+        return {name: signatures for name, declaration in snapshot.classes.items()
+                if (signatures := _class_signature(session, declaration.typ, name))}
+
     def _record_signatures(self, record, name: str, *, definition: str | None = None,
                            snapshot=None) -> tuple[Signature, ...]:
         """Expose a selected `.nf` module definition, never a callable file."""
@@ -468,7 +537,8 @@ class SymbolIndex:
                 else:
                     fn_sig = _def_signatures(path.read_text(encoding='utf-8')).get(definition)
                     if fn_sig is None:
-                        return ()
+                        signatures = self._record_classes(record).get(definition, ())
+                        return tuple(replace(sig, name=name) for sig in signatures)
                     signature = fn_sig[0]
                     self._source_cache[key] = (stamp, signature)
                 signature = replace(signature, name=name)
@@ -485,7 +555,9 @@ class SymbolIndex:
             names = _def_signatures(path.read_text(encoding='utf-8'))
         except OSError:
             return {}
-        return {name: self._record_signatures(record, name, definition=name) for name in names}
+        members = {name: self._record_signatures(record, name, definition=name) for name in names}
+        members.update(self._record_classes(record))
+        return members
 
     def _export_signatures(self, export, name: str) -> tuple[Signature, ...]:
         """Read source-backed or Extension API signatures of a selected export."""
@@ -519,6 +591,21 @@ class SymbolIndex:
             parent, _, leaf = path.rpartition('.')
             key = f'{alias}.{parent}' if parent else alias
             namespaces.setdefault(key, {})[leaf] = self._export_signatures(export, leaf)
+
+        if namespace.class_exports:
+            session = self._class_session()
+            session.module_snapshots.update(namespace.source_modules)
+            constructors = {}
+            for path, typ in namespace.class_exports.items():
+                parent, _, leaf = path.rpartition('.')
+                key = f'{alias}.{parent}' if parent else alias
+                signatures = _class_signature(session, typ, leaf)
+                if signatures:
+                    namespaces.setdefault(key, {})[leaf] = signatures
+                    constructors[typ] = signatures
+            for name, typ in namespace.short_class_exports.items():
+                if typ in constructors:
+                    root[name] = constructors[typ]
 
     def _directory_members(self, index, directory, alias, namespaces):
         """Expose module and directory members without treating files as callables."""
@@ -639,6 +726,14 @@ class SymbolIndex:
         top = {name: (_core_signature(name),) for name in BUILTIN_NAMES
                if not name.startswith('input_')}
         top.update(_def_signatures(source))
+        if re.search(r"(?m)^class\s+", source):
+            session = self._class_session()
+            snapshot = _class_source_snapshot(source, session)
+            if snapshot is not None:
+                for name, declaration in snapshot.classes.items():
+                    signatures = _class_signature(session, declaration.typ, name)
+                    if signatures:
+                        top[name] = signatures
         top["input"] = _root_input_signatures()
         namespaces: dict[str, dict[str, tuple[Signature, ...]]] = {"": top}
         # Bind complete imports while the expression at the caret may be invalid.
@@ -692,20 +787,31 @@ def _call_result_signature(call, names, shadowed, bare_signatures):
     return None
 
 
-def _receiver_context(prefix, frames):
+def _receiver_context(prefix, frames, source=None):
     """Locate a completed receiver in a straight-line module or function body."""
     match = re.search(r'\.([^\W\d]\w*)?$', prefix)
     if not match:
         return None
     partial = match.group(1) or ''
     marker = 'nodeforge_editor_result_probe'
-    while marker in prefix:
+    while marker in (source or prefix):
         marker += '_'
-    closing = ''.join({'(': ')', '[': ']', '{': '}'}[frame['open']] for frame in reversed(frames))
-    try:
-        tree = ast.parse(prefix[:match.start() + 1] + marker + closing)
-    except SyntaxError:
-        return None
+    marked = prefix[:match.start() + 1] + marker
+    tree = None
+    if source is not None and len(source) > len(prefix):
+        # Preserve complete declarations after the caret, especially other
+        # methods in the containing class. Ignore the right-hand token suffix.
+        tail = re.sub(r'^\w*', '', source[len(prefix):], count=1)
+        try:
+            tree = ast.parse(marked + tail)
+        except SyntaxError:
+            pass
+    if tree is None:
+        closing = ''.join({'(': ')', '[': ']', '{': '}'}[frame['open']] for frame in reversed(frames))
+        try:
+            tree = ast.parse(marked + closing)
+        except SyntaxError:
+            return None
     receiver = next((node.value for node in ast.walk(tree)
                      if isinstance(node, ast.Attribute) and node.attr == marker), None)
     if receiver is None:
@@ -714,21 +820,36 @@ def _receiver_context(prefix, frames):
         """Check whether a statement owns the receiver occurrence."""
         return any(node is receiver for node in ast.walk(statement))
     previous = []
-    for statement in tree.body:
+    for position, statement in enumerate(tree.body):
         if not contains(statement):
             previous.append(statement)
             continue
+        # Source declarations are module-wide. Never include subsequent
+        # executable statements in a receiver probe.
+        previous += [item for item in tree.body[position + 1:]
+                     if isinstance(item, (ast.ClassDef, ast.FunctionDef, ast.ImportFrom))]
         if isinstance(statement, ast.FunctionDef):
             prior = []
             for child in statement.body:
                 if contains(child):
                     if not isinstance(child, (ast.Assign, ast.AnnAssign, ast.Expr, ast.Return)):
                         return None
-                    return receiver, partial, previous, statement, prior
+                    return receiver, partial, previous, statement, prior, None
                 prior.append(child)
             return None
+        if isinstance(statement, ast.ClassDef):
+            for member in statement.body:
+                if isinstance(member, ast.FunctionDef) and contains(member):
+                    prior = []
+                    for child in member.body:
+                        if contains(child):
+                            if not isinstance(child, (ast.Assign, ast.AnnAssign, ast.Expr, ast.Return)):
+                                return None
+                            return receiver, partial, previous, member, prior, statement
+                        prior.append(child)
+            return None
         if isinstance(statement, (ast.Assign, ast.AnnAssign, ast.Expr)):
-            return receiver, partial, previous, None, previous
+            return receiver, partial, previous, None, previous, None
         return None
     return None
 
@@ -785,9 +906,19 @@ def _bare_signature_lookup(source, names, index):
     return signatures
 
 
+def _receiver_owns_namespace_name(context):
+    """A lexical receiver binding takes precedence over an imported qualifier."""
+    from ..semantic.class_declarations import annotation_path
+    from ..semantic.source_bindings import collect_function_lexical_inventory
+    receiver, _, _, function, _, _ = context
+    path = annotation_path(receiver)
+    return bool(function is not None and path and
+                path[0] in collect_function_lexical_inventory(function).owned_names)
+
+
 def _straight_line_result(context, names, bare_signatures):
     """Track only definite named bindings, invalidating ambiguous assignments."""
-    receiver, _, _, function, prior = context
+    receiver, _, _, function, prior, _ = context
     bindings = {}
     shadowed = set()
     if function is not None:
@@ -806,7 +937,7 @@ def _straight_line_result(context, names, bare_signatures):
             shadowed.add(target)
             if selected is not None:
                 bindings[target] = selected
-        elif isinstance(statement, (ast.ImportFrom, ast.FunctionDef, ast.Pass)):
+        elif isinstance(statement, (ast.ImportFrom, ast.FunctionDef, ast.ClassDef, ast.Pass)):
             continue
         else:
             # Do not infer a receiver after a branch, mutation, or unknown rebinding.
@@ -818,19 +949,19 @@ def _straight_line_result(context, names, bare_signatures):
     return schema(receiver)
 
 
-def _resolved_dynamic_outputs(context, index):
+def _resolved_receiver(context, index):
     """Use the existing pure compiler on a complete, straight-line receiver fragment."""
     from ..compiler_identities import GroupCompilationIdentity, ModuleId, module_definition_function_id
     from ..semantic.group import analyze_group_source
-    from ..semantic.ir import IRAssign, IRBindLeaves, IRNamedOutputs, IRValue
+    from ..semantic.ir import IRAssign, IRBindLeaves
     from ..semantic.source_callable_session import SourceCallableSession
     from ..semantic.source_modules import parse_source_module
-    receiver, _, module_prior, function, prior = context
-    allowed = (ast.ImportFrom, ast.FunctionDef, ast.Assign, ast.Pass)
+    receiver, _, module_prior, function, prior, owner = context
+    allowed = (ast.ImportFrom, ast.FunctionDef, ast.ClassDef, ast.Assign, ast.Pass)
     if any(not isinstance(statement, allowed) for statement in module_prior):
-        return ()
+        return None
     if any(not isinstance(statement, (ast.Assign, ast.Pass)) for statement in prior) and function is not None:
-        return ()
+        return None
     # No loops, branches, mutation, or incomplete expressions are executed by the editor.
     probe = 'nodeforge_editor_probe'
     used = {node.id for statement in [*module_prior, *prior, receiver] for node in ast.walk(statement) if isinstance(node, ast.Name)}
@@ -852,25 +983,61 @@ def _resolved_dynamic_outputs(context, index):
             probe_fn = ast.FunctionDef(name=function.name, args=function.args,
                                       body=[*prior, assignment, ast.Return(value=ast.Constant(value=0))],
                                       decorator_list=[], returns=None, type_comment=None, type_params=[])
-            module = ast.Module(body=[*module_prior, probe_fn], type_ignores=[])
+            declaration = probe_fn
+            name = function.name
+            if owner is not None:
+                declaration = copy.copy(owner)
+                declaration.body = [probe_fn if member is function else member for member in owner.body]
+                name = f"{owner.name}.{function.name}"
+            module = ast.Module(body=[*module_prior, declaration], type_ignores=[])
             source = ast.unparse(ast.fix_missing_locations(module))
             snapshot = parse_source_module(source, ModuleId('ROOT_TEXT', 'editor'))
             environment, constants = session.callable_environment_for_module(snapshot)
-            function_id = module_definition_function_id(snapshot.definition_ref(function.name), '[]')
+            definition = snapshot.definition_ref(name)
+            function_id = module_definition_function_id(definition, '[]')
             prepared = session.prepare_definition(function_id=function_id, identity=identity,
-                fn=snapshot.definitions[function.name], callable_environment=environment,
+                fn=snapshot.definition(definition), callable_environment=environment,
                 compile_time_values=constants, helper_namespace='editor', source_module=snapshot)
             statements = prepared.group.body.statements[:-1]
         if not statements or not isinstance(statements[-1], (IRAssign, IRBindLeaves)):
-            return ()
-        result = statements[-1].value.result
-        if isinstance(result, IRValue):
-            return (Output("Value", result.typ.value.title()),)
-        if isinstance(result, IRNamedOutputs):
-            return tuple(Output(key, value.typ.value.title(), key) for key, value in result.items)
-    except (CompileError, SyntaxError, ValueError, TypeError):
+            return None
+        return statements[-1].value.result, session
+    except (CompileError, OSError, SyntaxError, ValueError, TypeError, KeyError):
+        return None
+
+
+def _resolved_dynamic_outputs(resolved):
+    """Display dynamic result types without treating classes as raw Bundle sockets."""
+    from ..semantic.class_types import ClassType
+    from ..semantic.ir import IRNamedOutputs, IRValue
+    if not resolved:
         return ()
+    result, _ = resolved
+    def label(typ):
+        """Display a nominal name or an ordinary runtime type token."""
+        return typ.name if isinstance(typ, ClassType) else typ.value.title()
+    if isinstance(result, IRValue):
+        return (Output("Value", label(result.typ)),)
+    if isinstance(result, IRNamedOutputs):
+        return tuple(Output(key, label(value.typ), key) for key, value in result.items)
     return ()
+
+
+def _resolved_class_members(resolved):
+    """Return fields and private instance methods of a known nominal receiver."""
+    from ..semantic.class_types import ClassType
+    from ..semantic.ir import IRValue
+    if not resolved:
+        return None
+    result, session = resolved
+    if not isinstance(result, IRValue) or not isinstance(result.typ, ClassType):
+        return None
+    try:
+        layout = session.resolve_class_layout(result.typ)
+        declaration = session.module_snapshots[result.typ.module].classes[result.typ.name]
+    except (CompileError, KeyError):
+        return None
+    return layout, declaration
 
 
 def _tokens_before(source: str, offset: int):
@@ -990,6 +1157,9 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex, *
         nonlocal lookup
         if name == "input":
             return _root_input_signatures()
+        declared = names[''].get(name, ())
+        if declared and declared[0].result_kind == "class":
+            return declared
         if lookup is None:
             lookup = _bare_signature_lookup(source, names, index)
         return lookup(name)
@@ -1007,7 +1177,7 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex, *
                 name = None
             root_output = name == "output" and not frames and re.fullmatch(r"output\s*", before.rsplit("\n", 1)[-1]) is not None
             frames.append({"open": tok.string, "name": name, "root_output": root_output, "position": 0,
-                           "arg_start": position + 1, "used": set()})
+                           "arg_start": position + 1, "used": set(), "open_position": position})
         elif tok.string in ")]}":
             if frames:
                 frames.pop()
@@ -1028,6 +1198,23 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex, *
         signatures = (_root_output_signatures() if frame["root_output"] else
                       bare_signatures(path[0]) if len(path) == 1 else
                       names.get(".".join(path[:-1]), {}).get(path[-1], ()))
+        before_call = source[:frame["open_position"]].rstrip()
+        # Chained receivers end in a dotted method name even when the
+        # preceding call cannot match a simple path. A lexical receiver
+        # takes priority over a namespace with the same spelling.
+        context = _receiver_context(before_call, frames[:frames.index(frame)], source)
+        if context is not None:
+            shadowed = _receiver_owns_namespace_name(context)
+            if not signatures or len(path) == 1 or shadowed:
+                owner = _resolved_class_members(_resolved_receiver(context, index))
+                if owner is not None:
+                    method = owner[1].methods.get(context[1])
+                    signatures = (_method_signature(method, method.name),) if method is not None else ()
+                elif shadowed or len(path) == 1:
+                    signatures = ()
+        elif len(path) == 1 and re.search(r"\.\w+$", before_call):
+            # A truncated receiver must never acquire a bare function's signature.
+            signatures = ()
         active_parameter = frame["position"]
         segment = prefix[frame["arg_start"]:]
         named = re.match(r"\s*([A-Za-z_]\w*)\s*=", segment)
@@ -1052,14 +1239,32 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex, *
                 candidates = tuple(seen.values())
                 return assistance(candidates, signatures, active_parameter, column - len(partial))
 
-    receiver_context = _receiver_context(prefix, frames)
+    receiver_context = _receiver_context(prefix, frames, source)
     if receiver_context is not None:
-        receiver, partial, module_prior, function, prior = receiver_context
+        receiver, partial, module_prior, function, prior, _ = receiver_context
         signature = _straight_line_result(receiver_context, names, bare_signatures)
+        # Existing static named-result and namespace completion needs no
+        # semantic probe. Other receivers may be nominal class instances.
+        qualifier = ast.unparse(receiver)
+        resolved = None
+        shadowed = _receiver_owns_namespace_name(receiver_context)
+        if ((signature is None or signature.result_kind == "dynamic")
+                and (qualifier not in names or signature is not None or shadowed)):
+            resolved = _resolved_receiver(receiver_context, index)
+        class_members = _resolved_class_members(resolved)
+        if class_members is not None:
+            layout, declaration = class_members
+            fields = tuple(Suggestion(field.name, field.name, "field", ast.unparse(source.annotation))
+                           for field, source in zip(layout.fields, declaration.fields)
+                           if field.name.startswith(partial) and field.name != partial)
+            methods = tuple(Suggestion(name, name, "function", _return_preview(_method_signature(fn, name)))
+                            for name, fn in declaration.methods.items()
+                            if name.startswith(partial) and name != partial)
+            return assistance(fields + methods, signatures, active_parameter, column - len(partial))
         if signature is not None:
             outputs = signature.outputs
             if signature.result_kind == 'dynamic':
-                outputs = _resolved_dynamic_outputs(receiver_context, index)
+                outputs = _resolved_dynamic_outputs(resolved)
                 if outputs:
                     signature = replace(signature, outputs=outputs,
                                         result_kind="named" if outputs[0].key is not None else "positional")
@@ -1069,6 +1274,8 @@ def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex, *
                                for output in outputs if is_exact_attribute_key(output.key)
                                and output.key.startswith(partial) and output.key != partial)
             return assistance(candidates, signatures, active_parameter, column - len(partial))
+        if shadowed and qualifier in names:
+            return assistance((), signatures, active_parameter, column - len(partial))
 
     suffix = prefix.split("\n")[-1]
     match = re.search(r"(?<![\w.])(?:([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\.)?([A-Za-z_]\w*)?$", suffix)

@@ -22,7 +22,7 @@ The table maps Blender node names and `bpy` class identifiers to functions in th
 
 Runtime types exposed by Nodes: `Bool`, `Color`, `Float`, `Geometry`, `Int`, `Material`, `Object`, `Rotation`, `String`, `Vector`. Blender socket subtypes (for example, `FloatAngle` and `VectorEuler`) use the corresponding NodeForge runtime type.
 
-Blender socket classes observed in the catalogue but not supported as runtime values by this library: `Bundle`, `Closure`, `Collection`, `Font`, `Image`, `IntVector3D`, `Matrix`, `Menu`, `Sound`, `Vector2D`, `VectorXYZ2D`. The core DSL also supports `Bundle` through its own [bundle operations](BUILTINS.md#bundles).
+Blender socket classes observed in the catalogue but not supported as runtime values by this library: `Bundle`, `Closure`, `Collection`, `Font`, `Image`, `IntVector3D`, `Matrix`, `Menu`, `Sound`, `Vector2D`, `VectorXYZ2D`. The core DSL supports native `Bundle` sockets through [raw nodes](BUILTINS.md#bundles) and typed records through [classes](CLASSES.md).
 
 `Menu` input options exposed by a wrapper are compile-time string arguments. Runtime Menu socket links and Menu-valued results are not supported. Dynamic node item collections are a separate mechanism from `Collection` data-block sockets.
 

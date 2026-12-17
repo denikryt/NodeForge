@@ -1028,3 +1028,27 @@ lifecycle.
 ## 0.110.0
 
 - Version bump
+
+## 0.111.0
+
+- Add nominal classes with typed Bundle-backed instances, nested fields, functional field updates, instance methods, chained calls, group and control-flow transport, and editor support. Remove the legacy Bundle built-ins; native Bundle sockets and raw node calls remain available.
+
+## 0.111.1
+
+- Fix publication of class-typed entries, persisted class socket validation and Reload compatibility, native Bundle fields, qualified recursive-field diagnostics, and detached Typed Bundle markers. Add class regression cases.
+
+## 0.111.2
+
+- Preserve both detached class pass-through and constructor regression cases.
+
+## 0.111.3
+
+- Share one module-definition call preparation path for functions and methods, and freeze package class and callable short-alias selection together for compiler and editor lookup.
+
+## 0.111.4
+
+- Consolidate assignment-target name traversal, remove redundant signature validation and derive package aliases exclusively from canonical exports. Remove obsolete class-related imports and unused compiler artifacts.
+
+## 0.111.5
+
+- Document classes and add a linked index of core built-ins.

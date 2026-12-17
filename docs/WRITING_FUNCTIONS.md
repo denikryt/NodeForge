@@ -16,7 +16,7 @@ def move(
 
 Positional arguments follow parameter order. Inputs appear in that order until `panel(...)` groups or reorders them. `geometry` is required in an explicit call; `offset` has a default. The parameter identifier `offset` is also its keyword name. `Vector["Translation"]` changes only the Blender socket label. Keywords match parameter identifiers exactly, including case. Every runtime parameter needs an explicit type annotation, including parameters with defaults. The final compiler-only `__inline__` parameter may infer `Bool` from its default; see [Inline Compilation](SYNTAX.md#inline-compilation).
 
-Function parameters support `Geometry`, `Float`, `Int`, `Bool`, `Vector`, `Color`, `Rotation`, `Material`, `Object`, `String`, and `Bundle`. You can declare defaults for `Float`, `Int`, `Bool`, `Vector`, `Color`, `Rotation`, and `String`. Parameters of `Geometry`, `Material`, `Object`, and `Bundle` are required.
+Function parameters support `Geometry`, `Float`, `Int`, `Bool`, `Vector`, `Color`, `Rotation`, `Material`, `Object`, `String`, and `Bundle`. You can declare defaults for `Float`, `Int`, `Bool`, `Vector`, `Color`, `Rotation`, and `String`. Parameters can also use a [class type](CLASSES.md#pass-instances-through-functions).
 
 A `Color` default is `(R, G, B, A)`, with four finite nonnegative numeric components. Blender stores each component as a 32-bit float. Alpha is retained independently; finite HDR values above `1.0` are valid. For example:
 
@@ -67,7 +67,7 @@ Constants in the calling module do not replace defaults in an imported function.
 
 ### Optional inputs without a default value
 
-Use `= None` on a typed parameter to let callers leave its socket unconnected. This works with any runtime type, including Geometry, Object, and Material.
+Use `= None` on a typed parameter to let callers leave its socket unconnected. This works with built-in runtime types, including Geometry, Object, and Material. A class-typed parameter requires an instance.
 
 ```python
 def plant(leaf: Geometry = None, stem: Geometry = None):

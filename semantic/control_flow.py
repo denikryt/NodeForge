@@ -16,6 +16,7 @@ from ..compiler_identities import BindingId
 from .compile_time import merge_runtime_if_compile_time
 from ..errors import CompileError
 from ..nf_types import NFType
+from .class_types import RuntimeType, physical_type
 from ..type_capabilities import SWITCH_INPUT_TYPES
 from .ir import IRBranchMerge, IRIf
 
@@ -28,9 +29,9 @@ class BranchMergePolicy(str, Enum):
 
 
 
-def require_repeat_state_assignment(name: str, expected_type: NFType, assigned_type: NFType) -> None:
+def require_repeat_state_assignment(name: str, expected_type: RuntimeType, assigned_type: RuntimeType) -> None:
     """Require one Repeat carried state to preserve its exact semantic type."""
-    if assigned_type is expected_type:
+    if assigned_type == expected_type:
         return
     raise CompileError(f"repeat_range state {name!r} changed type from {expected_type} to {assigned_type}")
 
@@ -63,11 +64,11 @@ def repeat_body_has_nonruntime_for(stmts) -> bool:
                 return True
     return False
 
-def repeat_mutation_names(stmts) -> tuple[str, ...]:
+def repeat_mutation_names(stmts, *, builder_names=()) -> tuple[str, ...]:
     """Return assignment targets in recursive first-mutation traversal order.
 
     This is a classification pre-scan only. It allocates no compiler identities and
-    does not inspect backend state.
+    does not inspect backend state. Only known builders contribute method-call mutations.
     """
     names: list[str] = []
     seen: set[str] = set()
@@ -75,6 +76,9 @@ def repeat_mutation_names(stmts) -> tuple[str, ...]:
     def add_target(target) -> None:
         if isinstance(target, ast.Name):
             candidates = [target.id]
+        elif isinstance(target, ast.Attribute):
+            from .class_declarations import class_store_target
+            candidates = [class_store_target(target)[0]]
         elif isinstance(target, (ast.Tuple, ast.List)):
             if any(isinstance(item, ast.Starred) for item in target.elts):
                 raise CompileError("Starred tuple unpacking is not supported")
@@ -102,6 +106,7 @@ def repeat_mutation_names(stmts) -> tuple[str, ...]:
                 and isinstance(call.func, ast.Attribute)
                 and call.func.attr in {"add", "extend"}
                 and isinstance(call.func.value, ast.Name)
+                and call.func.value.id in builder_names
             ):
                 name = call.func.value.id
                 if name not in seen:
@@ -132,7 +137,7 @@ class RuntimeMergeSymbol:
 
     binding_id: BindingId
     source_name: str
-    typ: NFType
+    typ: RuntimeType
 
 
 @dataclass(frozen=True)
@@ -257,11 +262,11 @@ def lower_runtime_if(
             continue
         true_type = true_symbol.typ if true_symbol is not None else merge_symbol.typ
         false_type = false_symbol.typ if false_symbol is not None else merge_symbol.typ
-        if true_type is not false_type:
+        if true_type != false_type:
             prefix = "repeat_range if" if policy is BranchMergePolicy.REPEAT else "runtime if"
             raise CompileError(f"{prefix} branch values for {name} have different types")
         typ = true_type
-        if typ not in SWITCH_INPUT_TYPES:
+        if physical_type(typ) not in SWITCH_INPUT_TYPES:
             raise CompileError("runtime if branches must assign node values")
         merges.append(IRBranchMerge(binding_id, name, typ))
 

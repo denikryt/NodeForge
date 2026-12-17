@@ -399,3 +399,119 @@ def test_nested_inline_definitions_keep_exact_module_and_frozen_ct_owners(tmp_pa
         assert all(session.get_prepared(key).group.source for key in keys)
     finally:
         packages.set_packages_dir_for_tests(None)
+
+
+def test_class_only_package_owners_are_retained_without_function_exports(tmp_path):
+    from NodeForge.environment_resolution import resolve_environment
+    try:
+        _install_namespace_package(tmp_path, {
+            'a.nf': 'class Shape:\n    width: Float\n    def size(self):\n        return self.width',
+            'inner/b.nf': 'class Shape:\n    width: Int',
+            'inner/c.nf': 'def Shape(value: Float):\n    return value',
+        })
+        namespace = resolve_environment().package_by_import_name('nested')
+        assert set(namespace.class_exports) == {'a.Shape', 'inner.b.Shape'}
+        assert set(namespace.qualified_exports) == {'inner.c.Shape'}
+        assert namespace.find_class('Shape') == namespace.find_class('a.Shape')
+        assert namespace.find_class('a.Shape') != namespace.find_class('inner.b.Shape')
+        owner = namespace.source_modules[namespace.find_class('Shape').module]
+        assert owner.definition(owner.definition_ref('Shape.size')).name == 'size'
+    finally:
+        packages.set_packages_dir_for_tests(None)
+
+
+def _install_class_alias_package(tmp_path):
+    """Publish all short-alias precedence cases in one package."""
+    import json
+    from NodeForge.tests.unit.test_nested_package_extension_owners import _owner
+
+    packages.set_packages_dir_for_tests(tmp_path / "state")
+    root = tmp_path / "alias_pkg"
+    functions = _tree(root / "functions", {
+        "root.nf": (
+            "class Direct:\n    width: Float\n"
+            "class Root:\n    width: Float\n"
+            "class Tie:\n    width: Float\n"
+        ),
+        "other.nf": "def Tie(value: Float) -> Float:\n    return value",
+        "inner/a.nf": (
+            "class Root:\n    height: Float\n"
+            "class Nested:\n    width: Float\n"
+            "class Only:\n    depth: Float\n"
+            "def Call(value: Float) -> Float:\n    return value"
+        ),
+        "inner/b.nf": (
+            "class Nested:\n    height: Float\n"
+            "def Root(value: Float) -> Float:\n    return value\n"
+            "def Tie(value: Float) -> Float:\n    return value\n"
+            "def Call(value: Float) -> Float:\n    return value"
+        ),
+    })
+    _owner(functions / "Direct", "Direct")
+    (root / "nodeforge_package.json").write_text(json.dumps({
+        "schema_version": 1, "id": "vendor.nested", "import_name": "nested",
+        "name": "Nested", "version": "1.0.0", "author": "Test",
+        "description": "Class alias precedence", "contents": {"functions": "functions"},
+        "nodeforge_min_version": "0.65.0", "permissions": {"python": True},
+    }))
+    packages.install_package_directory(root)
+
+
+def test_class_and_callable_short_aliases_use_one_selection(tmp_path):
+    """Compiler constructors and annotations consume the same frozen alias selection."""
+    from NodeForge.environment_resolution import resolve_environment
+    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.semantic.group import analyze_group_source
+    from NodeForge.semantic.source_callable_session import SourceCallableSession
+
+    try:
+        _install_class_alias_package(tmp_path)
+        env = resolve_environment()
+        namespace = env.package_by_import_name("nested")
+        assert set(namespace.exports) == {"Direct"}
+        assert dict(namespace.short_class_exports) == {
+            "Root": namespace.class_exports["root.Root"],
+            "Only": namespace.class_exports["inner.a.Only"],
+        }
+        assert dict(namespace.short_ambiguities) == {
+            "Call": ("inner.a.Call", "inner.b.Call"),
+            "Nested": ("inner.a.Nested", "inner.b.Nested"),
+            "Tie": ("inner.b.Tie", "other.Tie", "root.Tie"),
+        }
+        assert namespace.find_class("Direct") is None
+        assert namespace.find_class("Call") is None
+        assert namespace.find_class("Root") is namespace.find_class("root.Root")
+        assert namespace.find_class("Root") != namespace.find_class("inner.a.Root")
+
+        def analyze(body):
+            identity = GroupCompilationIdentity(None, "ROOT/aliases", "ROOT/aliases", "ROOT/aliases")
+            return analyze_group_source(
+                "from packages import nested as n\n" + body,
+                compilation_identity=identity, resolved_environment=env,
+                source_callable_session=SourceCallableSession(resolved_environment=env),
+            )
+
+        analyze("""
+def identity(value: n.Root) -> n.root.Root:
+    return value
+a = identity(n.Root(1.0))
+b = identity(n.root.Root(2.0))
+c = n.inner.a.Root(3.0)
+d = n.Only(4.0)
+e = n.root.Direct(5.0)
+f = n.Direct(6.0)
+g = n.inner.b.Root(7.0)
+h = n.root.Tie(8.0)
+i = n.other.Tie(9.0)
+j = n.inner.a.Nested(10.0)
+k = n.inner.b.Nested(11.0)
+l = n.inner.a.Call(12.0)
+""")
+        for name in ("Nested", "Tie"):
+            for body in (f"x = n.{name}(1.0)", f"def invalid(value: n.{name}):\n    return value"):
+                with pytest.raises(CompileError, match=f"Ambiguous class '{name}'"):
+                    analyze(body)
+        with pytest.raises(CompileError, match="Ambiguous callable 'Call'"):
+            analyze("x = n.Call(1.0)")
+    finally:
+        packages.set_packages_dir_for_tests(None)

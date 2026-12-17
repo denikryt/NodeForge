@@ -688,7 +688,7 @@
   },
   {
     "id": "top_level_reachable_subgraph",
-    "description": "Mixed root nodes and A→B→C plus direct C reuse; independent standalone and B-calling definitions appear at root",
+    "description": "Mixed root nodes and A\u2192B\u2192C plus direct C reuse; independent standalone and B-calling definitions appear at root",
     "tags": [
       "top-level",
       "mixed",
@@ -1216,5 +1216,509 @@
       "negative"
     ],
     "outcome": "compile_error"
+  },
+  {
+    "id": "classes_declarations",
+    "description": "Class and method declarations have no physical graph work",
+    "tags": [
+      "classes",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_invalid_field",
+    "description": "Reserved class field name fails before materialization",
+    "tags": [
+      "classes",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_field_cycle",
+    "description": "Recursive field layout fails before materialization",
+    "tags": [
+      "classes",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_construct",
+    "description": "Two nominal record instances with defaults and projections",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_nested",
+    "description": "Nested nominal record field projection and alias sharing",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_invalid_constructor",
+    "description": "Class constructor rejects missing required field",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_invalid_member",
+    "description": "Class projection rejects unknown field",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_runtime_constructor",
+    "description": "Runtime socket and compile-time defaults in one typed signature",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_nominal_mismatch",
+    "description": "Same physical layout does not satisfy a different nominal class field",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_array_boundary",
+    "description": "Structural arrays reject class values",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_root_output_boundary",
+    "description": "Root output rejects class values",
+    "tags": [
+      "classes",
+      "class-instances",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_store",
+    "description": "Class field assignment functionally rebinds only the root",
+    "tags": [
+      "classes",
+      "class-store",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_nested_store",
+    "description": "Nested path and child replacement",
+    "tags": [
+      "classes",
+      "class-store",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_invalid_store",
+    "description": "Wrong field replacement type",
+    "tags": [
+      "classes",
+      "class-store",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_function_transport",
+    "description": "Pass-through class function preserves nominal Bundle type",
+    "tags": [
+      "classes",
+      "class-functions",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_schema_shared_interface",
+    "description": "Multiple class sockets share the same detached schema",
+    "tags": [
+      "classes",
+      "class-functions",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_invalid_nominal_argument",
+    "description": "Function rejects nominally different class",
+    "tags": [
+      "classes",
+      "class-functions",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_inline_transport",
+    "description": "Inline source calls carry class values without a physical group",
+    "tags": [
+      "classes",
+      "class-functions",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_named_tuple_transport",
+    "description": "Class leaves in tuple and named return contracts",
+    "tags": [
+      "classes",
+      "class-functions",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_schema_passthrough",
+    "description": "One detached nested schema row for pass-through class sockets",
+    "tags": [
+      "classes",
+      "class-functions",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_unique_transport",
+    "description": "Unique source instance retains typed class inputs and outputs",
+    "tags": [
+      "classes",
+      "class-functions",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_methods",
+    "description": "Shared method definitions with distinct receiver labels",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_method_chain",
+    "description": "Chained method results use temporary receiver labels",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_method_rebind",
+    "description": "Method field store updates only local self",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_method_recursion",
+    "description": "Demanded method recursion is rejected",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_methods_inline_unique",
+    "description": "Inline and Unique reuse the ordinary method materialization policy",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_methods_nested_receivers",
+    "description": "Nested, aliased, and self receiver labels are distinct",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_methods_invalid_self",
+    "description": "Implicit self cannot be supplied explicitly",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_methods_invalid_argument",
+    "description": "Methods reject a different nominal class type",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_methods_import_cycle",
+    "description": "Finite cyclic module imports allow actual instance method calls and aliases",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level",
+      "class-imports",
+      "local"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_methods_unused_dependency",
+    "description": "Constructor does not demand unrelated method-body imports",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level",
+      "class-imports",
+      "local"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_methods_missing_dependency",
+    "description": "Demanded method resolves its defining module dependencies",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level",
+      "class-imports",
+      "local"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_if_and_unrolled",
+    "description": "Same-class Switch merges and separate constructors in compile-time loops",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_repeat_nested_store",
+    "description": "One native Bundle state carries nested field updates and root replacement",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_repeat_interpolation",
+    "description": "Interpolate two record parameters and generate per-iteration geometry",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_switch_invalid_nominal",
+    "description": "Conditional rejects a distinct same-layout class",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_branch_invalid_nominal",
+    "description": "Runtime if cannot merge distinct nominal class types",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_repeat_invalid_nominal",
+    "description": "Repeat state cannot change to a distinct class",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_repeat_invalid_raw_bundle",
+    "description": "Raw Bundle cannot replace nominal Repeat state",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_array_invalid_nested",
+    "description": "Class-valued nested structural arrays are rejected",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_array_invalid_append",
+    "description": "Append rejects a class nested inside fixed tuple results",
+    "tags": [
+      "classes",
+      "class-control-flow",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_native_bundle_after_removal",
+    "description": "Native raw Bundle path and Repeat transport remain available",
+    "tags": [
+      "classes",
+      "bundle-removal",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_removed_builtin_bundle",
+    "description": "Removed bundle is an ordinary unresolved callable",
+    "tags": [
+      "classes",
+      "bundle-removal",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_removed_builtin_bundle_get",
+    "description": "Removed bundle_get is an ordinary unresolved callable",
+    "tags": [
+      "classes",
+      "bundle-removal",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_removed_builtin_bundle_set",
+    "description": "Removed bundle_set is an ordinary unresolved callable",
+    "tags": [
+      "classes",
+      "bundle-removal",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_removed_builtin_input_bundle",
+    "description": "Removed input_bundle is an ordinary unresolved callable",
+    "tags": [
+      "classes",
+      "bundle-removal",
+      "top-level"
+    ],
+    "outcome": "compile_error"
+  },
+  {
+    "id": "classes_method_statement_dispatch",
+    "description": "Class methods sharing collection names do not mutate the receiver or carry builder state",
+    "tags": [
+      "classes",
+      "class-methods",
+      "top-level"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_definition_only_typed_entry",
+    "description": "Uncalled class-typed argument and return publish a group and preserve manual nodes",
+    "tags": [
+      "classes",
+      "top-level",
+      "plan-53-review",
+      "pre-existing"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_raw_bundle_field",
+    "description": "Raw Bundle field construction, typed projection and functional update",
+    "tags": [
+      "classes",
+      "top-level",
+      "plan-53-review"
+    ],
+    "outcome": "graph"
+  },
+  {
+    "id": "classes_documented_segment",
+    "description": "Documented constructor defaults, chain and typed instance methods",
+    "tags": [
+      "classes",
+      "top-level",
+      "plan-53-review"
+    ],
+    "outcome": "graph"
   }
 ]

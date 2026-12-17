@@ -195,8 +195,8 @@ a=f()""")
     ("def f(x: Vector=None, __inline__=True):\n    return x.x\na=f()", "ShaderNodeSeparateXYZ", None),
     ("def f(x: Float=None, __inline__=True):\n    return vector(x,1,2)\na=f()", "ShaderNodeCombineXYZ", None),
     ("def f(x: Material=None, __inline__=True):\n    return set_material(cube(),x)\na=f()", "GeometryNodeSetMaterial", "Material"),
-    ("def f(x: Bundle=None, __inline__=True):\n    return bundle_get(x,'a',typ=Float)\na=f()", "NodeGetBundleItem", "Bundle"),
-    ("def f(x: Bundle=None, __inline__=True):\n    return bundle_set(x,'a',2.0)\na=f()", "NodeStoreBundleItem", "Bundle"),
+    ("def f(x: Bundle=None, __inline__=True):\n    return node(\"NodeGetBundleItem\", props={\"socket_type\":\"FLOAT\"}, inputs={\"Bundle\":x,\"Path\":\"a\"}, output=\"Item\", typ=Float)\na=f()", "NodeGetBundleItem", "Bundle"),
+    ("def f(x: Bundle=None, __inline__=True):\n    return node(\"NodeStoreBundleItem\", props={\"socket_type\":\"FLOAT\"}, inputs={\"Bundle\":x,\"Path\":\"a\",\"Item\":2.0}, output=\"Bundle\", typ=Bundle)\na=f()", "NodeStoreBundleItem", "Bundle"),
     ("def f(x: Geometry=None, y: Float=None, __inline__=True):\n    return sample_index(x,y,1)\na=f()", "GeometryNodeSampleIndex", "Value"),
     ("def f(x: Geometry=None, y: Float=None, __inline__=True):\n    return store_named_attribute(x,'x',y)\na=f()", "GeometryNodeStoreNamedAttribute", "Value"),
 ])

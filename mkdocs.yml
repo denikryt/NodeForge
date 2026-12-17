@@ -26,6 +26,7 @@ nav:
       - Syntax: SYNTAX.md
       - Built-ins: BUILTINS.md
       - Writing Functions: WRITING_FUNCTIONS.md
+      - Classes: CLASSES.md
       - Mesh Compute (Experimental): MESH_COMPUTE.md
       - Package Guide: PACKAGES.md
       - Extension API Reference: EXTENSION_API.md

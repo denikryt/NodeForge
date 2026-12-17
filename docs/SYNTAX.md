@@ -71,7 +71,8 @@ NodeForge supports runtime socket values and compile-time values.
 | `Material` | Blender material socket value. |
 | `Object` | Blender object socket value with Object Info properties. |
 | `String` | Blender string socket value. |
-| `Bundle` | Blender bundle socket containing named runtime values. |
+| `Bundle` | Native Blender bundle socket. |
+| [Class](CLASSES.md) | A group of named, typed fields declared with `class`. |
 
 ### Compile-Time Types
 
@@ -190,7 +191,7 @@ String concatenation with `+` is unsupported.
 
 Runtime interpolation, non-string interpolation, conversion flags, and format specifications are unsupported.
 
-A typed `String` parameter creates a runtime String socket. Pass it to operations that accept runtime strings, such as named attribute operations and Bundle paths:
+A typed `String` parameter creates a runtime String socket. Pass it to operations that accept runtime strings, such as named attribute operations:
 
 ```python
 def store_height(geometry: Geometry, name: String = 'height') -> Geometry:
@@ -570,7 +571,7 @@ def choose(use_large: Bool = False) -> Geometry:
     return cube(size=size)
 ```
 
-Both runtime branches must be valid. Outside a runtime loop, `else` is required, and both branches must assign at least one common runtime result. Merged values must have the same type: `Float`, `Int`, `Vector`, `Color`, `Bool`, `Geometry`, `String`, or `Bundle`.
+Both runtime branches must be valid. Outside a runtime loop, `else` is required, and both branches must assign at least one common runtime result. Merged values must have the same type: `Float`, `Int`, `Vector`, `Color`, `Bool`, `Geometry`, `String`, `Bundle`, or a [class](CLASSES.md#use-instances-in-branches-and-loops).
 
 Inside a runtime loop, an `if` can update existing loop state without `else`. The unchanged state passes through when the condition is false:
 
@@ -657,7 +658,7 @@ def accumulate() -> Float:
     return value
 ```
 
-Values defined before the loop and changed inside it become repeat state. State values can be `Geometry`, `Vector`, `Color`, `Float`, `Int`, `Bool`, or `Bundle`. Each state must retain its exact type throughout the loop, including assignments in nested branches. For example, an `Int` state cannot become `Float`.
+Values defined before the loop and changed inside it become repeat state. State values can be `Geometry`, `Vector`, `Color`, `Float`, `Int`, `Bool`, `Bundle`, or a [class](CLASSES.md#use-instances-in-branches-and-loops). Each state must retain its exact type throughout the loop, including assignments in nested branches. For example, an `Int` state cannot become `Float`.
 
 A runtime loop must update at least one existing value or geometry builder. Names first defined inside the loop are iteration-local temporaries. The runtime loop target is a single name holding the iteration's `Int` index.
 
@@ -690,4 +691,4 @@ Builder methods can be used inside compile-time and runtime loops. A builder can
 
 ## Unsupported Python Syntax
 
-NodeForge does not support regular `import` statements, `lambda`, `while`, `try`, `class`, decorators, comprehensions, general dictionary or set expressions, `with`, `yield`, generators, assignment expressions, multiple assignment targets, or top-level `return`, `del`, `global`, and `nonlocal` statements. `break`, `continue`, `raise`, `assert`, and async statements are also unsupported. Dictionary syntax is accepted in named returns, in [structured extension arguments](EXTENSION_API.md#structured-parameters), and in compile-time `props`, `inputs`, or `outputs` declarations passed directly to `node(...)`.
+NodeForge does not support regular `import` statements, `lambda`, `while`, `try`, decorators, comprehensions, general dictionary or set expressions, `with`, `yield`, generators, assignment expressions, multiple assignment targets, or top-level `return`, `del`, `global`, and `nonlocal` statements. `break`, `continue`, `raise`, `assert`, and async statements are also unsupported. Dictionary syntax is accepted in named returns, in [structured extension arguments](EXTENSION_API.md#structured-parameters), and in compile-time `props`, `inputs`, or `outputs` declarations passed directly to `node(...)`.

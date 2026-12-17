@@ -705,7 +705,10 @@ def test_blender_lowering_context_is_minimal_immutable_and_compiler_independent(
         "layout_origin",
         "root_input_endpoint",
         "input_intents",
+        "class_projections",
     )
+    assert context.class_projections == {}
+    assert context.class_projections is not backend.BlenderIRLoweringContext(object(), {}).class_projections
     assert context.runtime_bindings[_test_binding_id("a")] is value
     source_bindings[_test_binding_id("a")] = Value(object(), TYPE_VECTOR)
     assert context.runtime_bindings[_test_binding_id("a")] is value

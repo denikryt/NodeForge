@@ -2,15 +2,18 @@
 
 from ..semantic.constants import TYPE_OBJECT
 from ..nf_types import NFType
+from ..semantic.class_types import ClassType, RuntimeType
 
 
 class Value:
     """Typed reference to a Blender node socket produced by backend lowering."""
 
-    def __init__(self, socket, typ: NFType):
+    def __init__(self, socket, typ: RuntimeType):
         """Store the Blender socket and canonical NodeForge semantic type."""
-        if not isinstance(typ, NFType):
+        if not isinstance(typ, RuntimeType):
             raise TypeError("typ must be an NFType")
+        if isinstance(typ, ClassType) and socket is None:
+            raise TypeError("Class value requires a physical Bundle socket")
         self.socket = socket
         self.typ = typ
 

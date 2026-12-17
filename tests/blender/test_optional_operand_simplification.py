@@ -71,7 +71,7 @@ def test_repeat_state_entry_and_exit_preserve_typed_absence(annotation, present)
 """
     actual = {
         "Geometry": "cube()", "Vector": "vector(1,2,3)", "Float": "2.0",
-        "Int": "2", "Bool": "True", "Bundle": "bundle(value=1.0)",
+        "Int": "2", "Bool": "True", "Bundle": 'node("NodeCombineBundle", output="Bundle", typ=Bundle)',
         "Color": "input()",
     }[annotation]
     args = f"{actual}, {actual}, 2" if present else ""
