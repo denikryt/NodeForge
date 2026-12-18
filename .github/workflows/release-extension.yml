@@ -130,7 +130,7 @@ jobs:
         if: steps.blender-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 https://download.blender.org/release/Blender5.2/blender-5.2.0-linux-x64.tar.xz -o blender.tar.xz
+          curl --fail --location --retry 2 --retry-all-errors https://download.blender.org/release/Blender5.2/blender-5.2.0-linux-x64.tar.xz -o blender.tar.xz
           mkdir -p blender-dist
           tar -xJf blender.tar.xz -C blender-dist --strip-components=1
       - name: Validate and build
@@ -209,7 +209,7 @@ jobs:
         if: steps.blender-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 https://download.blender.org/release/Blender5.2/blender-5.2.0-linux-x64.tar.xz -o blender.tar.xz
+          curl --fail --location --retry 2 --retry-all-errors https://download.blender.org/release/Blender5.2/blender-5.2.0-linux-x64.tar.xz -o blender.tar.xz
           mkdir -p blender-dist
           tar -xJf blender.tar.xz -C blender-dist --strip-components=1
       - name: Install and test built Extension in Blender 5.2

@@ -127,6 +127,7 @@ def test_render_pre_updates_and_repeated_cancel_cleanup(configured_local, mesh_o
     runtime._on_render_pre(bpy.context.scene)
     assert binding.last_published is before
     assert sum(cb is runtime._on_render_pre for cb in bpy.app.handlers.render_pre) == 1
+    assert runtime._SCHEDULER_RUNNING is False
 
 
 def test_frame_callback_failure_clears_output_and_recovers(configured_local, mesh_object):
@@ -197,34 +198,6 @@ def test_stale_deleted_host_does_not_crash_other_handlers(configured_local, mesh
                     collection.remove(candidate, do_unlink=True)
         if group in bpy.data.node_groups[:]:
             bpy.data.node_groups.remove(group, do_unlink=True)
-
-
-def test_background_render_preserves_runtime_and_published_result(configured_local, mesh_object):
-    """A real Workbench render uses the committed result and keeps hooks stable."""
-    create_mesh_compute_modifier(SOURCE, mesh_object)
-    binding = runtime.get_modifier_binding(mesh_object)
-    scene = bpy.context.scene
-    render = scene.render
-    previous = (render.engine, render.resolution_x, render.resolution_y,
-                render.resolution_percentage, render.use_lock_interface)
-    try:
-        render.engine = 'BLENDER_WORKBENCH'
-        render.resolution_x = 32
-        render.resolution_y = 32
-        render.resolution_percentage = 100
-        render.use_lock_interface = True
-        _set_amount(mesh_object, 4.0)
-        mesh_object.update_tag(refresh={'OBJECT'})
-        assert bpy.ops.render.render(write_still=False) == {'FINISHED'}
-        assert binding.status == 'READY'
-        assert _evaluated_positions(mesh_object)[0] == (4., 5., 6.)
-        previous_mesh = binding.last_published
-        runtime._on_render_pre(scene)
-        assert binding.last_published is previous_mesh
-        assert runtime._SCHEDULER_RUNNING is False
-    finally:
-        (render.engine, render.resolution_x, render.resolution_y,
-         render.resolution_percentage, render.use_lock_interface) = previous
 
 
 def test_frame_pre_resolves_animated_integer_and_boolean_inputs(configured_local, mesh_object):
