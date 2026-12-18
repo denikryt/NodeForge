@@ -3,11 +3,18 @@ __pycache__/
 dev/*
 !dev/CHANGELOG.md
 !dev/ARCHITECTURE.md
+!dev/TESTING.md
 # User-owned local catalog scripts
 local/**/*.nf
 local/**/*.nodeforge
 !local/.gitignore
 .pytest_cache/
+.ruff_cache/
+.coverage*
+.venv/
+quality-reports/
+.ci-pytest/
+blender-dist/
 plans/
 # Generated documentation
 /site/

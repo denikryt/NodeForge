@@ -1,0 +1,7 @@
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E9", "F"]
+# Existing findings on the measured target; revisit when the debt is removed.
+ignore = ["F401", "F402", "F403", "F405", "F811", "F821", "F841"]
