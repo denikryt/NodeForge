@@ -1,8 +1,12 @@
 """Text Editor ordinary compile entrypoint with native target and source resolution."""
+from types import SimpleNamespace
+
 import bpy
 import pytest
 
-from NodeForge import ui
+from NodeForge import compiler, ui
+from NodeForge.errors import CompileError, InternalCompilerError
+from NodeForge.ui import operators_compile
 from NodeForge.ui import properties as ui_properties
 from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 
@@ -60,3 +64,59 @@ def test_blank_text_and_invalid_script_create_nothing(text_editor):
     with bpy.context.temp_override(area=area), pytest.raises(RuntimeError):
         bpy.ops.nf.compile_expression()
     assert not owner.modifiers
+
+@pytest.mark.parametrize(
+    'phase,error_type,expected_status,logged',
+    [
+        ('prepare', CompileError, 'CANCELLED', False),
+        ('prepare', InternalCompilerError, 'CANCELLED', True),
+        ('prepare', RuntimeError, 'CANCELLED', True),
+        ('publish', InternalCompilerError, 'FINISHED', True),
+    ],
+)
+def test_compile_failure_reports_and_logs_original_exception(
+        text_editor, monkeypatch, caplog, phase, error_type, expected_status, logged):
+    """Report normal diagnostics quietly and retain tracebacks and Undo for internal failures."""
+    area, owner, text = text_editor
+    text.from_string('x = cube(1)')
+    error = error_type('injected compilation failure')
+
+    def fail(*args, **kwargs):
+        raise error
+
+    entrypoint = 'prepare_direct_source' if phase == 'prepare' else 'publish_prepared_source'
+    monkeypatch.setattr(compiler, entrypoint, fail)
+    reports = []
+    operator = SimpleNamespace(expression='', report=lambda severity, message: reports.append((severity, message)))
+    with bpy.context.temp_override(area=area):
+        result = operators_compile.NF_OT_compile_expression.execute(operator, bpy.context)
+    assert result == {expected_status}
+    assert reports == [({'ERROR'}, str(error))]
+    assert bool(owner.modifiers) == (phase == 'publish')
+    records = [record for record in caplog.records if record.name == operators_compile.__name__]
+    if logged:
+        assert len(records) == 1
+        assert records[0].exc_info == (error_type, error, error.__traceback__)
+        assert 'injected compilation failure' in caplog.text
+    else:
+        assert not records
+
+
+def test_unexpected_error_before_outcome_is_logged(text_editor, monkeypatch, caplog):
+    """Failures before the compile service retain the same report and cancellation contract."""
+    area, owner, _text = text_editor
+    error = RuntimeError('injected source capture failure')
+
+    def fail(context):
+        raise error
+
+    monkeypatch.setattr(operators_compile, 'capture_editor_source', fail)
+    reports = []
+    operator = SimpleNamespace(expression='', report=lambda severity, message: reports.append((severity, message)))
+    with bpy.context.temp_override(area=area):
+        assert operators_compile.NF_OT_compile_expression.execute(operator, bpy.context) == {'CANCELLED'}
+    assert not owner.modifiers
+    assert reports == [({'ERROR'}, str(error))]
+    records = [record for record in caplog.records if record.name == operators_compile.__name__]
+    assert len(records) == 1
+    assert records[0].exc_info == (type(error), error, error.__traceback__)

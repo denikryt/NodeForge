@@ -7,6 +7,7 @@ text.insert keymaps remain untouched, unlike some third-party completers.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from math import ceil
 
@@ -15,7 +16,11 @@ import blf
 import gpu
 from gpu_extras.batch import batch_for_shader
 
+from ..errors import CompileError, InternalCompilerError
 from .intelligence import Assistance, SymbolIndex, cursor_assistance
+
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -77,6 +82,8 @@ def _refresh_state(area, *, manual=False) -> None:
                 _SYMBOLS = SymbolIndex(resolve_environment())
             state.help = cursor_assistance(key[1], key[2], key[3], _SYMBOLS, manual=manual)
         except Exception as exc:
+            if isinstance(exc, InternalCompilerError) or not isinstance(exc, CompileError):
+                _logger.exception("Editor assistance failed: %s", exc)
             state.error = str(exc)
     for region in area.regions:
         if region.type == 'WINDOW':

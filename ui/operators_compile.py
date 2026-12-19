@@ -1,18 +1,29 @@
 """Compilation, selected-group, and Mesh Compute operators."""
 
+import logging
+
 import bpy
-import traceback
 
 from bpy.types import Operator
 from bpy.props import StringProperty
 
 from ..compiler import update_mesh_compute_modifier, update_library_catalog_group
+from ..errors import CompileError, InternalCompilerError
 from ..blender.storage import _extract_group_source
 from ..blender.source_workflow import (
     current_text_or_none, read_editor_source, capture_editor_source, SourceInput,
 )
 from ..blender.compile_workflow import compile_to_target, resolve_compile_target
 from .context import _selected_group_node
+
+
+_logger = logging.getLogger(__name__)
+
+
+def _log_compile_exception(exc):
+    """Log unexpected compiler failures, including exceptions retained by an outcome."""
+    if isinstance(exc, InternalCompilerError) or not isinstance(exc, CompileError):
+        _logger.error("Compilation failed: %s", exc, exc_info=(type(exc), exc, exc.__traceback__))
 
 
 class NODEFORGE_OT_reload_addon(Operator):
@@ -56,12 +67,13 @@ class NF_OT_compile_expression(Operator):
             target = resolve_compile_target(context)
             if self.expression:
                 if getattr(context.space_data, 'type', None) != 'NODE_EDITOR':
-                    raise ValueError('Explicit expression compilation requires a Geometry Nodes editor')
+                    raise CompileError('Explicit expression compilation requires a Geometry Nodes editor')
                 source = SourceInput(self.expression)
             else:
                 source = capture_editor_source(context)
             outcome = compile_to_target(source, target)
         except Exception as exc:
+            _log_compile_exception(exc)
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
         return _report_compile_outcome(self, outcome)
@@ -70,6 +82,8 @@ class NF_OT_compile_expression(Operator):
 def _report_compile_outcome(operator, outcome):
     """Report the actual live Core result and retain Undo for durable failure state."""
     if outcome.error is not None:
+        if outcome.exception is not None:
+            _log_compile_exception(outcome.exception)
         operator.report({'ERROR'}, outcome.error)
         return {'FINISHED'} if outcome.may_have_mutated else {'CANCELLED'}
     result = outcome.result
@@ -123,6 +137,7 @@ class NODEFORGE_OT_install_mesh_compute_modifier(Operator):
                 read_editor_source(context)[1], context.active_object,
             )
         except Exception as exc:
+            _log_compile_exception(exc)
             self.report({'ERROR'}, str(exc))
             return {'FINISHED'} if getattr(exc, 'may_have_mutated', False) else {'CANCELLED'}
         _report_mesh_compute_evaluation(self, context, group)
@@ -160,6 +175,7 @@ class NODEFORGE_OT_reload_mesh_compute_modifier(Operator):
         try:
             group = update_mesh_compute_modifier(read_editor_source(context)[1], owner)
         except Exception as exc:
+            _log_compile_exception(exc)
             self.report({'ERROR'}, str(exc))
             return {'FINISHED'} if getattr(exc, 'may_have_mutated', False) else {'CANCELLED'}
         try:
@@ -237,7 +253,7 @@ class NODEFORGE_OT_reload_selected_library_group(Operator):
         try:
             result = update_library_catalog_group(node.node_tree)
         except Exception as exc:
-            traceback.print_exc()
+            _log_compile_exception(exc)
             self.report({'ERROR'}, str(exc))
             return {'FINISHED'} if getattr(exc, "may_have_mutated", False) else {'CANCELLED'}
         self.report({'INFO'}, f"Reloaded node group: {result.name}")

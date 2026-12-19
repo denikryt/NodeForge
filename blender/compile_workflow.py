@@ -32,6 +32,7 @@ class CompileOutcome:
     result: compiler.RootCompileResult | None = None
     error: str | None = None
     may_have_mutated: bool = False
+    exception: Exception | None = None
 
 
 def resolve_compile_target(context) -> TargetPlan:
@@ -143,12 +144,12 @@ def compile_to_target(source_input, target_plan: TargetPlan) -> CompileOutcome:
             module_context=source_input.module_context, source_module_id=source_input.source_module_id,
             resolved_environment=source_input.resolved_environment)
     except Exception as exc:
-        return CompileOutcome(error=str(exc))
+        return CompileOutcome(error=str(exc), exception=exc)
 
     try:
         target = provision_target(target_plan)
     except _ProvisionError as exc:
-        return CompileOutcome(error=str(exc), may_have_mutated=exc.may_have_mutated)
+        return CompileOutcome(error=str(exc), may_have_mutated=exc.may_have_mutated, exception=exc)
 
     created = target_plan.tree is None
     text = source_input.text
@@ -175,6 +176,6 @@ def compile_to_target(source_input, target_plan: TargetPlan) -> CompileOutcome:
             except Exception as cleanup_error:
                 dirty = True
                 message += f'; Text identity cleanup: {cleanup_error}'
-        return CompileOutcome(error=message, may_have_mutated=dirty or created)
+        return CompileOutcome(error=message, may_have_mutated=dirty or created, exception=exc)
 
     return CompileOutcome(result=result, may_have_mutated=True)

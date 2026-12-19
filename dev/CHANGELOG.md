@@ -1064,3 +1064,7 @@ lifecycle.
 ## 0.112.1
 
 - Track completed UI registration steps in one rollback list, cancel the UI startup refresh on teardown, and retain failed cleanup actions for retry without hiding the registration error.
+
+## 0.112.2
+
+- Distinguish internal compiler failures from ordinary script diagnostics, preserve caught exceptions through compilation outcomes, and log unexpected failures with their traceback at existing UI reporting boundaries without changing Undo eligibility.

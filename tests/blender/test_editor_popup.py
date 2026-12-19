@@ -406,3 +406,19 @@ result=shape.scaled("""
     labels = [row[0] for row in rows]
     assert labels == ["scaled(", "  factor: Float = 1.0", ")", "→ Value: Shape"]
     assert not any("self" in label for label in labels)
+
+def test_internal_assistance_failure_logs_traceback(popup_session, monkeypatch, caplog):
+    """Keep the popup error string without discarding the original exception in logs."""
+    from NodeForge.errors import InternalCompilerError
+    ui, _op, context, _text, _calls, _event = popup_session
+    error = InternalCompilerError('injected assistance failure')
+
+    def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(ui, 'cursor_assistance', fail)
+    ui._refresh_state(context.area, manual=True)
+    assert ui._STATES[17].error == str(error)
+    records = [record for record in caplog.records if record.name == ui.__name__]
+    assert len(records) == 1
+    assert records[0].exc_info == (type(error), error, error.__traceback__)

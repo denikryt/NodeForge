@@ -5,10 +5,11 @@ from bpy.types import Operator
 from bpy.props import StringProperty
 from bpy_extras.io_utils import ImportHelper, ExportHelper
 
+from ..errors import CompileError
 from ..blender.source_workflow import capture_catalog_source
 from ..blender.compile_workflow import compile_to_target, resolve_compile_target
 from .lists import _selected_catalog_item
-from .operators_compile import _report_compile_outcome, _report_mesh_compute_evaluation
+from .operators_compile import _log_compile_exception, _report_compile_outcome, _report_mesh_compute_evaluation
 
 
 class NODEFORGE_OT_open_catalog_script(Operator):
@@ -102,11 +103,11 @@ def _is_catalog_script(item):
 def _selected_script_item(context, namespace):
     """Require an ordinary Local/Examples row before exact disk admission."""
     if namespace not in {"local", "examples"}:
-        raise ValueError("Select a Local or Examples .nf script")
+        raise CompileError("Select a Local or Examples .nf script")
     props = getattr(getattr(context, 'scene', None), 'nf_ui', None)
     item = _selected_catalog_item(props, namespace)
     if not _is_catalog_script(item):
-        raise ValueError("Select a Local or Examples .nf script")
+        raise CompileError("Select a Local or Examples .nf script")
     return item
 
 
@@ -127,6 +128,7 @@ class NODEFORGE_OT_compile_catalog_script(Operator):
             target = resolve_compile_target(context)
             outcome = compile_to_target(source, target)
         except Exception as exc:
+            _log_compile_exception(exc)
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
         return _report_compile_outcome(self, outcome)
@@ -150,10 +152,11 @@ class NODEFORGE_OT_install_catalog_mesh_compute(Operator):
             owner = getattr(context, 'active_object', None)
             if (owner is None or owner.type != 'MESH'
                     or not owner.select_get() or owner.mode != 'OBJECT' or not owner.is_editable or owner.library):
-                raise ValueError('Select an editable Mesh Object in Object Mode')
+                raise CompileError('Select an editable Mesh Object in Object Mode')
             group = create_mesh_compute_modifier(source, owner, name=record.name,
                                                  resolved_environment=environment)
         except Exception as exc:
+            _log_compile_exception(exc)
             self.report({'ERROR'}, str(exc))
             return {'FINISHED'} if getattr(exc, 'may_have_mutated', False) else {'CANCELLED'}
         _report_mesh_compute_evaluation(self, context, group)

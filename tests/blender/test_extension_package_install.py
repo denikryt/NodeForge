@@ -80,7 +80,7 @@ def test_browser_lists_populate_when_startup_refresh_runs():
     assert not hasattr(props, 'function_items')
 
 
-def test_startup_catalog_error_does_not_block_other_lists(monkeypatch, capsys):
+def test_startup_catalog_error_does_not_block_other_lists(monkeypatch, caplog):
     """An Examples refresh failure leaves Packages populated."""
     extension = _installed_extension()
     ui = importlib.import_module(extension.__name__ + ".ui.registration")
@@ -95,7 +95,9 @@ def test_startup_catalog_error_does_not_block_other_lists(monkeypatch, capsys):
 
     monkeypatch.setattr(ui, "_refresh_catalog_items", fail_examples)
     assert ui._refresh_startup_browser_items() is None
-    assert "simulated Examples failure" in capsys.readouterr().out
+    records = [record for record in caplog.records if record.name == ui.__name__]
+    assert records and all(record.exc_info for record in records)
+    assert "simulated Examples failure" in caplog.text
     assert len(props.package_items) >= len(bundled.BUNDLED_PACKAGES)
 
 

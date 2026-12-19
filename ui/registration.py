@@ -1,5 +1,6 @@
 """Register and unregister the add-on UI and its startup catalog refresh."""
 
+import logging
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -8,6 +9,7 @@ import bpy
 from bpy.props import PointerProperty
 
 from .. import packages
+from ..errors import CompileError, InternalCompilerError
 from ..blender import generated_resources
 from . import lists
 from .context import _base_gn_tree
@@ -66,6 +68,9 @@ from .panels import (
     NODEFORGE_PT_text_library_examples,
     NODEFORGE_PT_text_library_packages,
 )
+
+
+_logger = logging.getLogger(__name__)
 
 
 def menu_func(self, context):
@@ -136,7 +141,8 @@ def _refresh_startup_browser_items():
                     _refresh_catalog_items(props, namespace)
             except Exception as exc:
                 # One broken catalog cannot prevent other lists from loading.
-                print(f"NodeForge {namespace} catalog initialization: {exc}")
+                _logger.warning("NodeForge %s catalog initialization: %s", namespace, exc,
+                                exc_info=isinstance(exc, InternalCompilerError) or not isinstance(exc, CompileError))
     return None  # One-shot timer; every activation schedules a fresh refresh.
 
 
@@ -178,8 +184,11 @@ def register():
             lists._PACKAGE_BOOTSTRAP_ERRORS = packages.install_included_packages(Path(__file__).resolve().parents[1])
         except Exception as exc:
             lists._PACKAGE_BOOTSTRAP_ERRORS = (str(exc),)
-        for message in lists._PACKAGE_BOOTSTRAP_ERRORS:
-            print(f"NodeForge package initialization: {message}")
+            _logger.warning("NodeForge package initialization: %s", exc,
+                            exc_info=isinstance(exc, InternalCompilerError) or not isinstance(exc, CompileError))
+        else:
+            for message in lists._PACKAGE_BOOTSTRAP_ERRORS:
+                _logger.warning("NodeForge package initialization: %s", message)
         # Browser data is unavailable in some Blender registration contexts.
         if not bpy.app.timers.is_registered(_refresh_startup_browser_items):
             bpy.app.timers.register(_refresh_startup_browser_items, first_interval=0.0)
