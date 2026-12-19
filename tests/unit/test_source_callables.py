@@ -563,6 +563,50 @@ def test_source_call_known_but_not_foldable_argument_remains_runtime(tmp_path):
     assert call.static_arguments == ()
 
 
+def test_invalid_utf8_source_is_reported_as_contextual_compile_error(tmp_path):
+    """Invalid UTF-8 in a source file becomes a CompileError naming the entry and path."""
+    from NodeForge import catalog
+
+    path = tmp_path / "bad.nf"
+    path.write_bytes(b"\xff\xfe\x80")
+    record = catalog.LibraryEntryRecord(
+        "local", "bad", "script", path, source_path=path, source_origin=str(path)
+    )
+
+    with pytest.raises(CompileError) as exc:
+        catalog.load_library_entry_source_for_record(record)
+
+    message = str(exc.value)
+    assert "local" in message
+    assert "bad" in message
+    assert str(path) in message
+    assert "utf-8" in message.lower()
+    assert isinstance(exc.value.__cause__, UnicodeDecodeError)
+
+
+def test_prepare_library_normalizes_invalid_utf8_to_compile_error(tmp_path):
+    """SourceCallableSession.prepare_library uses the contextual source loader."""
+    from NodeForge import catalog
+    from NodeForge.compiler_identities import library_function_id_for_record
+
+    path = tmp_path / "bad.nf"
+    path.write_bytes(b"\xff\xfe\x80")
+    record = catalog.LibraryEntryRecord(
+        "local", "bad", "script", path, source_path=path, source_origin=catalog._path_key(path)
+    )
+    function_id = library_function_id_for_record(record)
+    session = SourceCallableSession(resolved_environment=_environment())
+    identity = GroupCompilationIdentity(
+        None, "OWNER/invalid-utf8", function_id.stable_key(), function_id.stable_key()
+    )
+
+    with pytest.raises(CompileError, match=r"Could not decode local library entry 'bad'") as exc:
+        session.prepare_library(function_id=function_id, identity=identity, record=record)
+
+    assert str(path) in str(exc.value)
+    assert isinstance(exc.value.__cause__, UnicodeDecodeError)
+
+
 def test_legacy_source_call_entrypoints_are_absent():
     """Permanent source calls have no fallback adapter or legacy dispatch entrypoint."""
     root = Path(__file__).resolve().parents[2]

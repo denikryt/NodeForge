@@ -439,10 +439,11 @@ class SourceCallableSession:
         source_path = getattr(record, "source_path", None)
         if source_path is None or getattr(record, "module_path", None) is not None:
             raise InternalCompilerError("Internal error: prepare_library requires a pure source-only record")
+        from ..catalog import load_library_entry_source_for_record
         return self._prepare(
             function_id=function_id,
             identity=identity,
-            source_supplier=lambda: source_path.read_text(encoding="utf-8"),
+            source_supplier=lambda: load_library_entry_source_for_record(record),
             helper_namespace=getattr(record, "name", function_id.name),
             source_record=record,
         )
