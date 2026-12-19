@@ -511,7 +511,13 @@ def load_library_entry_source_for_record(record: LibraryEntryRecord) -> str:
     _validate_resolved_record(record)
     if record.source_path is None:
         raise CompileError(f"{record.namespace} library entry {record.name!r} has no editable .nf source")
-    return record.source_path.read_text(encoding="utf-8")
+    try:
+        return record.source_path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise CompileError(
+            f"Could not decode {record.namespace} library entry {record.name!r} "
+            f"from {record.source_path}: {exc}"
+        ) from exc
 
 
 def exact_catalog_record(records, namespace: str, source_origin: str, package_id: str = ""):
