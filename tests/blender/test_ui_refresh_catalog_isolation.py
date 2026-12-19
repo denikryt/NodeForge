@@ -4,6 +4,7 @@ import bpy
 import pytest
 
 from NodeForge import ui, local_sources
+from NodeForge.ui import lists as ui_lists
 from NodeForge import environment_resolution
 
 pytestmark = pytest.mark.blender
@@ -23,7 +24,7 @@ def test_refresh_examples_does_not_discover_local(monkeypatch, tmp_path):
         ui.register()
     try:
         props = bpy.context.scene.gn_script_mvp
-        count = ui._refresh_catalog_items(props, 'examples')
+        count = ui_lists._refresh_catalog_items(props, 'examples')
         assert len(props.example_items) == count
     finally:
         if registered_here:
@@ -42,7 +43,7 @@ def test_refresh_examples_does_not_depend_on_invalid_local_tree(monkeypatch, tmp
         ui.register()
     try:
         props = bpy.context.scene.gn_script_mvp
-        count = ui._refresh_catalog_items(props, 'examples')
+        count = ui_lists._refresh_catalog_items(props, 'examples')
         assert count == len(props.example_items)
     finally:
         if registered_here:

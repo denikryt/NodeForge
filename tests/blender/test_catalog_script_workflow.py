@@ -2,7 +2,8 @@
 import bpy
 import pytest
 
-from NodeForge import catalog, local_sources, ui
+from NodeForge import catalog, local_sources
+from NodeForge.ui import lists as ui_lists
 from NodeForge.blender.source_workflow import open_file_script
 from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 from NodeForge.tests.blender.test_text_compile_operator import text_editor
@@ -11,7 +12,7 @@ from NodeForge.tests.blender.test_text_compile_operator import text_editor
 def select_script(namespace, path, package_id=''):
     """Select a physical script row without requiring any Text be open."""
     props = bpy.context.scene.gn_script_mvp
-    items, index = ui._items_for_namespace(props, namespace)
+    items, index = ui_lists._items_for_namespace(props, namespace)
     items.clear()
     item = items.add()
     item.name = path.stem

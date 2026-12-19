@@ -3,6 +3,7 @@ import bpy
 import pytest
 
 from NodeForge import ui
+from NodeForge.ui import properties as ui_properties
 from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 
 
@@ -35,7 +36,7 @@ def text_editor():
 def test_compile_from_text_without_gn_editor_and_completion(text_editor):
     """Header/shortcut operator compiles unsaved Text and reuses the same modifier."""
     area, owner, text = text_editor
-    assert 'text_block' not in ui.GNSCRIPT_MVP_Properties.bl_rna.properties
+    assert 'text_block' not in ui_properties.GNSCRIPT_MVP_Properties.bl_rna.properties
     text.from_string('x = cube(1)')
     for enabled in (False, True):
         bpy.context.window_manager.nodeforge_assist_enabled = enabled

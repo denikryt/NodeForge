@@ -8,6 +8,12 @@ import bpy
 import pytest
 
 from NodeForge import local_sources, ui
+from NodeForge.ui import context as ui_context
+from NodeForge.ui import lists as ui_lists
+from NodeForge.ui import operators_compile as ui_operators_compile
+from NodeForge.ui import operators_files as ui_operators_files
+from NodeForge.ui import panels as ui_panels
+from NodeForge.ui import registration as ui_registration
 from NodeForge.blender import mesh_compute_runtime as runtime
 from NodeForge.tests.blender.test_mesh_compute_modifier_binding import (
     SOURCE, configured_local, mesh_object, _evaluated_positions,
@@ -83,7 +89,7 @@ def test_local_python_source_uses_registered_owner_not_permission(registered_ui,
     foreign = tmp_path / 'unregistered.py'
     foreign.write_text(source.read_text())
     assert not local_sources.is_registered_local_python_source(foreign)
-    assert not hasattr(ui, 'NODEFORGE_OT_set_local_python_permission')
+    assert 'NODEFORGE_OT_set_local_python_permission' not in {cls.__name__ for cls in ui_registration.classes}
 
 
 def test_explicit_modifier_install_rejects_occupied_modifier_without_affecting_direct_composition(
@@ -119,7 +125,7 @@ def test_reload_compute_operator_evaluates_changed_local_source(registered_ui, c
         original_modifier = mesh_object.modifiers[0].as_pointer()
         assert _evaluated_positions(mesh_object)[0] == (2., 3., 4.)
         (configured_local / 'shift.py').write_text(_new_kernel_source())
-        assert ui.NODEFORGE_OT_reload_mesh_compute_modifier.poll(bpy.context)
+        assert ui_operators_compile.NODEFORGE_OT_reload_mesh_compute_modifier.poll(bpy.context)
         assert bpy.ops.nodeforge.reload_mesh_compute_modifier() == {'FINISHED'}
         assert mesh_object.modifiers[0].as_pointer() == original_modifier
         assert runtime.get_modifier_binding(mesh_object).status == "READY"
@@ -136,12 +142,12 @@ def test_reload_compute_operator_denies_unsupported_root_and_no_changes(register
         bpy.context.space_data.text = text
         _select(mesh_object)
         mesh_object.modifiers.new("User", "BEVEL")
-        assert not ui.NODEFORGE_OT_reload_mesh_compute_modifier.poll(bpy.context)
+        assert not ui_operators_compile.NODEFORGE_OT_reload_mesh_compute_modifier.poll(bpy.context)
         assert len(mesh_object.modifiers) == 1
         mesh_object.modifiers.clear()
         assert bpy.ops.nodeforge.install_mesh_compute_modifier() == {'FINISHED'}
         bpy.context.space_data.text = None
-        assert not ui.NODEFORGE_OT_reload_mesh_compute_modifier.poll(bpy.context)
+        assert not ui_operators_compile.NODEFORGE_OT_reload_mesh_compute_modifier.poll(bpy.context)
     finally:
         bpy.data.texts.remove(text)
 
@@ -158,7 +164,7 @@ def test_reload_operator_recovers_missing_saved_runtime(registered_ui, configure
         old_source, old_scene = previous.source_object, previous.source_scene
         runtime.on_file_load_post()
         assert runtime.saved_runtime_status(mesh_object) == 'MISSING_RUNTIME'
-        assert ui.NODEFORGE_OT_reload_mesh_compute_modifier.poll(bpy.context)
+        assert ui_operators_compile.NODEFORGE_OT_reload_mesh_compute_modifier.poll(bpy.context)
         assert bpy.ops.nodeforge.reload_mesh_compute_modifier() == {'FINISHED'}
         assert runtime.saved_runtime_status(mesh_object) is None
         assert _evaluated_positions(mesh_object)[0] == (2., 3., 4.)
@@ -196,7 +202,7 @@ def test_catalog_node_group_reports_mesh_compute_modifier_workflow(configured_lo
 def _select_local_script(props, directory, path):
     """Refresh the one Local browser directory and select a specific entry script."""
     props.local_browser_path = str(directory)
-    ui._refresh_catalog_items(props, "local")
+    ui_lists._refresh_catalog_items(props, "local")
     props.local_index = next(i for i, item in enumerate(props.local_items)
                              if item.path == str(path))
 
@@ -296,8 +302,8 @@ def test_local_panel_has_one_compile_action(
         def template_list(self, *args, **kwargs):
             pass
 
-    monkeypatch.setattr(ui, '_active_gn_tree', lambda _: object())
-    ui._draw_library_catalog_panel(Layout(), bpy.context, 'local', 'local_items',
+    monkeypatch.setattr(ui_context, '_active_gn_tree', lambda _: object())
+    ui_panels._draw_library_catalog_panel(Layout(), bpy.context, 'local', 'local_items',
                                    'local_index', rows=7)
     assert 'nodeforge.compile_catalog_script' in shown
     assert shown.count('nodeforge.compile_catalog_script') == 1
@@ -385,12 +391,12 @@ def test_runtime_without_mesh_fails_before_publication(configured_local):
 
 def test_removed_modifier_operators_are_unregistered(registered_ui):
     """The public UI exposes one Compile and one Add, with explicit Reload."""
-    assert ui.GNSCRIPT_MVP_OT_compile_expression in ui.classes
-    assert ui.NODEFORGE_OT_compile_catalog_script in ui.classes
-    assert ui.NODEFORGE_OT_install_catalog_mesh_compute in ui.classes
-    assert not hasattr(ui, "NODEFORGE_OT_create_function_group")
-    assert ui.NODEFORGE_OT_reload_mesh_compute_modifier in ui.classes
-    assert ui.NODEFORGE_OT_install_mesh_compute_modifier in ui.classes
+    assert ui_operators_compile.GNSCRIPT_MVP_OT_compile_expression in ui_registration.classes
+    assert ui_operators_files.NODEFORGE_OT_compile_catalog_script in ui_registration.classes
+    assert ui_operators_files.NODEFORGE_OT_install_catalog_mesh_compute in ui_registration.classes
+    assert "NODEFORGE_OT_create_function_group" not in {cls.__name__ for cls in ui_registration.classes}
+    assert ui_operators_compile.NODEFORGE_OT_reload_mesh_compute_modifier in ui_registration.classes
+    assert ui_operators_compile.NODEFORGE_OT_install_mesh_compute_modifier in ui_registration.classes
 
 
 def test_ordinary_text_compile_composes_base_nodes_without_modifier(registered_ui, mesh_object, monkeypatch):
@@ -402,7 +408,7 @@ def test_ordinary_text_compile_composes_base_nodes_without_modifier(registered_u
         bpy.context.space_data.text = text
         _select(mesh_object)
         from NodeForge.blender.compile_workflow import TargetPlan
-        monkeypatch.setattr(ui, 'resolve_compile_target', lambda context: TargetPlan(tree=editor))
+        monkeypatch.setattr(ui_operators_compile, 'resolve_compile_target', lambda context: TargetPlan(tree=editor))
         assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
         editor = bpy.data.node_groups['OrdinaryCompileEditor']
         assert any(node.bl_idname == 'GeometryNodeMeshCube' for node in editor.nodes)
@@ -421,7 +427,7 @@ def test_runtime_text_compile_does_not_insert_editor_node(
         text.from_string(SOURCE)
         bpy.context.space_data.text = text
         _select(mesh_object)
-        monkeypatch.setattr(ui, '_active_gn_tree', lambda context: editor)
+        monkeypatch.setattr(ui_context, '_active_gn_tree', lambda context: editor)
         assert bpy.ops.nodeforge.install_mesh_compute_modifier() == {'FINISHED'}
         assert not any(node.bl_idname == 'GeometryNodeGroup' for node in editor.nodes)
         binding = runtime.get_modifier_binding(mesh_object)
@@ -561,7 +567,7 @@ def test_local_source_names_show_files_not_parent_folder(registered_ui, configur
     (nested / 'shift.py').write_text((configured_local / 'shift.py').read_text(encoding='utf-8'), encoding='utf-8')
     props = bpy.context.scene.gn_script_mvp
     props.local_browser_path = str(nested)
-    ui._refresh_catalog_items(props, 'local')
+    ui_lists._refresh_catalog_items(props, 'local')
     filenames = {item.name: item.source_label for item in props.local_items}
     assert filenames['erode'] == ''
     assert filenames['shift'] == ''
@@ -577,7 +583,7 @@ def test_local_script_add_action_enabled_without_node_tree(
     props = bpy.context.scene.gn_script_mvp
     _select(mesh_object)
     _select_local_script(props, configured_local, script)
-    monkeypatch.setattr(ui, '_active_gn_tree', lambda _: None)
+    monkeypatch.setattr(ui_context, '_active_gn_tree', lambda _: None)
     actions = []
 
     class Layout:
@@ -597,11 +603,11 @@ def test_local_script_add_action_enabled_without_node_tree(
         def label(self, **kwargs):
             pass
 
-    ui._draw_library_catalog_panel(Layout(), bpy.context, 'local', 'local_items', 'local_index', rows=7)
+    ui_panels._draw_library_catalog_panel(Layout(), bpy.context, 'local', 'local_items', 'local_index', rows=7)
     assert ('nodeforge.compile_catalog_script', True) in actions
     _select_local_script(props, configured_local, configured_local / 'shift.py')
     actions.clear()
-    ui._draw_library_catalog_panel(Layout(), bpy.context, 'local', 'local_items', 'local_index', rows=7)
+    ui_panels._draw_library_catalog_panel(Layout(), bpy.context, 'local', 'local_items', 'local_index', rows=7)
     assert ('nodeforge.compile_catalog_script', False) in actions
 
 

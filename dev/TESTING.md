@@ -72,11 +72,10 @@ finished.
 
 Run Ruff and the metrics script from the checkout root. Only runtime Python
 sources are checked: root modules, `semantic/`, `blender/`, `extensions/`,
-`editor/` and `ui/` when it exists.
+`editor/` and `ui/`.
 
 ```sh
-runtime_dirs=(semantic/ blender/ extensions/ editor/)
-if [ -d ui ]; then runtime_dirs+=(ui/); fi
+runtime_dirs=(semantic/ blender/ extensions/ editor/ ui/)
 "$work/venv/bin/ruff" check ./*.py "${runtime_dirs[@]}"
 "$python" tools/quality/metrics.py report
 "$python" tools/quality/metrics.py check

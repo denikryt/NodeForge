@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_SOURCES = (ROOT / "local_sources.py").read_text(encoding="utf-8")
 CATALOG = (ROOT / "catalog.py").read_text(encoding="utf-8")
-UI = (ROOT / "ui.py").read_text(encoding="utf-8")
+UI = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "ui").glob("*.py"))
 
 
 def test_imported_local_roots_are_stored_outside_addon_package_atomically():

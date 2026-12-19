@@ -6,6 +6,7 @@ import bpy
 import pytest
 
 from NodeForge import ui
+from NodeForge.ui import lists as ui_lists
 from NodeForge import compiler
 
 pytestmark = pytest.mark.blender
@@ -167,7 +168,7 @@ def entry(radius: Float):
     try:
         props = bpy.context.scene.gn_script_mvp
         props.local_browser_path = str(folder)
-        ui._refresh_catalog_items(props, 'local')
+        ui_lists._refresh_catalog_items(props, 'local')
         props.local_index = next(i for i, item in enumerate(props.local_items) if item.path == str(script))
         with bpy.context.temp_override(area=area):
             assert bpy.ops.nodeforge.compile_catalog_script(namespace='local') == {'FINISHED'}

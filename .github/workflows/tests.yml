@@ -51,8 +51,7 @@ jobs:
         run: |
           venv="$RUNNER_TEMP/nodeforge-unit/venv"
           "$venv/bin/python" tools/quality/metrics.py check
-          runtime_dirs=(semantic/ blender/ extensions/ editor/)
-          if [ -d ui ]; then runtime_dirs+=(ui/); fi
+          runtime_dirs=(semantic/ blender/ extensions/ editor/ ui/)
           "$venv/bin/ruff" check ./*.py "${runtime_dirs[@]}"
       - name: Upload unit test and coverage reports
         if: always()

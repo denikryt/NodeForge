@@ -348,7 +348,8 @@ def b(x: Float) -> Float:
 def test_single_compile_operator_preserves_undo_and_selected_text_origin(monkeypatch):
     """The retained Compile operator uses the Text origin and retains uncertain Undo."""
     from types import SimpleNamespace
-    from NodeForge import ui
+    from NodeForge.ui import operators_compile as ui_operators_compile
+    from NodeForge.ui import registration as ui_registration
     from NodeForge.blender.root_update import RootUpdateError
     from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
     root = _base('PR1_operator')
@@ -358,22 +359,22 @@ def test_single_compile_operator_preserves_undo_and_selected_text_origin(monkeyp
     operator = SimpleNamespace(expression='', report=lambda kind, msg: reports.append((kind, msg)))
     ctx = SimpleNamespace(space_data=SimpleNamespace(type='TEXT_EDITOR', text=text))
     from NodeForge.blender.compile_workflow import TargetPlan
-    monkeypatch.setattr(ui, 'resolve_compile_target', lambda context: TargetPlan(tree=bpy.data.node_groups['PR1_operator']))
-    assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, ctx) == {'FINISHED'}
+    monkeypatch.setattr(ui_operators_compile, 'resolve_compile_target', lambda context: TargetPlan(tree=bpy.data.node_groups['PR1_operator']))
+    assert ui_operators_compile.GNSCRIPT_MVP_OT_compile_expression.execute(operator, ctx) == {'FINISHED'}
     origin = text.get(TEXT_MODULE_CONTEXT_PROP)
     assert isinstance(origin, str) and origin
     root = bpy.data.node_groups["PR1_operator"]
     node, = root.nodes
     assert node.node_tree.get('nodeforge_module_name') == 'make'
     assert any(f'Placed in {root.name}: {node.node_tree.name}' == msg for _, msg in reports)
-    assert not hasattr(ui, 'GNSCRIPT_MVP_OT_update_expression')
+    assert 'GNSCRIPT_MVP_OT_update_expression' not in {cls.__name__ for cls in ui_registration.classes}
 
     def uncertain(*args, **kwargs):
         """Simulate a group rollback that could not restore authoritative data."""
         raise RootUpdateError('group cleanup incomplete', may_have_mutated=True)
 
     monkeypatch.setattr(compiler, 'publish_prepared_source', uncertain)
-    assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, ctx) == {'FINISHED'}
+    assert ui_operators_compile.GNSCRIPT_MVP_OT_compile_expression.execute(operator, ctx) == {'FINISHED'}
     assert text.get(TEXT_MODULE_CONTEXT_PROP) == origin
     assert any('group cleanup incomplete' in msg for _, msg in reports)
 
@@ -421,7 +422,8 @@ def test_internal_root_lowering_rejects_definitions_without_mutating_root():
 
 def test_compile_operator_retains_undo_on_real_postcommit_cleanup_exception(monkeypatch):
     from types import SimpleNamespace
-    from NodeForge import ui
+    from NodeForge.ui import operators_compile as ui_operators_compile
+    from NodeForge.ui import registration as ui_registration
     from NodeForge.blender import group_backend
 
     root = _base('PR1_operator_postcommit')
@@ -432,8 +434,8 @@ def test_compile_operator_retains_undo_on_real_postcommit_cleanup_exception(monk
     operator = SimpleNamespace(expression='', report=lambda kind, msg: reports.append((kind, msg)))
     context = SimpleNamespace(space_data=SimpleNamespace(type='TEXT_EDITOR', text=text))
     from NodeForge.blender.compile_workflow import TargetPlan
-    monkeypatch.setattr(ui, 'resolve_compile_target', lambda _context: TargetPlan(tree=bpy.data.node_groups[name]))
-    assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, context) == {'FINISHED'}
+    monkeypatch.setattr(ui_operators_compile, 'resolve_compile_target', lambda _context: TargetPlan(tree=bpy.data.node_groups[name]))
+    assert ui_operators_compile.GNSCRIPT_MVP_OT_compile_expression.execute(operator, context) == {'FINISHED'}
     text.clear()
     text.write('def calc(v: Float) -> Float:\n    return v * 2.0\n')
 
@@ -441,5 +443,5 @@ def test_compile_operator_retains_undo_on_real_postcommit_cleanup_exception(monk
         raise RuntimeError('injected original retirement failure')
 
     monkeypatch.setattr(group_backend.BlenderGroupBuildTransaction, '_retire_native_original', fail_retirement)
-    assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, context) == {'FINISHED'}
+    assert ui_operators_compile.GNSCRIPT_MVP_OT_compile_expression.execute(operator, context) == {'FINISHED'}
     assert any('injected original retirement failure' in msg for _, msg in reports)

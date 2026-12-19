@@ -2,11 +2,11 @@
 
 from pathlib import Path
 
-UI_SOURCE = Path(__file__).resolve().parents[2] / "ui.py"
+UI_ROOT = Path(__file__).resolve().parents[2] / "ui"
 
 
 def _ui_source() -> str:
-    return UI_SOURCE.read_text(encoding="utf-8")
+    return "\n".join(path.read_text(encoding="utf-8") for path in UI_ROOT.glob("*.py"))
 
 
 def test_package_item_exposes_short_name_and_diagnostic_fields():

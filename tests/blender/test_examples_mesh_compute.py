@@ -6,6 +6,9 @@ import bpy
 import pytest
 
 from NodeForge import catalog, local_sources, ui
+from NodeForge.ui import context as ui_context
+from NodeForge.ui import lists as ui_lists
+from NodeForge.ui import panels as ui_panels
 from NodeForge.blender import mesh_compute_runtime as runtime
 from NodeForge.tests.blender.test_mesh_compute_modifier_binding import (
     SOURCE, mesh_object, _evaluated_positions,
@@ -59,7 +62,7 @@ def _select_mesh(owner):
 def _select_source(nf):
     """Select a current exact Examples physical source via real UI catalog refresh."""
     props = bpy.context.scene.gn_script_mvp
-    ui._refresh_catalog_items(props, 'examples')
+    ui_lists._refresh_catalog_items(props, 'examples')
     props.example_index = next(i for i, item in enumerate(props.example_items)
                                if item.path == str(nf))
     return props
@@ -152,7 +155,7 @@ def test_examples_script_add_action_enabled_without_node_tree(
     _, nf = selected_examples
     _select_mesh(mesh_object)
     _select_source(nf)
-    monkeypatch.setattr(ui, '_active_gn_tree', lambda _: None)
+    monkeypatch.setattr(ui_context, '_active_gn_tree', lambda _: None)
     actions = []
 
     class Layout:
@@ -172,5 +175,5 @@ def test_examples_script_add_action_enabled_without_node_tree(
         def label(self, **kwargs):
             pass
 
-    ui._draw_library_catalog_panel(Layout(), bpy.context, 'examples', 'example_items', 'example_index', rows=7)
+    ui_panels._draw_library_catalog_panel(Layout(), bpy.context, 'examples', 'example_items', 'example_index', rows=7)
     assert ('nodeforge.compile_catalog_script', True) in actions

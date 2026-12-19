@@ -270,7 +270,7 @@ def test_addon_execute_validates_exact_new_leaves(storage):
     """Run the real UI execute methods against storage, retaining invalid user input."""
     from types import SimpleNamespace
     root = Path(__file__).resolve().parents[2]
-    tree = ast.parse((root / 'ui.py').read_text())
+    tree = ast.parse((root / 'ui' / 'operators_local.py').read_text())
     managed, _ = storage
     (managed / 'My Geometry').mkdir()
     props = SimpleNamespace(local_browser_path=str(managed / 'My Geometry'))

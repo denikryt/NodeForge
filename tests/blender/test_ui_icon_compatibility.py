@@ -24,16 +24,17 @@ def _icon_literals(expression):
 
 def _declared_ui_icons():
     """Yield literal icon identifiers passed to UI layout drawing methods."""
-    source = ast.parse(Path(ui.__file__).read_text(encoding="utf-8"))
-    for call in ast.walk(source):
-        if not (isinstance(call, ast.Call)
-                and isinstance(call.func, ast.Attribute)
-                and call.func.attr in {"operator", "label", "prop", "menu", "popover"}):
-            continue
-        for keyword in call.keywords:
-            if keyword.arg != "icon":
+    for path in sorted(Path(ui.__file__).parent.glob("*.py")):
+        source = ast.parse(path.read_text(encoding="utf-8"))
+        for call in ast.walk(source):
+            if not (isinstance(call, ast.Call)
+                    and isinstance(call.func, ast.Attribute)
+                    and call.func.attr in {"operator", "label", "prop", "menu", "popover"}):
                 continue
-            yield from _icon_literals(keyword.value)
+            for keyword in call.keywords:
+                if keyword.arg != "icon":
+                    continue
+                yield from _icon_literals(keyword.value)
 
 
 def test_ui_icons_exist_in_running_blender():

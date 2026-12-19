@@ -70,7 +70,7 @@ jobs:
         run: |
           set -euo pipefail
           cp ./*.py blender_manifest.toml LICENCE README.md staging/
-          cp -R blender semantic extensions examples editor staging/
+          cp -R blender semantic extensions examples editor ui staging/
           # Nodes and Modeling are shipped as source, not nested ZIPs.
           mkdir -p staging/packages
           cp -R packages/nodes staging/packages/
@@ -85,7 +85,8 @@ jobs:
           # The generator and inspector are development tools, not extension runtime files.
           test ! -e staging/tools
           # Only these code directories are part of the extension (no tests or .git).
-          test -d staging/blender && test -d staging/extensions && test -d staging/semantic && test -d staging/editor
+          test -d staging/blender && test -d staging/extensions && test -d staging/semantic && test -d staging/editor && test -d staging/ui
+          test -f staging/ui/__init__.py && test ! -e staging/ui.py
           find staging -name __pycache__ -type d -prune -exec rm -rf {} +
           python3 - <<'PY'
           from pathlib import Path
@@ -150,6 +151,9 @@ jobs:
           with zipfile.ZipFile(archives[0]) as z:
               files = set(z.namelist())
               assert 'blender_manifest.toml' in files
+              expected_ui = {p.relative_to('staging').as_posix() for p in pathlib.Path('staging/ui').rglob('*.py')}
+              assert expected_ui and expected_ui <= files, expected_ui - files
+              assert 'ui.py' not in files
               bundled_archives = {
                   name for name in files
                   if name.startswith('package_install/') and name.endswith('.zip')
