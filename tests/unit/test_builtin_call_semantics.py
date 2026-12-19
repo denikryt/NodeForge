@@ -10,6 +10,8 @@ from NodeForge.semantic.builtin_calls import (
     INPUT_DECLARATION_BUILTIN_NAMES,
     IR_CAPABLE_BUILTIN_NAMES,
     analyze_builtin_call,
+    analyze_contextual_store_call,
+    analyze_contextual_set_position_call,
 )
 from NodeForge.semantic.root_inputs import normalize_independent_input
 from NodeForge.semantic.builtin_registry import BUILTIN_NAMES, CALLABLE_BUILTIN_NAMES
@@ -20,7 +22,7 @@ from NodeForge.semantic.constants import (
     TYPE_BOOL, TYPE_BUNDLE, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT, TYPE_MATERIAL,
     TYPE_OBJECT, TYPE_ROTATION, TYPE_STRING, TYPE_VECTOR,
 )
-from NodeForge.errors import CompileError
+from NodeForge.errors import CompileError, InternalCompilerError
 from NodeForge.semantic.group_context import GroupContextSlot
 
 
@@ -1067,3 +1069,30 @@ def test_set_material_remains_outside_simple_mixed_selector_policy():
         types={"geo": TYPE_GEOMETRY, "1": TYPE_MATERIAL},
     )
     assert [operand.typ for operand in runtime_after_inadmissible_ct.operands] == [TYPE_GEOMETRY, TYPE_MATERIAL]
+
+
+
+@pytest.mark.parametrize(
+    "contextual, source, explicit_name, explicit_source, types",
+    [
+        (analyze_contextual_store_call, "store('name', value)",
+         "store_named_attribute", "store_named_attribute(geo, 'name', value)", {"geo": TYPE_FLOAT, "value": TYPE_FLOAT}),
+        (analyze_contextual_set_position_call, "set_position(pos)",
+         "set_position", "set_position(geo, pos)", {"geo": TYPE_FLOAT, "pos": TYPE_VECTOR}),
+    ],
+)
+def test_geometry_helpers_distinguish_context_invariant_from_user_operand_error(
+    contextual, source, explicit_name, explicit_source, types,
+):
+    """The same helpers distinguish a lost synthetic geometry binding from a bad user operand."""
+    with pytest.raises(CompileError, match="first argument must be Geometry") as caught:
+        _analyze(explicit_name, explicit_source, types=types)
+    assert type(caught.value) is CompileError
+
+    def add_runtime(node, _parameter, _context):
+        if ast.unparse(node) == "__nodeforge_current_geometry__":
+            return TYPE_FLOAT
+        return types[ast.unparse(node)]
+
+    with pytest.raises(InternalCompilerError, match="requires Geometry context"):
+        contextual(_call(source), {}, add_runtime)

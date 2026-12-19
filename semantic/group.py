@@ -11,7 +11,7 @@ from .call_resolution import CallableEnvironment
 from .callable_contracts import GroupInterfaceContract
 from ..compiler_identities import GroupCompilationIdentity, ModuleId
 from .constants import TYPE_TOKEN_NAMES, _ALLOWED_CONSTS
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from ..extensions.contracts import ExtensionCallableId
 from .source_bindings import (
     LibraryBinding, PackageNamespaceBinding, LocalDirectoryNamespaceBinding,
@@ -156,7 +156,7 @@ def _validate_import_bindings(
         if record is None:
             raise CompileError(f"Unknown {namespace} import: {canonical_name}")
         if inherited_record is not None and inherited_record is not record:
-            raise CompileError("Internal error: inherited library binding does not match resolved environment")
+            raise InternalCompilerError("Internal error: inherited library binding does not match resolved environment")
         from ..local_index import LocalDirectoryCandidate
         if (base_namespace in {"local", "examples"}
                 and getattr(record, "source_path", None) is not None
@@ -212,7 +212,7 @@ def _validate_import_bindings(
         elif getattr(record, "interface_path", None) is not None and getattr(record, "source_path", None) is None:
             extension_callable_id = ExtensionCallableId(library_owner_key(record), canonical_name)
             if not resolved_environment.extension_registry.contains(extension_callable_id):
-                raise CompileError("Internal error: selected native library extension is missing from registry")
+                raise InternalCompilerError("Internal error: selected native library extension is missing from registry")
         binding = LibraryBinding(namespace, canonical_name, record, extension_callable_id)
         if exposed_name in classes or exposed_name in imported or exposed_name in directories:
             if inherited and imported.get(exposed_name) == binding:
@@ -253,10 +253,10 @@ def _validate_import_bindings(
                 inherited_record=inherited_binding.record,
             )
         else:
-            raise CompileError("Internal error: inherited library binding is not owner-resolved")
+            raise InternalCompilerError("Internal error: inherited library binding is not owner-resolved")
     for alias, binding in dict(inherited_local_namespaces or {}).items():
         if not isinstance(binding, (LocalDirectoryNamespaceBinding, SourceModuleNamespaceBinding)) or binding.source_name != alias:
-            raise CompileError("Internal error: invalid inherited source namespace")
+            raise InternalCompilerError("Internal error: invalid inherited source namespace")
         if isinstance(binding, SourceModuleNamespaceBinding):
             if alias in classes or alias in directories or alias in imported or alias in local_function_defs or alias in reserved_names:
                 raise CompileError(f"Inherited Local module {alias!r} conflicts with an existing binding")
@@ -265,7 +265,7 @@ def _validate_import_bindings(
         catalog = resolved_environment.catalog(binding.namespace)
         index = catalog.local_index if binding.namespace == "local" else catalog.examples_index
         if binding.index_snapshot is not index:
-            raise CompileError(f"Internal error: inherited {binding.namespace.title()} namespace does not match resolved environment")
+            raise InternalCompilerError(f"Internal error: inherited {binding.namespace.title()} namespace does not match resolved environment")
         if alias in classes or alias in imported or alias in reserved_names or alias in _assigned_names(body_stmts) or alias in local_function_defs:
             raise CompileError(f"Local namespace import name conflicts with source binding: {alias}")
         if alias in directories and directories[alias] != binding:
@@ -301,9 +301,9 @@ def _validate_package_import_bindings(
         binding = PackageNamespaceBinding(exposed_name, namespace)
         if inherited_binding is not None:
             if not isinstance(inherited_binding, PackageNamespaceBinding):
-                raise CompileError("Internal error: inherited package binding is not resolved")
+                raise InternalCompilerError("Internal error: inherited package binding is not resolved")
             if inherited_binding.namespace is not namespace or inherited_binding.source_name != exposed_name:
-                raise CompileError("Internal error: inherited package binding does not match resolved environment")
+                raise InternalCompilerError("Internal error: inherited package binding does not match resolved environment")
         existing = bindings.get(exposed_name)
         if existing is not None:
             if inherited and existing == binding:

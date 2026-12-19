@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from .ir import IRBody
 
 from ..compiler_identities import ModuleId, SourceDefinitionRef
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from .parsing import _parse_source_tree
 from .compile_time import (
     CompileTimeSnapshot, CompileTimeState, detached_compile_time_mapping,
@@ -426,7 +426,7 @@ def resolve_source_call_graph(resolved: ResolvedSourceModule) -> SourceCallGraph
             target = resolve_simple_callable(node.func.id, environment)
             if target is not UNRESOLVED and target.kind is CallableKind.LOCAL_FUNCTION:
                 if not isinstance(target.target, SourceDefinitionRef):
-                    raise CompileError("Internal error: graph callable lost its canonical source identity")
+                    raise InternalCompilerError("Internal error: graph callable lost its canonical source identity")
                 edges.add((owner, target.target))
         for child in ast.iter_child_nodes(node):
             visit(child, owner, environment, values, runtime_range_names, provenance, changes, lexical_owned, callable_aliases)

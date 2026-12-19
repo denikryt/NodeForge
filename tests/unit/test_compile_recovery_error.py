@@ -1,6 +1,7 @@
 """Structured errors preserve exception identity, not only string descriptions."""
 
-from NodeForge.errors import CompileRecoveryError, CompileError
+from NodeForge.errors import CompileRecoveryError, CompileError, InternalCompilerError, NFError
+from NodeForge.packages import PackageError
 
 
 def test_recovery_error_preserves_primary_and_all_cleanup_failures():
@@ -22,3 +23,13 @@ def test_partial_progress_preserves_logical_names():
     assert error.completed == ("Leaf",)
     assert error.pending == ("Root",)
     assert error.cleanup_errors == ()
+
+
+
+def test_compiler_error_hierarchy_preserves_existing_catch_contract():
+    """Internal and package errors remain compatible with existing compiler catches."""
+    assert issubclass(NFError, Exception)
+    assert issubclass(CompileError, NFError)
+    assert issubclass(InternalCompilerError, CompileError)
+    assert issubclass(PackageError, CompileError)
+    assert issubclass(CompileRecoveryError, CompileError)

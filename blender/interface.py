@@ -6,7 +6,7 @@ INPUT_DECLARATIONS_SCHEMA_VERSION = 1
 NAMED_RESULTS_PROP = "nodeforge_named_results_v1"
 from collections.abc import Sequence
 
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from .socket_types import socket_type_for_nf_type
 from ..compiler_identities import InputDeclarationId
 from ..nf_types import NFType, serialize_nf_type
@@ -116,7 +116,7 @@ def _interface_socket_key(group, item, typ: NFType | None = None):
             return (name, socket_type, occurrence)
         if candidate_name == name and candidate_type == socket_type:
             occurrence += 1
-    raise CompileError(f'Internal error: input interface item {name!r} is not attached to the group')
+    raise InternalCompilerError(f'Internal error: input interface item {name!r} is not attached to the group')
 
 
 def _record_group_input_default(group, name, typ: NFType, default, *, interface_item=None):
@@ -411,11 +411,11 @@ def _runtime_output_for_interface_item(group_input, group, interface_item):
     try:
         index = next(i for i, item in enumerate(input_items) if _same_interface_item(item, interface_item))
     except StopIteration as exc:
-        raise CompileError("Internal error: newly created input interface item is missing") from exc
+        raise InternalCompilerError("Internal error: newly created input interface item is missing") from exc
     outputs = list(getattr(group_input, "outputs", []))
     if 0 <= index < len(outputs):
         return outputs[index]
-    raise CompileError("Internal error: newly created input socket has no Group Input output")
+    raise InternalCompilerError("Internal error: newly created input socket has no Group Input output")
 
 
 def reconcile_group_interface(group, inputs: Sequence[GroupInputContract],

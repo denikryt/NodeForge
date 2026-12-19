@@ -202,8 +202,9 @@ def test_invalid_repository_url_is_rejected_before_install(package_inventory, tm
     raw = json.loads(manifest_path.read_text(encoding="utf-8"))
     raw["repository_url"] = repository_url
     manifest_path.write_text(json.dumps(raw), encoding="utf-8")
-    with pytest.raises(packages.PackageError, match="repository_url"):
+    with pytest.raises(packages.PackageError, match="repository_url") as caught:
         packages.install_package_directory(source)
+    assert type(caught.value) is packages.PackageError
     assert packages.load_package_state()["packages"] == {}
 
 

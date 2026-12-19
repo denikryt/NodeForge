@@ -9,7 +9,7 @@ from typing import Mapping
 from ..semantic.constants import TYPE_BOOL, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT, TYPE_OBJECT, TYPE_STRING, TYPE_VECTOR
 from ..semantic.class_types import RuntimeType, physical_type
 from ..type_capabilities import REPEAT_ITEM_TYPES
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from ..compiler_identities import BindingId
 from ..semantic.group_context import GroupContextSlot
 from ..semantic.inline_arguments import inline_parameter_specs, inline_parameter_is_direct_single_sink
@@ -94,7 +94,7 @@ def _socket_by_name(sockets, name):
     for socket in sockets:
         if socket.name == name:
             return socket
-    raise CompileError(f"Internal error: missing Repeat Zone socket {name!r}")
+    raise InternalCompilerError(f"Internal error: missing Repeat Zone socket {name!r}")
 
 
 def _create_repeat_zone(group, state_specs, index_name, x=0, y=0):
@@ -184,7 +184,7 @@ def _materialized_value(materialized, value):
     try:
         return materialized[value.id]
     except KeyError as exc:
-        raise CompileError(
+        raise InternalCompilerError(
             f"Internal error: Semantic IR value v{value.id} was used before materialization"
         ) from exc
 
@@ -192,11 +192,11 @@ def _materialized_value(materialized, value):
 def _store_result(materialized, result, value):
     """Validate and register one backend value for an IR result."""
     if not isinstance(value, BackendOperand):
-        raise CompileError(
+        raise InternalCompilerError(
             f"Internal error: Semantic IR value v{result.id} has invalid backend type {type(value).__name__}"
         )
     if value.typ != result.typ:
-        raise CompileError(
+        raise InternalCompilerError(
             f"Internal error: Semantic IR value v{result.id} expected type {result.typ}, got {value.typ}"
         )
     materialized[result.id] = value
@@ -212,11 +212,11 @@ def _lower_binding(context, operation, materialized, runtime_bindings):
     """Resolve one semantic runtime binding to its backend materialization."""
     value = runtime_bindings.get(operation.binding_id)
     if not isinstance(value, BackendOperand):
-        raise CompileError(
+        raise InternalCompilerError(
             f"Internal error: Semantic IR binding {operation.binding_id!r} has no backend operand"
         )
     if value.typ != operation.result.typ:
-        raise CompileError(
+        raise InternalCompilerError(
             f"Internal error: Semantic IR binding {operation.binding_id!r} changed type "
             f"from {operation.result.typ} to {value.typ}"
         )
@@ -236,13 +236,13 @@ def _lower_unary(context, operation, materialized, x, y):
             minus_one = DeferredConstant(TYPE_FLOAT, -1.0)
             result = _vector_math(context.group, "SCALE", [operand, minus_one], TYPE_VECTOR, x, y)
         else:
-            raise CompileError(
+            raise InternalCompilerError(
                 f"Internal error: unsupported Semantic IR unary '-' operand {operation.operand.typ}"
             )
     elif operation.op == "not":
         result = _boolean_math(context.group, "NOT", [operand], x, y)
     else:
-        raise CompileError(f"Internal error: unsupported Semantic IR unary operation {operation.op!r}")
+        raise InternalCompilerError(f"Internal error: unsupported Semantic IR unary operation {operation.op!r}")
     _store_result(materialized, operation.result, result)
 
 
@@ -254,7 +254,7 @@ def _lower_binary(context, operation, materialized, x, y):
     if operation.left.typ in numeric_types and operation.right.typ in numeric_types:
         if operation.result.typ is TYPE_INT:
             if operation.left.typ is not TYPE_INT or operation.right.typ is not TYPE_INT:
-                raise CompileError("Internal error: Int numeric result requires Int operands")
+                raise InternalCompilerError("Internal error: Int numeric result requires Int operands")
             integer_operation = {
                 "ADD": "ADD",
                 "SUBTRACT": "SUBTRACT",
@@ -263,7 +263,7 @@ def _lower_binary(context, operation, materialized, x, y):
                 "FLOOR_DIVIDE": "DIVIDE_FLOOR",
             }.get(operation.op)
             if integer_operation is None:
-                raise CompileError(
+                raise InternalCompilerError(
                     f"Internal error: unsupported Int Semantic IR binary operation {operation.op!r}"
                 )
             result = _integer_math(context.group, integer_operation, [left, right], x, y)
@@ -276,7 +276,7 @@ def _lower_binary(context, operation, materialized, x, y):
             else:
                 result = _math(context.group, operation.op, [left, right], x, y)
         else:
-            raise CompileError(
+            raise InternalCompilerError(
                 f"Internal error: scalar numeric IR has non-numeric result type {operation.result.typ}"
             )
     elif operation.op in {"ADD", "SUBTRACT"} and operation.left.typ == TYPE_VECTOR and operation.right.typ == TYPE_VECTOR:
@@ -289,7 +289,7 @@ def _lower_binary(context, operation, materialized, x, y):
         elif operation.left.typ == TYPE_VECTOR and operation.right.typ == TYPE_VECTOR:
             result = _vector_math(context.group, "MULTIPLY", [left, right], TYPE_VECTOR, x, y)
         else:
-            raise CompileError(
+            raise InternalCompilerError(
                 f"Internal error: unsupported Semantic IR binary lowering for "
                 f"{operation.left.typ} {operation.op} {operation.right.typ}"
             )
@@ -297,7 +297,7 @@ def _lower_binary(context, operation, materialized, x, y):
         inv = _math(context.group, "DIVIDE", [DeferredConstant(TYPE_FLOAT, 1.0), right], x, y)
         result = _vector_math(context.group, "SCALE", [left, inv], TYPE_VECTOR, x, y)
     else:
-        raise CompileError(
+        raise InternalCompilerError(
             f"Internal error: unsupported Semantic IR binary lowering for "
             f"{operation.left.typ} {operation.op} {operation.right.typ}"
         )
@@ -340,7 +340,7 @@ def _lower_object_property(context, operation, materialized, x, y):
     """Materialize one validated Object property through the exact ObjectValue binding."""
     value = _materialized_value(materialized, operation.value)
     if not isinstance(value, (ObjectValue, AbsentOperand)) or value.typ is not TYPE_OBJECT:
-        raise CompileError(
+        raise InternalCompilerError(
             f"Internal error: Semantic IR Object property expected ObjectValue, got {type(value).__name__}"
         )
     result = resolve_object_property_explicit(
@@ -373,8 +373,8 @@ def _slot_value(slot, operands):
         try:
             return operands[payload]
         except IndexError as exc:
-            raise CompileError("Internal error: Call IR runtime option index is out of range") from exc
-    raise CompileError(f"Internal error: unknown Call IR option mode {mode!r}")
+            raise InternalCompilerError("Internal error: Call IR runtime option index is out of range") from exc
+    raise InternalCompilerError(f"Internal error: unknown Call IR option mode {mode!r}")
 
 
 def _store_call_results(materialized, operation, backend_result):
@@ -384,7 +384,7 @@ def _store_call_results(materialized, operation, backend_result):
     else:
         values = (backend_result,)
     if len(values) != len(operation.results):
-        raise CompileError(
+        raise InternalCompilerError(
             f"Internal error: Call IR {operation.target.name!r} produced {len(values)} values for {len(operation.results)} results"
         )
     for result, value in zip(operation.results, values):
@@ -432,9 +432,9 @@ def _lower_builtin_call(context, operation, operands, x, y):
         slots = options["slots"]
         result = _grid_geometry(group, _slot_value(slots[0], operands), _slot_value(slots[1], operands), x, y)
         if not isinstance(result, tuple) or len(result) != 2:
-            raise CompileError("Internal error: grid backend must return Geometry and UV values")
+            raise InternalCompilerError("Internal error: grid backend must return Geometry and UV values")
         if result[0].typ is not TYPE_GEOMETRY or result[1].typ is not TYPE_VECTOR:
-            raise CompileError("Internal error: grid backend result types do not match Call IR")
+            raise InternalCompilerError("Internal error: grid backend result types do not match Call IR")
         return result
     if name == "set_position":
         selection = operands[2] if len(operands) > 2 else None
@@ -529,7 +529,7 @@ def _lower_builtin_call(context, operation, operands, x, y):
             elif mode == "multi":
                 value_spec = [operands[index] for index in payload]
             else:
-                raise CompileError(f"Internal error: unknown raw-node input mode {mode!r}")
+                raise InternalCompilerError(f"Internal error: unknown raw-node input mode {mode!r}")
             raw_inputs.append((selector, value_spec))
         outputs = options["outputs"]
         endpoint = getattr(context, 'root_input_endpoint', None)
@@ -566,7 +566,7 @@ def _lower_builtin_call(context, operation, operands, x, y):
             y=y,
             context="node()",
         )
-    raise CompileError(f"Internal error: no Blender lowering for builtin Call IR {name!r}")
+    raise InternalCompilerError(f"Internal error: no Blender lowering for builtin Call IR {name!r}")
 
 
 def _source_call_owner_scope(operation):
@@ -574,17 +574,17 @@ def _source_call_owner_scope(operation):
     function_id = operation.target.function_id
     if operation.materialization is not None:
         if operation.materialization.callee != function_id:
-            raise CompileError("Internal error: source Call IR materialization target mismatch")
+            raise InternalCompilerError("Internal error: source Call IR materialization target mismatch")
         return function_materialization_owner_scope(operation.materialization)
     if function_id is None or function_id.namespace != "local":
-        raise CompileError("Internal error: source Call IR without materialization must be Local catalog")
+        raise InternalCompilerError("Internal error: source Call IR without materialization must be Local catalog")
     return direct_library_owner_scope_for_id(function_id)
 
 
 def _inline_runtime_value(context, expected, actual, x, y):
     """Detach physical Values while retaining deferred arguments until use."""
     if not isinstance(actual, BackendOperand) or not source_argument_type_matches(expected, actual.typ):
-        raise CompileError(f"Internal error: inline argument expects {expected}, got {getattr(actual, 'typ', None)}")
+        raise InternalCompilerError(f"Internal error: inline argument expects {expected}, got {getattr(actual, 'typ', None)}")
     if isinstance(actual, AbsentOperand):
         actual.bind_group(context.group)
         return actual.copy(expected)
@@ -600,7 +600,7 @@ def _inline_runtime_value(context, expected, actual, x, y):
 def _inline_parameter_bindings(context, operation, operands, prepared, x, y):
     """Bind physical interface positions to exact declaration identities once."""
     if len(operation.arguments) != len(operands):
-        raise CompileError("Internal error: inline call runtime operand count changed")
+        raise InternalCompilerError("Internal error: inline call runtime operand count changed")
     runtime_operands = {arg.parameter_index: value for arg, value in zip(operation.arguments, operands)}
 
     bound = {}
@@ -628,7 +628,7 @@ def _inline_parameter_bindings(context, operation, operands, prepared, x, y):
                 value = require_output(context.group, value,
                                        context=f"inline argument {parameter.display_name}")
         if origin in bound:
-            raise CompileError("Internal error: inline declaration was bound more than once")
+            raise InternalCompilerError("Internal error: inline declaration was bound more than once")
         bound[origin] = value
 
     # Neither the source AST order nor panel visual order is a valid binding key.
@@ -636,10 +636,10 @@ def _inline_parameter_bindings(context, operation, operands, prepared, x, y):
     declarations = tuple(statement for statement in prepared.group.body.statements
                          if isinstance(statement, IRInputDeclaration))
     if len(declarations) != len(bound) or {item.declaration_id for item in declarations} != set(bound):
-        raise CompileError("Internal error: inline body input declarations disagree with its interface")
+        raise InternalCompilerError("Internal error: inline body input declarations disagree with its interface")
     runtime_bindings = {item.target_binding_id: bound[item.declaration_id] for item in declarations}
     if len(runtime_bindings) != len(declarations):
-        raise CompileError("Internal error: inline body has repeated runtime binding identities")
+        raise InternalCompilerError("Internal error: inline body has repeated runtime binding identities")
     return runtime_bindings
 
 
@@ -648,7 +648,7 @@ def _lower_inline_source_call(context, operation, operands, prepared, x, y):
     inputs = _inline_parameter_bindings(context, operation, operands, prepared, x, y)
     materialization = operation.materialization
     if materialization is None or materialization.call_site is None:
-        raise CompileError("Internal error: inline call has no occurrence identity")
+        raise InternalCompilerError("Internal error: inline call has no occurrence identity")
     ordinal = materialization.call_site.ordinal
     # Each sibling call receives its own deterministic vertical lane, including
     # calls reached from another bound region. No ephemeral node group is needed.
@@ -675,11 +675,11 @@ def _lower_inline_source_call(context, operation, operands, prepared, x, y):
         (result.auto_output,) if result.auto_output is not None else ()
     )
     if len(outputs) != len(prepared.contract.outputs):
-        raise CompileError("Internal error: inline body result count disagrees with source contract")
+        raise InternalCompilerError("Internal error: inline body result count disagrees with source contract")
     values = []
     for (_name, value), output in zip(outputs, prepared.contract.outputs):
         if value.typ != output.typ:
-            raise CompileError("Internal error: inline return type disagrees with source contract")
+            raise InternalCompilerError("Internal error: inline return type disagrees with source contract")
         if isinstance(value, AbsentOperand):
             values.append(value.copy())
             continue
@@ -705,7 +705,7 @@ def _lower_source_call(context, operation, operands, x, y):
     materialization_context = context.function_materialization_context
     function_id = operation.target.function_id
     if session is None or materializer is None or materialization_context is None or function_id is None:
-        raise CompileError("Internal error: source Call IR reached backend without source-call services")
+        raise InternalCompilerError("Internal error: source Call IR reached backend without source-call services")
     inline = (operation.materialization is not None
               and operation.materialization.mode is IRFunctionMaterializationMode.INLINE)
     if inline:
@@ -716,19 +716,19 @@ def _lower_source_call(context, operation, operands, x, y):
         owner_scope = _source_call_owner_scope(operation)
         prepared_callable = session.get_prepared(SourceCallablePreparationKey(function_id, owner_scope))
     if prepared_callable.group.identity.owner_scope != owner_scope:
-        raise CompileError("Internal error: prepared source callable owner mismatch")
+        raise InternalCompilerError("Internal error: prepared source callable owner mismatch")
     contract = prepared_callable.contract
     if contract.function_id != function_id:
-        raise CompileError("Internal error: prepared source callable FunctionId mismatch")
+        raise InternalCompilerError("Internal error: prepared source callable FunctionId mismatch")
     if len(contract.outputs) != len(operation.results):
-        raise CompileError("Internal error: source-call result arity changed before Blender lowering")
+        raise InternalCompilerError("Internal error: source-call result arity changed before Blender lowering")
     names = tuple(output.result_name for output in contract.outputs)
     expected_names = names if names and names[0] is not None else None
     if operation.result_names != expected_names:
-        raise CompileError("Internal error: source-call result names changed before Blender lowering")
+        raise InternalCompilerError("Internal error: source-call result names changed before Blender lowering")
     for result, output in zip(operation.results, contract.outputs):
         if result.typ != output.typ:
-            raise CompileError("Internal error: source-call result type changed before Blender lowering")
+            raise InternalCompilerError("Internal error: source-call result type changed before Blender lowering")
 
     if inline:
         return _lower_inline_source_call(context, operation, operands, prepared_callable, x, y)
@@ -748,7 +748,7 @@ def _lower_source_call(context, operation, operands, x, y):
         )
     elif function_id.kind == "LOCAL_DEF":
         if operation.materialization is None:
-            raise CompileError("Internal error: script-local function call requires materialization policy")
+            raise InternalCompilerError("Internal error: script-local function call requires materialization policy")
         from .local_functions import build_prepared_local_materialization_spec
 
         spec = build_prepared_local_materialization_spec(
@@ -760,7 +760,7 @@ def _lower_source_call(context, operation, operands, x, y):
     else:
         record = prepared_callable.source_record
         if record is None:
-            raise CompileError("Internal error: prepared library callable lost its resolved source record")
+            raise InternalCompilerError("Internal error: prepared library callable lost its resolved source record")
         materialized_group = materialize_prepared_library_callable(
             record,
             materializer,
@@ -781,7 +781,7 @@ def _lower_source_call(context, operation, operands, x, y):
     supplied = {argument.parameter_index for argument in (*operation.static_arguments, *operation.arguments)}
     for static in operation.static_arguments:
         if static.parameter_index >= len(physical_inputs):
-            raise CompileError("Internal error: source-call static input position is out of range")
+            raise InternalCompilerError("Internal error: source-call static input position is out of range")
         context.input_intents[input_intent_key(physical_inputs[static.parameter_index])] = "actual"
         deliver_input(context.group, physical_inputs[static.parameter_index],
                       DeferredConstant(static.typ, static.value) if hasattr(static, "typ") else static.value,
@@ -789,9 +789,9 @@ def _lower_source_call(context, operation, operands, x, y):
     for argument, value in zip(operation.arguments, operands):
         position = argument.parameter_index
         if position is None or position >= len(physical_inputs):
-            raise CompileError("Internal error: source-call runtime input position is out of range")
+            raise InternalCompilerError("Internal error: source-call runtime input position is out of range")
         if not source_argument_type_matches(prepared_callable.group.interface.inputs[position].typ, value.typ):
-            raise CompileError("Internal error: grouped source argument logical type mismatch")
+            raise InternalCompilerError("Internal error: grouped source argument logical type mismatch")
         if not isinstance(value, AbsentOperand):
             context.input_intents[input_intent_key(physical_inputs[position])] = "actual"
         deliver_input(context.group, physical_inputs[position], value, context="grouped function argument")
@@ -805,7 +805,7 @@ def _lower_source_call(context, operation, operands, x, y):
     values = []
     for result, output in zip(operation.results, contract.outputs):
         if output.index >= len(physical_outputs):
-            raise CompileError("Internal error: source-call output position is out of range")
+            raise InternalCompilerError("Internal error: source-call output position is out of range")
         values.append(make_value(physical_outputs[output.index], result.typ))
     if operation.materialization is not None and operation.materialization.mode.value == "UNIQUE":
         node[FUNCTION_INSTANCE_KEY_PROP] = materialized_group.instance_key
@@ -837,7 +837,7 @@ def _lower_call(context, operation, materialized, x, y):
             result = lower_extension_call(context, operation,
                                           [require_output(context.group, v, context="extension input") for v in operands], x, y)
     else:
-        raise CompileError(f"Internal error: unsupported Call IR target kind {operation.target.kind}")
+        raise InternalCompilerError(f"Internal error: unsupported Call IR target kind {operation.target.kind}")
     _store_call_results(materialized, operation, result)
 
 def _execute_operation(context, operation, materialized, base_depth, runtime_bindings=None):
@@ -902,14 +902,14 @@ def _execute_operation(context, operation, materialized, base_depth, runtime_bin
     if isinstance(operation, IRContextRead):
         value = context.group_context_values.get(operation.slot)
         if not isinstance(value, (Value, AbsentOperand)):
-            raise CompileError(f"Internal error: unavailable backend group context {operation.slot.value}")
+            raise InternalCompilerError(f"Internal error: unavailable backend group context {operation.slot.value}")
         _store_result(materialized, operation.result, value)
         return
     if isinstance(operation, IRContextWrite):
         value = _materialized_value(materialized, operation.value)
         context.group_context_values[operation.slot] = materialize_if_present(context.group, value, context="group context")
         return
-    raise CompileError(f"Internal error: unsupported Semantic IR operation {type(operation).__name__}")
+    raise InternalCompilerError(f"Internal error: unsupported Semantic IR operation {type(operation).__name__}")
 
 
 
@@ -930,9 +930,9 @@ def _lower_program_result(context, program, runtime_bindings, base_depth):
 def _require_body_value_type(value, expected_type):
     """Reject impossible backend/body semantic type mismatches before publication."""
     if not isinstance(value, BackendOperand):
-        raise CompileError("Internal error: IRBody expression did not produce a backend operand")
+        raise InternalCompilerError("Internal error: IRBody expression did not produce a backend operand")
     if value.typ != expected_type:
-        raise CompileError(
+        raise InternalCompilerError(
             f"Internal error: IRBody backend type {value.typ} does not match semantic type {expected_type}"
         )
     return value
@@ -972,7 +972,7 @@ def _lower_body_internal(
         if isinstance(statement, IRInputDeclaration):
             value = runtime_bindings.get(statement.target_binding_id)
             if not isinstance(value, BackendOperand) or value.typ != statement.typ:
-                raise CompileError("Internal error: missing or incompatible prebound input")
+                raise InternalCompilerError("Internal error: missing or incompatible prebound input")
             if statement.target_name is not None:
                 auto_output = (statement.target_name, value)
             continue
@@ -1046,9 +1046,9 @@ def _lower_body_internal(
                     true_value = true_result.runtime_bindings[merge.binding_id]
                     false_value = false_result.runtime_bindings[merge.binding_id]
                 except KeyError as exc:
-                    raise CompileError("Internal error: IRIf merge binding missing from branch backend state") from exc
+                    raise InternalCompilerError("Internal error: IRIf merge binding missing from branch backend state") from exc
                 if true_value.typ != merge.typ or false_value.typ != merge.typ:
-                    raise CompileError("Internal error: IRIf backend merge type does not match semantic contract")
+                    raise InternalCompilerError("Internal error: IRIf backend merge type does not match semantic contract")
                 merged = _switch(
                     context.group,
                     condition,
@@ -1087,9 +1087,9 @@ def _lower_body_internal(
                 try:
                     initial = runtime_bindings[state.binding_id]
                 except KeyError as exc:
-                    raise CompileError(f"Internal error: missing Repeat entry state {state.source_name!r}") from exc
+                    raise InternalCompilerError(f"Internal error: missing Repeat entry state {state.source_name!r}") from exc
                 if initial.typ != state.typ:
-                    raise CompileError("Internal error: Repeat backend entry type does not match semantic input type")
+                    raise InternalCompilerError("Internal error: Repeat backend entry type does not match semantic input type")
                 initial = materialize_if_present(context.group, initial, context="Repeat entry state")
                 deliver_input(context.group, _socket_by_name(ri.inputs, state.source_name), initial, context="Repeat entry state")
 
@@ -1109,9 +1109,9 @@ def _lower_body_internal(
                 try:
                     final_value = body_result.runtime_bindings[state.binding_id]
                 except KeyError as exc:
-                    raise CompileError(f"Internal error: missing Repeat exit state {state.source_name!r}") from exc
+                    raise InternalCompilerError(f"Internal error: missing Repeat exit state {state.source_name!r}") from exc
                 if final_value.typ != state.typ:
-                    raise CompileError("Internal error: Repeat backend exit type violates semantic state contract")
+                    raise InternalCompilerError("Internal error: Repeat backend exit type violates semantic state contract")
                 final_value = materialize_if_present(context.group, final_value, context="Repeat exit state")
                 deliver_input(context.group, _socket_by_name(ro.inputs, state.source_name), final_value, context="Repeat exit state")
                 output_value = Value(_socket_by_name(ro.outputs, state.source_name), state.typ)
@@ -1119,7 +1119,7 @@ def _lower_body_internal(
                     runtime_bindings[state.binding_id] = output_value
                     auto_output = (state.source_name, output_value)
             continue
-        raise CompileError(f"Internal error: unsupported IRBody statement {type(statement).__name__}")
+        raise InternalCompilerError(f"Internal error: unsupported IRBody statement {type(statement).__name__}")
     return BodyLoweringResult(
         tuple(explicit_outputs),
         auto_output,

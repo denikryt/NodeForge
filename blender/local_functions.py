@@ -7,7 +7,7 @@ import re
 import bpy
 
 from .group_authority import is_authority_ineligible_group
-from ..errors import CompileError
+from ..errors import InternalCompilerError
 from ..function_instances import (
     FUNCTION_DEFINITION_OWNER_PROP,
     FUNCTION_INSTANCE_KEY_PROP,
@@ -115,7 +115,7 @@ def build_prepared_local_materialization_spec(
     """Build physical local-helper metadata from an already-prepared source contract."""
     function_id = prepared_callable.contract.function_id
     if materialization.callee != function_id:
-        raise CompileError("Internal error: prepared local callable FunctionId mismatch")
+        raise InternalCompilerError("Internal error: prepared local callable FunctionId mismatch")
     logical_namespace = _logical_namespace(helper_namespace)
     group_name = _local_helper_group_name(logical_namespace, function_id.name, function_id.signature)
     prepared = prepared_callable.group

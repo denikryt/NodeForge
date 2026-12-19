@@ -8,7 +8,7 @@ from typing import Callable, Iterator, Mapping
 
 from ..semantic.callable_contracts import canonicalize_group_input_default, source_argument_type_matches
 from ..semantic.compile_time import ConstVector
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from .contracts import (
     ExtensionTypeId,
     PythonScalarKind,
@@ -87,7 +87,7 @@ def static_nf_type(value: object, *, declared: TypeSpec | None = None) -> NFType
 def select_declared_nf_type(spec: TypeSpec, actual: NFType) -> NFType:
     """Select the unique declared NF type compatible with an actual runtime/static type."""
     if spec.kind != "NF_SET":
-        raise CompileError("Internal error: NF compatibility requested for non-NF TypeSpec")
+        raise InternalCompilerError("Internal error: NF compatibility requested for non-NF TypeSpec")
     if actual in spec.nf_types:
         return actual
     compatible = [
@@ -231,7 +231,7 @@ def pack_value(
                 )
                 for key, item in value.items()
             )
-    raise CompileError(f"Internal error: unsupported extension TypeSpec kind {spec.kind!r}")
+    raise InternalCompilerError(f"Internal error: unsupported extension TypeSpec kind {spec.kind!r}")
 
 
 def unpack_value(
@@ -310,7 +310,7 @@ def unpack_value(
             key, item = pair
             result[key] = unpack_value(spec.item, item, registry=registry, runtime_leaf_resolver=runtime_leaf_resolver)
         return result
-    raise CompileError(f"Internal error: unsupported extension TypeSpec kind {spec.kind!r}")
+    raise InternalCompilerError(f"Internal error: unsupported extension TypeSpec kind {spec.kind!r}")
 
 
 def remap_dependency_slots(value: object, index_map: Mapping[int, int]) -> object:
@@ -319,7 +319,7 @@ def remap_dependency_slots(value: object, index_map: Mapping[int, int]) -> objec
         try:
             new_index = index_map[value.dependency_index]
         except KeyError as exc:
-            raise CompileError("Internal error: semantic dependency remap is incomplete") from exc
+            raise InternalCompilerError("Internal error: semantic dependency remap is incomplete") from exc
         return ExtensionDependencySlot(new_index, value.typ)
     if isinstance(value, ExtensionValue):
         return ExtensionValue(value.type_id, remap_dependency_slots(value.storage, index_map))

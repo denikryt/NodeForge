@@ -19,7 +19,7 @@ from types import MappingProxyType
 from typing import Iterable, Mapping
 
 from ..compiler_identities import normalize_library_package_id
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from ..nf_types import NFType
 from ..result_keys import validate_named_result_key
 from .contracts import (
@@ -344,15 +344,15 @@ class ExtensionOwnerSession:
     def _store_loaded_module(self, logical_name: str, module: object) -> None:
         """Store a snapshot-loaded module in the canonical or active phase generation."""
         if self._phase is None:
-            raise CompileError("Internal error: extension module loaded outside an owner-session phase")
+            raise InternalCompilerError("Internal error: extension module loaded outside an owner-session phase")
         if logical_name == "interface":
             existing = self._canonical_modules.get("interface")
             if existing is not None and existing is not module:
-                raise CompileError("Internal error: canonical extension interface module identity changed")
+                raise InternalCompilerError("Internal error: canonical extension interface module identity changed")
             self._canonical_modules["interface"] = module
             return
         if self._phase == "INTERFACE":
-            raise CompileError(
+            raise InternalCompilerError(
                 "Internal error: declaration-only interface phase attempted to retain an owner-local child module"
             )
         self._phase_modules[self._phase][logical_name] = module
@@ -360,7 +360,7 @@ class ExtensionOwnerSession:
     def _require_module_allowed(self, logical_name: str) -> None:
         """Reject owner-local imports that cross the active lifecycle phase boundary."""
         if self._phase not in _PHASES:
-            raise CompileError("Internal error: owner-local import occurred outside an extension phase")
+            raise InternalCompilerError("Internal error: owner-local import occurred outside an extension phase")
         if logical_name == "interface":
             return
         if self._phase == "INTERFACE":
@@ -421,7 +421,7 @@ class ExtensionOwnerSession:
         if phase not in _PHASES:
             raise ValueError(f"unknown extension owner phase: {phase}")
         if self._phase is not None:
-            raise CompileError("Internal error: extension owner session phase is already active")
+            raise InternalCompilerError("Internal error: extension owner session phase is already active")
         self._phase = phase
         finder = _SnapshotFinder(self)
         cache = self._phase_modules.get(phase, {})
@@ -664,7 +664,7 @@ class ExtensionOwnerSession:
     def _resolve_implementation_mounted(self, callable_id: ExtensionCallableId):
         """Resolve one physical callable while the IMPLEMENTATION generation is mounted."""
         if self._phase != "IMPLEMENTATION":
-            raise CompileError("Internal error: physical implementation resolution requires IMPLEMENTATION phase")
+            raise InternalCompilerError("Internal error: physical implementation resolution requires IMPLEMENTATION phase")
         ref = self.implementation_ref(callable_id)
         if ref is None:
             raise CompileError(f"Extension callable {callable_id.name!r} has no physical implementation")
@@ -696,7 +696,7 @@ class ExtensionOwnerSession:
             self._semantic_contracts[callable_id] = _ABSENT
             return None
         if self._phase != "SEMANTIC":
-            raise CompileError("Internal error: semantic lookup requires SEMANTIC phase")
+            raise InternalCompilerError("Internal error: semantic lookup requires SEMANTIC phase")
         module = importlib.import_module(self._full_name("semantic"))
         function = getattr(module, callable_id.name, None)
         if function is None:

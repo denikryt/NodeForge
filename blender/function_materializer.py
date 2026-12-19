@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Callable, Mapping, MutableMapping
 
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from .group_build_request import BlenderGroupBuildRequest
 from ..compiler_identities import FunctionId
 from ..semantic.ir import IRFunctionMaterialization, IRFunctionMaterializationMode
@@ -222,14 +222,14 @@ class FunctionMaterializer:
     ) -> MaterializedFunctionGroup:
         """Create or reuse one script-local helper under the existing local contract."""
         if context is None:
-            raise CompileError("Internal error: local reusable materialization requires compilation context")
+            raise InternalCompilerError("Internal error: local reusable materialization requires compilation context")
 
         materialization = spec.materialization
         instance_key = instance_key_for_materialization(materialization)
         callee = materialization.callee
         owner_scope = function_materialization_owner_scope(materialization)
         if spec.prepared_compilation.identity.owner_scope != owner_scope:
-            raise CompileError("Internal error: prepared local callable owner does not match materialization")
+            raise InternalCompilerError("Internal error: prepared local callable owner does not match materialization")
         cache_key = ("local-def", callee, instance_key or "SHARED")
         function_cache = context.function_group_cache
         function_group = function_cache.get(cache_key)
@@ -286,16 +286,16 @@ class FunctionMaterializer:
             and materialization is not None
             and materialization.mode is not IRFunctionMaterializationMode.UNIQUE
         ):
-            raise CompileError("Internal error: Local reusable materialization must be unique")
+            raise InternalCompilerError("Internal error: Local reusable materialization must be unique")
         if namespace == "local" and materialization is None:
             group = self._materialize_local_catalog(spec, context)
             return MaterializedFunctionGroup(group, "", None)
 
         if materialization is not None:
             if context is None:
-                raise CompileError("Internal error: reusable library materialization requires compilation context")
+                raise InternalCompilerError("Internal error: reusable library materialization requires compilation context")
             if materialization.callee != spec.function_id:
-                raise CompileError("Internal error: reusable-call materialization identity mismatch")
+                raise InternalCompilerError("Internal error: reusable-call materialization identity mismatch")
             instance_key = instance_key_for_materialization(materialization)
             use_reusable_cache = True
         else:
@@ -308,7 +308,7 @@ class FunctionMaterializer:
         else:
             owner_scope = direct_library_owner_scope_for_id(function_id)
         if spec.prepared_compilation.identity.owner_scope != owner_scope:
-            raise CompileError("Internal error: prepared library callable owner does not match materialization")
+            raise InternalCompilerError("Internal error: prepared library callable owner does not match materialization")
         cache_key = ("library", function_id, instance_key or "SHARED")
         if use_reusable_cache and cache_key in context.function_group_cache:
             group = context.function_group_cache[cache_key]
@@ -373,7 +373,7 @@ class FunctionMaterializer:
         """Materialize one build-local Local catalog child with real freshness metadata."""
         local_owner = direct_library_owner_scope_for_id(spec.function_id)
         if spec.prepared_compilation.identity.owner_scope != local_owner:
-            raise CompileError("Internal error: prepared Local catalog owner does not match physical policy")
+            raise InternalCompilerError("Internal error: prepared Local catalog owner does not match physical policy")
         transaction = context.function_group_transaction if context is not None else None
         trace = context.function_compilation_trace if context is not None else None
         cache = context.function_group_cache if context is not None else None
@@ -383,7 +383,7 @@ class FunctionMaterializer:
             if cached is not None:
                 fingerprint = stored_fingerprint(cached)
                 if not fingerprint:
-                    raise CompileError("Internal error: cached Local catalog group has no compilation fingerprint")
+                    raise InternalCompilerError("Internal error: cached Local catalog group has no compilation fingerprint")
                 self._record_dependency_identity(trace, local_owner, fingerprint)
                 return cached
 
@@ -422,7 +422,7 @@ class FunctionMaterializer:
         )
         fingerprint = stored_fingerprint(group)
         if not fingerprint:
-            raise CompileError("Internal error: Local catalog materialization produced no compilation fingerprint")
+            raise InternalCompilerError("Internal error: Local catalog materialization produced no compilation fingerprint")
         if cache is not None:
             cache[cache_key] = group
         self._record_dependency_identity(trace, local_owner, fingerprint)
@@ -442,11 +442,11 @@ class FunctionMaterializer:
         )
         identity = spec.prepared_compilation.identity
         if identity.owner_scope != expected_owner_scope:
-            raise CompileError("Internal error: prepared library update owner does not match selected root")
+            raise InternalCompilerError("Internal error: prepared library update owner does not match selected root")
         if identity.definition_owner != expected_definition_owner:
-            raise CompileError("Internal error: prepared library update definition owner does not match selected root")
+            raise InternalCompilerError("Internal error: prepared library update definition owner does not match selected root")
         if identity.declaration_owner != stable_function_id:
-            raise CompileError("Internal error: prepared library update declaration owner does not match selected root")
+            raise InternalCompilerError("Internal error: prepared library update declaration owner does not match selected root")
         request = BlenderGroupBuildRequest(
             prepared_compilation=spec.prepared_compilation,
             name=spec.group_name,

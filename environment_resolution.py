@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
 
-from .errors import CompileError
+from .errors import CompileError, InternalCompilerError
 from . import packages, catalog, local_sources
 from .resolved_environment import (
     _freeze_package_selection,
@@ -389,7 +389,7 @@ class _LocalRuntimeRegistrySlot:
             callable_id, session = capture_local_runtime_session(record)
             candidate = self._base.with_owner_sessions((*self._sessions.values(), session))
             if not candidate.contains(callable_id):
-                raise CompileError("Internal error: Local runtime callable is missing from overlay")
+                raise InternalCompilerError("Internal error: Local runtime callable is missing from overlay")
             self._sessions[owner] = session
             self.registry = candidate
         return ExtensionCallableId(owner, record.name)

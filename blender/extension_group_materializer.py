@@ -8,7 +8,7 @@ import re
 import bpy
 from dataclasses import replace
 
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from ..semantic.ir import IRExtensionMaterializationMode
 from .extension_backend import _selected_spec, lower_extension_call, _validate_argument_transport
 from .group_authority import find_unique_authoritative_group
@@ -87,7 +87,7 @@ def materialize_extension_call(context, operation, operands, x, y):
     """Publish the canonical child and create its single calling GeometryNodeGroup."""
     materialization = operation.extension_materialization
     if materialization is None or materialization.mode is not IRExtensionMaterializationMode.GROUPED:
-        raise CompileError('Internal error: grouped extension has no grouped materialization')
+        raise InternalCompilerError('Internal error: grouped extension has no grouped materialization')
     site = materialization.call_site
     if site is None:
         raise CompileError('Grouped extension requires a canonical physical call-site')

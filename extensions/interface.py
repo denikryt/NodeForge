@@ -9,7 +9,7 @@ import typing
 from collections.abc import Callable, Mapping
 
 from ..semantic.callable_contracts import canonicalize_group_input_default
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from ..evaluation_modes import EvaluationMode
 from ..extension_annotations import MARKER_TO_NF_TYPE
 from .values import select_declared_nf_type, static_nf_type
@@ -488,7 +488,7 @@ def _require_public_semantic_contract(
     if spec.kind == "LIST":
         _require_public_semantic_contract(spec.item, type_specs, context=context)
         return
-    raise CompileError(f"Internal error: {context} requested public semantic validation for non-semantic TypeSpec")
+    raise InternalCompilerError(f"Internal error: {context} requested public semantic validation for non-semantic TypeSpec")
 
 def _defined_in_interface(function: object, module_globals: dict[str, object]) -> bool:
     """Return whether one declaration function belongs to the current fresh interface globals."""

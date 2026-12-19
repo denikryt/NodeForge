@@ -21,7 +21,7 @@ from NodeForge.semantic.constants import (
     TYPE_STRING,
     TYPE_VECTOR,
 )
-from NodeForge.errors import CompileError
+from NodeForge.errors import CompileError, InternalCompilerError
 from NodeForge.blender import ir_lowering as blender_ir_lowering
 from NodeForge.blender import nodes as node_factories
 from NodeForge.blender import geometry as geometry_backend
@@ -362,8 +362,9 @@ def test_binary_result_types_match_current_backend(source, bindings, typ):
 
 
 def test_invalid_owned_binary_operation_is_compile_error():
-    with pytest.raises(CompileError, match="Unsupported operation between BOOL and FLOAT"):
+    with pytest.raises(CompileError, match="Unsupported operation between BOOL and FLOAT") as caught:
         _lower("flag + a", bindings={"flag": TYPE_BOOL, "a": TYPE_FLOAT})
+    assert type(caught.value) is CompileError
 
 
 @pytest.mark.parametrize("typ", [TYPE_FLOAT, TYPE_MATERIAL, TYPE_OBJECT, TYPE_GEOMETRY, TYPE_BUNDLE, TYPE_STRING])
@@ -792,7 +793,7 @@ def test_backend_missing_operand_is_controlled_internal_error():
     result = IRValue(0, TYPE_FLOAT)
     program = IRProgram((IRUnary(result, 0, "+", missing),), result)
     context = _backend_context(backend)
-    with pytest.raises(CompileError, match="used before materialization"):
+    with pytest.raises(InternalCompilerError, match="used before materialization"):
         backend.lower_expression(context, program)
 
 

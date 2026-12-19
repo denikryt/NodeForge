@@ -1,8 +1,16 @@
-"""Compiler-specific exceptions for NodeForge."""
+"""Exception types for NodeForge compilation."""
 
-class CompileError(Exception):
+class NFError(Exception):
+    """Base exception for NodeForge errors."""
+
+
+class CompileError(NFError):
     """Raised when a GN script cannot be parsed or compiled into Geometry Nodes."""
     pass
+
+class InternalCompilerError(CompileError):
+    """An internal compiler invariant was violated."""
+
 
 class CompileRecoveryError(CompileError):
     """A failed attempt whose cleanup or publication cannot be reported as clean."""
@@ -24,4 +32,4 @@ class CompileRecoveryError(CompileError):
         super().__init__(message)
 
 
-__all__ = ["CompileError", "CompileRecoveryError"]
+__all__ = ["NFError", "CompileError", "InternalCompilerError", "CompileRecoveryError"]

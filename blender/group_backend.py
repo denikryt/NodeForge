@@ -9,7 +9,7 @@ from typing import Callable
 
 import bpy
 
-from ..errors import CompileError, CompileRecoveryError
+from ..errors import CompileError, CompileRecoveryError, InternalCompilerError
 from ..compiler_identities import GroupCompilationIdentity
 from .group_build_request import BlenderGroupBuildRequest
 from .interface import has_named_results
@@ -458,7 +458,7 @@ class BlenderGroupBackend:
     def prepare_source_compilation(self, source: str, *, compilation_identity, **kwargs):
         """Invoke the compiler-owned pure preparation callback for one source snapshot."""
         if self._prepare_compilation is None:
-            raise CompileError("Internal error: Blender group backend has no semantic preparation callback")
+            raise InternalCompilerError("Internal error: Blender group backend has no semantic preparation callback")
         return self._prepare_compilation(source, compilation_identity=compilation_identity, **kwargs)
 
     def compile_group_callback(self, source: str, name: str = "NodeForge Group", **kwargs):

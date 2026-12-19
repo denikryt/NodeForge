@@ -59,7 +59,7 @@ from .constants import (
 )
 from .consteval import NOT_FOLDABLE, ConstEvalUnavailable, _const_eval, try_runtime_fold
 from .compile_time import CompileTimeSnapshot, detached_compile_time_mapping, _is_const_vector
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from ..nf_types import NFType
 from .class_types import ClassType, ClassLayout, RuntimeType, physical_type
 from .class_declarations import ClassStoreExpression
@@ -402,7 +402,7 @@ def _call_result_types(result):
         return tuple(result.types)
     if isinstance(result, ContextReadCallResult):
         return (result.typ,)
-    raise CompileError("Internal error: unsupported analyzed call result contract")
+    raise InternalCompilerError("Internal error: unsupported analyzed call result contract")
 
 
 
@@ -422,7 +422,7 @@ def _extension_result_spec(spec: ExtensionCallableSpec, resolved_schema=None):
     """Convert one exact extension result TypeSpec to the existing analyzed call shape."""
     if spec.result.kind == "DYNAMIC_RESULTS":
         if resolved_schema is None:
-            raise CompileError("Internal error: dynamic extension result has not been resolved")
+            raise InternalCompilerError("Internal error: dynamic extension result has not been resolved")
         if type(resolved_schema) is NFType:
             return RuntimeCallResult(resolved_schema)
         return NamedOutputsCallResult(tuple(resolved_schema))
@@ -460,7 +460,7 @@ def _extension_materialization(modifiers, environment, resolved):
     allocator = environment.extension_call_site_allocator
     site = allocator(resolved.target) if callable(allocator) else None
     if mode is IRExtensionMaterializationMode.GROUPED and site is None:
-        raise CompileError("Internal error: grouped extension requires physical occurrence identity")
+        raise InternalCompilerError("Internal error: grouped extension requires physical occurrence identity")
     return IRExtensionMaterialization(mode, site)
 
 
@@ -484,17 +484,18 @@ def _analyze_extension_backend_call(
 
     registry = environment.extension_registry
     if registry is None:
-        raise CompileError("Internal error: extension call has no immutable extension registry")
+        raise InternalCompilerError("Internal error: extension call has no immutable extension registry")
     family = registry.callable_specs(resolved.target)
     candidates: list[tuple[int, ExtensionCallableSpec, inspect.BoundArguments]] = []
     promotion_errors = []
     for index, spec in enumerate(family):
         try:
             bound = bind_extension_candidate(spec, arguments, name)
-        except TypeError:
-            continue
-        except CompileError as exc:
-            promotion_errors.append(str(exc))
+        except (TypeError, CompileError) as exc:
+            if isinstance(exc, InternalCompilerError):
+                raise
+            if isinstance(exc, CompileError):
+                promotion_errors.append(str(exc))
             continue
         candidates.append((index, spec, bound))
     if not candidates:
@@ -508,7 +509,7 @@ def _analyze_extension_backend_call(
     for source_node in explicit_nodes:
         modes = {mapping.get(id(source_node)) for mapping in candidate_modes}
         if None in modes:
-            raise CompileError("Internal error: syntactically bound extension candidate lost source argument")
+            raise InternalCompilerError("Internal error: syntactically bound extension candidate lost source argument")
         if len(modes) != 1:
             raise CompileError(
                 f"{name}() overload candidates require conflicting EvaluationMode for one source argument"
@@ -543,7 +544,7 @@ def _analyze_extension_backend_call(
         if isinstance(selection, CompileTimeSelection):
             return selection
         if not isinstance(selection, RuntimeRequired):
-            raise CompileError("Internal error: extension evaluation selector returned unsupported state")
+            raise InternalCompilerError("Internal error: extension evaluation selector returned unsupported state")
         fact = analyze(source_node)
         actual_type = _require_runtime_type(fact, f"{name}() argument")
         if isinstance(actual_type, ClassType):
@@ -621,10 +622,7 @@ def _analyze_extension_backend_call(
                 # Structured declarations are admitted only in single-signature families;
                 # their leaves were checked during acquisition.
                 continue
-            if parameter.kind is inspect.Parameter.VAR_POSITIONAL:
-                occurrences = tuple(value)
-            else:
-                occurrences = (value,)
+            occurrences = tuple(value) if parameter.kind is inspect.Parameter.VAR_POSITIONAL else (value,)
             for occurrence in occurrences:
                 if isinstance(occurrence, PromotedArgument):
                     # Inherited type/default is candidate-specific, not independent evidence.
@@ -640,6 +638,8 @@ def _analyze_extension_backend_call(
                             # Other arguments can still make this candidate ineligible.
                             candidate_ambiguity = exc
                             continue
+                        except InternalCompilerError:
+                            raise
                         except CompileError:
                             return False
                     else:
@@ -649,7 +649,7 @@ def _analyze_extension_backend_call(
                         # Omitted typed inputs carry no type evidence for overload selection.
                         continue
                     if parameter.default_type is None:
-                        raise CompileError("Internal error: extension bound default lost canonical type")
+                        raise InternalCompilerError("Internal error: extension bound default lost canonical type")
                     actual_type = parameter.default_type
                 if not type_spec_accepts_nf(parameter.type_spec, actual_type, exact=exact):
                     return False
@@ -713,7 +713,7 @@ def _analyze_extension_backend_call(
                 continue
             if occurrence is None:
                 if parameter.default is not None or parameter.kind is inspect.Parameter.VAR_POSITIONAL:
-                    raise CompileError("Internal error: selected extension binding lost fixed parameter")
+                    raise InternalCompilerError("Internal error: selected extension binding lost fixed parameter")
                 # A fixed positional slot is retained for physical signature reconstruction.
                 static_operands.append(AnalyzedStaticCallOperand(parameter_index, None, None))
                 resolved_items.append(None)
@@ -734,7 +734,7 @@ def _analyze_extension_backend_call(
                     )
             else:
                 if parameter.default_type is None:
-                    raise CompileError("Internal error: selected extension default has no canonical type")
+                    raise InternalCompilerError("Internal error: selected extension default has no canonical type")
                 static_operands.append(
                     AnalyzedStaticCallOperand(parameter_index, occurrence, transport_variadic)
                 )
@@ -774,13 +774,13 @@ def _semantic_result_shape(type_spec: TypeSpec, stored: object) -> SemanticResul
     """Describe the concrete expression-local shape of one packed semantic result."""
     if type_spec.kind == "RECORD":
         if not isinstance(stored, ExtensionValue):
-            raise CompileError("Internal error: semantic RECORD result did not pack to ExtensionValue")
+            raise InternalCompilerError("Internal error: semantic RECORD result did not pack to ExtensionValue")
         return ExtensionResultShape(stored.type_id)
     if type_spec.kind == "LIST":
         if not isinstance(stored, tuple):
-            raise CompileError("Internal error: semantic LIST result did not pack to immutable tuple storage")
+            raise InternalCompilerError("Internal error: semantic LIST result did not pack to immutable tuple storage")
         return ArrayResultShape(tuple(_semantic_result_shape(type_spec.item, item) for item in stored))
-    raise CompileError("Internal error: non-semantic result requested semantic result shape")
+    raise InternalCompilerError("Internal error: non-semantic result requested semantic result shape")
 
 
 def _common_semantic_list_item_type_spec(
@@ -828,7 +828,7 @@ def _contextual_semantic_list_payload(
 ) -> ExtensionSemanticPayload:
     """Acquire one semantic LIST, preserving its declared TypeSpec even for empty literals."""
     if expected.kind != "LIST":
-        raise CompileError("Internal error: semantic list acquisition received non-LIST TypeSpec")
+        raise InternalCompilerError("Internal error: semantic list acquisition received non-LIST TypeSpec")
 
     if not isinstance(expression, ast.List):
         fact = analyze(expression)
@@ -866,7 +866,7 @@ def _contextual_semantic_list_payload(
             if not semantic_type_compatible(child_payload.type_spec, expected.item, registry):
                 raise CompileError(f"{call_name}() semantic list element has incompatible record type")
         else:
-            raise CompileError("Internal error: public semantic LIST must recursively contain RECORD leaves")
+            raise InternalCompilerError("Internal error: public semantic LIST must recursively contain RECORD leaves")
         packed_items.append(invocation.import_payload_value(child_payload))
 
     payload = compact_extension_semantic_payload(expected, tuple(packed_items), invocation.dependencies)
@@ -910,7 +910,7 @@ def _analyze_extension_semantic_call(
         if payload is None or payload.type_spec.kind != "LIST":
             raise CompileError(f"{name}() caller-side * requires a package semantic LIST value")
         if not isinstance(payload.value, tuple):
-            raise CompileError("Internal error: semantic LIST payload storage is malformed")
+            raise InternalCompilerError("Internal error: semantic LIST payload storage is malformed")
         for item in payload.value:
             child = compact_extension_semantic_payload(
                 payload.type_spec.item,
@@ -927,7 +927,7 @@ def _analyze_extension_semantic_call(
 
     registry = environment.extension_registry
     if registry is None:
-        raise CompileError("Internal error: semantic extension call has no immutable extension registry")
+        raise InternalCompilerError("Internal error: semantic extension call has no immutable extension registry")
     invocation = SemanticInvocation(registry)
 
     for parameter in spec.parameters:
@@ -948,7 +948,7 @@ def _analyze_extension_semantic_call(
                 continue
             if occurrence is None:
                 if type_spec.kind != "NF_SET" or parameter.default is not None:
-                    raise CompileError("Internal error: semantic extension binding lost fixed parameter")
+                    raise InternalCompilerError("Internal error: semantic extension binding lost fixed parameter")
                 # An omitted typed parameter has no semantic dependency or type.
                 acquired_items.append(None)
                 continue
@@ -962,7 +962,7 @@ def _analyze_extension_semantic_call(
                 continue
             if not isinstance(occurrence, ast.AST):
                 if parameter.type_spec.kind != "NF_SET" or parameter.default_type is None:
-                    raise CompileError("Internal error: semantic extension default lost canonical NF contract")
+                    raise InternalCompilerError("Internal error: semantic extension default lost canonical NF contract")
                 acquired_items.append(occurrence)
                 continue
 
@@ -989,7 +989,7 @@ def _analyze_extension_semantic_call(
                     source = ExtensionDependencySource(occurrence, actual_type)
                     acquired_items.append(invocation.runtime_ref_for_source(source))
                 else:
-                    raise CompileError("Internal error: unsupported extension evaluation selection")
+                    raise InternalCompilerError("Internal error: unsupported extension evaluation selection")
             elif type_spec.kind == "RECORD":
                 fact = analyze(occurrence)
                 payload = fact.semantic_payload
@@ -1010,7 +1010,7 @@ def _analyze_extension_semantic_call(
                 )
                 acquired_items.append(invocation.reconstruct_payload(payload))
             else:
-                raise CompileError("Internal error: unsupported public semantic extension parameter TypeSpec")
+                raise InternalCompilerError("Internal error: unsupported public semantic extension parameter TypeSpec")
 
         if parameter.kind is inspect.Parameter.VAR_POSITIONAL:
             bound.arguments[parameter.name] = tuple(acquired_items)
@@ -1057,7 +1057,7 @@ def _analyze_extension_semantic_call(
         return fact
 
     if execution_form is not ExtensionExecutionForm.SEMANTIC_THEN_BACKEND:
-        raise CompileError("Internal error: semantic extension call has unexpected execution form")
+        raise InternalCompilerError("Internal error: semantic extension call has unexpected execution form")
     result_spec = _extension_result_spec(spec, resolved_schema)
     runtime_operands = tuple(AnalyzedCallOperand(None, source.typ) for source in dependencies)
     analyzed_call = AnalyzedCall(
@@ -1091,7 +1091,7 @@ def _analyze_extension_call(
     """Dispatch backend-only or semantic-capable extension calls by normalized contract."""
     registry = environment.extension_registry
     if registry is None:
-        raise CompileError("Internal error: extension call has no immutable extension registry")
+        raise InternalCompilerError("Internal error: extension call has no immutable extension registry")
     family = registry.callable_specs(resolved.target)
     semantic_return = registry.semantic_return_type(resolved.target)
     if modifiers.unique_was_explicit:
@@ -1131,7 +1131,7 @@ def _analyze_extension_call(
             physical,
         )
     if semantic_return is None:
-        raise CompileError("Internal error: semantic execution form has no semantic return contract")
+        raise InternalCompilerError("Internal error: semantic execution form has no semantic return contract")
     return _analyze_extension_semantic_call(
         node,
         cleaned_call,
@@ -1203,7 +1203,7 @@ def build_semantic_environment(
         set(builder_bindings), set(extension_bindings),
     )
     if any(ownership_sets[i] & ownership_sets[j] for i in range(len(ownership_sets)) for j in range(i + 1, len(ownership_sets))):
-        raise CompileError("Internal error: source name is active in multiple semantic binding domains")
+        raise InternalCompilerError("Internal error: source name is active in multiple semantic binding domains")
     if object_semantics is not None and not isinstance(object_semantics, ObjectSemanticSnapshot):
         raise TypeError("object_semantics must be an ObjectSemanticSnapshot or None")
     if object_semantics is not None:
@@ -1217,11 +1217,11 @@ def build_semantic_environment(
             if typ is NFType.OBJECT:
                 object_id = object_ids.get(binding_id)
                 if not isinstance(object_id, ObjectSemanticId):
-                    raise CompileError("Internal error: active Object binding has no ObjectSemanticId")
+                    raise InternalCompilerError("Internal error: active Object binding has no ObjectSemanticId")
                 if object_id not in object_states:
-                    raise CompileError("Internal error: active Object binding references missing ObjectInfoState")
+                    raise InternalCompilerError("Internal error: active Object binding references missing ObjectInfoState")
             elif binding_id in object_ids:
-                raise CompileError("Internal error: non-Object binding has ObjectSemanticId")
+                raise InternalCompilerError("Internal error: non-Object binding has ObjectSemanticId")
     semantic_constants, const_eval_values = build_semantic_constant_snapshot(compile_time)
     from .runtime_capabilities import RuntimeRole
     role = RuntimeRole.ROOT if runtime_role is None else RuntimeRole(runtime_role)
@@ -1258,7 +1258,7 @@ def _resolve_source_materialization(
     """Choose an occurrence mode exactly once before source-body preparation."""
     effective_inline = declared_inline_default if modifiers.inline is None else modifiers.inline
     if type(effective_inline) is not bool:
-        raise CompileError("Internal error: source inline default is not Bool")
+        raise InternalCompilerError("Internal error: source inline default is not Bool")
     if effective_inline and modifiers.unique:
         raise CompileError("__inline__=True and __unique__=True cannot be combined")
     mode = (IRFunctionMaterializationMode.INLINE if effective_inline else
@@ -1297,14 +1297,14 @@ def analyze_expression(expr, environment):
     def require_body_object_semantics():
         """Reject Object analysis that lacks the persistent body-owned semantic registry."""
         if object_ids_by_binding is None or object_states is None:
-            raise CompileError(
+            raise InternalCompilerError(
                 "Internal error: Object expression analysis requires body-owned Object semantic state"
             )
 
     def allocate_object_id():
         nonlocal next_object_id
         if object_ids_by_binding is None or object_states is None or next_object_id is None:
-            raise CompileError("Internal error: Object identity allocation requires body-owned semantic state")
+            raise InternalCompilerError("Internal error: Object identity allocation requires body-owned semantic state")
         object_id = ObjectSemanticId(next_object_id)
         next_object_id += 1
         object_states[object_id] = ObjectInfoState()
@@ -1316,7 +1316,7 @@ def analyze_expression(expr, environment):
 
     def runtime_fact(typ, *, object_id=None, **kwargs):
         if typ is NFType.OBJECT and object_id is None:
-            raise CompileError("Internal error: Object runtime fact requires ObjectSemanticId")
+            raise InternalCompilerError("Internal error: Object runtime fact requires ObjectSemanticId")
         return ExpressionFact(RuntimeResultShape(typ, object_id), **kwargs)
 
     def call_result_shape(result):
@@ -1337,7 +1337,7 @@ def analyze_expression(expr, environment):
             return shapes[result.exposed_index]
         if isinstance(result, ContextReadCallResult):
             return shapes[0]
-        raise CompileError("Internal error: unsupported analyzed call result contract")
+        raise InternalCompilerError("Internal error: unsupported analyzed call result contract")
 
     def analyze_source_argument(child, declaration, name, *, context):
         """Resolve a typed marker directly to BindingId, or analyze an ordinary operand."""
@@ -1401,7 +1401,7 @@ def analyze_expression(expr, environment):
         for parameter_name, (child, actual, folded) in bound_nodes.items():
             parameter = physical_parameters.get(parameter_name)
             if parameter is None:
-                raise CompileError(f"Internal error: typed source semantic contract lost parameter {parameter_name!r}")
+                raise InternalCompilerError(f"Internal error: typed source semantic contract lost parameter {parameter_name!r}")
             if not source_argument_type_matches(parameter.typ, actual):
                 raise CompileError(f"{name}() parameter {parameter_name!r} expects {parameter.typ}, got {actual}")
             if folded is NOT_FOLDABLE:
@@ -1425,7 +1425,7 @@ def analyze_expression(expr, environment):
         from .function_signatures import compile_function_signature
         session = environment.source_callable_session
         if session is None or not callable(environment.source_call_site_allocator):
-            raise CompileError("Internal error: module call requires source session and occurrence allocator")
+            raise InternalCompilerError("Internal error: module call requires source session and occurrence allocator")
         binding = resolved.target
         snapshot = binding.snapshot
         fn = snapshot.definition(binding.definition)
@@ -1472,7 +1472,7 @@ def analyze_expression(expr, environment):
         from .source_bindings import SourceDefinitionBinding
         session = environment.source_callable_session
         if session is None or not callable(environment.source_call_site_allocator):
-            raise CompileError("Internal error: method call requires source session and occurrence allocator")
+            raise InternalCompilerError("Internal error: method call requires source session and occurrence allocator")
         snapshot = session.module_snapshots[receiver_type.module]
         declaration = snapshot.classes[receiver_type.name]
         method = node.func.attr
@@ -1537,7 +1537,7 @@ def analyze_expression(expr, environment):
                     require_body_object_semantics()
                     object_id = object_ids_by_binding.get(symbol.binding_id)
                     if not isinstance(object_id, ObjectSemanticId):
-                        raise CompileError("Internal error: Object runtime binding has no ObjectSemanticId")
+                        raise InternalCompilerError("Internal error: Object runtime binding has no ObjectSemanticId")
                 else:
                     object_id = None
                 resolved = ResolvedName(
@@ -1620,7 +1620,7 @@ def analyze_expression(expr, environment):
                         "A list literal cannot mix package semantic values with ordinary values"
                     )
                 if environment.extension_registry is None:
-                    raise CompileError("Internal error: semantic list literal has no immutable extension registry")
+                    raise InternalCompilerError("Internal error: semantic list literal has no immutable extension registry")
                 payload = _infer_semantic_list_literal_payload(
                     tuple(payload for payload in semantic_payloads if payload is not None),
                     environment.extension_registry,
@@ -1691,10 +1691,10 @@ def analyze_expression(expr, environment):
                     raise CompileError("Object values support only .geometry, .location, .rotation and .scale")
                 object_id = base.result_shape.object_id
                 if not isinstance(object_id, ObjectSemanticId):
-                    raise CompileError("Internal error: Object property receiver has no ObjectSemanticId")
+                    raise InternalCompilerError("Internal error: Object property receiver has no ObjectSemanticId")
                 state = object_states.get(object_id)
                 if not isinstance(state, ObjectInfoState):
-                    raise CompileError("Internal error: Object property receiver has no ObjectInfoState")
+                    raise InternalCompilerError("Internal error: Object property receiver has no ObjectInfoState")
                 property_state = state
                 object_states[object_id] = ObjectInfoState(
                     transform_space=state.transform_space,
@@ -1792,11 +1792,11 @@ def analyze_expression(expr, environment):
                 if base.array_id is not None:
                     array_state = environment.structural_arrays.states.get(base.array_id)
                     if array_state is None:
-                        raise CompileError("Internal error: analyzed array provenance references missing state")
+                        raise InternalCompilerError("Internal error: analyzed array provenance references missing state")
                     try:
                         selected_item = array_state.items[index]
                     except IndexError as exc:
-                        raise CompileError("Internal error: analyzed array index became invalid") from exc
+                        raise InternalCompilerError("Internal error: analyzed array index became invalid") from exc
                     if isinstance(selected_item, StructuralArrayRef):
                         selected_array_id = selected_item.array_id
                         resolved_name = ResolvedName(
@@ -1879,7 +1879,7 @@ def analyze_expression(expr, environment):
 
         if isinstance(node, ast.BoolOp):
             if not node.values:
-                raise CompileError("Internal error: boolean expression has no operands")
+                raise InternalCompilerError("Internal error: boolean expression has no operands")
             first = analyze(node.values[0])
             if len(node.values) < 2:
                 return record(node, ExpressionFact(first.result_shape))
@@ -2029,10 +2029,10 @@ def analyze_expression(expr, environment):
                         raise CompileError(".info() can only be used on Object values")
                     object_id = receiver.result_shape.object_id
                     if not isinstance(object_id, ObjectSemanticId):
-                        raise CompileError("Internal error: Object.info receiver has no ObjectSemanticId")
+                        raise InternalCompilerError("Internal error: Object.info receiver has no ObjectSemanticId")
                     state = object_states.get(object_id)
                     if not isinstance(state, ObjectInfoState):
-                        raise CompileError("Internal error: Object.info receiver has no ObjectInfoState")
+                        raise InternalCompilerError("Internal error: Object.info receiver has no ObjectInfoState")
                     if state.resolved:
                         raise CompileError("Object.info() cannot be changed after Object Info has been resolved")
                     if node.args:
@@ -2156,7 +2156,7 @@ def analyze_expression(expr, environment):
                 if name in INPUT_DECLARATION_BUILTIN_NAMES:
                     raise CompileError(INPUT_DECLARATION_PLACEMENT_ERROR)
                 if name not in IR_CAPABLE_BUILTIN_NAMES:
-                    raise CompileError(f"Internal error: unclassified callable builtin {name!r}")
+                    raise InternalCompilerError(f"Internal error: unclassified callable builtin {name!r}")
                 runtime_nodes = []
 
                 # join(array) is an existing compiler-structural calling form: normalize a
@@ -2212,7 +2212,7 @@ def analyze_expression(expr, environment):
                     if builtin.result.slot not in available_group_context_slots:
                         if builtin.result.slot is GroupContextSlot.GRID_UV:
                             raise CompileError("grid_uv() requires a preceding grid(width, height) call")
-                        raise CompileError("Internal error: unavailable group-context slot read")
+                        raise InternalCompilerError("Internal error: unavailable group-context slot read")
                 analyzed_call = AnalyzedCall(
                     target=resolved,
                     runtime_operands=builtin.operands,
@@ -2239,7 +2239,7 @@ def analyze_expression(expr, environment):
                 session = environment.source_callable_session
                 snapshot = None if session is None else session.module_snapshots.get(ref.module)
                 if snapshot is None:
-                    raise CompileError("Internal error: local module function has no authoritative source snapshot")
+                    raise InternalCompilerError("Internal error: local module function has no authoritative source snapshot")
                 binding = SourceDefinitionBinding("module", ref.name, None, ref, snapshot)
                 resolved = ResolvedCallable(CallableKind.MODULE_DEFINITION, name, binding)
 
@@ -2251,16 +2251,16 @@ def analyze_expression(expr, environment):
             if resolved.kind is CallableKind.LOCAL_FUNCTION:
                 session = environment.source_callable_session
                 if session is None or not callable(environment.source_call_site_allocator):
-                    raise CompileError("Internal error: local source call has no semantic source-call session")
+                    raise InternalCompilerError("Internal error: local source call has no semantic source-call session")
                 fn = environment.callable_environment.local_functions[name]
                 if not isinstance(fn, ast.FunctionDef):
-                    raise CompileError(f"Internal error: local function {name!r} is not an AST definition")
+                    raise InternalCompilerError(f"Internal error: local function {name!r} is not an AST definition")
                 from .function_signatures import compile_function_signature
                 if fn.args.posonlyargs or fn.args.vararg or fn.args.kwarg or fn.args.kwonlyargs or fn.args.kw_defaults:
                     raise CompileError(f"{name}() accepts only ordinary named parameters")
                 definition_owner = environment.source_definition_owner or environment.source_owner_scope
                 if not definition_owner:
-                    raise CompileError("Internal error: source call has no definition owner")
+                    raise InternalCompilerError("Internal error: source call has no definition owner")
                 preliminary_signature = compile_function_signature(
                     fn, owner_scope=definition_owner, declaration_owner=definition_owner,
                     compile_time_values=environment.const_eval_values, type_resolver=session.type_resolver(environment.callable_environment),
@@ -2318,7 +2318,7 @@ def analyze_expression(expr, environment):
             if resolved.kind is CallableKind.LIBRARY:
                 session = environment.source_callable_session
                 if session is None or not callable(environment.source_call_site_allocator):
-                    raise CompileError("Internal error: imported source call has no semantic source-call session")
+                    raise InternalCompilerError("Internal error: imported source call has no semantic source-call session")
                 binding = resolved.target
                 library_record = binding.record
                 if (
@@ -2418,7 +2418,7 @@ def analyze_expression(expr, environment):
                         call_operand_nodes=tuple(runtime_nodes),
                     ),
                 )
-            raise CompileError(f"Internal error: unsupported resolved callable category {resolved.kind}")
+            raise InternalCompilerError(f"Internal error: unsupported resolved callable category {resolved.kind}")
 
         raise CompileError(f"Unsupported expression element: {type(node).__name__}")
 
