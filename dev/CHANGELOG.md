@@ -1060,3 +1060,7 @@ lifecycle.
 ## 0.112.0
 
 - Split UI into focused modules and replace the legacy GN Script MVP classes, operator IDs, Scene property, and generated node-group source/input metadata keys with shorter NF identifiers. This is a breaking change without migration for existing scripts, keymaps, saved UI state, or group metadata.
+
+## 0.112.1
+
+- Track completed UI registration steps in one rollback list, cancel the UI startup refresh on teardown, and retain failed cleanup actions for retry without hiding the registration error.

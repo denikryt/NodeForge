@@ -113,37 +113,44 @@ def test_addon_unregister_preserves_live_generated_resources_and_geometry():
         generated_resources.cleanup_restart_orphans()
 
 
-def test_addon_double_register_is_noop_for_owned_classes_and_handlers():
+@pytest.mark.parametrize("timer_completed", [False, True])
+def test_addon_double_register_is_noop_for_owned_classes_and_handlers(timer_completed):
     """Repeated activation never duplicates UI classes, menu or editor callbacks."""
     from NodeForge.ui import registration as ui_registration
     from NodeForge.editor import blender_ui
-    was_active = ui_registration._UI_ENABLED
+    was_active = hasattr(bpy.types.Scene, "nf_ui")
     if was_active:
         NodeForge.unregister()
     try:
         NodeForge.register()
-        assert ui_registration._UI_ENABLED and blender_ui._ENABLED
+        assert hasattr(bpy.types.Scene, "nf_ui") and blender_ui._ENABLED
         assert bpy.types.NF_PT_panel.bl_rna.identifier == 'NF_PT_panel'
         assert bpy.ops.nf.compile_expression.get_rna_type().identifier == 'NF_OT_compile_expression'
         assert bpy.ops.nf.load_selected_group_source.get_rna_type().identifier == 'NF_OT_load_selected_group_source'
         assert bpy.context.scene.nf_ui.bl_rna.identifier == 'NF_Properties'
-        original_classes = tuple(ui_registration._REGISTERED_CLASSES)
+        original_actions = tuple(ui_registration._ROLLBACK_ACTIONS)
         original_editor = tuple(blender_ui._REGISTERED_CLASSES)
-        assert len(original_classes) == len(ui_registration.classes)
+        assert all(cls.is_registered for cls in ui_registration.classes)
+        assert bpy.app.timers.is_registered(ui_registration._refresh_startup_browser_items)
         assert len(original_editor) == 2
         NodeForge.register()
-        assert tuple(ui_registration._REGISTERED_CLASSES) == original_classes
+        assert tuple(ui_registration._ROLLBACK_ACTIONS) == original_actions
         assert tuple(blender_ui._REGISTERED_CLASSES) == original_editor
-        assert ui_registration._ADD_MENU_REGISTERED and blender_ui._HEADER_REGISTERED and blender_ui._TEXT_MENU_REGISTERED
+        assert blender_ui._HEADER_REGISTERED and blender_ui._TEXT_MENU_REGISTERED
         if bpy.context.window_manager.keyconfigs.addon is not None:
             assert len(blender_ui._COMPILE_KEYMAP_ITEMS) == 1
             keymap, item = blender_ui._COMPILE_KEYMAP_ITEMS[0]
             assert keymap.space_type == "TEXT_EDITOR" and item.ctrl and item.shift and item.type == "RET"
             assert item.idname == "nf.compile_expression"
+        if timer_completed:
+            assert ui_registration._refresh_startup_browser_items() is None
+            bpy.app.timers.unregister(ui_registration._refresh_startup_browser_items)
         NodeForge.unregister()
         NodeForge.unregister()
-        assert not ui_registration._REGISTERED_CLASSES and not blender_ui._REGISTERED_CLASSES
-        assert not ui_registration._ADD_MENU_REGISTERED and not blender_ui._HEADER_REGISTERED
+        assert not ui_registration._ROLLBACK_ACTIONS and not blender_ui._REGISTERED_CLASSES
+        assert not hasattr(bpy.types.Scene, "nf_ui") and not blender_ui._HEADER_REGISTERED
+        assert not any(cls.is_registered for cls in ui_registration.classes)
+        assert not bpy.app.timers.is_registered(ui_registration._refresh_startup_browser_items)
         assert not blender_ui._TEXT_MENU_REGISTERED and not blender_ui._COMPILE_KEYMAP_ITEMS
     finally:
         NodeForge.unregister()
@@ -155,7 +162,7 @@ def test_failed_class_registration_rolls_back_only_owned_ui(monkeypatch):
     """A failure midway through Blender class registration leaves a clean restart."""
     from NodeForge.ui import registration as ui_registration
     from NodeForge.editor import blender_ui
-    was_active = ui_registration._UI_ENABLED
+    was_active = hasattr(bpy.types.Scene, "nf_ui")
     if was_active:
         NodeForge.unregister()
     try:
@@ -170,11 +177,12 @@ def test_failed_class_registration_rolls_back_only_owned_ui(monkeypatch):
             patch.setattr(bpy.utils, 'register_class', fail_once)
             with pytest.raises(RuntimeError, match='injected class registration error'):
                 NodeForge.register()
-        assert not ui_registration._REGISTERED_CLASSES and not ui_registration._UI_ENABLED
-        assert not ui_registration._ADD_MENU_REGISTERED and not ui_registration._SCENE_PROP_REGISTERED
+        assert not ui_registration._ROLLBACK_ACTIONS
+        assert not hasattr(bpy.types.Scene, "nf_ui")
+        assert not any(cls.is_registered for cls in ui_registration.classes)
         assert not blender_ui._REGISTERED_CLASSES
         NodeForge.register()
-        assert ui_registration._UI_ENABLED and blender_ui._ENABLED
+        assert hasattr(bpy.types.Scene, "nf_ui") and blender_ui._ENABLED
         NodeForge.unregister()
     finally:
         NodeForge.unregister()
@@ -186,7 +194,7 @@ def test_failed_editor_registration_cleans_header_and_partial_class_list(monkeyp
     """Only the editor-owned classes installed before a failure are unregistered."""
     from NodeForge.ui import registration as ui_registration
     from NodeForge.editor import blender_ui
-    was_active = ui_registration._UI_ENABLED
+    was_active = hasattr(bpy.types.Scene, "nf_ui")
     if was_active:
         NodeForge.unregister()
     try:
@@ -195,17 +203,71 @@ def test_failed_editor_registration_cleans_header_and_partial_class_list(monkeyp
         with monkeypatch.context() as patch:
             def fail_editor(cls):
                 if cls is fail_class:
+                    assert bpy.app.timers.is_registered(ui_registration._refresh_startup_browser_items)
                     raise RuntimeError('injected editor class error')
                 return register_class(cls)
 
             patch.setattr(bpy.utils, 'register_class', fail_editor)
             with pytest.raises(RuntimeError, match='injected editor class error'):
                 NodeForge.register()
-        assert not ui_registration._UI_ENABLED and not ui_registration._REGISTERED_CLASSES
+        assert not ui_registration._ROLLBACK_ACTIONS
+        assert not hasattr(bpy.types.Scene, "nf_ui")
+        assert not bpy.app.timers.is_registered(ui_registration._refresh_startup_browser_items)
         assert not blender_ui._REGISTERED_CLASSES and not blender_ui._HEADER_REGISTERED
         assert not blender_ui._PROPERTY_REGISTERED and blender_ui._DRAW_HANDLE is None
         NodeForge.register()
         NodeForge.unregister()
+    finally:
+        NodeForge.unregister()
+        if was_active:
+            NodeForge.register()
+
+
+
+def test_failed_ui_timer_cleanup_retains_action_and_original_registration_error(monkeypatch):
+    """A failed timer cancel must not prevent other UI cleanup or a later retry."""
+    from NodeForge.blender import editor_history, mesh_compute_runtime
+    from NodeForge.editor import blender_ui
+    from NodeForge.ui import registration as ui_registration
+
+    was_active = hasattr(bpy.types.Scene, "nf_ui")
+    if was_active:
+        NodeForge.unregister()
+    original_error = RuntimeError("injected editor registration error")
+    cleanup_error = RuntimeError("injected UI timer cancellation error")
+    timer = ui_registration._refresh_startup_browser_items
+    unregister_timer = bpy.app.timers.unregister
+
+    try:
+        with monkeypatch.context() as patch:
+            def fail_editor():
+                assert bpy.app.timers.is_registered(timer)
+                raise original_error
+
+            def fail_timer(callback):
+                if callback is timer:
+                    raise cleanup_error
+                unregister_timer(callback)
+
+            patch.setattr(blender_ui, "register", fail_editor)
+            patch.setattr(bpy.app.timers, "unregister", fail_timer)
+            with pytest.raises(RuntimeError) as caught:
+                NodeForge.register()
+            assert caught.value is original_error
+            assert caught.value.__cause__.exceptions == (cleanup_error,)
+            assert ui_registration._ROLLBACK_ACTIONS == [ui_registration._cancel_startup_refresh]
+            assert bpy.app.timers.is_registered(timer)
+            assert not hasattr(bpy.types.Scene, "nf_ui")
+            assert not any(cls.is_registered for cls in ui_registration.classes)
+            assert all(callback not in handlers for handlers, callback in editor_history._handlers())
+            assert mesh_compute_runtime.on_file_load_post not in bpy.app.handlers.load_post
+
+        NodeForge.register()
+        assert hasattr(bpy.types.Scene, "nf_ui") and blender_ui._ENABLED
+        assert bpy.app.timers.is_registered(timer)
+        NodeForge.unregister()
+        assert not ui_registration._ROLLBACK_ACTIONS
+        assert not bpy.app.timers.is_registered(timer)
     finally:
         NodeForge.unregister()
         if was_active:

@@ -1,5 +1,7 @@
 """Register and unregister the add-on UI and its startup catalog refresh."""
 
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import bpy
@@ -138,37 +140,40 @@ def _refresh_startup_browser_items():
     return None  # One-shot timer; every activation schedules a fresh refresh.
 
 
-# A process-local ledger covers only registrations made by this UI module;
-# Blender datablocks are never add-on lifecycle ownership records.
-_REGISTERED_CLASSES: list[type] = []
-_SCENE_PROP_REGISTERED = False
-_ADD_MENU_REGISTERED = False
-_RUNTIME_LOAD_REGISTERED = False
-_EDITOR_REGISTRATION_ATTEMPTED = False
-_UI_ENABLED = False
+# None marks a completed activation. Without it, remaining actions belong to
+# a failed activation or cleanup and must be retried before registering again.
+_ROLLBACK_ACTIONS: list[Callable[[], None] | None] = []
+
+
+def _cancel_startup_refresh():
+    """Cancel the UI-owned one-shot timer if Blender has not run it yet."""
+    if bpy.app.timers.is_registered(_refresh_startup_browser_items):
+        bpy.app.timers.unregister(_refresh_startup_browser_items)
 
 
 def register():
     """Install NodeForge UI once, undoing successful partial steps on failure."""
-    global _SCENE_PROP_REGISTERED
-    global _ADD_MENU_REGISTERED, _RUNTIME_LOAD_REGISTERED
-    global _EDITOR_REGISTRATION_ATTEMPTED, _UI_ENABLED
-    if _UI_ENABLED:
-        return
+    if _ROLLBACK_ACTIONS:
+        if _ROLLBACK_ACTIONS[-1] is None:
+            return
+        unregister()
     try:
         generated_resources.cleanup_restart_orphans_deferred()
-        from ..blender.mesh_compute_runtime import register_runtime_load_handler
+        from ..blender.mesh_compute_runtime import (
+            register_runtime_load_handler, shutdown_runtime_bindings, unregister_runtime_load_handler,
+        )
         register_runtime_load_handler()
-        _RUNTIME_LOAD_REGISTERED = True
-        from ..blender.editor_history import register_history_handlers
+        _ROLLBACK_ACTIONS.extend((unregister_runtime_load_handler, shutdown_runtime_bindings))
+        from ..blender.editor_history import register_history_handlers, unregister_history_handlers
         register_history_handlers()
+        _ROLLBACK_ACTIONS.append(unregister_history_handlers)
         for cls in classes:
             bpy.utils.register_class(cls)
-            _REGISTERED_CLASSES.append(cls)
+            _ROLLBACK_ACTIONS.append(partial(bpy.utils.unregister_class, cls))
         bpy.types.Scene.nf_ui = PointerProperty(type=NF_Properties)
-        _SCENE_PROP_REGISTERED = True
+        _ROLLBACK_ACTIONS.append(partial(delattr, bpy.types.Scene, "nf_ui"))
         bpy.types.NODE_MT_add.append(menu_func)
-        _ADD_MENU_REGISTERED = True
+        _ROLLBACK_ACTIONS.append(partial(bpy.types.NODE_MT_add.remove, menu_func))
         try:
             lists._PACKAGE_BOOTSTRAP_ERRORS = packages.install_included_packages(Path(__file__).resolve().parents[1])
         except Exception as exc:
@@ -178,46 +183,39 @@ def register():
         # Browser data is unavailable in some Blender registration contexts.
         if not bpy.app.timers.is_registered(_refresh_startup_browser_items):
             bpy.app.timers.register(_refresh_startup_browser_items, first_interval=0.0)
+        _ROLLBACK_ACTIONS.append(_cancel_startup_refresh)
         from ..editor import blender_ui
-        _EDITOR_REGISTRATION_ATTEMPTED = True
         blender_ui.register()
-        _UI_ENABLED = True
-    except BaseException:
-        unregister()
+        _ROLLBACK_ACTIONS.append(blender_ui.unregister)
+        _ROLLBACK_ACTIONS.append(None)
+    except BaseException as registration_error:
+        try:
+            unregister()
+        except BaseException as cleanup_error:
+            raise registration_error from cleanup_error
         raise
 
 
 def unregister():
-    """Release only our UI registration state; preserve generated datablocks."""
-    global _SCENE_PROP_REGISTERED, _ADD_MENU_REGISTERED
-    global _RUNTIME_LOAD_REGISTERED, _EDITOR_REGISTRATION_ATTEMPTED, _UI_ENABLED
-    if not (_UI_ENABLED or _REGISTERED_CLASSES or _SCENE_PROP_REGISTERED
-            or _ADD_MENU_REGISTERED or _RUNTIME_LOAD_REGISTERED
-            or _EDITOR_REGISTRATION_ATTEMPTED):
+    """Release completed UI registrations, retaining failed actions for retry."""
+    if not _ROLLBACK_ACTIONS:
         return
-    _UI_ENABLED = False
+    if _ROLLBACK_ACTIONS[-1] is None:
+        _ROLLBACK_ACTIONS.pop()
+    # Stop history callbacks and the UI timer before dismantling the UI,
+    # then release the remaining registrations in reverse acquisition order.
     from ..blender.editor_history import unregister_history_handlers
-    unregister_history_handlers()
-    if bpy.app.timers.is_registered(_refresh_startup_browser_items):
-        bpy.app.timers.unregister(_refresh_startup_browser_items)
-    if _EDITOR_REGISTRATION_ATTEMPTED:
-        from ..editor import blender_ui
-        blender_ui.unregister()
-        _EDITOR_REGISTRATION_ATTEMPTED = False
-    if _ADD_MENU_REGISTERED:
-        bpy.types.NODE_MT_add.remove(menu_func)
-        _ADD_MENU_REGISTERED = False
-    if _SCENE_PROP_REGISTERED:
-        del bpy.types.Scene.nf_ui
-        _SCENE_PROP_REGISTERED = False
-    while _REGISTERED_CLASSES:
-        cls = _REGISTERED_CLASSES[-1]
-        bpy.utils.unregister_class(cls)
-        _REGISTERED_CLASSES.pop()
-    if _RUNTIME_LOAD_REGISTERED:
-        from ..blender.mesh_compute_runtime import (
-            shutdown_runtime_bindings, unregister_runtime_load_handler,
-        )
-        shutdown_runtime_bindings()
-        unregister_runtime_load_handler()
-        _RUNTIME_LOAD_REGISTERED = False
+    for action in (_cancel_startup_refresh, unregister_history_handlers):
+        if action in _ROLLBACK_ACTIONS:
+            _ROLLBACK_ACTIONS.remove(action)
+            _ROLLBACK_ACTIONS.append(action)
+    failures = []
+    for action in reversed(_ROLLBACK_ACTIONS.copy()):
+        try:
+            action()
+        except BaseException as exc:
+            failures.append(exc)
+        else:
+            _ROLLBACK_ACTIONS.remove(action)
+    if failures:
+        raise BaseExceptionGroup("NodeForge UI cleanup failed", failures)
