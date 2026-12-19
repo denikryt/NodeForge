@@ -61,7 +61,7 @@ def test_reload_from_source_is_main_panel_action_only():
     """Reload belongs to the selected-group panel, not catalog browsing controls."""
     source = (UI_ROOT / "panels.py").read_text(encoding="utf-8")
     main_start = source.index("def _draw_selected_group_tools")
-    main_end = source.index("class GNSCRIPT_MVP_PT_panel", main_start)
+    main_end = source.index("class NF_PT_panel", main_start)
     main_block = source[main_start:main_end]
     assert 'text="Reload Function from Source"' in main_block
     assert "NODEFORGE_OT_reload_selected_library_group.poll(context)" not in main_block
@@ -94,7 +94,7 @@ def test_main_panel_extracts_embedded_source_once_per_draw():
     """Selected-group redraw should avoid repeated source extraction work."""
     source = (UI_ROOT / "panels.py").read_text(encoding="utf-8")
     start = source.index("def _draw_selected_group_tools")
-    end = source.index("class GNSCRIPT_MVP_PT_panel", start)
+    end = source.index("class NF_PT_panel", start)
     block = source[start:end]
     assert block.count("_extract_group_source(") == 1
 

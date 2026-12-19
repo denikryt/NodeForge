@@ -42,7 +42,7 @@ class NODEFORGE_PackageItem(PropertyGroup):
     compatibility_warning: StringProperty(name="Compatibility Warning", default="")
 
 
-class GNSCRIPT_MVP_Properties(PropertyGroup):
+class NF_Properties(PropertyGroup):
     """Properties stored on the current Scene for NodeForge UI state."""
     example_items: CollectionProperty(type=NODEFORGE_FunctionItem)
     example_index: IntProperty(name="Example", default=0)

@@ -123,6 +123,10 @@ def test_addon_double_register_is_noop_for_owned_classes_and_handlers():
     try:
         NodeForge.register()
         assert ui_registration._UI_ENABLED and blender_ui._ENABLED
+        assert bpy.types.NF_PT_panel.bl_rna.identifier == 'NF_PT_panel'
+        assert bpy.ops.nf.compile_expression.get_rna_type().identifier == 'NF_OT_compile_expression'
+        assert bpy.ops.nf.load_selected_group_source.get_rna_type().identifier == 'NF_OT_load_selected_group_source'
+        assert bpy.context.scene.nf_ui.bl_rna.identifier == 'NF_Properties'
         original_classes = tuple(ui_registration._REGISTERED_CLASSES)
         original_editor = tuple(blender_ui._REGISTERED_CLASSES)
         assert len(original_classes) == len(ui_registration.classes)
@@ -135,6 +139,7 @@ def test_addon_double_register_is_noop_for_owned_classes_and_handlers():
             assert len(blender_ui._COMPILE_KEYMAP_ITEMS) == 1
             keymap, item = blender_ui._COMPILE_KEYMAP_ITEMS[0]
             assert keymap.space_type == "TEXT_EDITOR" and item.ctrl and item.shift and item.type == "RET"
+            assert item.idname == "nf.compile_expression"
         NodeForge.unregister()
         NodeForge.unregister()
         assert not ui_registration._REGISTERED_CLASSES and not blender_ui._REGISTERED_CLASSES

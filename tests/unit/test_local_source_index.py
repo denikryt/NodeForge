@@ -274,7 +274,7 @@ def test_addon_execute_validates_exact_new_leaves(storage):
     managed, _ = storage
     (managed / 'My Geometry').mkdir()
     props = SimpleNamespace(local_browser_path=str(managed / 'My Geometry'))
-    context = SimpleNamespace(scene=SimpleNamespace(gn_script_mvp=props), space_data=SimpleNamespace(type='TEXT_EDITOR', text=SimpleNamespace(as_string=lambda: 'output(1.0)')))
+    context = SimpleNamespace(scene=SimpleNamespace(nf_ui=props), space_data=SimpleNamespace(type='TEXT_EDITOR', text=SimpleNamespace(as_string=lambda: 'output(1.0)')))
     refreshes = []
     namespace = {
         '_managed_local_browser_directory': lambda props: Path(props.local_browser_path),

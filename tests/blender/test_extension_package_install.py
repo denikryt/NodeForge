@@ -70,7 +70,7 @@ def test_browser_lists_populate_when_startup_refresh_runs():
     # Tests may already have consumed the one-shot timer. Blender's headless
     # pytest runner cannot guarantee when a UI event-loop callback is scheduled.
     assert ui._refresh_startup_browser_items() is None
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     assert {item.package_id for item in props.package_items} >= set(bundled.BUNDLED_PACKAGES)
     for example_name in SMOKE_EXAMPLES.values():
         assert any(
@@ -85,7 +85,7 @@ def test_startup_catalog_error_does_not_block_other_lists(monkeypatch, capsys):
     extension = _installed_extension()
     ui = importlib.import_module(extension.__name__ + ".ui.registration")
     bundled = importlib.import_module(extension.__name__ + ".bundled_packages")
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     props.package_items.clear()
 
     def fail_examples(scene_props, namespace):
@@ -139,7 +139,7 @@ def test_z_reenable_upgrades_an_older_included_package(tmp_path):
     assert all(updated[other] == version for other, version in active_before.items() if other != package_id)
     ui = importlib.import_module(extension.__name__ + ".ui.registration")
     assert ui._refresh_startup_browser_items() is None
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     assert {row.package_id for row in props.package_items} >= set(updated)
 
 
@@ -218,7 +218,7 @@ def entry(radius: Float):
     area.type = 'NODE_EDITOR'
     area.ui_type = 'GeometryNodeTree'
     area.spaces.active.node_tree = tree
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     previous_path = props.local_browser_path
     local_sources.link_local_source_folder(str(folder))
     try:

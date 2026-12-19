@@ -43,7 +43,7 @@ def selected_examples(tmp_path, monkeypatch):
 @pytest.fixture
 def registered_ui():
     """Ensure real Blender operators and Scene properties are registered once."""
-    owns = not hasattr(bpy.types.Scene, 'gn_script_mvp')
+    owns = not hasattr(bpy.types.Scene, 'nf_ui')
     if owns:
         ui.register()
     yield
@@ -61,7 +61,7 @@ def _select_mesh(owner):
 
 def _select_source(nf):
     """Select a current exact Examples physical source via real UI catalog refresh."""
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     ui_lists._refresh_catalog_items(props, 'examples')
     props.example_index = next(i for i, item in enumerate(props.example_items)
                                if item.path == str(nf))

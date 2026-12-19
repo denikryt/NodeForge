@@ -47,7 +47,7 @@ def test_shared_text_and_gn_panels_registered_and_poll_context(text_editor, monk
     shader = SimpleNamespace(space_data=SimpleNamespace(type='NODE_EDITOR', tree_type='ShaderNodeTree'))
     text_context = SimpleNamespace(space_data=SimpleNamespace(type='TEXT_EDITOR'))
     pairs = (
-        (ui_panels.GNSCRIPT_MVP_PT_panel, ui_panels.NODEFORGE_PT_text_compile),
+        (ui_panels.NF_PT_panel, ui_panels.NODEFORGE_PT_text_compile),
         (ui_panels.NODEFORGE_PT_library, ui_panels.NODEFORGE_PT_text_library),
         (ui_panels.NODEFORGE_PT_library_local, ui_panels.NODEFORGE_PT_text_library_local),
         (ui_panels.NODEFORGE_PT_library_examples, ui_panels.NODEFORGE_PT_text_library_examples),
@@ -65,7 +65,7 @@ def test_shared_text_and_gn_panels_registered_and_poll_context(text_editor, monk
         layout = RecordedLayout()
         ui_panels.NODEFORGE_PT_text_compile.draw(SimpleNamespace(layout=layout), bpy.context)
         assert layout.calls == [
-            ('gn_script_mvp.compile_expression', 'Compile Script'),
+            ('nf.compile_expression', 'Compile Script'),
             ('nodeforge.install_mesh_compute_modifier', 'Install Mesh Compute'),
         ]
         assert not any('selected' in name for name, _ in layout.calls)
@@ -74,7 +74,7 @@ def test_shared_text_and_gn_panels_registered_and_poll_context(text_editor, monk
 def test_both_catalogs_draw_three_distinct_actions(text_editor, monkeypatch):
     """Local and Examples share the same distinct actions without source discovery."""
     area, owner, text = text_editor
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     for namespace in ('local', 'examples'):
         items, index = ui_lists._items_for_namespace(props, namespace)
         items.clear()
@@ -115,7 +115,7 @@ def test_package_rows_are_compact_without_changing_identity(identifier, version,
 def test_local_action_polls_use_only_refreshed_browser_state(text_editor, monkeypatch):
     """Panel eligibility never resolves filesystem paths; execution still validates them."""
     area, owner, text = text_editor
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     old_path = props.local_browser_path
     old_managed = props.local_browser_managed
     def forbidden(*_args, **_kwargs):

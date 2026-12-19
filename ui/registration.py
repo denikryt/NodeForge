@@ -14,7 +14,7 @@ from .properties import (
     NODEFORGE_AddonPreferences,
     NODEFORGE_FunctionItem,
     NODEFORGE_PackageItem,
-    GNSCRIPT_MVP_Properties,
+    NF_Properties,
 )
 from .lists import (
     NODEFORGE_UL_function_library,
@@ -22,12 +22,12 @@ from .lists import (
 )
 from .operators_compile import (
     NODEFORGE_OT_reload_addon,
-    GNSCRIPT_MVP_OT_compile_expression,
+    NF_OT_compile_expression,
     NODEFORGE_OT_install_mesh_compute_modifier,
     NODEFORGE_OT_reload_mesh_compute_modifier,
     NODEFORGE_OT_detach_selected_source_owner,
     NODEFORGE_OT_reload_selected_library_group,
-    GNSCRIPT_MVP_OT_load_selected_group_source,
+    NF_OT_load_selected_group_source,
 )
 from .operators_files import (
     NODEFORGE_OT_open_catalog_script,
@@ -53,7 +53,7 @@ from .operators_local import (
     NODEFORGE_OT_save_to_local,
 )
 from .panels import (
-    GNSCRIPT_MVP_PT_panel,
+    NF_PT_panel,
     NODEFORGE_PT_library,
     NODEFORGE_PT_library_packages,
     NODEFORGE_PT_library_local,
@@ -72,7 +72,7 @@ def menu_func(self, context):
     tree = _base_gn_tree(context)
     if tree is not None:
         self.layout.separator()
-        op = self.layout.operator(GNSCRIPT_MVP_OT_compile_expression.bl_idname, text="NodeForge: Compile Script")
+        op = self.layout.operator(NF_OT_compile_expression.bl_idname, text="NodeForge: Compile Script")
         op.expression = ""
 
 
@@ -81,15 +81,15 @@ classes = (
     NODEFORGE_AddonPreferences,
     NODEFORGE_FunctionItem,
     NODEFORGE_PackageItem,
-    GNSCRIPT_MVP_Properties,
+    NF_Properties,
     NODEFORGE_UL_function_library,
     NODEFORGE_UL_packages,
-    GNSCRIPT_MVP_OT_compile_expression,
+    NF_OT_compile_expression,
     NODEFORGE_OT_install_mesh_compute_modifier,
     NODEFORGE_OT_reload_mesh_compute_modifier,
     NODEFORGE_OT_detach_selected_source_owner,
     NODEFORGE_OT_reload_selected_library_group,
-    GNSCRIPT_MVP_OT_load_selected_group_source,
+    NF_OT_load_selected_group_source,
     NODEFORGE_OT_open_catalog_script,
     NODEFORGE_OT_open_nf_file,
     NODEFORGE_OT_save_nf_file,
@@ -107,7 +107,7 @@ classes = (
     NODEFORGE_OT_remove_local_source,
     NODEFORGE_OT_create_local_folder,
     NODEFORGE_OT_save_to_local,
-    GNSCRIPT_MVP_PT_panel,
+    NF_PT_panel,
     NODEFORGE_PT_library,
     NODEFORGE_PT_library_packages,
     NODEFORGE_PT_library_local,
@@ -123,7 +123,7 @@ classes = (
 def _refresh_startup_browser_items():
     """Fill Scene-owned browser lists after Blender releases registration restrictions."""
     for scene in bpy.data.scenes:
-        props = getattr(scene, "gn_script_mvp", None)
+        props = getattr(scene, "nf_ui", None)
         if props is None:
             continue
         for namespace in ("packages", "examples"):
@@ -165,7 +165,7 @@ def register():
         for cls in classes:
             bpy.utils.register_class(cls)
             _REGISTERED_CLASSES.append(cls)
-        bpy.types.Scene.gn_script_mvp = PointerProperty(type=GNSCRIPT_MVP_Properties)
+        bpy.types.Scene.nf_ui = PointerProperty(type=NF_Properties)
         _SCENE_PROP_REGISTERED = True
         bpy.types.NODE_MT_add.append(menu_func)
         _ADD_MENU_REGISTERED = True
@@ -208,7 +208,7 @@ def unregister():
         bpy.types.NODE_MT_add.remove(menu_func)
         _ADD_MENU_REGISTERED = False
     if _SCENE_PROP_REGISTERED:
-        del bpy.types.Scene.gn_script_mvp
+        del bpy.types.Scene.nf_ui
         _SCENE_PROP_REGISTERED = False
     while _REGISTERED_CLASSES:
         cls = _REGISTERED_CLASSES[-1]

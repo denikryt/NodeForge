@@ -11,7 +11,7 @@ from NodeForge.tests.blender.test_text_compile_operator import text_editor
 
 def select_script(namespace, path, package_id=''):
     """Select a physical script row without requiring any Text be open."""
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     items, index = ui_lists._items_for_namespace(props, namespace)
     items.clear()
     item = items.add()
@@ -91,7 +91,7 @@ def test_file_backed_text_and_disk_module_have_distinct_reload_origins(text_edit
         text = open_file_script(bpy.context, path)
         try:
             assert bpy.ops.nodeforge.compile_catalog_script(namespace='local') == {'FINISHED'}
-            assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+            assert bpy.ops.nf.compile_expression() == {'FINISHED'}
             root = owner.modifiers.active.node_group
             nodes = [node for node in root.nodes if node.bl_idname == 'GeometryNodeGroup']
             assert len(nodes) == 2
@@ -122,7 +122,7 @@ def test_catalog_and_text_root_input_exact_source(text_editor, tmp_path, monkeyp
             dirty.write('height=input(4.0,name="Height")\noutput(cube(height))')
             for operator, expected in (
                 (lambda: bpy.ops.nodeforge.compile_catalog_script(namespace=namespace), "Size"),
-                (lambda: bpy.ops.gn_script_mvp.compile_expression(), "Height"),
+                (lambda: bpy.ops.nf.compile_expression(), "Height"),
                 (lambda: bpy.ops.nodeforge.compile_catalog_script(namespace=namespace), "Size"),
             ):
                 assert operator() == {'FINISHED'}

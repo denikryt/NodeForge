@@ -91,7 +91,7 @@ def save_setup(tmp_path, monkeypatch):
     props = SimpleNamespace(local_browser_path="", local_overwrite=False)
     dialogs = []
     context = SimpleNamespace(
-        scene=SimpleNamespace(gn_script_mvp=props),
+        scene=SimpleNamespace(nf_ui=props),
         space_data=SimpleNamespace(type='TEXT_EDITOR', text=text),
         active_node=SimpleNamespace(node_tree=selected_group),
         window_manager=SimpleNamespace(invoke_props_dialog=lambda op: dialogs.append(op) or {'RUNNING_MODAL'}),
@@ -142,7 +142,7 @@ def test_save_to_local_rejects_missing_or_empty_text_without_group_fallback(save
 
 def test_save_to_local_rejects_missing_scene_properties(save_setup):
     setup = save_setup
-    setup.context.scene.gn_script_mvp = None
+    setup.context.scene.nf_ui = None
     assert not ui_operators_local.NODEFORGE_OT_save_to_local.poll(setup.context)
     assert ui_operators_local.NODEFORGE_OT_save_to_local.execute(setup.operator, setup.context) == {'CANCELLED'}
     assert not setup.path.exists()
@@ -170,11 +170,11 @@ def test_save_to_local_preserves_existing_file_when_text_is_missing(save_setup):
 
 def test_save_to_local_scene_and_operator_rna_have_no_source_selector():
     import NodeForge
-    was_registered = hasattr(bpy.types.Scene, 'gn_script_mvp')
+    was_registered = hasattr(bpy.types.Scene, 'nf_ui')
     if not was_registered:
         NodeForge.register()
     try:
-        assert 'local_source_kind' not in ui_properties.GNSCRIPT_MVP_Properties.bl_rna.properties
+        assert 'local_source_kind' not in ui_properties.NF_Properties.bl_rna.properties
         assert 'source_kind' not in ui_operators_local.NODEFORGE_OT_save_to_local.bl_rna.properties
     finally:
         if not was_registered:

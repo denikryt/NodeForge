@@ -1056,3 +1056,7 @@ lifecycle.
 ## 0.111.6
 
 - Add reproducible CPython and Blender test workflows, informational semantic branch coverage, Ruff checks, and four runtime AST debt limits. Pin release smoke-test dependencies and keep development artifacts out of extension builds.
+
+## 0.112.0
+
+- Split UI into focused modules and replace the legacy GN Script MVP classes, operator IDs, Scene property, and generated node-group source/input metadata keys with shorter NF identifiers. This is a breaking change without migration for existing scripts, keymaps, saved UI state, or group metadata.

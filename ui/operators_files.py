@@ -103,7 +103,7 @@ def _selected_script_item(context, namespace):
     """Require an ordinary Local/Examples row before exact disk admission."""
     if namespace not in {"local", "examples"}:
         raise ValueError("Select a Local or Examples .nf script")
-    props = getattr(getattr(context, 'scene', None), 'gn_script_mvp', None)
+    props = getattr(getattr(context, 'scene', None), 'nf_ui', None)
     item = _selected_catalog_item(props, namespace)
     if not _is_catalog_script(item):
         raise ValueError("Select a Local or Examples .nf script")

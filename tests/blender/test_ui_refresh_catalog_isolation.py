@@ -19,11 +19,11 @@ def test_refresh_examples_does_not_discover_local(monkeypatch, tmp_path):
     monkeypatch.setattr(local_sources, '_local_sources_registry_path', lambda: registry)
     monkeypatch.setattr(environment_resolution, '_capture_local_catalog',
                         lambda: pytest.fail('Examples refresh unexpectedly captured Local'))
-    registered_here = not hasattr(bpy.types.Scene, 'gn_script_mvp')
+    registered_here = not hasattr(bpy.types.Scene, 'nf_ui')
     if registered_here:
         ui.register()
     try:
-        props = bpy.context.scene.gn_script_mvp
+        props = bpy.context.scene.nf_ui
         count = ui_lists._refresh_catalog_items(props, 'examples')
         assert len(props.example_items) == count
     finally:
@@ -38,11 +38,11 @@ def test_refresh_examples_does_not_depend_on_invalid_local_tree(monkeypatch, tmp
     (managed / 'terrain' / 'source.nf').write_text('output(1.0)\n')
     monkeypatch.setattr(local_sources, '_default_local_catalog_dir', lambda: managed)
     monkeypatch.setattr(local_sources, '_local_sources_registry_path', lambda: tmp_path / 'registry.json')
-    registered_here = not hasattr(bpy.types.Scene, 'gn_script_mvp')
+    registered_here = not hasattr(bpy.types.Scene, 'nf_ui')
     if registered_here:
         ui.register()
     try:
-        props = bpy.context.scene.gn_script_mvp
+        props = bpy.context.scene.nf_ui
         count = ui_lists._refresh_catalog_items(props, 'examples')
         assert count == len(props.example_items)
     finally:
@@ -58,11 +58,11 @@ def test_refresh_operators_ignore_unopened_local_subtrees(monkeypatch, tmp_path)
     (managed / 'deep' / 'source.nf').write_text('output(1.0)\n')
     monkeypatch.setattr(local_sources, '_default_local_catalog_dir', lambda: managed)
     monkeypatch.setattr(local_sources, '_local_sources_registry_path', lambda: tmp_path / 'registry.json')
-    registered_here = not hasattr(bpy.types.Scene, 'gn_script_mvp')
+    registered_here = not hasattr(bpy.types.Scene, 'nf_ui')
     if registered_here:
         ui.register()
     try:
-        props = bpy.context.scene.gn_script_mvp
+        props = bpy.context.scene.nf_ui
         props.local_browser_path = ''
         assert bpy.ops.nodeforge.refresh_function_library(namespace='local') == {'FINISHED'}
         assert {item.name for item in props.local_items} == {'top', 'deep'}

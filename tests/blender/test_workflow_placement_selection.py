@@ -43,7 +43,7 @@ def test_group_only_anchor_batch_and_noop_selection(text_editor, tmp_path, monke
                 select_script(entrypoint, path)
                 assert bpy.ops.nodeforge.compile_catalog_script(namespace=entrypoint) == {'FINISHED'}
             else:
-                assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+                assert bpy.ops.nf.compile_expression() == {'FINISHED'}
         return obj.modifiers.active.node_group
     try:
         first = 'def first() -> Geometry:\n    return cube(1)\n'
@@ -88,7 +88,7 @@ def test_generated_geometry_is_evaluated_when_connected_manually(text_editor):
     area, owner, text = text_editor
     text.from_string('x = cube(2)')
     with bpy.context.temp_override(area=area):
-        assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+        assert bpy.ops.nf.compile_expression() == {'FINISHED'}
     root = owner.modifiers.active.node_group
     source = next(node for node in root.nodes if node.bl_idname == 'GeometryNodeMeshCube')
     output = next(node for node in root.nodes if node.bl_idname == 'NodeGroupOutput')

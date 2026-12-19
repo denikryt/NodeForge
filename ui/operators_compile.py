@@ -33,9 +33,9 @@ class NODEFORGE_OT_reload_addon(Operator):
         return {'FINISHED'}
 
 
-class GNSCRIPT_MVP_OT_compile_expression(Operator):
+class NF_OT_compile_expression(Operator):
     """Compile the current Text into its exact editor or active modifier target."""
-    bl_idname = "gn_script_mvp.compile_expression"
+    bl_idname = "nf.compile_expression"
     bl_label = "Compile Script"
     bl_description = "Compile the current script; graph-building statements can replace ordinary nodes in the target (Undo available)"
     bl_options = {'REGISTER', 'UNDO'}
@@ -244,9 +244,9 @@ class NODEFORGE_OT_reload_selected_library_group(Operator):
         return {'FINISHED'}
 
 
-class GNSCRIPT_MVP_OT_load_selected_group_source(Operator):
-    """Class `GNSCRIPT_MVP_OT_load_selected_group_source` used by the NodeForge addon."""
-    bl_idname = "gn_script_mvp.load_selected_group_source"
+class NF_OT_load_selected_group_source(Operator):
+    """Class `NF_OT_load_selected_group_source` used by the NodeForge addon."""
+    bl_idname = "nf.load_selected_group_source"
     bl_label = "Load Script From Selected NodeGroup"
     bl_description = "Open the embedded NodeForge source from the selected Geometry Node Group as a new Text"
     bl_options = {'REGISTER', 'UNDO'}

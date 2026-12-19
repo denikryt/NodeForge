@@ -10,7 +10,7 @@ from .context import _selected_group_node
 from . import lists
 from .lists import NODEFORGE_UL_function_library, NODEFORGE_UL_packages, _selected_catalog_item, _selected_package_item
 from .operators_compile import (
-    GNSCRIPT_MVP_OT_compile_expression, GNSCRIPT_MVP_OT_load_selected_group_source,
+    NF_OT_compile_expression, NF_OT_load_selected_group_source,
     NODEFORGE_OT_install_mesh_compute_modifier, NODEFORGE_OT_reload_mesh_compute_modifier,
     NODEFORGE_OT_detach_selected_source_owner, NODEFORGE_OT_reload_selected_library_group,
 )
@@ -54,7 +54,7 @@ def _draw_local_selected_action(layout, item) -> None:
 
 def _draw_library_catalog_panel(layout, context, namespace: str, collection_name: str, index_name: str, rows: int):
     """Draw one collapsible library catalog panel body."""
-    props = context.scene.gn_script_mvp
+    props = context.scene.nf_ui
     row = layout.row(align=True)
     op = row.operator(NODEFORGE_OT_refresh_function_library.bl_idname, text="Refresh", icon='FILE_REFRESH')
     op.namespace = namespace
@@ -95,7 +95,7 @@ def _draw_compile_panel(layout, context):
     text = current_text_or_none(context)
     row = layout.row(align=True)
     row.enabled = text is not None
-    op = row.operator(GNSCRIPT_MVP_OT_compile_expression.bl_idname, text="Compile Script")
+    op = row.operator(NF_OT_compile_expression.bl_idname, text="Compile Script")
     op.expression = ""
     owner = getattr(context, "active_object", None)
     if owner is not None and getattr(owner, "type", None) == "MESH":
@@ -141,7 +141,7 @@ def _draw_selected_group_tools(layout, context):
     embedded_source = _extract_group_source(selected_group.node_tree) if selected_group is not None else ""
     row = layout.row()
     row.enabled = bool(embedded_source)
-    row.operator(GNSCRIPT_MVP_OT_load_selected_group_source.bl_idname, text="Load Script From Selected NodeGroup")
+    row.operator(NF_OT_load_selected_group_source.bl_idname, text="Load Script From Selected NodeGroup")
     row = layout.row()
     row.enabled = selected_group is not None
     row.operator(NODEFORGE_OT_detach_selected_source_owner.bl_idname, text="Detach Source Ownership")
@@ -151,8 +151,8 @@ def _draw_selected_group_tools(layout, context):
         layout.label(text="Selected Group has no embedded NodeForge source", icon='INFO')
 
 
-class GNSCRIPT_MVP_PT_panel(Panel):
-    """Class `GNSCRIPT_MVP_PT_panel` used by the NodeForge addon."""
+class NF_PT_panel(Panel):
+    """Class `NF_PT_panel` used by the NodeForge addon."""
     bl_label = "NodeForge"
     bl_space_type = 'NODE_EDITOR'
     bl_region_type = 'UI'
@@ -179,7 +179,7 @@ def _draw_library_header(layout, context):
 
 def _draw_local_panel(layout, context):
     """Draw Local navigation and its ownership-aware actions."""
-    props = context.scene.gn_script_mvp
+    props = context.scene.nf_ui
     nav = layout.row(align=True)
     back = nav.operator(NODEFORGE_OT_local_browser_back.bl_idname, text="", icon='BACK')
     nav.enabled = bool(props.local_browser_path)
@@ -199,7 +199,7 @@ def _draw_examples_panel(layout, context):
 
 def _draw_packages_panel(layout, context):
     """Draw package inventory and canonical management actions."""
-    props = getattr(context.scene, "gn_script_mvp", None)
+    props = getattr(context.scene, "nf_ui", None)
     if props is None:
         layout.label(text="NodeForge properties unavailable", icon='ERROR')
         return
@@ -229,7 +229,7 @@ class NODEFORGE_PT_library(Panel):
 
     @classmethod
     def poll(cls, context):
-        return GNSCRIPT_MVP_PT_panel.poll(context)
+        return NF_PT_panel.poll(context)
 
     def draw(self, context):
         _draw_library_header(self.layout, context)
@@ -247,7 +247,7 @@ class NODEFORGE_PT_library_local(Panel):
 
     @classmethod
     def poll(cls, context):
-        return GNSCRIPT_MVP_PT_panel.poll(context)
+        return NF_PT_panel.poll(context)
 
     def draw(self, context):
         """Draw the shared Local browser."""
@@ -266,7 +266,7 @@ class NODEFORGE_PT_library_examples(Panel):
 
     @classmethod
     def poll(cls, context):
-        return GNSCRIPT_MVP_PT_panel.poll(context)
+        return NF_PT_panel.poll(context)
 
     def draw(self, context):
         _draw_examples_panel(self.layout, context)
@@ -285,7 +285,7 @@ class NODEFORGE_PT_library_packages(Panel):
 
     @classmethod
     def poll(cls, context):
-        return GNSCRIPT_MVP_PT_panel.poll(context)
+        return NF_PT_panel.poll(context)
 
     def draw(self, context):
         """Draw the shared package manager."""

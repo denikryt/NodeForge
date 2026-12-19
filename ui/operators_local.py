@@ -43,7 +43,7 @@ class NODEFORGE_OT_open_local_folder(Operator):
     path: StringProperty(name="Folder", subtype="DIR_PATH", default="")
 
     def execute(self, context):
-        props = getattr(context.scene, "gn_script_mvp", None)
+        props = getattr(context.scene, "nf_ui", None)
         target = Path(self.path).expanduser().resolve(strict=False)
         if props is None or not target.is_dir() or _local_browser_source_root(target) is None:
             self.report({'ERROR'}, "Local folder is unavailable")
@@ -62,11 +62,11 @@ class NODEFORGE_OT_local_browser_back(Operator):
 
     @classmethod
     def poll(cls, context):
-        props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
+        props = getattr(getattr(context, "scene", None), "nf_ui", None)
         return props is not None and bool(getattr(props, "local_browser_path", ""))
 
     def execute(self, context):
-        props = context.scene.gn_script_mvp
+        props = context.scene.nf_ui
         current = Path(props.local_browser_path).expanduser().resolve(strict=False)
         root = _local_browser_source_root(current)
         if root is None or current == root:
@@ -93,7 +93,7 @@ class NODEFORGE_OT_import_local(Operator):
         return {'RUNNING_MODAL'}
 
     def execute(self, context):
-        props = getattr(context.scene, "gn_script_mvp", None)
+        props = getattr(context.scene, "nf_ui", None)
         folder = Path(self.directory).expanduser()
         try:
             if not folder.is_dir():
@@ -120,7 +120,7 @@ class NODEFORGE_OT_delete_local_file(Operator):
     path: StringProperty(name="Path", default="", options={'HIDDEN'})
 
     def execute(self, context):
-        props = getattr(context.scene, "gn_script_mvp", None)
+        props = getattr(context.scene, "nf_ui", None)
         try:
             deleted = delete_local_source(self.path)
             if props is not None:
@@ -143,7 +143,7 @@ class NODEFORGE_OT_delete_local_folder(Operator):
     path: StringProperty(name="Path", default="", options={'HIDDEN'})
 
     def execute(self, context):
-        props = getattr(context.scene, "gn_script_mvp", None)
+        props = getattr(context.scene, "nf_ui", None)
         try:
             deleted = delete_local_folder(self.path)
             if props is not None:
@@ -167,7 +167,7 @@ class NODEFORGE_OT_remove_local_source(Operator):
     kind: StringProperty(name="Kind", default="folder", options={'HIDDEN'})
 
     def execute(self, context):
-        props = getattr(context.scene, "gn_script_mvp", None)
+        props = getattr(context.scene, "nf_ui", None)
         try:
             target = Path(self.path).expanduser().resolve(strict=False)
             if self.kind == "file":
@@ -204,14 +204,14 @@ class NODEFORGE_OT_create_local_folder(Operator):
 
     @classmethod
     def poll(cls, context):
-        props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
+        props = getattr(getattr(context, "scene", None), "nf_ui", None)
         return _managed_local_browser_poll(props)
 
     def invoke(self, context, event):
         return context.window_manager.invoke_props_dialog(self)
 
     def execute(self, context):
-        props = context.scene.gn_script_mvp
+        props = context.scene.nf_ui
         current = _managed_local_browser_directory(props)
         if current is None:
             self.report({'ERROR'}, "External Local folders are read-only")
@@ -243,11 +243,11 @@ class NODEFORGE_OT_save_to_local(Operator):
 
     @classmethod
     def poll(cls, context):
-        props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
+        props = getattr(getattr(context, "scene", None), "nf_ui", None)
         return current_text_or_none(context) is not None and _managed_local_browser_poll(props)
 
     def invoke(self, context, event):
-        props = context.scene.gn_script_mvp
+        props = context.scene.nf_ui
         text = current_text_or_none(context)
         if not self.script_name and text is not None:
             text_name = Path(text.name).name
@@ -256,7 +256,7 @@ class NODEFORGE_OT_save_to_local(Operator):
         return context.window_manager.invoke_props_dialog(self)
 
     def execute(self, context):
-        props = getattr(getattr(context, "scene", None), "gn_script_mvp", None)
+        props = getattr(getattr(context, "scene", None), "nf_ui", None)
         if props is None:
             self.report({'ERROR'}, "NodeForge properties are unavailable")
             return {'CANCELLED'}

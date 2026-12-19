@@ -25,7 +25,7 @@ pytestmark = pytest.mark.blender
 @pytest.fixture
 def registered_ui():
     """Provide operator and Scene property registration without double-registering."""
-    owned = not hasattr(bpy.types.Scene, "gn_script_mvp")
+    owned = not hasattr(bpy.types.Scene, "nf_ui")
     if owned:
         ui.register()
     area = next(a for a in bpy.context.screen.areas if a.type == 'VIEW_3D')
@@ -212,7 +212,7 @@ def test_local_mesh_compute_compiles_selected_nf_without_text_block(
     """Local browser's compile action reads its selected .nf root, not Text Script."""
     script = configured_local / 'mesh_compute_entry.nf'
     script.write_text(SOURCE, encoding='utf-8')
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     old_text = bpy.context.space_data.text
     try:
         bpy.context.space_data.text = None
@@ -231,7 +231,7 @@ def test_local_mesh_compute_rejects_missing_selected_source(registered_ui, confi
     """A missing Local runtime cannot publish a modifier even with no consent gate."""
     script = configured_local / 'mesh_compute_missing.nf'
     script.write_text(SOURCE)
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     _select(mesh_object)
     _select_local_script(props, configured_local, script)
     (configured_local / 'shift.py').unlink()
@@ -250,7 +250,7 @@ def test_local_action_rejects_python_row_and_occupied_modifier(
 
     script = configured_local / 'mesh_compute_entry.nf'
     script.write_text(SOURCE, encoding='utf-8')
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     _select(mesh_object)
     _select_local_script(props, configured_local, configured_local / 'shift.py')
     with pytest.raises(RuntimeError, match='Select a Local or Examples .nf script'):
@@ -283,7 +283,7 @@ def test_local_panel_has_one_compile_action(
 
     script = configured_local / 'mesh_compute_entry.nf'
     script.write_text(SOURCE, encoding='utf-8')
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     _select(mesh_object)
     _select_local_script(props, configured_local, script)
     shown = []
@@ -319,7 +319,7 @@ def test_local_mesh_compute_compiles_nf_in_nested_browser_folder(
     nested.mkdir()
     script = nested / 'erosion_numpy.nf'
     script.write_text(SOURCE, encoding='utf-8')
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     _select(mesh_object)
     _select_local_script(props, nested, script)
     assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace="local") == {'FINISHED'}
@@ -332,7 +332,7 @@ def test_local_mesh_compute_rejects_missing_selected_file(
     """Deleted .nf entries fail closed before creating any Blender resources."""
     script = configured_local / 'entry_missing.nf'
     script.write_text(SOURCE, encoding='utf-8')
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     _select(mesh_object)
     _select_local_script(props, configured_local, script)
     script.unlink()
@@ -354,7 +354,7 @@ def test_local_mesh_compute_compiles_adjacent_python_from_nested_folder(
     script = nested / 'erosion_numpy.nf'
     script.write_text(SOURCE.replace('from local import shift', 'from local import erosion')
                       .replace('shift(geometry', 'erosion(geometry'), encoding='utf-8')
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     _select(mesh_object)
     _select_local_script(props, nested, script)
     assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace="local") == {'FINISHED'}
@@ -391,7 +391,7 @@ def test_runtime_without_mesh_fails_before_publication(configured_local):
 
 def test_removed_modifier_operators_are_unregistered(registered_ui):
     """The public UI exposes one Compile and one Add, with explicit Reload."""
-    assert ui_operators_compile.GNSCRIPT_MVP_OT_compile_expression in ui_registration.classes
+    assert ui_operators_compile.NF_OT_compile_expression in ui_registration.classes
     assert ui_operators_files.NODEFORGE_OT_compile_catalog_script in ui_registration.classes
     assert ui_operators_files.NODEFORGE_OT_install_catalog_mesh_compute in ui_registration.classes
     assert "NODEFORGE_OT_create_function_group" not in {cls.__name__ for cls in ui_registration.classes}
@@ -409,7 +409,7 @@ def test_ordinary_text_compile_composes_base_nodes_without_modifier(registered_u
         _select(mesh_object)
         from NodeForge.blender.compile_workflow import TargetPlan
         monkeypatch.setattr(ui_operators_compile, 'resolve_compile_target', lambda context: TargetPlan(tree=editor))
-        assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+        assert bpy.ops.nf.compile_expression() == {'FINISHED'}
         editor = bpy.data.node_groups['OrdinaryCompileEditor']
         assert any(node.bl_idname == 'GeometryNodeMeshCube' for node in editor.nodes)
         assert not mesh_object.modifiers
@@ -473,7 +473,7 @@ def test_local_add_node_group_reuses_empty_gn_modifier(
     """Selected Local runtime script reuses Blender's default empty modifier."""
     script = configured_local / 'terrain.nf'
     script.write_text(SOURCE, encoding='utf-8')
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     _select(mesh_object)
     _select_local_script(props, configured_local, script)
     modifier, original_group = _add_empty_gn_modifier(mesh_object)
@@ -499,7 +499,7 @@ def test_local_empty_modifier_binding_failure_restores_original(
     script = configured_local / 'failed.nf'
     script.write_text(SOURCE, encoding='utf-8')
     _select(mesh_object)
-    _select_local_script(bpy.context.scene.gn_script_mvp, configured_local, script)
+    _select_local_script(bpy.context.scene.nf_ui, configured_local, script)
     modifier, original_group = _add_empty_gn_modifier(mesh_object)
     groups_before = {g.as_pointer() for g in bpy.data.node_groups}
     scenes_before = {scene.as_pointer() for scene in bpy.data.scenes}
@@ -552,7 +552,7 @@ def test_local_existing_modifier_without_group_is_reused(
     modifier = mesh_object.modifiers.new('Empty Geometry Nodes', 'NODES')
     pointer = modifier.as_pointer()
     _select(mesh_object)
-    _select_local_script(bpy.context.scene.gn_script_mvp, configured_local, script)
+    _select_local_script(bpy.context.scene.nf_ui, configured_local, script)
     assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local') == {'FINISHED'}
     assert len(mesh_object.modifiers) == 1
     assert modifier.as_pointer() == pointer
@@ -565,7 +565,7 @@ def test_local_source_names_show_files_not_parent_folder(registered_ui, configur
     nested.mkdir()
     (nested / 'erode.nf').write_text('output("Value", 1.0)\n', encoding='utf-8')
     (nested / 'shift.py').write_text((configured_local / 'shift.py').read_text(encoding='utf-8'), encoding='utf-8')
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     props.local_browser_path = str(nested)
     ui_lists._refresh_catalog_items(props, 'local')
     filenames = {item.name: item.source_label for item in props.local_items}
@@ -580,7 +580,7 @@ def test_local_script_add_action_enabled_without_node_tree(
 
     script = configured_local / 'terrain.nf'
     script.write_text(SOURCE, encoding='utf-8')
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     _select(mesh_object)
     _select_local_script(props, configured_local, script)
     monkeypatch.setattr(ui_context, '_active_gn_tree', lambda _: None)
@@ -617,7 +617,7 @@ def test_ordinary_catalog_compile_does_not_install_runtime(
     path = configured_local / 'explicit_runtime.nf'
     path.write_text(SOURCE, encoding='utf-8')
     _select(mesh_object)
-    _select_local_script(bpy.context.scene.gn_script_mvp, configured_local, path)
+    _select_local_script(bpy.context.scene.nf_ui, configured_local, path)
     with pytest.raises(RuntimeError, match='Install Mesh Compute'):
         bpy.ops.nodeforge.compile_catalog_script(namespace='local')
     assert not mesh_object.modifiers

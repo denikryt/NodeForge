@@ -54,7 +54,7 @@ def test_ui_icon_validation_rejects_obsolete_modifier_icon():
 
 def test_refresh_examples_with_valid_sidebar_icons():
     """Refreshing Examples and redrawing the shared sidebar must remain valid."""
-    registered_here = not hasattr(bpy.types.Scene, "gn_script_mvp")
+    registered_here = not hasattr(bpy.types.Scene, "nf_ui")
     if registered_here:
         ui.register()
     try:

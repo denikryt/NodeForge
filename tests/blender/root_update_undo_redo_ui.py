@@ -88,13 +88,13 @@ def _run_history():
 
     with bpy.context.temp_override(area=area):
         assert bpy.ops.ed.undo_push(message='Before root Compile') == {'FINISHED'}
-        assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+        assert bpy.ops.nf.compile_expression() == {'FINISHED'}
         assert_current(2)
         assert bpy.ops.ed.undo() == {'FINISHED'}
         assert_current(1)
         assert bpy.ops.ed.redo() == {'FINISHED'}
         assert_current(2)
-        assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+        assert bpy.ops.nf.compile_expression() == {'FINISHED'}
         assert_current(2)
 
     # Preserve an actual partial publication for Blender Undo rather than reverse remap.
@@ -106,7 +106,7 @@ def _run_history():
     try:
         with bpy.context.temp_override(area=area):
             try:
-                bpy.ops.gn_script_mvp.compile_expression()
+                bpy.ops.nf.compile_expression()
             except RuntimeError as error:
                 assert 'injected partial publication' in str(error)
             else:

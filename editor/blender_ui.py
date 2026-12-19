@@ -459,7 +459,7 @@ def register():
         keyconfig = bpy.context.window_manager.keyconfigs.addon
         if keyconfig is not None and not _COMPILE_KEYMAP_ITEMS:
             keymap = keyconfig.keymaps.new(name='Text', space_type='TEXT_EDITOR', region_type='WINDOW')
-            item = keymap.keymap_items.new('gn_script_mvp.compile_expression', 'RET', 'PRESS', ctrl=True, shift=True)
+            item = keymap.keymap_items.new('nf.compile_expression', 'RET', 'PRESS', ctrl=True, shift=True)
             _COMPILE_KEYMAP_ITEMS.append((keymap, item))
         if _DRAW_HANDLE is None:
             _DRAW_HANDLE = bpy.types.SpaceTextEditor.draw_handler_add(

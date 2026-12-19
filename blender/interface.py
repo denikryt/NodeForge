@@ -1,7 +1,7 @@
 """Group interface socket creation, defaults, and persistence helpers."""
 
-INPUT_DEFAULTS_PROP = "gn_script_mvp_input_defaults"
-INPUT_DECLARATIONS_PROP = "gn_script_mvp_input_declarations"
+INPUT_DEFAULTS_PROP = "nf_input_defaults"
+INPUT_DECLARATIONS_PROP = "nf_input_declarations"
 INPUT_DECLARATIONS_SCHEMA_VERSION = 1
 NAMED_RESULTS_PROP = "nodeforge_named_results_v1"
 from collections.abc import Sequence

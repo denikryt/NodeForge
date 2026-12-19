@@ -18,7 +18,7 @@ class NODEFORGE_OT_refresh_function_library(Operator):
 
     def execute(self, context):
         """Reload catalog entries into the N-panel list."""
-        props = getattr(context.scene, "gn_script_mvp", None)
+        props = getattr(context.scene, "nf_ui", None)
         if props is None:
             self.report({'ERROR'}, "NodeForge properties are not available")
             return {'CANCELLED'}
@@ -41,7 +41,7 @@ class NODEFORGE_OT_refresh_packages(Operator):
 
     def execute(self, context):
         """Reload package rows into the N-panel list."""
-        props = getattr(context.scene, "gn_script_mvp", None)
+        props = getattr(context.scene, "nf_ui", None)
         if props is None:
             self.report({'ERROR'}, "NodeForge properties are not available")
             return {'CANCELLED'}
@@ -67,7 +67,7 @@ class NODEFORGE_OT_import_package(Operator):
 
     def invoke(self, context, event):
         """Open Blender's file selector for zip package import."""
-        props = getattr(context.scene, "gn_script_mvp", None)
+        props = getattr(context.scene, "nf_ui", None)
         if props is not None:
             self.filepath = props.package_archive_path
         context.window_manager.fileselect_add(self)
@@ -75,7 +75,7 @@ class NODEFORGE_OT_import_package(Operator):
 
     def execute(self, context):
         """Install the selected package archive and refresh package/catalog UI."""
-        props = getattr(context.scene, "gn_script_mvp", None)
+        props = getattr(context.scene, "nf_ui", None)
         try:
             manifest = packages.install_package_zip(self.filepath, replace=self.replace)
             if props is not None:
@@ -101,7 +101,7 @@ class NODEFORGE_OT_uninstall_package(Operator):
 
     def execute(self, context):
         """Remove active package state and refresh package/catalog UI."""
-        props = getattr(context.scene, "gn_script_mvp", None)
+        props = getattr(context.scene, "nf_ui", None)
         item = _selected_package_item(props)
         package_id = self.package_id or (item.package_id if item is not None else "")
         if not package_id:
