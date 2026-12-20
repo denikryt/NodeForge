@@ -1084,3 +1084,7 @@ lifecycle.
 ## 0.112.6
 
 - Propagate failures to read user-edited socket defaults during root reconciliation instead of silently replacing them with empty values; preserve the original root on failure.
+
+## 0.112.7
+
+- Stop ownership resolution when reading a private-group marker or persistent root owner ID fails, preventing unverified groups from being treated as authoritative or duplicate owners from being ignored.

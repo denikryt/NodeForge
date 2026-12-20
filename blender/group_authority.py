@@ -37,11 +37,8 @@ def mark_transaction_private(group) -> None:
 
 
 def is_transaction_private(group) -> bool:
-    """Return whether *group* carries the persistent private-artifact marker."""
-    try:
-        return bool(group.get(TRANSACTION_PRIVATE_PROP))
-    except Exception:
-        return False
+    """Return the private-artifact marker; a failed read cannot establish authority."""
+    return bool(group.get(TRANSACTION_PRIVATE_PROP))
 
 
 def _session_published_registry() -> dict[int, object]:

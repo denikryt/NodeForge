@@ -138,6 +138,76 @@ def test_lost_private_marker_cannot_publish_working_tree(monkeypatch):
 
 
 
+def test_unreadable_private_marker_cannot_authorize_working_copy(monkeypatch):
+    """A failed private-marker read cannot make an abandoned candidate authoritative."""
+    candidate = tree("Core unreadable private marker")
+    group_authority.mark_transaction_private(candidate)
+    tx = group_backend.BlenderGroupBuildTransaction()
+    before = inventory()
+    fault = RuntimeError("injected private marker read failure")
+    real_get = bpy.types.GeometryNodeTree.get
+
+    def fail_get(group, key, *args):
+        """Fail only the private-marker read of the selected native group."""
+        if group == candidate and key == group_authority.TRANSACTION_PRIVATE_PROP:
+            raise fault
+        return real_get(group, key, *args)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(bpy.types.GeometryNodeTree, "get", fail_get)
+            with pytest.raises(RuntimeError, match=str(fault)) as caught:
+                tx.allocate_working(original=candidate)
+        assert caught.value is fault
+        assert inventory() == before
+        assert group_authority.is_transaction_private(candidate)
+        with pytest.raises(CompileError, match="authoritative"):
+            tx.allocate_working(original=candidate)
+    finally:
+        tx.rollback()
+        bpy.data.node_groups.remove(candidate)
+
+
+@pytest.mark.parametrize("unreadable", ["original", "duplicate"])
+def test_unreadable_root_owner_id_cannot_resolve_identity(monkeypatch, unreadable):
+    """Root identity resolution must not interpret a failed read as missing ownership."""
+    from NodeForge.function_instances import FUNCTION_ROOT_OWNER_ID_PROP, new_root_owner_id
+
+    root = tree("Core unreadable root owner")
+    duplicate = tree("Core duplicate root owner")
+    root_id = new_root_owner_id()
+    root[FUNCTION_ROOT_OWNER_ID_PROP] = root_id
+    if unreadable == "duplicate":
+        duplicate[FUNCTION_ROOT_OWNER_ID_PROP] = root_id
+    target = root if unreadable == "original" else duplicate
+    fault = RuntimeError("injected root owner read failure")
+    real_get = bpy.types.GeometryNodeTree.get
+    before = inventory()
+
+    def fail_get(group, key, *args):
+        """Fail only the selected group's durable root owner read."""
+        if group == target and key == FUNCTION_ROOT_OWNER_ID_PROP:
+            raise fault
+        return real_get(group, key, *args)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(bpy.types.GeometryNodeTree, "get", fail_get)
+            with pytest.raises(RuntimeError, match=str(fault)) as caught:
+                group_backend.resolve_root_group_compilation_identity(root)
+        assert caught.value is fault
+        assert inventory() == before
+        assert root[FUNCTION_ROOT_OWNER_ID_PROP] == root_id
+        if unreadable == "duplicate":
+            with pytest.raises(CompileError, match="Multiple root node groups"):
+                group_backend.resolve_root_group_compilation_identity(root)
+            group_authority.mark_transaction_private(duplicate)
+        assert group_backend.resolve_root_group_compilation_identity(root).root_owner_id == root_id
+    finally:
+        bpy.data.node_groups.remove(duplicate)
+        bpy.data.node_groups.remove(root)
+
+
 def test_setup_failure_discards_allocation(monkeypatch):
     """Immediate ownership covers exceptions during setup."""
     before = inventory()
