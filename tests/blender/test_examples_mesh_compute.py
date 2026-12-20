@@ -75,7 +75,7 @@ def test_selected_examples_compiles_modifier_and_removed_owner_fails_closed(
     bundled, nf = selected_examples
     _select_mesh(mesh_object)
     _select_source(nf)
-    assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='examples') == {'FINISHED'}
+    assert bpy.ops.nf.install_catalog_mesh_compute(namespace='examples') == {'FINISHED'}
     assert len(mesh_object.modifiers) == 1
     binding = runtime.get_modifier_binding(mesh_object)
     assert binding.status == 'READY'
@@ -101,7 +101,7 @@ def test_examples_modifier_poll_and_stale_source_failure(
     nf.unlink()
     before = {group.as_pointer() for group in bpy.data.node_groups}
     with pytest.raises(RuntimeError, match='unavailable'):
-        bpy.ops.nodeforge.install_catalog_mesh_compute(namespace="examples")
+        bpy.ops.nf.install_catalog_mesh_compute(namespace="examples")
     assert not mesh_object.modifiers
     assert {group.as_pointer() for group in bpy.data.node_groups} == before
 
@@ -128,7 +128,7 @@ def test_examples_add_node_group_reuses_blender_empty_modifier(
     modifier, original_group = _add_empty_gn_modifier(mesh_object)
     pointer = modifier.as_pointer()
     try:
-        assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='examples') == {'FINISHED'}
+        assert bpy.ops.nf.install_catalog_mesh_compute(namespace='examples') == {'FINISHED'}
         assert len(mesh_object.modifiers) == 1
         assert modifier.as_pointer() == pointer
         assert runtime.get_modifier_binding(mesh_object, modifier).status == 'READY'
@@ -176,4 +176,4 @@ def test_examples_script_add_action_enabled_without_node_tree(
             pass
 
     ui_panels._draw_library_catalog_panel(Layout(), bpy.context, 'examples', 'example_items', 'example_index', rows=7)
-    assert ('nodeforge.compile_catalog_script', True) in actions
+    assert ('nf.compile_catalog_script', True) in actions

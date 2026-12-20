@@ -145,9 +145,9 @@ def test_operator_compile_is_append_only_and_updated_root_replaces(root_editor):
         assert bpy.ops.nf.compile_expression() == {'FINISHED'}
     root = area.spaces.active.node_tree
     assert sum(n.bl_idname == 'GeometryNodeMeshCube' for n in root.nodes) == 1
-    assert ui_operators_compile.NODEFORGE_OT_detach_selected_source_owner in ui_registration.classes
-    assert ui_operators_compile.NODEFORGE_OT_reload_selected_library_group in ui_registration.classes
-    assert ui_operators_compile.NODEFORGE_OT_reload_mesh_compute_modifier in ui_registration.classes
+    assert ui_operators_compile.NF_OT_detach_selected_source_owner in ui_registration.classes
+    assert ui_operators_compile.NF_OT_reload_selected_library_group in ui_registration.classes
+    assert ui_operators_compile.NF_OT_reload_mesh_compute_modifier in ui_registration.classes
 
 
 def test_wrong_node_editor_type_is_not_eligible(root_editor):
@@ -168,17 +168,17 @@ def test_gn_panel_exposes_selected_group_actions_exclusively():
     import inspect
 
     gn = inspect.getsource(ui_panels.NF_PT_panel.draw)
-    text = inspect.getsource(ui_panels.NODEFORGE_PT_text_compile.draw)
+    text = inspect.getsource(ui_panels.NF_PT_text_compile.draw)
     shared = inspect.getsource(ui_panels._draw_compile_panel)
     selected = inspect.getsource(ui_panels._draw_selected_group_tools)
     assert '_draw_compile_panel' in gn and '_draw_compile_panel' in text
     assert '_draw_selected_group_tools' in gn and '_draw_selected_group_tools' not in text
     assert 'NF_OT_compile_expression.bl_idname' in shared
     assert 'NF_OT_update_expression.bl_idname' not in shared
-    for action in ('NODEFORGE_OT_detach_selected_source_owner', 'NODEFORGE_OT_reload_selected_library_group',
+    for action in ('NF_OT_detach_selected_source_owner', 'NF_OT_reload_selected_library_group',
                    'NF_OT_load_selected_group_source'):
         assert action + '.bl_idname' in selected
-    assert ui_operators_compile.NODEFORGE_OT_detach_selected_source_owner in ui_registration.classes
+    assert ui_operators_compile.NF_OT_detach_selected_source_owner in ui_registration.classes
 
 
 def test_operator_invalid_semantics_does_not_leave_new_text_identity(root_editor):

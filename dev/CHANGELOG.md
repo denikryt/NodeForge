@@ -1104,3 +1104,8 @@ lifecycle.
 ## 0.112.11
 
 - Report failures to set cosmetic node and group names, labels, and color tags without interrupting successful materialization.
+
+## 0.113.0
+
+- Standardize Blender UI and editor class names on the `NF_` prefix and operator IDs on `nf.*`. Existing keymaps and scripts using the former `nodeforge.*` operator IDs require updates. Package IDs, storage keys, and add-on identity are unchanged.
+- Simplify extension overload error handling, clarify the geometry-mode user diagnostic, and lower the broad-exception debt ceiling to 146.

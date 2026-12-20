@@ -35,7 +35,7 @@ def test_real_extension_provides_installed_packages_and_compiles_examples():
     compiler = import_module(extension.__name__ + ".compiler")
     assert extension.__name__.startswith("bl_ext.")
     properties = import_module(extension.__name__ + ".ui.properties")
-    assert properties.NODEFORGE_AddonPreferences.bl_idname == extension.__name__
+    assert properties.NF_AddonPreferences.bl_idname == extension.__name__
     examples = SMOKE_EXAMPLES
     assert set(examples) == set(bundled.BUNDLED_PACKAGES)
     active = {item.manifest.package_id: item.manifest for item in packages.active_package_records()}
@@ -228,7 +228,7 @@ def entry(radius: Float):
         ui._refresh_catalog_items(props, 'local')
         props.local_index = next(i for i, item in enumerate(props.local_items) if item.path == str(script))
         with bpy.context.temp_override(area=area):
-            assert bpy.ops.nodeforge.compile_catalog_script(namespace='local') == {'FINISHED'}
+            assert bpy.ops.nf.compile_catalog_script(namespace='local') == {'FINISHED'}
         tree = area.spaces.active.node_tree
         assert len(tree.nodes) == 1
         group_node = tree.nodes[0]

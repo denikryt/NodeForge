@@ -7,9 +7,9 @@ from .. import packages
 from .lists import _refresh_catalog_items, _refresh_package_items, _selected_package_item
 
 
-class NODEFORGE_OT_refresh_function_library(Operator):
+class NF_OT_refresh_function_library(Operator):
     """Refresh one namespace in the NodeForge library UI."""
-    bl_idname = "nodeforge.refresh_function_library"
+    bl_idname = "nf.refresh_function_library"
     bl_label = "Refresh Library"
     bl_description = "Reload available catalog entries"
     bl_options = {'REGISTER'}
@@ -31,10 +31,10 @@ class NODEFORGE_OT_refresh_function_library(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_refresh_packages(Operator):
+class NF_OT_refresh_packages(Operator):
     """Refresh the installed NodeForge package list."""
 
-    bl_idname = "nodeforge.refresh_packages"
+    bl_idname = "nf.refresh_packages"
     bl_label = "Refresh Packages"
     bl_description = "Reload installed NodeForge package records"
     bl_options = {'REGISTER'}
@@ -54,10 +54,10 @@ class NODEFORGE_OT_refresh_packages(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_import_package(Operator):
+class NF_OT_import_package(Operator):
     """Install or replace a NodeForge package archive."""
 
-    bl_idname = "nodeforge.import_package"
+    bl_idname = "nf.import_package"
     bl_label = "Import NodeForge Package"
     bl_description = "Install a NodeForge package zip archive"
     bl_options = {'REGISTER'}
@@ -89,10 +89,10 @@ class NODEFORGE_OT_import_package(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_uninstall_package(Operator):
+class NF_OT_uninstall_package(Operator):
     """Uninstall the selected NodeForge package."""
 
-    bl_idname = "nodeforge.uninstall_package"
+    bl_idname = "nf.uninstall_package"
     bl_label = "Uninstall Package"
     bl_description = "Remove the selected package from future NodeForge library resolution"
     bl_options = {'REGISTER'}

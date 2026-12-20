@@ -327,6 +327,7 @@ def test_contextual_geometry_statement_outside_geometry_mode_is_user_error(sourc
     with pytest.raises(CompileError, match="requires geometry mode") as caught:
         _lower(source)
     assert type(caught.value) is CompileError
+    assert not str(caught.value).startswith("Internal error:")
 
 
 @pytest.mark.parametrize(

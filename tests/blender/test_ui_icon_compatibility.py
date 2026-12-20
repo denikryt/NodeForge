@@ -58,7 +58,7 @@ def test_refresh_examples_with_valid_sidebar_icons():
     if registered_here:
         ui.register()
     try:
-        assert bpy.ops.nodeforge.refresh_function_library(namespace="examples") == {"FINISHED"}
+        assert bpy.ops.nf.refresh_function_library(namespace="examples") == {"FINISHED"}
         available = set(bpy.types.UILayout.bl_rna.functions["operator"].parameters["icon"].enum_items.keys())
         assert set(_declared_ui_icons()) <= available
     finally:

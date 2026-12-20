@@ -56,7 +56,7 @@ def test_unified_compile_operator_evaluates_real_gn(registered_ui, configured_lo
         text.from_string(SOURCE)
         bpy.context.space_data.text = text
         _select(mesh_object)
-        assert bpy.ops.nodeforge.install_mesh_compute_modifier() == {'FINISHED'}
+        assert bpy.ops.nf.install_mesh_compute_modifier() == {'FINISHED'}
         assert len(mesh_object.modifiers) == 1
         binding = runtime.get_modifier_binding(mesh_object)
         assert binding.status == "READY"
@@ -75,7 +75,7 @@ def test_unified_compile_rejects_removed_local_source(registered_ui, configured_
         (configured_local / 'shift.py').unlink()
         before_groups = {x.as_pointer() for x in bpy.data.node_groups}
         with pytest.raises(RuntimeError):
-            bpy.ops.nodeforge.install_mesh_compute_modifier()
+            bpy.ops.nf.install_mesh_compute_modifier()
         assert not mesh_object.modifiers
         assert {x.as_pointer() for x in bpy.data.node_groups} == before_groups
     finally:
@@ -89,7 +89,7 @@ def test_local_python_source_uses_registered_owner_not_permission(registered_ui,
     foreign = tmp_path / 'unregistered.py'
     foreign.write_text(source.read_text())
     assert not local_sources.is_registered_local_python_source(foreign)
-    assert 'NODEFORGE_OT_set_local_python_permission' not in {cls.__name__ for cls in ui_registration.classes}
+    assert 'NF_OT_set_local_python_permission' not in {cls.__name__ for cls in ui_registration.classes}
 
 
 def test_explicit_modifier_install_rejects_occupied_modifier_without_affecting_direct_composition(
@@ -121,12 +121,12 @@ def test_reload_compute_operator_evaluates_changed_local_source(registered_ui, c
         text.from_string(SOURCE)
         bpy.context.space_data.text = text
         _select(mesh_object)
-        assert bpy.ops.nodeforge.install_mesh_compute_modifier() == {'FINISHED'}
+        assert bpy.ops.nf.install_mesh_compute_modifier() == {'FINISHED'}
         original_modifier = mesh_object.modifiers[0].as_pointer()
         assert _evaluated_positions(mesh_object)[0] == (2., 3., 4.)
         (configured_local / 'shift.py').write_text(_new_kernel_source())
-        assert ui_operators_compile.NODEFORGE_OT_reload_mesh_compute_modifier.poll(bpy.context)
-        assert bpy.ops.nodeforge.reload_mesh_compute_modifier() == {'FINISHED'}
+        assert ui_operators_compile.NF_OT_reload_mesh_compute_modifier.poll(bpy.context)
+        assert bpy.ops.nf.reload_mesh_compute_modifier() == {'FINISHED'}
         assert mesh_object.modifiers[0].as_pointer() == original_modifier
         assert runtime.get_modifier_binding(mesh_object).status == "READY"
         assert _evaluated_positions(mesh_object)[0] == (4., 5., 6.)
@@ -142,12 +142,12 @@ def test_reload_compute_operator_denies_unsupported_root_and_no_changes(register
         bpy.context.space_data.text = text
         _select(mesh_object)
         mesh_object.modifiers.new("User", "BEVEL")
-        assert not ui_operators_compile.NODEFORGE_OT_reload_mesh_compute_modifier.poll(bpy.context)
+        assert not ui_operators_compile.NF_OT_reload_mesh_compute_modifier.poll(bpy.context)
         assert len(mesh_object.modifiers) == 1
         mesh_object.modifiers.clear()
-        assert bpy.ops.nodeforge.install_mesh_compute_modifier() == {'FINISHED'}
+        assert bpy.ops.nf.install_mesh_compute_modifier() == {'FINISHED'}
         bpy.context.space_data.text = None
-        assert not ui_operators_compile.NODEFORGE_OT_reload_mesh_compute_modifier.poll(bpy.context)
+        assert not ui_operators_compile.NF_OT_reload_mesh_compute_modifier.poll(bpy.context)
     finally:
         bpy.data.texts.remove(text)
 
@@ -159,13 +159,13 @@ def test_reload_operator_recovers_missing_saved_runtime(registered_ui, configure
         text.from_string(SOURCE)
         bpy.context.space_data.text = text
         _select(mesh_object)
-        assert bpy.ops.nodeforge.install_mesh_compute_modifier() == {'FINISHED'}
+        assert bpy.ops.nf.install_mesh_compute_modifier() == {'FINISHED'}
         previous = runtime.get_modifier_binding(mesh_object)
         old_source, old_scene = previous.source_object, previous.source_scene
         runtime.on_file_load_post()
         assert runtime.saved_runtime_status(mesh_object) == 'MISSING_RUNTIME'
-        assert ui_operators_compile.NODEFORGE_OT_reload_mesh_compute_modifier.poll(bpy.context)
-        assert bpy.ops.nodeforge.reload_mesh_compute_modifier() == {'FINISHED'}
+        assert ui_operators_compile.NF_OT_reload_mesh_compute_modifier.poll(bpy.context)
+        assert bpy.ops.nf.reload_mesh_compute_modifier() == {'FINISHED'}
         assert runtime.saved_runtime_status(mesh_object) is None
         assert _evaluated_positions(mesh_object)[0] == (2., 3., 4.)
     finally:
@@ -218,7 +218,7 @@ def test_local_mesh_compute_compiles_selected_nf_without_text_block(
         bpy.context.space_data.text = None
         _select(mesh_object)
         _select_local_script(props, configured_local, script)
-        assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace="local") == {'FINISHED'}
+        assert bpy.ops.nf.install_catalog_mesh_compute(namespace="local") == {'FINISHED'}
         assert bpy.context.space_data.text is None
         assert len(mesh_object.modifiers) == 1
         assert runtime.get_modifier_binding(mesh_object).status == 'READY'
@@ -237,7 +237,7 @@ def test_local_mesh_compute_rejects_missing_selected_source(registered_ui, confi
     (configured_local / 'shift.py').unlink()
     before = {group.as_pointer() for group in bpy.data.node_groups}
     with pytest.raises(RuntimeError):
-        bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local')
+        bpy.ops.nf.install_catalog_mesh_compute(namespace='local')
     assert not mesh_object.modifiers
     assert {group.as_pointer() for group in bpy.data.node_groups} == before
 
@@ -254,14 +254,14 @@ def test_local_action_rejects_python_row_and_occupied_modifier(
     _select(mesh_object)
     _select_local_script(props, configured_local, configured_local / 'shift.py')
     with pytest.raises(RuntimeError, match='Select a Local or Examples .nf script'):
-        bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local')
+        bpy.ops.nf.install_catalog_mesh_compute(namespace='local')
     _select_local_script(props, configured_local, script)
     modifier = mesh_object.modifiers.new('User', 'BEVEL')
     with pytest.raises(CompileError, match='without previous modifiers'):
         create_selected_library_group_auto('local', str(script), mesh_object)
     assert len(mesh_object.modifiers) == 1
     mesh_object.modifiers.remove(modifier)
-    assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local') == {'FINISHED'}
+    assert bpy.ops.nf.install_catalog_mesh_compute(namespace='local') == {'FINISHED'}
 
 
 def test_local_normal_nf_keeps_group_route(registered_ui, configured_local, mesh_object):
@@ -305,10 +305,10 @@ def test_local_panel_has_one_compile_action(
     monkeypatch.setattr(ui_context, '_active_gn_tree', lambda _: object())
     ui_panels._draw_library_catalog_panel(Layout(), bpy.context, 'local', 'local_items',
                                    'local_index', rows=7)
-    assert 'nodeforge.compile_catalog_script' in shown
-    assert shown.count('nodeforge.compile_catalog_script') == 1
-    assert shown.count('nodeforge.open_catalog_script') == 1
-    assert shown.count('nodeforge.install_catalog_mesh_compute') == 1
+    assert 'nf.compile_catalog_script' in shown
+    assert shown.count('nf.compile_catalog_script') == 1
+    assert shown.count('nf.open_catalog_script') == 1
+    assert shown.count('nf.install_catalog_mesh_compute') == 1
     assert not any('compile_local_mesh_compute_modifier' in entry for entry in shown)
 
 
@@ -322,7 +322,7 @@ def test_local_mesh_compute_compiles_nf_in_nested_browser_folder(
     props = bpy.context.scene.nf_ui
     _select(mesh_object)
     _select_local_script(props, nested, script)
-    assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace="local") == {'FINISHED'}
+    assert bpy.ops.nf.install_catalog_mesh_compute(namespace="local") == {'FINISHED'}
     assert runtime.get_modifier_binding(mesh_object).status == 'READY'
     assert _evaluated_positions(mesh_object)[0] == (2., 3., 4.)
 
@@ -338,7 +338,7 @@ def test_local_mesh_compute_rejects_missing_selected_file(
     script.unlink()
     before_groups = {group.as_pointer() for group in bpy.data.node_groups}
     with pytest.raises(RuntimeError, match='unavailable'):
-        bpy.ops.nodeforge.install_catalog_mesh_compute(namespace="local")
+        bpy.ops.nf.install_catalog_mesh_compute(namespace="local")
     assert not mesh_object.modifiers
     assert {group.as_pointer() for group in bpy.data.node_groups} == before_groups
 
@@ -357,7 +357,7 @@ def test_local_mesh_compute_compiles_adjacent_python_from_nested_folder(
     props = bpy.context.scene.nf_ui
     _select(mesh_object)
     _select_local_script(props, nested, script)
-    assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace="local") == {'FINISHED'}
+    assert bpy.ops.nf.install_catalog_mesh_compute(namespace="local") == {'FINISHED'}
     assert runtime.get_modifier_binding(mesh_object).status == 'READY'
     assert _evaluated_positions(mesh_object)[0] == (2., 3., 4.)
 
@@ -392,11 +392,11 @@ def test_runtime_without_mesh_fails_before_publication(configured_local):
 def test_removed_modifier_operators_are_unregistered(registered_ui):
     """The public UI exposes one Compile and one Add, with explicit Reload."""
     assert ui_operators_compile.NF_OT_compile_expression in ui_registration.classes
-    assert ui_operators_files.NODEFORGE_OT_compile_catalog_script in ui_registration.classes
-    assert ui_operators_files.NODEFORGE_OT_install_catalog_mesh_compute in ui_registration.classes
-    assert "NODEFORGE_OT_create_function_group" not in {cls.__name__ for cls in ui_registration.classes}
-    assert ui_operators_compile.NODEFORGE_OT_reload_mesh_compute_modifier in ui_registration.classes
-    assert ui_operators_compile.NODEFORGE_OT_install_mesh_compute_modifier in ui_registration.classes
+    assert ui_operators_files.NF_OT_compile_catalog_script in ui_registration.classes
+    assert ui_operators_files.NF_OT_install_catalog_mesh_compute in ui_registration.classes
+    assert "NF_OT_create_function_group" not in {cls.__name__ for cls in ui_registration.classes}
+    assert ui_operators_compile.NF_OT_reload_mesh_compute_modifier in ui_registration.classes
+    assert ui_operators_compile.NF_OT_install_mesh_compute_modifier in ui_registration.classes
 
 
 def test_ordinary_text_compile_composes_base_nodes_without_modifier(registered_ui, mesh_object, monkeypatch):
@@ -428,7 +428,7 @@ def test_runtime_text_compile_does_not_insert_editor_node(
         bpy.context.space_data.text = text
         _select(mesh_object)
         monkeypatch.setattr(ui_context, '_active_gn_tree', lambda context: editor)
-        assert bpy.ops.nodeforge.install_mesh_compute_modifier() == {'FINISHED'}
+        assert bpy.ops.nf.install_mesh_compute_modifier() == {'FINISHED'}
         assert not any(node.bl_idname == 'GeometryNodeGroup' for node in editor.nodes)
         binding = runtime.get_modifier_binding(mesh_object)
         assert mesh_object.modifiers[0].node_group is binding.group
@@ -479,7 +479,7 @@ def test_local_add_node_group_reuses_empty_gn_modifier(
     modifier, original_group = _add_empty_gn_modifier(mesh_object)
     pointer = modifier.as_pointer()
     try:
-        assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local') == {'FINISHED'}
+        assert bpy.ops.nf.install_catalog_mesh_compute(namespace='local') == {'FINISHED'}
         assert len(mesh_object.modifiers) == 1
         assert mesh_object.modifiers[0].as_pointer() == pointer
         assert modifier.node_group is not original_group
@@ -512,7 +512,7 @@ def test_local_empty_modifier_binding_failure_restores_original(
     monkeypatch.setattr(runtime, 'prepare_modifier_binding', fail)
     try:
         with pytest.raises(RuntimeError, match='simulated binding failure'):
-            bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local')
+            bpy.ops.nf.install_catalog_mesh_compute(namespace='local')
         assert len(mesh_object.modifiers) == 1
         assert modifier.as_pointer() == pointer
         assert modifier.node_group is original_group
@@ -553,7 +553,7 @@ def test_local_existing_modifier_without_group_is_reused(
     pointer = modifier.as_pointer()
     _select(mesh_object)
     _select_local_script(bpy.context.scene.nf_ui, configured_local, script)
-    assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local') == {'FINISHED'}
+    assert bpy.ops.nf.install_catalog_mesh_compute(namespace='local') == {'FINISHED'}
     assert len(mesh_object.modifiers) == 1
     assert modifier.as_pointer() == pointer
     assert runtime.get_modifier_binding(mesh_object, modifier).status == 'READY'
@@ -604,11 +604,11 @@ def test_local_script_add_action_enabled_without_node_tree(
             pass
 
     ui_panels._draw_library_catalog_panel(Layout(), bpy.context, 'local', 'local_items', 'local_index', rows=7)
-    assert ('nodeforge.compile_catalog_script', True) in actions
+    assert ('nf.compile_catalog_script', True) in actions
     _select_local_script(props, configured_local, configured_local / 'shift.py')
     actions.clear()
     ui_panels._draw_library_catalog_panel(Layout(), bpy.context, 'local', 'local_items', 'local_index', rows=7)
-    assert ('nodeforge.compile_catalog_script', False) in actions
+    assert ('nf.compile_catalog_script', False) in actions
 
 
 def test_ordinary_catalog_compile_does_not_install_runtime(
@@ -619,7 +619,7 @@ def test_ordinary_catalog_compile_does_not_install_runtime(
     _select(mesh_object)
     _select_local_script(bpy.context.scene.nf_ui, configured_local, path)
     with pytest.raises(RuntimeError, match='Install Mesh Compute'):
-        bpy.ops.nodeforge.compile_catalog_script(namespace='local')
+        bpy.ops.nf.compile_catalog_script(namespace='local')
     assert not mesh_object.modifiers
-    assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='local') == {'FINISHED'}
+    assert bpy.ops.nf.install_catalog_mesh_compute(namespace='local') == {'FINISHED'}
     assert runtime.get_modifier_binding(mesh_object).status == 'READY'

@@ -93,8 +93,8 @@ def test_package_index_preserves_exact_canonical_members_without_functions_brows
     assert {export.qualified_name for export in namespace.canonical_records()} == {
         'curve.primitives.shared', 'mesh.primitives.shared',
     }
-    assert 'NODEFORGE_PT_library_functions' not in {cls.__name__ for cls in ui_registration.classes}
-    assert 'NODEFORGE_OT_create_function_group' not in {cls.__name__ for cls in ui_registration.classes}
+    assert 'NF_PT_library_functions' not in {cls.__name__ for cls in ui_registration.classes}
+    assert 'NF_OT_create_function_group' not in {cls.__name__ for cls in ui_registration.classes}
 
 
 def test_nested_source_owner_survives_blend_save_reopen_and_exact_reload(tmp_path):

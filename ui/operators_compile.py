@@ -26,9 +26,9 @@ def _log_compile_exception(exc):
         _logger.error("Compilation failed: %s", exc, exc_info=(type(exc), exc, exc.__traceback__))
 
 
-class NODEFORGE_OT_reload_addon(Operator):
+class NF_OT_reload_addon(Operator):
     """Reload Blender scripts for NodeForge development."""
-    bl_idname = "nodeforge.reload_addon"
+    bl_idname = "nf.reload_addon"
     bl_label = "Reload NodeForge"
     bl_description = "Reload Blender scripts/addons from disk. Use this with a symlinked NodeForge folder."
     bl_options = {'REGISTER'}
@@ -115,10 +115,10 @@ def _report_mesh_compute_evaluation(operator, context, group):
         operator.report({'INFO'}, f"Mesh Compute modifier ready: {group.name}")
 
 
-class NODEFORGE_OT_install_mesh_compute_modifier(Operator):
+class NF_OT_install_mesh_compute_modifier(Operator):
     """Explicitly install a typed .nf Mesh Compute function as a private modifier."""
 
-    bl_idname = "nodeforge.install_mesh_compute_modifier"
+    bl_idname = "nf.install_mesh_compute_modifier"
     bl_label = "Install Mesh Compute"
     bl_description = "Compile the Text block's typed Mesh Compute entry into a private modifier"
     bl_options = {'REGISTER', 'UNDO'}
@@ -144,10 +144,10 @@ class NODEFORGE_OT_install_mesh_compute_modifier(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_reload_mesh_compute_modifier(Operator):
+class NF_OT_reload_mesh_compute_modifier(Operator):
     """Recompile the current runtime root with atomic socket/FCurve cutover."""
 
-    bl_idname = "nodeforge.reload_mesh_compute_modifier"
+    bl_idname = "nf.reload_mesh_compute_modifier"
     bl_label = "Reload Compute"
     bl_description = "Reload Local Mesh Compute code while preserving modifier inputs and animation"
     bl_options = {'REGISTER', 'UNDO'}
@@ -187,9 +187,9 @@ class NODEFORGE_OT_reload_mesh_compute_modifier(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_detach_selected_source_owner(Operator):
+class NF_OT_detach_selected_source_owner(Operator):
     """Explicitly remove authoritative source stamps from a selected user copy."""
-    bl_idname = "nodeforge.detach_selected_source_owner"
+    bl_idname = "nf.detach_selected_source_owner"
     bl_label = "Detach Source Ownership"
     bl_description = "Detach the selected single-user copy from canonical NodeForge source updates"
     bl_options = {'REGISTER', 'UNDO'}
@@ -216,9 +216,9 @@ class NODEFORGE_OT_detach_selected_source_owner(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_reload_selected_library_group(Operator):
+class NF_OT_reload_selected_library_group(Operator):
     """Reload a selected source-backed Function Node Group in place."""
-    bl_idname = "nodeforge.reload_selected_library_group"
+    bl_idname = "nf.reload_selected_library_group"
     bl_label = "Reload from Source"
     bl_description = "Rebuild the selected NodeForge function from its current source for all users"
     bl_options = {'REGISTER', 'UNDO'}

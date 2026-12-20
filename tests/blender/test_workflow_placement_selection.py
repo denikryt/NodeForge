@@ -41,7 +41,7 @@ def test_group_only_anchor_batch_and_noop_selection(text_editor, tmp_path, monke
         with bpy.context.temp_override(area=area):
             if entrypoint in {'local', 'examples'}:
                 select_script(entrypoint, path)
-                assert bpy.ops.nodeforge.compile_catalog_script(namespace=entrypoint) == {'FINISHED'}
+                assert bpy.ops.nf.compile_catalog_script(namespace=entrypoint) == {'FINISHED'}
             else:
                 assert bpy.ops.nf.compile_expression() == {'FINISHED'}
         return obj.modifiers.active.node_group

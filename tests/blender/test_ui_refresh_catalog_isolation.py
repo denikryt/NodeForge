@@ -64,9 +64,9 @@ def test_refresh_operators_ignore_unopened_local_subtrees(monkeypatch, tmp_path)
     try:
         props = bpy.context.scene.nf_ui
         props.local_browser_path = ''
-        assert bpy.ops.nodeforge.refresh_function_library(namespace='local') == {'FINISHED'}
+        assert bpy.ops.nf.refresh_function_library(namespace='local') == {'FINISHED'}
         assert {item.name for item in props.local_items} == {'top', 'deep'}
-        assert bpy.ops.nodeforge.refresh_function_library(namespace='examples') == {'FINISHED'}
+        assert bpy.ops.nf.refresh_function_library(namespace='examples') == {'FINISHED'}
     finally:
         if registered_here:
             ui.unregister()

@@ -113,7 +113,7 @@ def _tick():
                 assert bpy.ops.nf.compile_expression() == {'FINISHED'}
                 assert len(_owner().modifiers) == 1
                 assert _owner().modifiers.active.node_group.name == name
-                assert bpy.ops.nodeforge.open_nf_file('INVOKE_DEFAULT') == {'RUNNING_MODAL'}
+                assert bpy.ops.nf.open_nf_file('INVOKE_DEFAULT') == {'RUNNING_MODAL'}
             steps['repeat_compile'] = True
             deadline = time.monotonic() + 10
             state = 'file_browser'

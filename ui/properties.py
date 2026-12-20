@@ -4,18 +4,18 @@ from bpy.types import AddonPreferences, PropertyGroup
 from bpy.props import StringProperty, CollectionProperty, IntProperty, BoolProperty
 
 
-class NODEFORGE_AddonPreferences(AddonPreferences):
+class NF_AddonPreferences(AddonPreferences):
     """Preferences shown under Edit > Preferences > Add-ons > NodeForge."""
     bl_idname = __package__.rsplit(".", 1)[0]
 
     def draw(self, context):
         layout = self.layout
         layout.label(text="Development")
-        layout.operator("nodeforge.reload_addon", text="Reload NodeForge", icon='FILE_REFRESH')
+        layout.operator("nf.reload_addon", text="Reload NodeForge", icon='FILE_REFRESH')
         layout.label(text="Use a symlinked addon folder for reliable development reloads.", icon='INFO')
 
 
-class NODEFORGE_FunctionItem(PropertyGroup):
+class NF_FunctionItem(PropertyGroup):
     """One row in a NodeForge catalog-library UI list."""
     name: StringProperty(name="Name", default="")
     kind: StringProperty(name="Kind", default="")
@@ -28,7 +28,7 @@ class NODEFORGE_FunctionItem(PropertyGroup):
     managed: BoolProperty(name="Managed", default=False)
 
 
-class NODEFORGE_PackageItem(PropertyGroup):
+class NF_PackageItem(PropertyGroup):
     """One installed NodeForge package row shown in the UI."""
 
     id: StringProperty(name="ID", default="")
@@ -44,11 +44,11 @@ class NODEFORGE_PackageItem(PropertyGroup):
 
 class NF_Properties(PropertyGroup):
     """Properties stored on the current Scene for NodeForge UI state."""
-    example_items: CollectionProperty(type=NODEFORGE_FunctionItem)
+    example_items: CollectionProperty(type=NF_FunctionItem)
     example_index: IntProperty(name="Example", default=0)
-    local_items: CollectionProperty(type=NODEFORGE_FunctionItem)
+    local_items: CollectionProperty(type=NF_FunctionItem)
     local_index: IntProperty(name="Local", default=0)
-    package_items: CollectionProperty(type=NODEFORGE_PackageItem)
+    package_items: CollectionProperty(type=NF_PackageItem)
     package_index: IntProperty(name="Package", default=0)
     package_archive_path: StringProperty(name="Package Archive", default="", subtype="FILE_PATH")
     local_browser_path: StringProperty(name="Local Browser Path", default="", options={'HIDDEN'})

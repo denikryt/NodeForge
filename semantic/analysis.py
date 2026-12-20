@@ -491,11 +491,12 @@ def _analyze_extension_backend_call(
     for index, spec in enumerate(family):
         try:
             bound = bind_extension_candidate(spec, arguments, name)
-        except (TypeError, CompileError) as exc:
-            if isinstance(exc, InternalCompilerError):
-                raise
-            if isinstance(exc, CompileError):
-                promotion_errors.append(str(exc))
+        except InternalCompilerError:
+            raise
+        except CompileError as exc:
+            promotion_errors.append(str(exc))
+            continue
+        except TypeError:
             continue
         candidates.append((index, spec, bound))
     if not candidates:
@@ -516,10 +517,9 @@ def _analyze_extension_backend_call(
             )
         required_modes[id(source_node)] = next(iter(modes))
 
-    # A source expression is evaluated only once; an untyped triple is
-    # interpreted relative to each candidate's declared NF_SET.
-    # Each explicit source occurrence is acquired exactly once before type-based
-    # candidate selection. Defaults are already detached contract data.
+    # Acquire each explicit source expression once before type-based selection.
+    # Untyped triples follow each candidate's declared NF_SET.
+    # Defaults are already detached contract data.
     acquired: dict[int, CompileTimeSelection | ResultRuntimeArg] = {}
     structured = {}
     structured_sources = {}

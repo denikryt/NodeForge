@@ -47,26 +47,26 @@ def test_shared_text_and_gn_panels_registered_and_poll_context(text_editor, monk
     shader = SimpleNamespace(space_data=SimpleNamespace(type='NODE_EDITOR', tree_type='ShaderNodeTree'))
     text_context = SimpleNamespace(space_data=SimpleNamespace(type='TEXT_EDITOR'))
     pairs = (
-        (ui_panels.NF_PT_panel, ui_panels.NODEFORGE_PT_text_compile),
-        (ui_panels.NODEFORGE_PT_library, ui_panels.NODEFORGE_PT_text_library),
-        (ui_panels.NODEFORGE_PT_library_local, ui_panels.NODEFORGE_PT_text_library_local),
-        (ui_panels.NODEFORGE_PT_library_examples, ui_panels.NODEFORGE_PT_text_library_examples),
-        (ui_panels.NODEFORGE_PT_library_packages, ui_panels.NODEFORGE_PT_text_library_packages),
+        (ui_panels.NF_PT_panel, ui_panels.NF_PT_text_compile),
+        (ui_panels.NF_PT_library, ui_panels.NF_PT_text_library),
+        (ui_panels.NF_PT_library_local, ui_panels.NF_PT_text_library_local),
+        (ui_panels.NF_PT_library_examples, ui_panels.NF_PT_text_library_examples),
+        (ui_panels.NF_PT_library_packages, ui_panels.NF_PT_text_library_packages),
     )
     for gn_panel, text_panel in pairs:
         assert gn_panel in ui_registration.classes and text_panel in ui_registration.classes
         assert gn_panel.poll(gn) and not gn_panel.poll(shader)
         assert not gn_panel.poll(text_context)
         assert text_panel.poll(text_context) and not text_panel.poll(gn)
-    assert ui_panels.NODEFORGE_PT_text_library_local.bl_parent_id == ui_panels.NODEFORGE_PT_text_library.__name__
-    assert ui_panels.NODEFORGE_PT_text_library_examples.bl_order == 1
-    assert ui_panels.NODEFORGE_PT_text_library_packages.bl_order == 2
+    assert ui_panels.NF_PT_text_library_local.bl_parent_id == ui_panels.NF_PT_text_library.__name__
+    assert ui_panels.NF_PT_text_library_examples.bl_order == 1
+    assert ui_panels.NF_PT_text_library_packages.bl_order == 2
     with bpy.context.temp_override(area=area):
         layout = RecordedLayout()
-        ui_panels.NODEFORGE_PT_text_compile.draw(SimpleNamespace(layout=layout), bpy.context)
+        ui_panels.NF_PT_text_compile.draw(SimpleNamespace(layout=layout), bpy.context)
         assert layout.calls == [
             ('nf.compile_expression', 'Compile Script'),
-            ('nodeforge.install_mesh_compute_modifier', 'Install Mesh Compute'),
+            ('nf.install_mesh_compute_modifier', 'Install Mesh Compute'),
         ]
         assert not any('selected' in name for name, _ in layout.calls)
 
@@ -87,12 +87,12 @@ def test_both_catalogs_draw_three_distinct_actions(text_editor, monkeypatch):
         pytest.fail('unexpected catalog refresh')
     monkeypatch.setattr(ui_lists, '_refresh_catalog_items', forbidden)
     with bpy.context.temp_override(area=area):
-        for panel in (ui_panels.NODEFORGE_PT_text_library_local, ui_panels.NODEFORGE_PT_text_library_examples):
+        for panel in (ui_panels.NF_PT_text_library_local, ui_panels.NF_PT_text_library_examples):
             layout = RecordedLayout()
             panel.draw(SimpleNamespace(layout=layout), bpy.context)
-            for name, label in [('nodeforge.compile_catalog_script', 'Compile'),
-                                ('nodeforge.open_catalog_script', 'Open Script'),
-                                ('nodeforge.install_catalog_mesh_compute', 'Install Mesh Compute')]:
+            for name, label in [('nf.compile_catalog_script', 'Compile'),
+                                ('nf.open_catalog_script', 'Open Script'),
+                                ('nf.install_catalog_mesh_compute', 'Install Mesh Compute')]:
                 assert layout.calls.count((name, label)) == 1
 
 
@@ -106,7 +106,7 @@ def test_package_rows_are_compact_without_changing_identity(identifier, version,
     item = SimpleNamespace(id=identifier, package_id=identifier, name='Package', version=version,
                            origin='user', invalid_reason='', compatibility_warning='')
     layout = RecordedLayout()
-    ui_lists.NODEFORGE_UL_packages.draw_item(None, None, layout, None, item, None, None, None, 0)
+    ui_lists.NF_UL_packages.draw_item(None, None, layout, None, item, None, None, None, 0)
     assert layout.calls == [('label', display), ('label', version)]
     assert layout.label_alignments == ['EXPAND', 'RIGHT']
     assert item.package_id == identifier and item.origin == 'user'
@@ -128,8 +128,8 @@ def test_local_action_polls_use_only_refreshed_browser_state(text_editor, monkey
                                              ('/linked/subfolder', False, False)):
                 props.local_browser_path = path
                 props.local_browser_managed = managed
-                assert ui_operators_local.NODEFORGE_OT_create_local_folder.poll(bpy.context) == expected
-                assert ui_operators_local.NODEFORGE_OT_save_to_local.poll(bpy.context) == expected
+                assert ui_operators_local.NF_OT_create_local_folder.poll(bpy.context) == expected
+                assert ui_operators_local.NF_OT_save_to_local.poll(bpy.context) == expected
     finally:
         props.local_browser_path = old_path
         props.local_browser_managed = old_managed
@@ -145,7 +145,7 @@ def test_example_package_display_keeps_canonical_id(identifier, display):
     item = SimpleNamespace(name='airship', source_label='', kind='script',
                            path='/example.nf', package_id=identifier)
     layout = RecordedLayout()
-    ui_lists.NODEFORGE_UL_function_library.draw_item(None, None, layout, None, item, None, None, None, 0)
+    ui_lists.NF_UL_function_library.draw_item(None, None, layout, None, item, None, None, None, 0)
     assert layout.calls == [('label', 'airship'), ('label', display)]
     assert layout.label_alignments == ['EXPAND', 'RIGHT']
     assert item.package_id == identifier
@@ -158,4 +158,4 @@ def test_editor_header_retains_intellisense_and_refresh_only():
     layout.prop = lambda _owner, _name, **kwargs: layout.calls.append(('prop', kwargs['text']))
     context = SimpleNamespace(window_manager=SimpleNamespace(nodeforge_assist_enabled=True))
     blender_ui._draw_header(SimpleNamespace(layout=layout), context)
-    assert layout.calls == [('prop', 'NodeForge IntelliSense'), ('nodeforge.refresh_editor_symbols', '')]
+    assert layout.calls == [('prop', 'NodeForge IntelliSense'), ('nf.refresh_editor_symbols', '')]

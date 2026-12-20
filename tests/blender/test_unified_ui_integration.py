@@ -106,7 +106,7 @@ def test_detach_selected_copy_operator_preserves_canonical_group(editor_context)
     other.select = True
     tree.nodes.active = other
     with bpy.context.temp_override(area=area):
-        assert bpy.ops.nodeforge.detach_selected_source_owner() == {'FINISHED'}
+        assert bpy.ops.nf.detach_selected_source_owner() == {'FINISHED'}
     assert original_node.node_tree is canonical
     assert other.node_tree is duplicate
     assert 'nodeforge_function_definition_owner' not in duplicate
@@ -135,8 +135,8 @@ def test_selected_module_reload_operator_from_bound_text(editor_context):
     return x + 6
 ''')
     with bpy.context.temp_override(area=area):
-        assert bpy.ops.nodeforge.reload_selected_library_group.poll()
-        assert bpy.ops.nodeforge.reload_selected_library_group() == {'FINISHED'}
+        assert bpy.ops.nf.reload_selected_library_group.poll()
+        assert bpy.ops.nf.reload_selected_library_group() == {'FINISHED'}
     assert node.node_tree.as_pointer() != pointer
     assert 'x + 6' in str(node.node_tree['nodeforge_library_source'])
 
@@ -171,7 +171,7 @@ def entry(radius: Float):
         ui_lists._refresh_catalog_items(props, 'local')
         props.local_index = next(i for i, item in enumerate(props.local_items) if item.path == str(script))
         with bpy.context.temp_override(area=area):
-            assert bpy.ops.nodeforge.compile_catalog_script(namespace='local') == {'FINISHED'}
+            assert bpy.ops.nf.compile_catalog_script(namespace='local') == {'FINISHED'}
         tree = area.spaces.active.node_tree
         assert len(tree.nodes) == 1
         node = tree.nodes[0]

@@ -33,10 +33,10 @@ def _local_browser_source_root(path: Path) -> Path | None:
     return None
 
 
-class NODEFORGE_OT_open_local_folder(Operator):
+class NF_OT_open_local_folder(Operator):
     """Navigate the Local mini file browser into one visible folder."""
 
-    bl_idname = "nodeforge.open_local_folder"
+    bl_idname = "nf.open_local_folder"
     bl_label = "Open Local Folder"
     bl_options = {'INTERNAL'}
 
@@ -53,10 +53,10 @@ class NODEFORGE_OT_open_local_folder(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_local_browser_back(Operator):
+class NF_OT_local_browser_back(Operator):
     """Navigate the Local mini file browser to its parent directory."""
 
-    bl_idname = "nodeforge.local_browser_back"
+    bl_idname = "nf.local_browser_back"
     bl_label = "Back"
     bl_options = {'INTERNAL'}
 
@@ -78,10 +78,10 @@ class NODEFORGE_OT_local_browser_back(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_import_local(Operator):
+class NF_OT_import_local(Operator):
     """Add one external directory as a read-only Local source root."""
 
-    bl_idname = "nodeforge.import_local"
+    bl_idname = "nf.import_local"
     bl_label = "Add Folder"
     bl_description = "Add an external folder to Local without copying or modifying its contents"
     bl_options = {'REGISTER'}
@@ -109,10 +109,10 @@ class NODEFORGE_OT_import_local(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_delete_local_file(Operator):
+class NF_OT_delete_local_file(Operator):
     """Delete the concrete managed Local source selected in the browser."""
 
-    bl_idname = "nodeforge.delete_local_file"
+    bl_idname = "nf.delete_local_file"
     bl_label = "Delete File"
     bl_description = "Delete the selected file from NodeForge-managed Local storage"
     bl_options = {'REGISTER'}
@@ -132,10 +132,10 @@ class NODEFORGE_OT_delete_local_file(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_delete_local_folder(Operator):
+class NF_OT_delete_local_folder(Operator):
     """Delete the concrete empty managed Local folder selected in the browser."""
 
-    bl_idname = "nodeforge.delete_local_folder"
+    bl_idname = "nf.delete_local_folder"
     bl_label = "Delete Folder"
     bl_description = "Delete the selected empty folder from NodeForge-managed Local storage"
     bl_options = {'REGISTER'}
@@ -155,10 +155,10 @@ class NODEFORGE_OT_delete_local_folder(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_remove_local_source(Operator):
+class NF_OT_remove_local_source(Operator):
     """Remove one imported Local root or legacy linked file without touching disk."""
 
-    bl_idname = "nodeforge.remove_local_source"
+    bl_idname = "nf.remove_local_source"
     bl_label = "Remove from Local"
     bl_description = "Remove the selected external source registration without deleting external files"
     bl_options = {'REGISTER'}
@@ -192,10 +192,10 @@ class NODEFORGE_OT_remove_local_source(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_create_local_folder(Operator):
+class NF_OT_create_local_folder(Operator):
     """Create one folder inside the current managed Local directory."""
 
-    bl_idname = "nodeforge.create_local_folder"
+    bl_idname = "nf.create_local_folder"
     bl_label = "New Folder"
     bl_description = "Create a folder in the current Local directory"
     bl_options = {'REGISTER'}
@@ -230,10 +230,10 @@ class NODEFORGE_OT_create_local_folder(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_save_to_local(Operator):
+class NF_OT_save_to_local(Operator):
     """Save the selected Blender Text script into the current managed Local directory."""
 
-    bl_idname = "nodeforge.save_to_local"
+    bl_idname = "nf.save_to_local"
     bl_label = "Save"
     bl_description = "Save the selected Blender Text script in the current Local directory"
     bl_options = {'REGISTER'}

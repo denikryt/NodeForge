@@ -133,6 +133,12 @@ def test_addon_double_register_is_noop_for_owned_classes_and_handlers(timer_comp
         assert all(cls.is_registered for cls in ui_registration.classes)
         assert bpy.app.timers.is_registered(ui_registration._refresh_startup_browser_items)
         assert len(original_editor) == 2
+        for cls in (*ui_registration.classes, *original_editor):
+            assert cls.__name__.startswith("NF_")
+            if issubclass(cls, bpy.types.Operator):
+                assert cls.bl_idname.startswith("nf.")
+                name = cls.bl_idname.split(".", 1)[1]
+                assert getattr(bpy.ops.nf, name).get_rna_type().identifier == cls.__name__
         NodeForge.register()
         assert tuple(ui_registration._ROLLBACK_ACTIONS) == original_actions
         assert tuple(blender_ui._REGISTERED_CLASSES) == original_editor
@@ -199,7 +205,7 @@ def test_failed_editor_registration_cleans_header_and_partial_class_list(monkeyp
         NodeForge.unregister()
     try:
         register_class = bpy.utils.register_class
-        fail_class = blender_ui.NODEFORGE_OT_refresh_editor_symbols
+        fail_class = blender_ui.NF_OT_refresh_editor_symbols
         with monkeypatch.context() as patch:
             def fail_editor(cls):
                 if cls is fail_class:

@@ -109,7 +109,7 @@ def _editor_tick():
                 continue
             try:
                 with bpy.context.temp_override(window=window, area=area, region=region):
-                    bpy.ops.nodeforge.editor_session('INVOKE_DEFAULT')
+                    bpy.ops.nf.editor_session('INVOKE_DEFAULT')
             except RuntimeError:
                 continue
     for pointer in tuple(_STATES):
@@ -315,10 +315,10 @@ _NAVIGATION_KEYS = frozenset({'LEFT_ARROW', 'RIGHT_ARROW', 'UP_ARROW', 'DOWN_ARR
 
 
 
-class NODEFORGE_OT_editor_session(bpy.types.Operator):
+class NF_OT_editor_session(bpy.types.Operator):
     """Receive popup navigation while allowing normal Text Editor keys through."""
 
-    bl_idname = 'nodeforge.editor_session'
+    bl_idname = 'nf.editor_session'
     bl_label = 'NodeForge Completion Session'
     bl_options = {'INTERNAL'}
 
@@ -408,10 +408,10 @@ class NODEFORGE_OT_editor_session(bpy.types.Operator):
 
 
 
-class NODEFORGE_OT_refresh_editor_symbols(bpy.types.Operator):
+class NF_OT_refresh_editor_symbols(bpy.types.Operator):
     """Refresh installed package/Local catalogs for text completion."""
 
-    bl_idname = 'nodeforge.refresh_editor_symbols'
+    bl_idname = 'nf.refresh_editor_symbols'
     bl_label = 'Refresh NodeForge Completions'
 
     def execute(self, context):
@@ -428,13 +428,13 @@ def _draw_header(self, context):
     layout = self.layout
     layout.prop(context.window_manager, 'nodeforge_assist_enabled', text='NodeForge IntelliSense', toggle=True)
     if context.window_manager.nodeforge_assist_enabled:
-        layout.operator('nodeforge.refresh_editor_symbols', text='', icon='FILE_REFRESH')
+        layout.operator('nf.refresh_editor_symbols', text='', icon='FILE_REFRESH')
 
 
 def _draw_text_menu(self, context):
     """Expose dedicated .nf file filters alongside native Text operations."""
-    self.layout.operator('nodeforge.open_nf_file', text='Open NodeForge Script...')
-    self.layout.operator('nodeforge.save_nf_file', text='Save NodeForge Script As...')
+    self.layout.operator('nf.open_nf_file', text='Open NodeForge Script...')
+    self.layout.operator('nf.save_nf_file', text='Save NodeForge Script As...')
 
 
 _TEXT_MENU_REGISTERED = False
@@ -453,7 +453,7 @@ def register():
                 description='Show NodeForge call and argument suggestions', default=False,
             )
             _PROPERTY_REGISTERED = True
-        for cls in (NODEFORGE_OT_editor_session, NODEFORGE_OT_refresh_editor_symbols):
+        for cls in (NF_OT_editor_session, NF_OT_refresh_editor_symbols):
             if cls not in _REGISTERED_CLASSES:
                 bpy.utils.register_class(cls)
                 _REGISTERED_CLASSES.append(cls)

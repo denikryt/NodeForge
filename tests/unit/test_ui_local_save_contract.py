@@ -13,7 +13,7 @@ def test_save_to_local_has_no_source_selector_or_group_resolver():
     assert "_source_for_local_save" not in source
     module = ast.parse((UI_ROOT / "operators_local.py").read_text(encoding="utf-8"))
     operator = next(node for node in module.body if isinstance(node, ast.ClassDef)
-                    and node.name == "NODEFORGE_OT_save_to_local")
+                    and node.name == "NF_OT_save_to_local")
     assert not any(isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
                    and node.target.id == "source_kind" for node in operator.body)
     calls = {node.func.id for node in ast.walk(operator)

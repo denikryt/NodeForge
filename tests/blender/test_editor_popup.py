@@ -109,7 +109,7 @@ def popup_session(monkeypatch):
     monkeypatch.setattr(ui, 'cursor_assistance', assistance)
     context = SimpleNamespace(area=area, region=area.regions[0])
     operator = SimpleNamespace(area_pointer=17)
-    operator.modal = lambda ctx, event: ui.NODEFORGE_OT_editor_session.modal(operator, ctx, event)
+    operator.modal = lambda ctx, event: ui.NF_OT_editor_session.modal(operator, ctx, event)
     ui._refresh_state(area)
 
     def event(kind, *, unicode='', value='PRESS', ctrl=False, alt=False, oskey=False, shift=False):
@@ -305,7 +305,7 @@ def test_real_blender_text_editor_completion_and_native_navigation():
             return SimpleNamespace(**data)
 
         def modal(key, **modifiers):
-            return ui.NODEFORGE_OT_editor_session.modal(operator, bpy.context, event(key, **modifiers))
+            return ui.NF_OT_editor_session.modal(operator, bpy.context, event(key, **modifiers))
 
         with bpy.context.temp_override(area=area, region=region):
             text.from_string('x = cube(size=1)\ny = cu')

@@ -124,9 +124,9 @@ def test_nf_operator_uses_registered_filter_and_preserves_native(editor, tmp_pat
         ui.register()
     try:
         with bpy.context.temp_override(area=area):
-            assert bpy.ops.nodeforge.open_nf_file(filepath=str(path)) == {'FINISHED'}
+            assert bpy.ops.nf.open_nf_file(filepath=str(path)) == {'FINISHED'}
         assert area.spaces.active.text.as_string() == 'x = cube(1)'
-        assert bpy.ops.nodeforge.open_nf_file.get_rna_type().properties['filter_glob'].default == '*.nf'
+        assert bpy.ops.nf.open_nf_file.get_rna_type().properties['filter_glob'].default == '*.nf'
         assert bpy.ops.text.open.get_rna_type()
     finally:
         if owns:
@@ -239,7 +239,7 @@ def test_nf_save_as_delegates_to_native_file_binding(editor, tmp_path):
         with bpy.context.temp_override(area=area):
             text = wf.open_internal_script(bpy.context, 'airship.nf', 'x = cube(1)')
             dest = tmp_path / 'saved.nf'
-            assert bpy.ops.nodeforge.save_nf_file(filepath=str(dest.with_suffix(''))) == {'FINISHED'}
+            assert bpy.ops.nf.save_nf_file(filepath=str(dest.with_suffix(''))) == {'FINISHED'}
             assert text.filepath == str(dest) and not text.is_in_memory
             assert dest.read_text() == 'x = cube(1)'
             assert area.spaces.active.is_syntax_highlight_supported()
@@ -247,7 +247,7 @@ def test_nf_save_as_delegates_to_native_file_binding(editor, tmp_path):
             text.write('x = cube(2)')
             assert bpy.ops.text.save() == {'FINISHED'}
         assert dest.read_text() == 'x = cube(2)'
-        assert bpy.ops.nodeforge.save_nf_file.get_rna_type().properties['filter_glob'].default == '*.nf'
+        assert bpy.ops.nf.save_nf_file.get_rna_type().properties['filter_glob'].default == '*.nf'
     finally:
         if owns:
             ui.unregister()

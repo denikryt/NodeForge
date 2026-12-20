@@ -25,8 +25,8 @@ def test_catalog_does_not_own_local_persistent_path_lookup():
 
 
 def test_local_ui_import_is_folder_only():
-    start = UI.index("class NODEFORGE_OT_import_local")
-    end = UI.index("class NODEFORGE_OT_delete_local_file", start)
+    start = UI.index("class NF_OT_import_local")
+    end = UI.index("class NF_OT_delete_local_file", start)
     block = UI[start:end]
     assert 'bl_label = "Add Folder"' in block
     assert "link_local_source_folder" in block

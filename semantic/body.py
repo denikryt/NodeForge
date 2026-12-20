@@ -2108,7 +2108,7 @@ def lower_basic_body(
                     continue
                 if call is not None and call.func.id in {"store", "set_position"}:
                     if GroupContextSlot.CURRENT_GEOMETRY not in group_context_cursor.available_slots:
-                        raise CompileError(f"Internal error: {call.func.id}() requires geometry mode")
+                        raise CompileError(f"{call.func.id}() requires geometry mode")
                     builtin_name = "store_named_attribute" if call.func.id == "store" else "set_position"
                     program = build_contextual_call_program(
                         call, active, active_compile_time, statements, builtin_name=builtin_name

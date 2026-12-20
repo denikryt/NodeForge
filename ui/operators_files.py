@@ -12,10 +12,10 @@ from .lists import _selected_catalog_item
 from .operators_compile import _log_compile_exception, _report_compile_outcome, _report_mesh_compute_evaluation
 
 
-class NODEFORGE_OT_open_catalog_script(Operator):
+class NF_OT_open_catalog_script(Operator):
     """Open the selected ordinary script without compiling it."""
 
-    bl_idname = "nodeforge.open_catalog_script"
+    bl_idname = "nf.open_catalog_script"
     bl_label = "Open Script"
     bl_options = {'REGISTER', 'UNDO'}
     namespace: StringProperty(default="local")
@@ -32,10 +32,10 @@ class NODEFORGE_OT_open_catalog_script(Operator):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_open_nf_file(Operator, ImportHelper):
+class NF_OT_open_nf_file(Operator, ImportHelper):
     """Open a NodeForge .nf file through its dedicated file filter."""
 
-    bl_idname = "nodeforge.open_nf_file"
+    bl_idname = "nf.open_nf_file"
     bl_label = "Open NodeForge Script..."
     bl_options = {'REGISTER', 'UNDO'}
     filename_ext = ".nf"
@@ -57,10 +57,10 @@ class NODEFORGE_OT_open_nf_file(Operator, ImportHelper):
         return {'FINISHED'}
 
 
-class NODEFORGE_OT_save_nf_file(Operator, ExportHelper):
+class NF_OT_save_nf_file(Operator, ExportHelper):
     """Save the active Text as an .nf file using Blender's native text writer."""
 
-    bl_idname = "nodeforge.save_nf_file"
+    bl_idname = "nf.save_nf_file"
     bl_label = "Save NodeForge Script As..."
     filename_ext = ".nf"
     filter_glob: StringProperty(default="*.nf", options={'HIDDEN'})
@@ -111,10 +111,10 @@ def _selected_script_item(context, namespace):
     return item
 
 
-class NODEFORGE_OT_compile_catalog_script(Operator):
+class NF_OT_compile_catalog_script(Operator):
     """Compile every statement and eligible definition in an exact selected disk module."""
 
-    bl_idname = "nodeforge.compile_catalog_script"
+    bl_idname = "nf.compile_catalog_script"
     bl_label = "Compile"
     bl_description = "Compile the selected .nf file; graph-building statements can replace ordinary nodes (Undo available)"
     bl_options = {'REGISTER', 'UNDO'}
@@ -134,10 +134,10 @@ class NODEFORGE_OT_compile_catalog_script(Operator):
         return _report_compile_outcome(self, outcome)
 
 
-class NODEFORGE_OT_install_catalog_mesh_compute(Operator):
+class NF_OT_install_catalog_mesh_compute(Operator):
     """Explicitly install the selected disk script through Mesh Compute's runtime contract."""
 
-    bl_idname = "nodeforge.install_catalog_mesh_compute"
+    bl_idname = "nf.install_catalog_mesh_compute"
     bl_label = "Install Mesh Compute"
     bl_description = "Install a trusted selected .nf Mesh Compute entry as a private modifier"
     bl_options = {'REGISTER', 'UNDO'}

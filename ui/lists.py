@@ -17,7 +17,7 @@ def _package_display_name(identifier):
     return identifier.removeprefix("nodeforge.")
 
 
-class NODEFORGE_UL_function_library(UIList):
+class NF_UL_function_library(UIList):
     """Draw available function-library entries in the N-panel."""
 
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
@@ -27,7 +27,7 @@ class NODEFORGE_UL_function_library(UIList):
         if kind in {"folder", "linked_folder"}:
             row.label(text=item.name, icon='FILE_FOLDER')
             op = row.operator(
-                "nodeforge.open_local_folder",
+                "nf.open_local_folder",
                 text="",
                 icon='FORWARD',
                 emboss=False,
@@ -50,7 +50,7 @@ class NODEFORGE_UL_function_library(UIList):
             right.label(text=_package_display_name(item.package_id))
 
 
-class NODEFORGE_UL_packages(UIList):
+class NF_UL_packages(UIList):
     """Draw installed NodeForge packages."""
 
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
