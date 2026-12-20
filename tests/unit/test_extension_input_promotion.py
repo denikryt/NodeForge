@@ -316,11 +316,11 @@ def _semantic_fixture(tmp_path):
 
 def _semantic_body(tmp_path, source, *, authorized=True):
     """Lower a root body with a real semantic extension owner."""
-    from NodeForge.semantic.body import lower_basic_body
+    from NodeForge.tests.unit.body_fixture import lower_body_fixture
     from NodeForge.semantic.compile_time import CompileTimeSnapshot
 
     owner, registry, calls = _semantic_fixture(tmp_path)
-    result = lower_basic_body(
+    result = lower_body_fixture(
         ast.parse(source).body, initial_runtime_bindings={},
         initial_compile_time=CompileTimeSnapshot({}), reserved_name_labels={},
         owner_scope="scope", callable_environment=calls, extension_registry=registry,

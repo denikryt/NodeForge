@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass, field, fields, is_dataclass, replace
-from typing import Mapping
+from typing import Sequence
+
+from .context import BodyOwner, BodyEntryState, CompileTimeEffects, BodyServices, BodyMode
 
 from ..builtin_calls import (
     analyze_contextual_store_call,
@@ -166,6 +168,7 @@ class BasicBodyCompilation:
     final_structural_arrays: StructuralArraySnapshot
     output_summary: BodyOutputSummary
     clear_auto_final_output: bool = False
+    extension_dependencies: tuple[tuple[tuple[str, ...], str], ...] = ()
 
     def __post_init__(self) -> None:
         """Require immutable detached frontend snapshots."""
@@ -465,48 +468,36 @@ def _program_value_extent(program: IRProgram) -> int:
 
 
 def lower_basic_body(
-    stmts,
-    *,
-    initial_runtime_bindings: Mapping[str, RuntimeBindingSymbol],
-    initial_compile_time: CompileTimeSnapshot,
-    reserved_name_labels: Mapping[str, str],
-    callable_environment,
-    owner_scope: str,
-    declaration_owner: str | None = None,
-    physical_owner_scope: str | None = None,
-    geometry_mode: bool = False,
-    initial_interface_input_origins: Mapping[BindingId, InterfaceInputOrigin] | None = None,
-    compile_time_effects_before=(),
-    trailing_compile_time_effects=(),
-    source_callable_session=None,
-    source_definition_owner: str | None = None,
-    helper_namespace: str = "Group",
-    extension_registry=None,
-    extension_dependency_sink=None,
-    terminal_return_shape=None,
-    runtime_role=None,
-    lexical_owned_names=frozenset(),
-    lexical_callable_aliases=frozenset(),
-    allow_root_output=False,
-    allow_root_input=False,
-    root_source: str | None = None,
-):
+    stmts: Sequence[ast.stmt], *,
+    owner: BodyOwner, entry: BodyEntryState,
+    effects: CompileTimeEffects, services: BodyServices, mode: BodyMode,
+) -> BasicBodyCompilation:
     """Lower one whole eligible source body to compiler-owned structured Semantic IR."""
+    owner_scope = owner.owner_scope
+    declaration_owner = owner.declaration_owner
+    source_definition_owner = owner.source_definition_owner
+    root_source = owner.root_source
+    helper_namespace = owner.helper_namespace
+    initial_runtime_bindings = entry.runtime_bindings
+    reserved_name_labels = entry.reserved_name_labels
+    lexical_owned_names = entry.lexical_owned_names
+    lexical_callable_aliases = entry.lexical_callable_aliases
+    compile_time_effects_before = effects.before
+    trailing_compile_time_effects = effects.trailing
+    callable_environment = services.callable_environment
+    source_callable_session = services.source_callable_session
+    extension_registry = services.extension_registry
+    geometry_mode = mode.geometry_mode
+    allow_root_input = mode.allow_root_input
+    allow_root_output = mode.allow_root_output
+    runtime_role = mode.runtime_role
+    terminal_return_shape = mode.terminal_return_shape
     from ..root_inputs import (RootInputEffects, is_input_call, is_geometry_request,
                               normalize_independent_input, validate_root_inputs)
     validate_root_inputs(stmts, allowed=allow_root_input, source=root_source)
     if any(symbol.binding_id.owner_scope != owner_scope for symbol in initial_runtime_bindings.values()):
         raise InternalCompilerError("Internal error: body runtime binding owner scope mismatch")
     local_ids = [symbol.binding_id.local_id for symbol in initial_runtime_bindings.values()]
-    if len(local_ids) != len(set(local_ids)):
-        raise InternalCompilerError("Internal error: duplicate body-entry BindingId")
-    initial_interface_input_origins = dict(initial_interface_input_origins or {})
-    initial_binding_ids = {symbol.binding_id for symbol in initial_runtime_bindings.values()}
-    if any(binding_id not in initial_binding_ids for binding_id in initial_interface_input_origins):
-        raise InternalCompilerError("Internal error: interface-input provenance references a non-entry binding")
-    if not all(isinstance(origin, (BindingId, InputDeclarationId)) for origin in initial_interface_input_origins.values()):
-        raise TypeError("interface-input provenance must use InterfaceInputOrigin identities")
-
     identities = _BodyIdentityAllocator(
         owner_scope=owner_scope,
         declaration_owner=declaration_owner or owner_scope,
@@ -515,18 +506,11 @@ def lower_basic_body(
         structural_reservations={},
         input_declaration_ordinals={},
         call_occurrence_ordinals={},
-        physical_owner_scope=physical_owner_scope or owner_scope,
+        physical_owner_scope=owner.physical_owner_scope or owner_scope,
     )
     input_effects = RootInputEffects(identities) if allow_root_input else None
-    if not isinstance(initial_compile_time, CompileTimeSnapshot):
-        raise TypeError("initial_compile_time must be a CompileTimeSnapshot")
-    compile_time = CompileTimeState(initial_compile_time.values)
-    if extension_dependency_sink is None:
-        extension_dependency_sink = {}
-    if not isinstance(extension_dependency_sink, dict):
-        raise TypeError("extension_dependency_sink must be a dict")
-    compile_time_effects_before = tuple(tuple(items) for items in compile_time_effects_before)
-    trailing_compile_time_effects = tuple(trailing_compile_time_effects)
+    compile_time = CompileTimeState(entry.compile_time.values)
+    extension_dependencies: dict[tuple[str, ...], str] = {}
     if compile_time_effects_before and len(compile_time_effects_before) != len(stmts):
         raise InternalCompilerError("Internal error: compile-time effect/source alignment mismatch")
     if not compile_time_effects_before:
@@ -540,7 +524,7 @@ def lower_basic_body(
         extension_bindings={},
         object_ids_by_binding={},
         object_states={},
-        interface_input_origins=dict(initial_interface_input_origins),
+        interface_input_origins=dict(entry.interface_input_origins),
         panel_member_origins={},
         panel_names=set(),
         identities=identities,
@@ -1178,10 +1162,10 @@ def lower_basic_body(
         if extension_registry is not None:
             for owner_key in analysis.used_extension_owners:
                 fingerprint = extension_registry.owner_fingerprint(owner_key)
-                previous = extension_dependency_sink.get(owner_key)
+                previous = extension_dependencies.get(owner_key)
                 if previous is not None and previous != fingerprint:
                     raise InternalCompilerError("Internal error: one extension owner produced conflicting fingerprints")
-                extension_dependency_sink[owner_key] = fingerprint
+                extension_dependencies[owner_key] = fingerprint
         root_fact = analysis.facts[expr]
         group_context_cursor.replace(analysis.available_group_context_slots)
         if root_fact.semantic_payload is not None:
@@ -2231,6 +2215,7 @@ def lower_basic_body(
         state.array_snapshot(),
         output_summary,
         clear_auto_final_output=state.clear_auto_final_output,
+        extension_dependencies=tuple(sorted(extension_dependencies.items())),
     )
 
 

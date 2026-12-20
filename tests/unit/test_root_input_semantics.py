@@ -5,7 +5,7 @@ import pytest
 from NodeForge.compiler_identities import ModuleId
 from NodeForge.errors import CompileError
 from NodeForge.nf_types import NFType
-from NodeForge.semantic.body import lower_basic_body
+from NodeForge.tests.unit.body_fixture import lower_body_fixture
 from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
@@ -16,7 +16,7 @@ from NodeForge.semantic.source_modules import parse_source_module
 def _prepare(source, *, allowed=True, kind="ROOT_TEXT"):
     """Prepare an explicitly authorized root body without Blender publication."""
     snapshot = parse_source_module(source, ModuleId(kind, "/tmp/input.nf", "test.package" if kind == "PACKAGE" else ""))
-    return lower_basic_body(
+    return lower_body_fixture(
         snapshot.statements, initial_runtime_bindings={},
         initial_compile_time=CompileTimeSnapshot({}), reserved_name_labels={},
         owner_scope="input-test",

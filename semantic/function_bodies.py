@@ -21,7 +21,7 @@ from .source_modules import collect_source_definition_aliases
 from .source_bindings import collect_function_lexical_inventory
 from .residualization import _preprocess_compile_time
 from .runtime_bindings import RuntimeBindingSymbol
-from .body import lower_basic_body
+from .body import BodyOwner, BodyEntryState, CompileTimeEffects, BodyServices, BodyMode, lower_basic_body
 
 
 def compile_function_definition(
@@ -106,31 +106,38 @@ def compile_function_definition(
     reserved.update({name: "local directory" for name in callable_environment.local_namespaces
                      if name not in inventory.owned_names})
     reserved.update({name: "class type" for name in callable_environment.class_types})
-    dependencies: dict[tuple[str, ...], str] = {}
     body = lower_basic_body(
         list(preprocessed.statements),
-        initial_runtime_bindings=bindings,
-        initial_compile_time=preprocessed.initial_compile_time,
-        reserved_name_labels=reserved,
-        callable_environment=callable_environment,
-        owner_scope=compilation_identity.owner_scope,
-        declaration_owner=compilation_identity.declaration_owner,
-        physical_owner_scope=compilation_identity.physical_owner_scope,
-        initial_interface_input_origins=origins,
-        compile_time_effects_before=preprocessed.effects_before,
-        trailing_compile_time_effects=preprocessed.trailing_effects,
-        source_callable_session=source_callable_session,
-        source_definition_owner=compilation_identity.definition_owner,
-        helper_namespace=helper_namespace,
-        extension_registry=resolved_environment.extension_registry,
-        extension_dependency_sink=dependencies,
-        terminal_return_shape=shape,
-        geometry_mode=False,
-        runtime_role=RuntimeRole.NESTED if runtime_role is None else RuntimeRole(runtime_role),
-        lexical_owned_names=inventory.owned_names,
-        lexical_callable_aliases=frozenset(
-            name for name in inventory.source_aliases
-            if name not in inventory.parameters
+        owner=BodyOwner(
+            owner_scope=compilation_identity.owner_scope,
+            declaration_owner=compilation_identity.declaration_owner,
+            physical_owner_scope=compilation_identity.physical_owner_scope,
+            source_definition_owner=compilation_identity.definition_owner,
+            helper_namespace=helper_namespace,
+        ),
+        entry=BodyEntryState(
+            runtime_bindings=bindings,
+            compile_time=preprocessed.initial_compile_time,
+            reserved_name_labels=reserved,
+            interface_input_origins=origins,
+            lexical_owned_names=inventory.owned_names,
+            lexical_callable_aliases=frozenset(
+                name for name in inventory.source_aliases
+                if name not in inventory.parameters
+            ),
+        ),
+        effects=CompileTimeEffects(
+            before=preprocessed.effects_before,
+            trailing=preprocessed.trailing_effects,
+        ),
+        services=BodyServices(
+            callable_environment=callable_environment,
+            source_callable_session=source_callable_session,
+            extension_registry=resolved_environment.extension_registry,
+        ),
+        mode=BodyMode(
+            terminal_return_shape=shape,
+            runtime_role=RuntimeRole.NESTED if runtime_role is None else RuntimeRole(runtime_role),
         ),
     )
     explicit = body.output_summary.explicit_outputs
@@ -162,7 +169,7 @@ def compile_function_definition(
         interface=GroupInterfaceContract(signature.physical_inputs, outputs,
             source_callable_session.interface_class_schemas(signature.physical_inputs, outputs) if source_callable_session else ()),
         geometry_mode=False,
-        extension_dependencies=tuple(sorted(dependencies.items(), key=lambda item: item[0])),
+        extension_dependencies=body.extension_dependencies,
     )
 
 

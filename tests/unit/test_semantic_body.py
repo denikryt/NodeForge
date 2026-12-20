@@ -1483,8 +1483,11 @@ def test_runtime_if_survival_rejects_same_name_with_different_binding_identity()
 def test_body_package_preserves_public_lowering_exports():
     """The package exposes its implementation's exact public classes and function."""
     from NodeForge.semantic import body
-    from NodeForge.semantic.body import lowerer
+    from NodeForge.semantic.body import context, lowerer
 
-    assert set(body.__all__) == {"BasicBodyCompilation", "BodyOutputSummary", "lower_basic_body"}
-    for name in body.__all__:
-        assert getattr(body, name) is getattr(lowerer, name)
+    lowering = {"BasicBodyCompilation", "BodyOutputSummary", "lower_basic_body"}
+    contexts = {"BodyOwner", "BodyEntryState", "CompileTimeEffects", "BodyServices", "BodyMode"}
+    assert set(body.__all__) == lowering | contexts
+    for names, module in ((lowering, lowerer), (contexts, context)):
+        for name in names:
+            assert getattr(body, name) is getattr(module, name)
