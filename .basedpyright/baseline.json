@@ -420,6 +420,24 @@
                 }
             }
         ],
+        "./semantic/body/bindings.py": [
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 8,
+                    "endColumn": 48,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 12,
+                    "endColumn": 52,
+                    "lineCount": 1
+                }
+            }
+        ],
         "./semantic/body/lowerer.py": [
             {
                 "code": "reportAttributeAccessIssue",
@@ -554,22 +572,6 @@
                 "range": {
                     "startColumn": 31,
                     "endColumn": 45,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 12,
-                    "endColumn": 52,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 16,
-                    "endColumn": 56,
                     "lineCount": 1
                 }
             },
@@ -832,8 +834,8 @@
             {
                 "code": "reportArgumentType",
                 "range": {
-                    "startColumn": 63,
-                    "endColumn": 84,
+                    "startColumn": 70,
+                    "endColumn": 91,
                     "lineCount": 1
                 }
             },

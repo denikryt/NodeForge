@@ -11,6 +11,7 @@ import ast
 from dataclasses import dataclass, fields, is_dataclass, replace
 from typing import Sequence
 
+from . import bindings as binding_ops
 from .context import BodyOwner, BodyEntryState, CompileTimeEffects, BodyServices, BodyMode
 from .state import _BodyIdentityAllocator, _BodySemanticState
 
@@ -28,17 +29,11 @@ from ..consteval import (
     _const_eval,
     _is_compile_time_owned_assignment_rhs,
 )
-from ..residualization import (
-    CompileTimeAppendExpression,
-    CompileTimeBindExpression,
-    CompileTimeForEffect,
-)
 from ..compile_time import CompileTimeSnapshot, CompileTimeState
 from ...errors import CompileError, InternalCompilerError
 from ...extensions.semantics import ExtensionDependencySource, ExtensionSemanticPayload
 from ...nf_types import NFType
 from ..class_types import ClassType, RuntimeType, physical_type
-from ..numeric_semantics import normalize_float_constant, normalize_int_constant
 from ..group_context import GroupContextAvailabilityCursor, GroupContextSlot
 from ..parsing import _literal_string
 from ..runtime_bindings import RuntimeBindingSymbol, validate_runtime_binding_target
@@ -405,107 +400,10 @@ class BodyLowerer:
             extension_dependencies=tuple(sorted(self.extension_dependencies.items())),
         )
 
-    def bind_compile_time_name(
-        self,
-        active: _BodySemanticState,
-        active_compile_time: CompileTimeState,
-        name: str,
-        value,
-    ) -> None:
-        """Publish one compile-time-owned rebind after clearing stale body ownership."""
-        self._clear_nonbuilder_name_ownership(active, name)
-        active_compile_time.bind(name, value)
-
-    def replay_compile_time_effect(
-        self,
-        effect, active: _BodySemanticState, active_compile_time: CompileTimeState
-    ) -> None:
-        """Replay one erased preprocessing action against source-ordered CT and body ownership state."""
-        if isinstance(effect, CompileTimeBindExpression):
-            try:
-                value = _const_eval(effect.expression, active_compile_time.values)
-            except ConstEvalUnavailable as exc:
-                raise InternalCompilerError("Internal error: erased compile-time assignment became unavailable during replay") from exc
-            self.bind_compile_time_name(active, active_compile_time, effect.name, value)
-            return
-        if isinstance(effect, CompileTimeForEffect):
-            had_old_target = active_compile_time.contains(effect.target)
-            old_target = active_compile_time.get(effect.target)
-            old_extension = active.extension_bindings.pop(effect.target, None)
-            try:
-                try:
-                    iterable = _const_eval(effect.iterable_expression, active_compile_time.values)
-                except ConstEvalUnavailable as exc:
-                    raise InternalCompilerError(
-                        "Internal error: erased compile-time loop iterable became unavailable during replay"
-                    ) from exc
-                iterator = iter(iterable)
-                for effects in effect.iteration_effects:
-                    try:
-                        item = next(iterator)
-                    except StopIteration as exc:
-                        raise InternalCompilerError(
-                            "Internal error: erased compile-time loop replay produced fewer iterations than preprocessing"
-                        ) from exc
-                    active_compile_time.bind(effect.target, item)
-                    self.replay_compile_time_effects(effects, active, active_compile_time)
-                try:
-                    next(iterator)
-                except StopIteration:
-                    pass
-                else:
-                    raise InternalCompilerError(
-                        "Internal error: erased compile-time loop replay produced more iterations than preprocessing"
-                    )
-            finally:
-                if had_old_target:
-                    active_compile_time.bind(effect.target, old_target)
-                else:
-                    active_compile_time.discard(effect.target)
-                if old_extension is not None:
-                    active.extension_bindings[effect.target] = old_extension
-            return
-        if isinstance(effect, CompileTimeAppendExpression):
-            target = active_compile_time.get(effect.name)
-            if not isinstance(target, list):
-                raise InternalCompilerError("Internal error: erased compile-time append lost its list target during replay")
-            try:
-                value = _const_eval(effect.expression, active_compile_time.values)
-            except ConstEvalUnavailable as exc:
-                raise InternalCompilerError("Internal error: erased compile-time append became unavailable during replay") from exc
-            target.append(value)
-            return
-        raise TypeError(f"unsupported compile-time preprocessing effect: {type(effect).__name__}")
-
-    def replay_compile_time_effects(
-        self,
-        effects, active: _BodySemanticState, active_compile_time: CompileTimeState
-    ) -> None:
-        """Replay one ordered erased-effect batch without replacing the active CT/body state."""
-        for effect in effects:
-            self.replay_compile_time_effect(effect, active, active_compile_time)
-
-    def clear_binding_object(self, active: _BodySemanticState, binding_id: BindingId) -> None:
-        """Remove Object provenance for a retired runtime binding."""
-        active.object_ids_by_binding.pop(binding_id, None)
-
-    def _clear_nonbuilder_name_ownership(self, active: _BodySemanticState, name: str) -> None:
-        """Remove non-builder semantic ownership for one source name."""
-        runtime = active.runtime_bindings.pop(name, None)
-        if runtime is not None:
-            self.clear_binding_object(active, runtime.binding_id)
-            active.interface_input_origins.pop(runtime.binding_id, None)
-        structural = active.structural_bindings.pop(name, None)
-        if structural is not None:
-            for leaf in structural.leaves:
-                self.clear_binding_object(active, leaf.binding_id)
-        active.array_bindings.pop(name, None)
-        active.extension_bindings.pop(name, None)
-
     def _commit_builder_construction(self, active: _BodySemanticState, active_compile_time: CompileTimeState, name: str) -> None:
         """Publish one fully validated fresh frontend-only builder state atomically."""
         binding_id = self.identities.allocate_binding_id()
-        self._clear_nonbuilder_name_ownership(active, name)
+        binding_ops.clear_nonbuilder_name_ownership(active, name)
         active_compile_time.discard(name)
         active.builder_states[name] = GeometryBuilderState(binding_id)
 
@@ -597,89 +495,6 @@ class BodyLowerer:
             )
         )
         active.changed_runtime_ids.add(state_record.state_binding_id)
-
-    def bind_runtime(self, active: _BodySemanticState, name: str, shape: RuntimeResultShape, *, changed=True) -> RuntimeBindingSymbol:
-        """Publish a runtime binding while removing stale ownership."""
-        current = active.runtime_bindings.get(name)
-        binding_id = current.binding_id if current is not None else self.identities.reserve_ordinary(name)
-        active.array_bindings.pop(name, None)
-        active.extension_bindings.pop(name, None)
-        old_structural = active.structural_bindings.pop(name, None)
-        if old_structural is not None:
-            for leaf in old_structural.leaves:
-                self.clear_binding_object(active, leaf.binding_id)
-        symbol = RuntimeBindingSymbol(binding_id, shape.typ)
-        active.runtime_bindings[name] = symbol
-        self.clear_binding_object(active, binding_id)
-        active.interface_input_origins.pop(binding_id, None)
-        if shape.typ is TYPE_OBJECT:
-            active.object_ids_by_binding[binding_id] = shape.object_id
-        if changed:
-            active.changed_runtime_ids.add(binding_id)
-        return symbol
-
-    def bind_input(self, active: _BodySemanticState, name: str, typ) -> RuntimeBindingSymbol:
-        """Allocate Object metadata if needed and publish an input binding."""
-        object_id = None
-        if typ is TYPE_OBJECT:
-            object_id = self.identities.allocate_object_id()
-            active.object_states[object_id] = ObjectInfoState()
-        return self.bind_runtime(active, name, RuntimeResultShape(typ, object_id), changed=True)
-
-    def bind_structural(self, active: _BodySemanticState, name: str, shape) -> StructuralBindingSymbol:
-        """Publish structural leaves in stable reserved binding slots."""
-        active.array_bindings.pop(name, None)
-        active.extension_bindings.pop(name, None)
-        runtime = active.runtime_bindings.pop(name, None)
-        if runtime is not None:
-            self.clear_binding_object(active, runtime.binding_id)
-            active.interface_input_origins.pop(runtime.binding_id, None)
-        previous = active.structural_bindings.get(name)
-        previous_by_key = {} if previous is None else {leaf.projection_key: leaf for leaf in previous.leaves}
-        if isinstance(shape, TupleResultShape):
-            kind = StructuralBindingKind.TUPLE
-            keyed_shapes = [(('index', index), item) for index, item in enumerate(shape.items)]
-        elif isinstance(shape, NamedOutputsResultShape):
-            kind = StructuralBindingKind.NAMED_OUTPUTS
-            keyed_shapes = [(('name', item_name), item_shape) for item_name, item_shape in shape.items]
-        else:
-            raise TypeError("fixed structural binding requires tuple or named-output shape")
-        leaves = []
-        active_ids = set()
-        for projection_key, leaf_shape in keyed_shapes:
-            previous_leaf = previous_by_key.get(projection_key)
-            binding_id = previous_leaf.binding_id if previous_leaf is not None else self.identities.reserve_structural(name, projection_key)
-            active_ids.add(binding_id)
-            self.clear_binding_object(active, binding_id)
-            if leaf_shape.typ is TYPE_OBJECT:
-                active.object_ids_by_binding[binding_id] = leaf_shape.object_id
-            leaves.append(StructuralLeafBinding(projection_key, binding_id, leaf_shape.typ))
-        if previous is not None:
-            for leaf in previous.leaves:
-                if leaf.binding_id not in active_ids:
-                    self.clear_binding_object(active, leaf.binding_id)
-        symbol = StructuralBindingSymbol(kind, tuple(leaves))
-        active.structural_bindings[name] = symbol
-        return symbol
-
-    def _clear_name_runtime_structural(self, active: _BodySemanticState, name: str) -> None:
-        """Deactivate runtime/fixed-structural/extension ownership before another category publishes."""
-        active.extension_bindings.pop(name, None)
-        runtime = active.runtime_bindings.pop(name, None)
-        if runtime is not None:
-            self.clear_binding_object(active, runtime.binding_id)
-            active.interface_input_origins.pop(runtime.binding_id, None)
-        structural = active.structural_bindings.pop(name, None)
-        if structural is not None:
-            for leaf in structural.leaves:
-                self.clear_binding_object(active, leaf.binding_id)
-
-    def bind_array_alias(self, active: _BodySemanticState, name: str, array_id: StructuralArrayId) -> None:
-        """Bind one source name to an existing body-owned structural-array identity."""
-        if array_id not in active.array_states:
-            raise InternalCompilerError("Internal error: structural array alias references missing state")
-        self._clear_name_runtime_structural(active, name)
-        active.array_bindings[name] = array_id
 
     def _validate_array_graph(self, states, root_id: StructuralArrayId) -> None:
         """Reject direct or indirect structural-array cycles before state publication."""
@@ -836,149 +651,6 @@ class BodyLowerer:
         active.adopt_object_snapshot(analyzed.object_semantics)
         active.array_states.update(planned_states)
         active.object_ids_by_binding.update(object_updates)
-
-    def _snapshot_lexical_name(self, active: _BodySemanticState, active_compile_time: CompileTimeState, name: str):
-        """Capture one loop-target name across all frontend ownership domains."""
-        runtime = active.runtime_bindings.get(name)
-        structural = active.structural_bindings.get(name)
-        binding_ids = []
-        if runtime is not None:
-            binding_ids.append(runtime.binding_id)
-        if structural is not None:
-            binding_ids.extend(leaf.binding_id for leaf in structural.leaves)
-        object_bindings = {
-            binding_id: active.object_ids_by_binding[binding_id]
-            for binding_id in binding_ids
-            if binding_id in active.object_ids_by_binding
-        }
-        runtime_origin = (
-            active.interface_input_origins.get(runtime.binding_id)
-            if runtime is not None
-            else None
-        )
-        return (
-            runtime,
-            structural,
-            active.array_bindings.get(name),
-            active.extension_bindings.get(name),
-            active_compile_time.contains(name),
-            active_compile_time.get(name),
-            object_bindings,
-            runtime_origin,
-        )
-
-    def _restore_lexical_name(self, active: _BodySemanticState, active_compile_time: CompileTimeState, name: str, snapshot) -> None:
-        """Restore one loop-target name without disturbing non-target loop mutations."""
-        runtime, structural, array_id, extension_binding, had_const, const_value, object_bindings, runtime_origin = snapshot
-        current_runtime = active.runtime_bindings.get(name)
-        if current_runtime is not None:
-            active.interface_input_origins.pop(current_runtime.binding_id, None)
-        active.runtime_bindings.pop(name, None)
-        active.structural_bindings.pop(name, None)
-        active.array_bindings.pop(name, None)
-        active.extension_bindings.pop(name, None)
-        if runtime is not None:
-            active.runtime_bindings[name] = runtime
-            if runtime_origin is not None:
-                active.interface_input_origins[runtime.binding_id] = runtime_origin
-            else:
-                active.interface_input_origins.pop(runtime.binding_id, None)
-        elif structural is not None:
-            active.structural_bindings[name] = structural
-        elif array_id is not None:
-            active.array_bindings[name] = array_id
-        elif extension_binding is not None:
-            active.extension_bindings[name] = extension_binding
-        active.object_ids_by_binding.update(object_bindings)
-        if had_const:
-            active_compile_time.bind(name, const_value)
-        else:
-            active_compile_time.discard(name)
-
-    def _bind_loop_runtime_leaf(
-        self,
-        active: _BodySemanticState,
-        active_compile_time: CompileTimeState,
-        name: str,
-        item: StructuralRuntimeLeaf,
-        temp_binding_id: BindingId,
-    ):
-        """Bind one runtime structural leaf to a lexical loop-target slot without Blender work."""
-        self._clear_name_runtime_structural(active, name)
-        active.array_bindings.pop(name, None)
-        active_compile_time.discard(name)
-        active.runtime_bindings[name] = RuntimeBindingSymbol(temp_binding_id, item.typ)
-        source_origin = active.interface_input_origins.get(item.binding_id)
-        if source_origin is not None:
-            active.interface_input_origins[temp_binding_id] = source_origin
-        else:
-            active.interface_input_origins.pop(temp_binding_id, None)
-        self.clear_binding_object(active, temp_binding_id)
-        if item.typ is TYPE_OBJECT:
-            object_id = active.object_ids_by_binding.get(item.binding_id)
-            if not isinstance(object_id, ObjectSemanticId):
-                raise InternalCompilerError("Internal error: Object array loop item has no ObjectSemanticId")
-            active.object_ids_by_binding[temp_binding_id] = object_id
-        source = IRValue(0, item.typ)
-        program = IRProgram((IRBinding(source, 0, item.binding_id),), source)
-        return IRBindLeaves(program, (IRLeafBinding(source, temp_binding_id, item.typ),))
-
-    def _bind_loop_item(
-        self,
-        active: _BodySemanticState,
-        active_compile_time: CompileTimeState,
-        name: str,
-        item,
-        temp_binding_id: BindingId,
-        *,
-        materialize_literal: bool = False,
-    ):
-        """Bind one compile-time/structural iteration item and return optional runtime publication IR."""
-        validate_runtime_binding_target(
-            name, self.entry.reserved_name_labels, temporary_loop_target=True,
-        )
-        if materialize_literal and isinstance(item, (bool, int, float, str)):
-            # Builder-loop literal materialization follows the canonical numeric literal
-            # contract while preserving the existing node-emission behavior of this narrow path.
-            if type(item) is bool:
-                typ = NFType.BOOL
-                literal = item
-            elif type(item) is int:
-                typ = NFType.INT
-                literal = normalize_int_constant(item)
-            elif type(item) is float:
-                typ = NFType.FLOAT
-                literal = normalize_float_constant(item)
-            else:
-                typ = NFType.STRING
-                literal = item
-            self._clear_name_runtime_structural(active, name)
-            active.array_bindings.pop(name, None)
-            active_compile_time.discard(name)
-            active.runtime_bindings[name] = RuntimeBindingSymbol(temp_binding_id, typ)
-            self.clear_binding_object(active, temp_binding_id)
-            result = IRValue(0, typ)
-            program = IRProgram((IRLiteral(result, 0, literal),), result)
-            return IRBindLeaves(program, (IRLeafBinding(result, temp_binding_id, typ),))
-        if isinstance(item, StructuralRuntimeLeaf):
-            return self._bind_loop_runtime_leaf(active, active_compile_time, name, item, temp_binding_id)
-        if isinstance(item, StructuralBindingSymbol):
-            active.runtime_bindings.pop(name, None)
-            active.array_bindings.pop(name, None)
-            active.extension_bindings.pop(name, None)
-            active.structural_bindings[name] = item
-            active_compile_time.discard(name)
-            return None
-        if isinstance(item, StructuralArrayRef):
-            active_compile_time.discard(name)
-            self.bind_array_alias(active, name, item.array_id)
-            return None
-        active.runtime_bindings.pop(name, None)
-        active.structural_bindings.pop(name, None)
-        active.array_bindings.pop(name, None)
-        active.extension_bindings.pop(name, None)
-        active_compile_time.bind(name, item)
-        return None
 
     def _iterable_items(self, expr, active: _BodySemanticState, active_compile_time: CompileTimeState):
         """Resolve one ordinary compile-time/structural for iterable without backend materialization."""
@@ -1299,7 +971,7 @@ class BodyLowerer:
 
         for index, stmt in enumerate(source_stmts):
             if root:
-                self.replay_compile_time_effects(self.compile_time_effects_before[index], active, active_compile_time)
+                binding_ops.replay_compile_time_effects(self.compile_time_effects_before[index], active, active_compile_time)
             is_final = root and index == len(source_stmts) - 1
 
             if isinstance(stmt, ast.If):
@@ -1399,7 +1071,7 @@ class BodyLowerer:
                             "Internal error: runtime-if parent binding changed before convergence publication"
                         )
                     active.runtime_bindings.pop(name)
-                    self.clear_binding_object(active, incoming_symbol.binding_id)
+                    binding_ops.clear_binding_object(active, incoming_symbol.binding_id)
                     active.interface_input_origins.pop(incoming_symbol.binding_id, None)
 
                 # Runtime merge publication is independent of compile-time state.
@@ -1414,7 +1086,7 @@ class BodyLowerer:
                     active.extension_bindings.pop(merge.source_name, None)
                     active.changed_runtime_ids.add(merge.binding_id)
                     active.explicitly_assigned_runtime_ids.add(merge.binding_id)
-                    self.clear_binding_object(active, merge.binding_id)
+                    binding_ops.clear_binding_object(active, merge.binding_id)
                     active.interface_input_origins.pop(merge.binding_id, None)
                 continue
 
@@ -1451,7 +1123,7 @@ class BodyLowerer:
                             raise CompileError("Cannot assign over geometry_builder binding")
 
                     lexical_snapshots = {
-                        name: self._snapshot_lexical_name(active, active_compile_time, name)
+                        name: binding_ops.snapshot_lexical_name(active, active_compile_time, name)
                         for name in target_names
                     }
                     missing = object()
@@ -1488,12 +1160,12 @@ class BodyLowerer:
                                 assignments = tuple(item)
                             prelude = []
                             for name, value in zip(target_names, assignments):
-                                bound = self._bind_loop_item(
+                                bound = binding_ops.bind_loop_item(
                                     active,
                                     active_compile_time,
-                                    name,
-                                    value,
+                                    name, value,
                                     temp_binding_ids[name],
+                                    reserved_name_labels=self.entry.reserved_name_labels,
                                     materialize_literal=unpacking_target_names is not None,
                                 )
                                 if bound is not None:
@@ -1513,8 +1185,8 @@ class BodyLowerer:
                     finally:
                         for name in target_names:
                             active.changed_runtime_ids.discard(temp_binding_ids[name])
-                            self.clear_binding_object(active, temp_binding_ids[name])
-                            self._restore_lexical_name(
+                            binding_ops.clear_binding_object(active, temp_binding_ids[name])
+                            binding_ops.restore_lexical_name(
                                 active,
                                 active_compile_time,
                                 name,
@@ -1524,7 +1196,7 @@ class BodyLowerer:
                                 if key[0] == name:
                                     temp_id = self.identities.structural_reservations.pop(key)
                                     active.changed_runtime_ids.discard(temp_id)
-                                    self.clear_binding_object(active, temp_id)
+                                    binding_ops.clear_binding_object(active, temp_id)
                             self.identities.structural_reservations.update(structural_reservations[name])
                             previous = ordinary_reservations[name]
                             if previous is missing:
@@ -1660,7 +1332,7 @@ class BodyLowerer:
                         continue
                     active.runtime_bindings[record.source_name] = RuntimeBindingSymbol(record.binding_id, record.typ)
                     active.changed_runtime_ids.add(record.binding_id)
-                    self.clear_binding_object(active, record.binding_id)
+                    binding_ops.clear_binding_object(active, record.binding_id)
                     active.interface_input_origins.pop(record.binding_id, None)
                 continue
 
@@ -1676,7 +1348,7 @@ class BodyLowerer:
                     analyzed = self.accept_expression(expr, active, active_compile_time, statements)
                     active_compile_time.discard(target)
                     validate_repeat_state_rebinding(target, analyzed.result_shape)
-                    symbol = self.bind_runtime(active, target, analyzed.result_shape, changed=True)
+                    symbol = binding_ops.bind_runtime(active, target, analyzed.result_shape, changed=True)
                     active.explicitly_assigned_runtime_ids.add(symbol.binding_id)
                     emit(IRAssign(symbol.binding_id, target, analyzed.program))
                     continue
@@ -1695,7 +1367,7 @@ class BodyLowerer:
                     for name, source, shape in zip(names, analyzed.program.result.items, analyzed.result_shape.items):
                         active_compile_time.discard(name)
                         validate_repeat_state_rebinding(name, shape)
-                        symbol = self.bind_runtime(active, name, shape, changed=True)
+                        symbol = binding_ops.bind_runtime(active, name, shape, changed=True)
                         bindings.append(IRLeafBinding(source, symbol.binding_id, shape.typ))
                     emit(IRBindLeaves(analyzed.program, tuple(bindings)))
                     continue
@@ -1728,7 +1400,7 @@ class BodyLowerer:
                     self.root_input_targets.add(target)
                     self.root_input_names.add(input_semantics.display_name)
                     active_compile_time.discard(target)
-                    symbol = self.bind_input(active, target, input_semantics.typ)
+                    symbol = binding_ops.bind_input(active, target, input_semantics.typ)
                     declaration_id = self.identities.allocate_input_declaration_id(target)
                     active.interface_input_origins[symbol.binding_id] = declaration_id
                     emit(IRInputDeclaration(
@@ -1770,14 +1442,14 @@ class BodyLowerer:
                     else:
                         has_compile_time_value = True
                         if _is_compile_time_owned_assignment_rhs(stmt.value):
-                            self.bind_compile_time_name(active, active_compile_time, target, compile_time_value)
+                            binding_ops.bind_compile_time_name(active, active_compile_time, target, compile_time_value)
                             continue
                 analyzed = self.analyze_runtime_expression(stmt.value, active, active_compile_time, statements)
                 validate_repeat_extension_rebinding(target, analyzed)
                 if analyzed.semantic_payload is not None:
                     active.adopt_object_snapshot(analyzed.object_semantics)
                     persistent_payload, persistence_statement = self.persist_extension_payload(analyzed, active, statements)
-                    self._clear_nonbuilder_name_ownership(active, target)
+                    binding_ops.clear_nonbuilder_name_ownership(active, target)
                     active_compile_time.discard(target)
                     active.extension_bindings[target] = persistent_payload
                     if persistence_statement is not None:
@@ -1792,7 +1464,7 @@ class BodyLowerer:
                     )
                     self._commit_array_plan(active, analyzed, planned_states, object_updates)
                     active_compile_time.discard(target)
-                    self.bind_array_alias(active, target, array_id)
+                    binding_ops.bind_array_alias(active, target, array_id)
                     if bind_statement is not None:
                         emit(bind_statement)
                     continue
@@ -1803,7 +1475,7 @@ class BodyLowerer:
                     source_binding_id = _program_binding_source(analyzed.program)
                     source_origin = active.interface_input_origins.get(source_binding_id) if source_binding_id is not None else None
                     unchanged = existing is not None and _program_is_binding_identity(analyzed.program, existing.binding_id)
-                    symbol = self.bind_runtime(active, target, analyzed.result_shape, changed=not unchanged)
+                    symbol = binding_ops.bind_runtime(active, target, analyzed.result_shape, changed=not unchanged)
                     if source_origin is not None:
                         active.interface_input_origins[symbol.binding_id] = source_origin
                     active.explicitly_assigned_runtime_ids.add(symbol.binding_id)
@@ -1816,7 +1488,7 @@ class BodyLowerer:
                         active_compile_time.discard(target)
                     continue
                 if isinstance(analyzed.result_shape, (TupleResultShape, NamedOutputsResultShape)) and isinstance(analyzed.program.result, (IRTuple, IRNamedOutputs)):
-                    structural = self.bind_structural(active, target, analyzed.result_shape)
+                    structural = binding_ops.bind_structural(active, target, analyzed.result_shape)
                     sources = analyzed.program.result.items if isinstance(analyzed.program.result, IRTuple) else tuple(value for _name, value in analyzed.program.result.items)
                     bindings = tuple(IRLeafBinding(source, leaf.binding_id, leaf.typ) for source, leaf in zip(sources, structural.leaves))
                     emit(IRBindLeaves(analyzed.program, bindings))
@@ -1845,7 +1517,7 @@ class BodyLowerer:
                     raise InternalCompilerError("Internal error: augmented assignment lowered to a structural result")
                 active_compile_time.discard(target)
                 validate_repeat_state_rebinding(target, analyzed.result_shape)
-                symbol = self.bind_runtime(active, target, analyzed.result_shape, changed=True)
+                symbol = binding_ops.bind_runtime(active, target, analyzed.result_shape, changed=True)
                 active.explicitly_assigned_runtime_ids.add(symbol.binding_id)
                 emit(IRAssign(symbol.binding_id, target, analyzed.program))
                 continue
@@ -2085,7 +1757,7 @@ class BodyLowerer:
 
             raise CompileError("Unsupported statement")
         if root:
-            self.replay_compile_time_effects(self.effects.trailing, active, active_compile_time)
+            binding_ops.replay_compile_time_effects(self.effects.trailing, active, active_compile_time)
         return IRBody(tuple(statements), root_input_authored=root and bool(self.input_effects and self.input_effects.authored))
 
 

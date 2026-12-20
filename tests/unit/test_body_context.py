@@ -221,3 +221,52 @@ def test_body_forks_copy_active_maps_and_share_nonrewinding_allocator():
     left.array_states[array_id] = StructuralArrayState(())
     assert array_id not in root.array_states and array_id not in right.array_states
     assert right.identities.allocate_array_id().local_id == array_id.local_id + 1
+
+
+def test_failed_ordinary_loop_restores_runtime_target_without_rewinding_ids():
+    """A rejected loop body restores the incoming runtime identity and input origin."""
+    from NodeForge.errors import CompileError
+
+    binding = BindingId("scope", 4)
+    origin = InputDeclarationId("scope", "target", 0)
+    symbol = RuntimeBindingSymbol(binding, NFType.OBJECT)
+    attempt = lowerer.BodyLowerer(
+        ast.parse("for target in [1]:\n    bad = missing_name").body,
+        owner=BodyOwner(owner_scope="scope"),
+        entry=_entry(runtime_bindings={"target": symbol}, interface_input_origins={binding: origin}),
+        effects=CompileTimeEffects(),
+        services=BodyServices(callable_environment=CallableEnvironment(frozenset(), {}, {})),
+        mode=BodyMode(),
+    )
+    original_objects = attempt.state.object_snapshot()
+    with pytest.raises(CompileError, match="Unknown name: missing_name"):
+        attempt.run()
+    assert attempt.state.runtime_bindings == {"target": symbol}
+    assert attempt.state.interface_input_origins == {binding: origin}
+    assert attempt.state.object_snapshot() == original_objects
+    assert attempt.identities.ordinary_reservations == {"target": binding}
+    assert attempt.identities.next_local_id == 6
+    assert not attempt.compile_time.contains("target")
+
+
+def test_failed_ordinary_loop_restores_compile_time_alias():
+    """Restoring a shadowed compile-time target preserves the exact mutable object."""
+    from NodeForge.errors import CompileError
+
+    shared = [1]
+    attempt = lowerer.BodyLowerer(
+        ast.parse("for target in [2]:\n    bad = missing_name").body,
+        owner=BodyOwner(owner_scope="scope"),
+        entry=_entry(compile_time=CompileTimeSnapshot({"target": shared, "alias": shared})),
+        effects=CompileTimeEffects(),
+        services=BodyServices(callable_environment=CallableEnvironment(frozenset(), {}, {})),
+        mode=BodyMode(),
+    )
+    original = attempt.compile_time.get("target")
+    with pytest.raises(CompileError, match="Unknown name: missing_name"):
+        attempt.run()
+    assert attempt.compile_time.get("target") is original
+    assert attempt.compile_time.get("alias") is original
+    assert original == [1]
+    assert "target" not in attempt.identities.ordinary_reservations
+    assert attempt.identities.next_local_id == 1
