@@ -402,6 +402,31 @@ def test_object_analysis_keeps_input_snapshot_detached_after_success_and_failure
     assert initial.states[object_id] == ObjectInfoState()
 
 
+def test_expression_dispatch_preserves_ast_subclasses_order_and_detached_facts():
+    """Dispatch uses the original AST nodes, and each invocation owns fresh facts."""
+    class NameSubclass(ast.Name):
+        pass
+
+    left = NameSubclass(id="x", ctx=ast.Load())
+    right = ast.Constant(value=1)
+    root = ast.BinOp(left=left, op=ast.Add(), right=right)
+    environment = _env(bindings={"x": TYPE_INT})
+
+    first = analyze_expression(root, environment)
+    repeated = analyze_expression(root, environment)
+    other = analyze_expression(right, environment)
+
+    assert first.root is root
+    assert tuple(first.facts) == (left, right, root)
+    assert first.facts[left].resolved_name.binding_id == BindingId("test-owner", 0)
+    assert first.facts[root].result_shape == RuntimeResultShape(TYPE_INT)
+    assert repeated.facts == first.facts
+    assert tuple(other.facts) == (right,)
+    assert tuple(first.facts) == (left, right, root)
+    with pytest.raises(TypeError):
+        first.facts[left] = first.facts[right]
+
+
 def test_unknown_calls_and_unknown_names_are_direct_errors():
     with pytest.raises(CompileError, match=r"Unsupported function: f"):
         _analyze("f()", bindings={"a": TYPE_FLOAT})
