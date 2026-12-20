@@ -26,7 +26,6 @@ from .call_resolution import (
     ResolvedCallable,
     RuntimeCallResult,
     TupleCallResult,
-    UNRESOLVED,
     non_callable_source_binding_error,
     package_candidates_for_unqualified,
     local_directory_candidates_for_unqualified,
@@ -41,7 +40,7 @@ from .builtin_calls import (
     analyze_builtin_call,
 )
 from ..function_instances import function_materialization_owner_scope
-from .call_modifiers import extract_function_call_modifiers, reject_unsupported_modifiers
+from .call_modifiers import FunctionCallModifiers, extract_function_call_modifiers, reject_unsupported_modifiers
 from .constants import (
     OBJECT_PROPERTY_TYPES,
     TYPE_BOOL,
@@ -1443,7 +1442,7 @@ class ExpressionAnalyzer:
             call_operand_nodes=tuple(runtime_nodes),
         )
 
-    def analyze_module_definition_call(self, node, name, resolved, cleaned_call, modifiers, *, receiver_path=None):
+    def _call_module_definition(self, node, name, resolved, cleaned_call, modifiers, *, receiver_path=None):
         """Bind and prepare an ordinary source definition or an implicit-receiver method."""
         from .function_signatures import compile_function_signature
         session = self.environment.source_callable_session
@@ -1509,7 +1508,7 @@ class ExpressionAnalyzer:
         cleaned.args.insert(0, node.func.value)
         resolved = ResolvedCallable(CallableKind.MODULE_DEFINITION, name,
             SourceDefinitionBinding(snapshot.module_id.kind.lower(), name, None, definition, snapshot))
-        return self.analyze_module_definition_call(
+        return self._call_module_definition(
             node, name, resolved, cleaned, modifiers, receiver_path=annotation_path(node.func.value),
         )
 
@@ -2001,7 +2000,25 @@ class ExpressionAnalyzer:
         return self.record(node, self.runtime_fact(true_typ, operation="select"))
 
     def _analyze_call(self, node: ast.Call) -> ExpressionFact:
-        """Resolve and analyze a function or method call."""
+        """Classify the call form before resolving and analyzing its operands."""
+        constructor = self._try_class_constructor(node)
+        if constructor is not None:
+            return constructor
+        from .root_inputs import is_geometry_request
+        if is_geometry_request(node):
+            if self.environment.root_input_effects is None or node.keywords:
+                raise CompileError("input(Geometry) requires an authorized root expression without keywords")
+            binding_id = self.environment.root_input_effects.geometry_binding()
+            return self.record(node, self.runtime_fact(TYPE_GEOMETRY, resolved_name=ResolvedName(
+                "runtime_binding", TYPE_GEOMETRY, binding_id=binding_id)))
+        if isinstance(node.func, ast.Attribute):
+            return self._resolve_attribute_call(node, node.func)
+        if isinstance(node.func, ast.Name):
+            return self._resolve_simple_call(node, node.func)
+        raise CompileError("Only simple or package-qualified function calls are supported")
+
+    def _try_class_constructor(self, node: ast.Call) -> ExpressionFact | None:
+        """Analyze a visible class constructor, or leave a non-class call for normal resolution."""
         from .class_declarations import annotation_path, resolve_visible_class, bind_constructor_arguments
         path = annotation_path(node.func)
         env = self.environment.callable_environment
@@ -2017,291 +2034,215 @@ class ExpressionAnalyzer:
                         raise CompileError(f"{typ.name}() field {field.name!r} expects {field.typ}, got {actual}")
                 return self.record(node, self.runtime_fact(typ, operation="class_construct", class_layout=layout,
                                                    class_arguments=tuple(bound.get(i) for i in range(len(layout.fields)))))
-        from .root_inputs import is_geometry_request
-        if is_geometry_request(node):
-            if self.environment.root_input_effects is None or node.keywords:
-                raise CompileError("input(Geometry) requires an authorized root expression without keywords")
-            binding_id = self.environment.root_input_effects.geometry_binding()
-            return self.record(node, self.runtime_fact(TYPE_GEOMETRY, resolved_name=ResolvedName(
-                "runtime_binding", TYPE_GEOMETRY, binding_id=binding_id)))
-        if isinstance(node.func, ast.Attribute):
-            receiver_root = node.func
-            attribute_path = []
-            while isinstance(receiver_root, ast.Attribute):
-                attribute_path.append(receiver_root.attr)
-                receiver_root = receiver_root.value
-            if (
-                isinstance(node.func.value, ast.Attribute)
-                and isinstance(receiver_root, ast.Name)
-                and receiver_root.id in self.environment.callable_environment.local_namespaces
-                and receiver_root.id not in self.environment.lexical_owned_names
-                and receiver_root.id not in self.environment.runtime_bindings
-                and receiver_root.id not in self.environment.const_eval_values
-            ):
-                namespace = self.environment.callable_environment.local_namespaces[receiver_root.id].namespace
-                raise CompileError(f"Nested {namespace.title()} namespace calls are unsupported; use a direct nested import or an explicit directory alias")
-            if (
-                isinstance(node.func.value, ast.Name)
-                and node.func.value.id in self.environment.callable_environment.local_namespaces
-                and node.func.value.id not in self.environment.lexical_owned_names
-                and node.func.value.id not in self.environment.runtime_bindings
-                and node.func.value.id not in self.environment.const_eval_values
-            ):
-                alias = node.func.value.id
-                name = f"{alias}.{node.func.attr}"
-                resolved = resolve_local_callable(alias, node.func.attr, self.environment.callable_environment)
-                cleaned_call, modifiers = extract_function_call_modifiers(node, name, self.environment.const_eval_values)
-            elif (
-                isinstance(receiver_root, ast.Name)
-                and receiver_root.id in self.environment.callable_environment.package_namespaces
-                and receiver_root.id not in self.environment.lexical_owned_names
-                and receiver_root.id not in self.environment.runtime_bindings
-                and receiver_root.id not in self.environment.const_eval_values
-            ):
-                # Resolve the entire physical package namespace in one step.
-                # Module/directory segments never become DSL runtime values.
-                package_alias = receiver_root.id
-                member = ".".join(reversed(attribute_path))
-                name = f"{package_alias}.{member}"
-                resolved = resolve_package_callable(
-                    package_alias, member, self.environment.callable_environment
-                )
-                cleaned_call, modifiers = extract_function_call_modifiers(
-                    node, name, self.environment.const_eval_values
-                )
-            else:
-                if (isinstance(receiver_root, ast.Name)
-                        and receiver_root.id in {"local", "examples", "packages"}
-                        and receiver_root.id not in self.environment.lexical_owned_names
-                        and receiver_root.id not in self.environment.reserved_name_labels
-                        and not has_source_value_binding(
-                            receiver_root.id,
-                            runtime_bindings=self.environment.runtime_bindings,
-                            compile_time_values=self.environment.const_eval_values,
-                            structural_binding_names=self.environment.structural_bindings,
-                            structural_array_names=self.environment.structural_arrays.bindings,
-                            builder_binding_names=self.environment.builder_bindings,
-                            extension_binding_names=self.environment.extension_bindings,
-                        )):
-                    namespace = receiver_root.id
-                    member = attribute_path[-1]
-                    raise CompileError(
-                        f"Namespace {namespace!r} is not imported; use "
-                        f"'from {namespace} import {member}' and call its declared function."
-                    )
-                receiver = self.analyze(node.func.value)
-                if isinstance(receiver.result_shape, RuntimeResultShape) and isinstance(receiver.result_shape.typ, ClassType):
-                    return self.record(node, self.analyze_method_call(node, receiver.result_shape.typ))
-                if node.func.attr != "info":
-                    raise CompileError("Object values support only the .info() method")
-                registry = self.require_body_object_semantics()
-                receiver_shape = _require_runtime_shape(receiver, ".info() receiver")
-                if receiver_shape.typ != TYPE_OBJECT:
-                    raise CompileError(".info() can only be used on Object values")
-                object_id = receiver_shape.object_id
-                if not isinstance(object_id, ObjectSemanticId):
-                    raise InternalCompilerError("Internal error: Object.info receiver has no ObjectSemanticId")
-                state = registry.get_state(object_id)
-                if not isinstance(state, ObjectInfoState):
-                    raise InternalCompilerError("Internal error: Object.info receiver has no ObjectInfoState")
-                if state.resolved:
-                    raise CompileError("Object.info() cannot be changed after Object Info has been resolved")
-                if node.args:
-                    raise CompileError("Object.info() accepts only keyword arguments")
-                if any(kw.arg is None for kw in node.keywords):
-                    raise CompileError("Object.info() does not support **kwargs")
-                kws = {kw.arg: kw.value for kw in node.keywords}
-                extra = set(kws) - {"transform_space", "as_instance"}
-                if extra:
-                    raise CompileError("Object.info() accepts only transform_space= and as_instance=")
-                transform_space = state.transform_space
-                as_instance = state.as_instance
-                if "transform_space" in kws:
-                    try:
-                        transform_space = _const_eval(kws["transform_space"], self.environment.const_eval_values)
-                    except ConstEvalUnavailable as exc:
-                        raise CompileError("Object.info() transform_space must be 'ORIGINAL' or 'RELATIVE'") from exc
-                    if transform_space not in {"ORIGINAL", "RELATIVE"}:
-                        raise CompileError("Object.info() transform_space must be 'ORIGINAL' or 'RELATIVE'")
-                if "as_instance" in kws:
-                    try:
-                        as_instance = _const_eval(kws["as_instance"], self.environment.const_eval_values)
-                    except ConstEvalUnavailable as exc:
-                        raise CompileError("Object.info() as_instance must be a compile-time Bool") from exc
-                    if type(as_instance) is not bool:
-                        raise CompileError("Object.info() as_instance must be a compile-time Bool")
-                new_state = ObjectInfoState(transform_space=transform_space, as_instance=as_instance, resolved=False)
-                registry.update_state(object_id, new_state)
-                target = ResolvedCallable(CallableKind.OBJECT_INFO, "Object.info", target="Object.info")
-                analyzed_call = AnalyzedCall(
-                    target=target,
-                    runtime_operands=(AnalyzedCallOperand("receiver", TYPE_OBJECT),),
-                    options=(),
-                    result=RuntimeCallResult(TYPE_OBJECT),
-                )
-                return self.record(
-                    node,
-                    self.runtime_fact(
-                        TYPE_OBJECT,
-                        object_id=object_id,
-                        analyzed_call=analyzed_call,
-                        call_operand_nodes=(node.func.value,),
-                        object_info_state=new_state,
-                    ),
-                )
-        elif isinstance(node.func, ast.Name):
-            name = node.func.id
-            outer_callable_shadowed = (
-                (name in self.environment.runtime_bindings or name in self.environment.const_eval_values)
-                and (name in self.environment.callable_environment.local_functions
-                     or name in self.environment.callable_environment.imported_functions
-                     or name in self.environment.callable_environment.package_namespaces
-                     or name in self.environment.callable_environment.local_namespaces)
+        return None
+
+    def _resolve_attribute_call(self, node: ast.Call, attribute: ast.Attribute) -> ExpressionFact:
+        """Resolve a namespace target or analyze the method receiver exactly once."""
+        receiver_root = attribute
+        attribute_path = []
+        while isinstance(receiver_root, ast.Attribute):
+            attribute_path.append(receiver_root.attr)
+            receiver_root = receiver_root.value
+        if (
+            isinstance(attribute.value, ast.Attribute)
+            and isinstance(receiver_root, ast.Name)
+            and receiver_root.id in self.environment.callable_environment.local_namespaces
+            and receiver_root.id not in self.environment.lexical_owned_names
+            and receiver_root.id not in self.environment.runtime_bindings
+            and receiver_root.id not in self.environment.const_eval_values
+        ):
+            namespace = self.environment.callable_environment.local_namespaces[receiver_root.id].namespace
+            raise CompileError(f"Nested {namespace.title()} namespace calls are unsupported; use a direct nested import or an explicit directory alias")
+        if (
+            isinstance(attribute.value, ast.Name)
+            and attribute.value.id in self.environment.callable_environment.local_namespaces
+            and attribute.value.id not in self.environment.lexical_owned_names
+            and attribute.value.id not in self.environment.runtime_bindings
+            and attribute.value.id not in self.environment.const_eval_values
+        ):
+            alias = attribute.value.id
+            name = f"{alias}.{attribute.attr}"
+            resolved = resolve_local_callable(alias, attribute.attr, self.environment.callable_environment)
+            cleaned_call, modifiers = extract_function_call_modifiers(node, name, self.environment.const_eval_values)
+        elif (
+            isinstance(receiver_root, ast.Name)
+            and receiver_root.id in self.environment.callable_environment.package_namespaces
+            and receiver_root.id not in self.environment.lexical_owned_names
+            and receiver_root.id not in self.environment.runtime_bindings
+            and receiver_root.id not in self.environment.const_eval_values
+        ):
+            # Resolve the entire physical package namespace in one step.
+            # Module/directory segments never become DSL runtime values.
+            package_alias = receiver_root.id
+            member = ".".join(reversed(attribute_path))
+            name = f"{package_alias}.{member}"
+            resolved = resolve_package_callable(
+                package_alias, member, self.environment.callable_environment
             )
-            if outer_callable_shadowed or (name in self.environment.lexical_owned_names and (
-                name not in self.environment.lexical_callable_aliases
-                or name in self.environment.runtime_bindings
-                or name in self.environment.const_eval_values
-            )):
-                raise CompileError(
-                    f"Cannot call {name!r}: local source value is not callable "
-                    f"at line {node.lineno}, column {node.col_offset + 1}"
-                )
-            if (name in self.environment.callable_environment.local_namespaces
-                    and name not in self.environment.runtime_bindings
-                    and name not in self.environment.const_eval_values):
-                from .source_bindings import SourceModuleNamespaceBinding
-                binding = self.environment.callable_environment.local_namespaces[name]
-                namespace = binding.namespace.title()
-                if isinstance(binding, SourceModuleNamespaceBinding):
-                    definitions = binding.snapshot.definitions
-                    member = binding.record.name
-                    if member not in definitions and len(definitions) == 1:
-                        member = next(iter(definitions))
-                    hint = (f"call {name}.{member}(...) or import the function directly"
-                            if member in definitions else
-                            "import a declared function directly or call a module member")
-                    raise CompileError(f"{namespace} module {name!r} is not callable; {hint}.")
-                raise CompileError(
-                    f"{namespace} directory {name!r} is not callable; "
-                    "import a function from a specific .nf file."
-                )
-            if name in self.environment.callable_environment.package_namespaces:
-                raise CompileError(
-                    f"Package namespace {name!r} cannot be called directly; use {name}.<member>(...)"
-                )
-            package_candidates = package_candidates_for_unqualified(
-                name, self.environment.callable_environment
-            )
-            if (package_candidates or local_directory_candidates_for_unqualified(
-                name, self.environment.callable_environment
-            )) and has_source_value_binding(
-                name,
-                runtime_bindings=self.environment.runtime_bindings,
-                compile_time_values=self.environment.const_eval_values,
-                structural_binding_names=self.environment.structural_bindings,
-                structural_array_names=self.environment.structural_arrays.bindings,
-                builder_binding_names=self.environment.builder_bindings,
-                extension_binding_names=self.environment.extension_bindings,
-            ):
-                raise non_callable_source_binding_error(name, self.environment.callable_environment)
-            resolved = resolve_simple_callable(name, self.environment.callable_environment)
             cleaned_call, modifiers = extract_function_call_modifiers(
                 node, name, self.environment.const_eval_values
             )
         else:
-            raise CompileError("Only simple or package-qualified function calls are supported")
+            if (isinstance(receiver_root, ast.Name)
+                    and receiver_root.id in {"local", "examples", "packages"}
+                    and receiver_root.id not in self.environment.lexical_owned_names
+                    and receiver_root.id not in self.environment.reserved_name_labels
+                    and not has_source_value_binding(
+                        receiver_root.id,
+                        runtime_bindings=self.environment.runtime_bindings,
+                        compile_time_values=self.environment.const_eval_values,
+                        structural_binding_names=self.environment.structural_bindings,
+                        structural_array_names=self.environment.structural_arrays.bindings,
+                        builder_binding_names=self.environment.builder_bindings,
+                        extension_binding_names=self.environment.extension_bindings,
+                    )):
+                namespace = receiver_root.id
+                member = attribute_path[-1]
+                raise CompileError(
+                    f"Namespace {namespace!r} is not imported; use "
+                    f"'from {namespace} import {member}' and call its declared function."
+                )
+            receiver = self.analyze(attribute.value)
+            if isinstance(receiver.result_shape, RuntimeResultShape) and isinstance(receiver.result_shape.typ, ClassType):
+                return self.record(node, self.analyze_method_call(node, receiver.result_shape.typ))
+            return self._call_object_info(node, attribute, receiver)
+        return self._dispatch_call(node, name, resolved, cleaned_call, modifiers)
 
-        if resolved is UNRESOLVED:
+    def _call_object_info(self, node: ast.Call, attribute: ast.Attribute, receiver: ExpressionFact) -> ExpressionFact:
+        """Validate and update the configuration of the already analyzed Object receiver."""
+        if attribute.attr != "info":
+            raise CompileError("Object values support only the .info() method")
+        registry = self.require_body_object_semantics()
+        receiver_shape = _require_runtime_shape(receiver, ".info() receiver")
+        if receiver_shape.typ != TYPE_OBJECT:
+            raise CompileError(".info() can only be used on Object values")
+        object_id = receiver_shape.object_id
+        if not isinstance(object_id, ObjectSemanticId):
+            raise InternalCompilerError("Internal error: Object.info receiver has no ObjectSemanticId")
+        state = registry.get_state(object_id)
+        if not isinstance(state, ObjectInfoState):
+            raise InternalCompilerError("Internal error: Object.info receiver has no ObjectInfoState")
+        if state.resolved:
+            raise CompileError("Object.info() cannot be changed after Object Info has been resolved")
+        if node.args:
+            raise CompileError("Object.info() accepts only keyword arguments")
+        if any(kw.arg is None for kw in node.keywords):
+            raise CompileError("Object.info() does not support **kwargs")
+        kws = {kw.arg: kw.value for kw in node.keywords}
+        extra = set(kws) - {"transform_space", "as_instance"}
+        if extra:
+            raise CompileError("Object.info() accepts only transform_space= and as_instance=")
+        transform_space = state.transform_space
+        as_instance = state.as_instance
+        if "transform_space" in kws:
+            try:
+                transform_space = _const_eval(kws["transform_space"], self.environment.const_eval_values)
+            except ConstEvalUnavailable as exc:
+                raise CompileError("Object.info() transform_space must be 'ORIGINAL' or 'RELATIVE'") from exc
+            if transform_space not in {"ORIGINAL", "RELATIVE"}:
+                raise CompileError("Object.info() transform_space must be 'ORIGINAL' or 'RELATIVE'")
+        if "as_instance" in kws:
+            try:
+                as_instance = _const_eval(kws["as_instance"], self.environment.const_eval_values)
+            except ConstEvalUnavailable as exc:
+                raise CompileError("Object.info() as_instance must be a compile-time Bool") from exc
+            if type(as_instance) is not bool:
+                raise CompileError("Object.info() as_instance must be a compile-time Bool")
+        new_state = ObjectInfoState(transform_space=transform_space, as_instance=as_instance, resolved=False)
+        registry.update_state(object_id, new_state)
+        target = ResolvedCallable(CallableKind.OBJECT_INFO, "Object.info", target="Object.info")
+        analyzed_call = AnalyzedCall(
+            target=target,
+            runtime_operands=(AnalyzedCallOperand("receiver", TYPE_OBJECT),),
+            options=(),
+            result=RuntimeCallResult(TYPE_OBJECT),
+        )
+        return self.record(
+            node,
+            self.runtime_fact(
+                TYPE_OBJECT,
+                object_id=object_id,
+                analyzed_call=analyzed_call,
+                call_operand_nodes=(attribute.value,),
+                object_info_state=new_state,
+            ),
+        )
+
+    def _resolve_simple_call(self, node: ast.Call, target: ast.Name) -> ExpressionFact:
+        """Resolve a bare name with lexical shadowing and namespace diagnostics."""
+        name = target.id
+        outer_callable_shadowed = (
+            (name in self.environment.runtime_bindings or name in self.environment.const_eval_values)
+            and (name in self.environment.callable_environment.local_functions
+                 or name in self.environment.callable_environment.imported_functions
+                 or name in self.environment.callable_environment.package_namespaces
+                 or name in self.environment.callable_environment.local_namespaces)
+        )
+        if outer_callable_shadowed or (name in self.environment.lexical_owned_names and (
+            name not in self.environment.lexical_callable_aliases
+            or name in self.environment.runtime_bindings
+            or name in self.environment.const_eval_values
+        )):
+            raise CompileError(
+                f"Cannot call {name!r}: local source value is not callable "
+                f"at line {node.lineno}, column {node.col_offset + 1}"
+            )
+        if (name in self.environment.callable_environment.local_namespaces
+                and name not in self.environment.runtime_bindings
+                and name not in self.environment.const_eval_values):
+            from .source_bindings import SourceModuleNamespaceBinding
+            binding = self.environment.callable_environment.local_namespaces[name]
+            namespace = binding.namespace.title()
+            if isinstance(binding, SourceModuleNamespaceBinding):
+                definitions = binding.snapshot.definitions
+                member = binding.record.name
+                if member not in definitions and len(definitions) == 1:
+                    member = next(iter(definitions))
+                hint = (f"call {name}.{member}(...) or import the function directly"
+                        if member in definitions else
+                        "import a declared function directly or call a module member")
+                raise CompileError(f"{namespace} module {name!r} is not callable; {hint}.")
+            raise CompileError(
+                f"{namespace} directory {name!r} is not callable; "
+                "import a function from a specific .nf file."
+            )
+        if name in self.environment.callable_environment.package_namespaces:
+            raise CompileError(
+                f"Package namespace {name!r} cannot be called directly; use {name}.<member>(...)"
+            )
+        package_candidates = package_candidates_for_unqualified(
+            name, self.environment.callable_environment
+        )
+        if (package_candidates or local_directory_candidates_for_unqualified(
+            name, self.environment.callable_environment
+        )) and has_source_value_binding(
+            name,
+            runtime_bindings=self.environment.runtime_bindings,
+            compile_time_values=self.environment.const_eval_values,
+            structural_binding_names=self.environment.structural_bindings,
+            structural_array_names=self.environment.structural_arrays.bindings,
+            builder_binding_names=self.environment.builder_bindings,
+            extension_binding_names=self.environment.extension_bindings,
+        ):
+            raise non_callable_source_binding_error(name, self.environment.callable_environment)
+        resolved = resolve_simple_callable(name, self.environment.callable_environment)
+        cleaned_call, modifiers = extract_function_call_modifiers(
+            node, name, self.environment.const_eval_values
+        )
+        if not isinstance(resolved, ResolvedCallable):
             reject_unsupported_modifiers(name, modifiers)
             if cleaned_call.keywords:
                 raise _unregistered_keyword_error(name)
             raise CompileError(f"Unsupported function: {name}")
+        return self._dispatch_call(node, name, resolved, cleaned_call, modifiers)
+
+    def _dispatch_call(self, node: ast.Call, name: str, resolved: ResolvedCallable, cleaned_call: ast.Call, modifiers: FunctionCallModifiers) -> ExpressionFact:
+        """Normalize the resolved target and select its callable-kind handler."""
         if resolved.kind is CallableKind.TOP_LEVEL_ONLY:
             reject_unsupported_modifiers(name, modifiers)
             if cleaned_call.keywords:
                 raise _unregistered_keyword_error(name)
             raise CompileError(f"{name}() is only supported as a top-level call")
-        if resolved.kind is CallableKind.BUILTIN:
-            reject_unsupported_modifiers(name, modifiers)
-            if name in INPUT_DECLARATION_BUILTIN_NAMES:
-                raise CompileError(INPUT_DECLARATION_PLACEMENT_ERROR)
-            if name not in IR_CAPABLE_BUILTIN_NAMES:
-                raise InternalCompilerError(f"Internal error: unclassified callable builtin {name!r}")
-            runtime_nodes = []
-
-            # join(array) is an existing compiler-structural calling form: normalize a
-            # stored semantic array into the same ordered scalar runtime operands used by
-            # join(geo_a, geo_b, ...). IRCallArgument remains runtime-scalar only.
-            if name == "join" and len(cleaned_call.args) == 1 and not isinstance(
-                cleaned_call.args[0], (ast.List, ast.Tuple)
-            ):
-                source_array = cleaned_call.args[0]
-                source_fact = self.analyze(source_array)
-                if isinstance(source_fact.result_shape, ArrayResultShape):
-                    if source_fact.result_shape.items:
-                        expanded = []
-                        for index in range(len(source_fact.result_shape.items)):
-                            selector = ast.Subscript(
-                                value=source_array,
-                                slice=ast.Constant(value=index),
-                                ctx=ast.Load(),
-                            )
-                            ast.copy_location(selector, source_array)
-                            expanded.append(selector)
-                        cleaned_call = ast.Call(
-                            func=cleaned_call.func,
-                            args=expanded,
-                            keywords=list(cleaned_call.keywords),
-                        )
-                        ast.copy_location(cleaned_call, node)
-                    else:
-                        # Preserve join([]): a single empty literal is the established
-                        # syntax that normalizes to zero Geometry operands.
-                        empty = ast.List(elts=[], ctx=ast.Load())
-                        ast.copy_location(empty, source_array)
-                        cleaned_call = ast.Call(
-                            func=cleaned_call.func,
-                            args=[empty],
-                            keywords=list(cleaned_call.keywords),
-                        )
-                        ast.copy_location(cleaned_call, node)
-
-            def add_runtime(child, parameter_name, context):
-                child_fact = self.analyze(child)
-                typ = _require_runtime_type(child_fact, context)
-                if isinstance(typ, ClassType):
-                    raise CompileError(f"{context}: built-in cannot accept a class value")
-                runtime_nodes.append(child)
-                return typ
-
-            builtin = analyze_builtin_call(
-                name, cleaned_call, self.environment.const_eval_values, add_runtime,
-                runtime_binding_names=self.environment.runtime_bindings,
-            )
-            if isinstance(builtin.result, ContextReadCallResult):
-                if builtin.result.slot not in self.available_group_context_slots:
-                    if builtin.result.slot is GroupContextSlot.GRID_UV:
-                        raise CompileError("grid_uv() requires a preceding grid(width, height) call")
-                    raise InternalCompilerError("Internal error: unavailable group-context slot read")
-            analyzed_call = AnalyzedCall(
-                target=resolved,
-                runtime_operands=builtin.operands,
-                options=builtin.options,
-                result=builtin.result,
-            )
-            result_shape = self.call_result_shape(builtin.result)
-            if isinstance(builtin.result, ProjectedCallResult):
-                for slot, _result_index in builtin.result.context_writes:
-                    self.available_group_context_slots.add(slot)
-            return self.record(
-                node,
-                ExpressionFact(
-                    result_shape,
-                    analyzed_call=analyzed_call,
-                    call_operand_nodes=tuple(runtime_nodes),
-                ),
-            )
         if resolved.kind is CallableKind.LOCAL_FUNCTION and name in self.environment.callable_environment.local_definition_refs:
             # A top-level declaration belongs to a canonical source module,
             # even when invoked before its text or through a local alias.
@@ -2314,182 +2255,277 @@ class ExpressionAnalyzer:
             binding = SourceDefinitionBinding("module", ref.name, None, ref, snapshot)
             resolved = ResolvedCallable(CallableKind.MODULE_DEFINITION, name, binding)
 
+        if resolved.kind is CallableKind.BUILTIN:
+            return self._call_builtin(node, name, resolved, cleaned_call, modifiers)
         if resolved.kind is CallableKind.MODULE_DEFINITION:
-            return self.record(node, self.analyze_module_definition_call(
+            return self.record(node, self._call_module_definition(
                 node, name, resolved, cleaned_call, modifiers,
             ))
-
         if resolved.kind is CallableKind.LOCAL_FUNCTION:
-            session = self.environment.source_callable_session
-            if session is None or not callable(self.environment.source_call_site_allocator):
-                raise InternalCompilerError("Internal error: local source call has no semantic source-call session")
-            fn = self.environment.callable_environment.local_functions[name]
-            if not isinstance(fn, ast.FunctionDef):
-                raise InternalCompilerError(f"Internal error: local function {name!r} is not an AST definition")
-            from .function_signatures import compile_function_signature
-            if fn.args.posonlyargs or fn.args.vararg or fn.args.kwarg or fn.args.kwonlyargs or fn.args.kw_defaults:
-                raise CompileError(f"{name}() accepts only ordinary named parameters")
-            definition_owner = self.environment.source_definition_owner or self.environment.source_owner_scope
-            if not definition_owner:
-                raise InternalCompilerError("Internal error: source call has no definition owner")
-            preliminary_signature = compile_function_signature(
-                fn, owner_scope=definition_owner, declaration_owner=definition_owner,
-                compile_time_values=self.environment.const_eval_values, type_resolver=session.type_resolver(self.environment.callable_environment),
+            return self._call_local_function(node, name, resolved, cleaned_call, modifiers)
+        if resolved.kind is CallableKind.EXTENSION:
+            return self._call_extension(node, name, resolved, cleaned_call, modifiers)
+        if resolved.kind is CallableKind.LIBRARY:
+            return self._call_library(node, name, resolved, cleaned_call, modifiers)
+        raise InternalCompilerError(f"Internal error: unsupported resolved callable category {resolved.kind}")
+
+    def _call_builtin(self, node: ast.Call, name: str, resolved: ResolvedCallable, cleaned_call: ast.Call, modifiers: FunctionCallModifiers) -> ExpressionFact:
+        """Bind built-in arguments and record result shapes and group-context effects."""
+        reject_unsupported_modifiers(name, modifiers)
+        if name in INPUT_DECLARATION_BUILTIN_NAMES:
+            raise CompileError(INPUT_DECLARATION_PLACEMENT_ERROR)
+        if name not in IR_CAPABLE_BUILTIN_NAMES:
+            raise InternalCompilerError(f"Internal error: unclassified callable builtin {name!r}")
+        runtime_nodes = []
+
+        # join(array) is an existing compiler-structural calling form: normalize a
+        # stored semantic array into the same ordered scalar runtime operands used by
+        # join(geo_a, geo_b, ...). IRCallArgument remains runtime-scalar only.
+        if name == "join" and len(cleaned_call.args) == 1 and not isinstance(
+            cleaned_call.args[0], (ast.List, ast.Tuple)
+        ):
+            source_array = cleaned_call.args[0]
+            source_fact = self.analyze(source_array)
+            if isinstance(source_fact.result_shape, ArrayResultShape):
+                if source_fact.result_shape.items:
+                    expanded = []
+                    for index in range(len(source_fact.result_shape.items)):
+                        selector = ast.Subscript(
+                            value=source_array,
+                            slice=ast.Constant(value=index),
+                            ctx=ast.Load(),
+                        )
+                        ast.copy_location(selector, source_array)
+                        expanded.append(selector)
+                    cleaned_call = ast.Call(
+                        func=cleaned_call.func,
+                        args=expanded,
+                        keywords=list(cleaned_call.keywords),
+                    )
+                    ast.copy_location(cleaned_call, node)
+                else:
+                    # Preserve join([]): a single empty literal is the established
+                    # syntax that normalizes to zero Geometry operands.
+                    empty = ast.List(elts=[], ctx=ast.Load())
+                    ast.copy_location(empty, source_array)
+                    cleaned_call = ast.Call(
+                        func=cleaned_call.func,
+                        args=[empty],
+                        keywords=list(cleaned_call.keywords),
+                    )
+                    ast.copy_location(cleaned_call, node)
+
+        def add_runtime(child, parameter_name, context):
+            child_fact = self.analyze(child)
+            typ = _require_runtime_type(child_fact, context)
+            if isinstance(typ, ClassType):
+                raise CompileError(f"{context}: built-in cannot accept a class value")
+            runtime_nodes.append(child)
+            return typ
+
+        builtin = analyze_builtin_call(
+            name, cleaned_call, self.environment.const_eval_values, add_runtime,
+            runtime_binding_names=self.environment.runtime_bindings,
+        )
+        if isinstance(builtin.result, ContextReadCallResult):
+            if builtin.result.slot not in self.available_group_context_slots:
+                if builtin.result.slot is GroupContextSlot.GRID_UV:
+                    raise CompileError("grid_uv() requires a preceding grid(width, height) call")
+                raise InternalCompilerError("Internal error: unavailable group-context slot read")
+        analyzed_call = AnalyzedCall(
+            target=resolved,
+            runtime_operands=builtin.operands,
+            options=builtin.options,
+            result=builtin.result,
+        )
+        result_shape = self.call_result_shape(builtin.result)
+        if isinstance(builtin.result, ProjectedCallResult):
+            for slot, _result_index in builtin.result.context_writes:
+                self.available_group_context_slots.add(slot)
+        return self.record(
+            node,
+            ExpressionFact(
+                result_shape,
+                analyzed_call=analyzed_call,
+                call_operand_nodes=tuple(runtime_nodes),
+            ),
+        )
+
+    def _call_local_function(self, node: ast.Call, name: str, resolved: ResolvedCallable, cleaned_call: ast.Call, modifiers: FunctionCallModifiers) -> ExpressionFact:
+        """Bind, materialize and prepare an ordinary local source definition."""
+        session = self.environment.source_callable_session
+        if session is None or not callable(self.environment.source_call_site_allocator):
+            raise InternalCompilerError("Internal error: local source call has no semantic source-call session")
+        fn = self.environment.callable_environment.local_functions[name]
+        if not isinstance(fn, ast.FunctionDef):
+            raise InternalCompilerError(f"Internal error: local function {name!r} is not an AST definition")
+        from .function_signatures import compile_function_signature
+        if fn.args.posonlyargs or fn.args.vararg or fn.args.kwarg or fn.args.kwonlyargs or fn.args.kw_defaults:
+            raise CompileError(f"{name}() accepts only ordinary named parameters")
+        definition_owner = self.environment.source_definition_owner or self.environment.source_owner_scope
+        if not definition_owner:
+            raise InternalCompilerError("Internal error: source call has no definition owner")
+        preliminary_signature = compile_function_signature(
+            fn, owner_scope=definition_owner, declaration_owner=definition_owner,
+            compile_time_values=self.environment.const_eval_values, type_resolver=session.type_resolver(self.environment.callable_environment),
+        )
+        bound_nodes = self.bind_typed_source_arguments(
+            preliminary_signature, cleaned_call, name, node, context="source function argument",
+        )
+        signature_types = {item.target_name: item.typ for item in preliminary_signature.declarations}
+        signature = serialize_local_signature(tuple(signature_types), signature_types)
+        function_id = local_function_id(definition_owner, fn.name, signature)
+        materialization = _resolve_source_materialization(
+            function_id, modifiers, preliminary_signature.inline_default,
+            self.environment.source_call_site_allocator,
+        )
+        owner_scope = _source_materialization_owner_scope(materialization)
+        identity = GroupCompilationIdentity(
+            root_owner_id=None,
+            owner_scope=owner_scope,
+            definition_owner=function_id.definition_owner,
+            declaration_owner=function_id.stable_key(),
+            physical_owner_scope=(self.environment.physical_owner_scope if
+                materialization.mode is IRFunctionMaterializationMode.INLINE else owner_scope),
+        )
+        prepared = session.prepare_definition(
+            function_id=function_id,
+            identity=identity,
+            fn=fn,
+            callable_environment=self.environment.callable_environment,
+            compile_time_values=self.environment.const_eval_values,
+            helper_namespace=self.environment.helper_namespace,
+        )
+        return self.record(node, self.typed_source_call_fact(
+            name, resolved, bound_nodes, prepared, function_id, materialization,
+        ))
+
+    def _call_extension(self, node: ast.Call, name: str, resolved: ResolvedCallable, cleaned_call: ast.Call, modifiers: FunctionCallModifiers) -> ExpressionFact:
+        """Analyze an extension call and record its dependency owner."""
+        from .runtime_capabilities import RuntimeRole
+        if (self.environment.runtime_role is RuntimeRole.NESTED
+                and resolved.target.owner[0] in {"local-runtime", "examples-runtime"}):
+            raise CompileError(
+                f"{name}() is a root-only Mesh Compute callback "
+                "and cannot run inside a nested function group; use Install Mesh Compute for a modifier entry"
             )
-            bound_nodes = self.bind_typed_source_arguments(
-                preliminary_signature, cleaned_call, name, node, context="source function argument",
+        extension_fact = _analyze_extension_call(
+            node,
+            cleaned_call,
+            resolved,
+            modifiers,
+            self.environment,
+            self.analyze,
+            self.facts,
+            self.call_result_shape,
+        )
+        self.used_extension_owners.add(tuple(resolved.target.owner))
+        return self.record(node, extension_fact)
+
+    def _call_library(self, node: ast.Call, name: str, resolved: ResolvedCallable, cleaned_call: ast.Call, modifiers: FunctionCallModifiers) -> ExpressionFact:
+        """Prepare a library call and map its arguments to the physical contract."""
+        session = self.environment.source_callable_session
+        if session is None or not callable(self.environment.source_call_site_allocator):
+            raise InternalCompilerError("Internal error: imported source call has no semantic source-call session")
+        binding = resolved.target
+        library_record = binding.record
+        if (
+            getattr(library_record, "interface_path", None) is not None
+            and getattr(library_record, "source_path", None) is not None
+        ):
+            # Mixed source.nf + interface.py owners are outside the supported callable model.
+            # Reject the owner before source preparation or backend dispatch rather than selecting one side implicitly.
+            raise CompileError(
+                f"{name}() uses an unsupported mixed source.nf + interface.py package owner"
             )
-            signature_types = {item.target_name: item.typ for item in preliminary_signature.declarations}
-            signature = serialize_local_signature(tuple(signature_types), signature_types)
-            function_id = local_function_id(definition_owner, fn.name, signature)
+        if getattr(library_record, "source_path", None) is None or getattr(library_record, "module_path", None) is not None:
+            raise CompileError(
+                f"{name}() uses unsupported Extension API v1 native execution; "
+                "migrate the owner to interface.py (EXTENSION_API = 2)"
+            )
+        function_id = resolved.library_function_id
+        if binding.namespace == "local":
+            from ..function_instances import direct_library_owner_scope_for_id
+            # Keep the definition owner canonical so unmarked nested
+            # helpers can remain shared across unique occurrences.
+            definition_owner = direct_library_owner_scope_for_id(function_id)
             materialization = _resolve_source_materialization(
-                function_id, modifiers, preliminary_signature.inline_default,
-                self.environment.source_call_site_allocator,
+                function_id, modifiers, False, self.environment.source_call_site_allocator,
             )
-            owner_scope = _source_materialization_owner_scope(materialization)
+            owner_scope = (definition_owner if materialization.mode is IRFunctionMaterializationMode.SHARED
+                           else _source_materialization_owner_scope(materialization))
+            if materialization.mode is IRFunctionMaterializationMode.SHARED:
+                materialization = None  # Existing direct Local catalog group ownership.
             identity = GroupCompilationIdentity(
-                root_owner_id=None,
-                owner_scope=owner_scope,
-                definition_owner=function_id.definition_owner,
-                declaration_owner=function_id.stable_key(),
+                None, owner_scope, definition_owner, function_id.stable_key(),
                 physical_owner_scope=(self.environment.physical_owner_scope if
                     materialization.mode is IRFunctionMaterializationMode.INLINE else owner_scope),
             )
-            prepared = session.prepare_definition(
-                function_id=function_id,
-                identity=identity,
-                fn=fn,
-                callable_environment=self.environment.callable_environment,
-                compile_time_values=self.environment.const_eval_values,
-                helper_namespace=self.environment.helper_namespace,
+        else:
+            materialization = _resolve_source_materialization(
+                function_id, modifiers, False, self.environment.source_call_site_allocator,
             )
-            return self.record(node, self.typed_source_call_fact(
-                name, resolved, bound_nodes, prepared, function_id, materialization,
-            ))
-        if resolved.kind is CallableKind.EXTENSION:
-            from .runtime_capabilities import RuntimeRole
-            if (self.environment.runtime_role is RuntimeRole.NESTED
-                    and resolved.target.owner[0] in {"local-runtime", "examples-runtime"}):
-                raise CompileError(
-                    f"{name}() is a root-only Mesh Compute callback "
-                    "and cannot run inside a nested function group; use Install Mesh Compute for a modifier entry"
-                )
-            extension_fact = _analyze_extension_call(
-                node,
-                cleaned_call,
-                resolved,
-                modifiers,
-                self.environment,
-                self.analyze,
-                self.facts,
-                self.call_result_shape,
+            owner_scope = _source_materialization_owner_scope(materialization)
+            identity = GroupCompilationIdentity(
+                None, owner_scope, function_id.stable_key(), function_id.stable_key(),
+                physical_owner_scope=(self.environment.physical_owner_scope if
+                    materialization.mode is IRFunctionMaterializationMode.INLINE else owner_scope),
             )
-            self.used_extension_owners.add(tuple(resolved.target.owner))
-            return self.record(node, extension_fact)
-        if resolved.kind is CallableKind.LIBRARY:
-            session = self.environment.source_callable_session
-            if session is None or not callable(self.environment.source_call_site_allocator):
-                raise InternalCompilerError("Internal error: imported source call has no semantic source-call session")
-            binding = resolved.target
-            library_record = binding.record
-            if (
-                getattr(library_record, "interface_path", None) is not None
-                and getattr(library_record, "source_path", None) is not None
-            ):
-                # Mixed source.nf + interface.py owners are outside the supported callable model.
-                # Reject the owner before source preparation or backend dispatch rather than selecting one side implicitly.
+        prepared = session.prepare_library(
+            function_id=function_id,
+            identity=identity,
+            record=library_record,
+        )
+        public_parameters = tuple(parameter for parameter in prepared.contract.parameters if parameter.public)
+        bound_pairs = bind_imported_source_arguments(
+            public_parameters,
+            tuple(cleaned_call.args),
+            tuple((keyword.arg, keyword.value) for keyword in cleaned_call.keywords),
+            name,
+        )
+        bound: list[tuple[object, ast.expr, NFType]] = []
+        for parameter, child in bound_pairs:
+            child_fact = self.analyze(child)
+            if child_fact.semantic_payload is not None:
                 raise CompileError(
-                    f"{name}() uses an unsupported mixed source.nf + interface.py package owner"
+                    f"{name}() source function arguments cannot be package semantic values"
                 )
-            if getattr(library_record, "source_path", None) is None or getattr(library_record, "module_path", None) is not None:
+            actual_type = _require_runtime_type(child_fact, "function-library argument")
+            if not source_argument_type_matches(parameter.typ, actual_type):
                 raise CompileError(
-                    f"{name}() uses unsupported Extension API v1 native execution; "
-                    "migrate the owner to interface.py (EXTENSION_API = 2)"
+                    f"{name}() input {parameter.display_name!r} expects {parameter.typ}, got {actual_type}"
                 )
-            function_id = resolved.library_function_id
-            if binding.namespace == "local":
-                from ..function_instances import direct_library_owner_scope_for_id
-                # Keep the definition owner canonical so unmarked nested
-                # helpers can remain shared across unique occurrences.
-                definition_owner = direct_library_owner_scope_for_id(function_id)
-                materialization = _resolve_source_materialization(
-                    function_id, modifiers, False, self.environment.source_call_site_allocator,
-                )
-                owner_scope = (definition_owner if materialization.mode is IRFunctionMaterializationMode.SHARED
-                               else _source_materialization_owner_scope(materialization))
-                if materialization.mode is IRFunctionMaterializationMode.SHARED:
-                    materialization = None  # Existing direct Local catalog group ownership.
-                identity = GroupCompilationIdentity(
-                    None, owner_scope, definition_owner, function_id.stable_key(),
-                    physical_owner_scope=(self.environment.physical_owner_scope if
-                        materialization.mode is IRFunctionMaterializationMode.INLINE else owner_scope),
+            bound.append((parameter, child, actual_type))
+        runtime_nodes = []
+        runtime_operands = []
+        static_operands = []
+        for parameter, child, actual_type in bound:
+            folded = try_runtime_fold(child, self.environment.const_eval_values)
+            if folded is NOT_FOLDABLE:
+                runtime_nodes.append(child)
+                runtime_operands.append(
+                    AnalyzedCallOperand(parameter.display_name, actual_type, parameter.input_index)
                 )
             else:
-                materialization = _resolve_source_materialization(
-                    function_id, modifiers, False, self.environment.source_call_site_allocator,
-                )
-                owner_scope = _source_materialization_owner_scope(materialization)
-                identity = GroupCompilationIdentity(
-                    None, owner_scope, function_id.stable_key(), function_id.stable_key(),
-                    physical_owner_scope=(self.environment.physical_owner_scope if
-                        materialization.mode is IRFunctionMaterializationMode.INLINE else owner_scope),
-                )
-            prepared = session.prepare_library(
-                function_id=function_id,
-                identity=identity,
-                record=library_record,
-            )
-            public_parameters = tuple(parameter for parameter in prepared.contract.parameters if parameter.public)
-            bound_pairs = bind_imported_source_arguments(
-                public_parameters,
-                tuple(cleaned_call.args),
-                tuple((keyword.arg, keyword.value) for keyword in cleaned_call.keywords),
-                name,
-            )
-            bound: list[tuple[object, ast.expr, NFType]] = []
-            for parameter, child in bound_pairs:
-                child_fact = self.analyze(child)
-                if child_fact.semantic_payload is not None:
-                    raise CompileError(
-                        f"{name}() source function arguments cannot be package semantic values"
-                    )
-                actual_type = _require_runtime_type(child_fact, "function-library argument")
-                if not source_argument_type_matches(parameter.typ, actual_type):
-                    raise CompileError(
-                        f"{name}() input {parameter.display_name!r} expects {parameter.typ}, got {actual_type}"
-                    )
-                bound.append((parameter, child, actual_type))
-            runtime_nodes = []
-            runtime_operands = []
-            static_operands = []
-            for parameter, child, actual_type in bound:
-                folded = try_runtime_fold(child, self.environment.const_eval_values)
-                if folded is NOT_FOLDABLE:
-                    runtime_nodes.append(child)
-                    runtime_operands.append(
-                        AnalyzedCallOperand(parameter.display_name, actual_type, parameter.input_index)
-                    )
-                else:
-                    static_operands.append(AnalyzedStaticCallOperand(parameter.input_index, folded))
-            result_spec = _source_result_spec(prepared.contract)
-            analyzed_call = AnalyzedCall(
-                target=resolved,
-                runtime_operands=tuple(runtime_operands),
-                options=(),
-                result=result_spec,
-                source_function_id=function_id,
-                materialization=materialization,
-                static_operands=tuple(static_operands),
-            )
-            return self.record(
-                node,
-                ExpressionFact(
-                    self.call_result_shape(result_spec),
-                    analyzed_call=analyzed_call,
-                    call_operand_nodes=tuple(runtime_nodes),
-                ),
-            )
-        raise InternalCompilerError(f"Internal error: unsupported resolved callable category {resolved.kind}")
+                static_operands.append(AnalyzedStaticCallOperand(parameter.input_index, folded))
+        result_spec = _source_result_spec(prepared.contract)
+        analyzed_call = AnalyzedCall(
+            target=resolved,
+            runtime_operands=tuple(runtime_operands),
+            options=(),
+            result=result_spec,
+            source_function_id=function_id,
+            materialization=materialization,
+            static_operands=tuple(static_operands),
+        )
+        return self.record(
+            node,
+            ExpressionFact(
+                self.call_result_shape(result_spec),
+                analyzed_call=analyzed_call,
+                call_operand_nodes=tuple(runtime_nodes),
+            ),
+        )
 
 
 def analyze_expression(expr: ast.expr, environment: SemanticEnvironment) -> ExpressionAnalysis:

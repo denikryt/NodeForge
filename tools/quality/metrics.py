@@ -11,7 +11,7 @@ FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 # Baseline: 10cf05d39d4af56d0db095204d1e363ae498ea45
 # NF_QUALITY_BASELINE_DEBT: Current debt ceilings; lower after verified improvements.
 MAX_FUNCTION_LENGTH = 1768
-TOTAL_LENGTH_EXCESS = 5509
+TOTAL_LENGTH_EXCESS = 5123
 EXCEPT_EXCEPTION_COUNT = 146
 GLOBAL_COUNT = 10
 
