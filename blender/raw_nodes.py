@@ -327,12 +327,7 @@ def _is_addressable_socket(socket, *, direction: str) -> bool:
         return False
     if getattr(socket, "bl_idname", "") == "NodeSocketVirtual":
         return False
-    try:
-        if bool(getattr(socket, "is_unavailable", False)):
-            return False
-    except Exception:
-        pass
-    return True
+    return not bool(socket.is_unavailable)
 
 
 def _addressable_sockets(sockets, *, direction: str):

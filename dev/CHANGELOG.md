@@ -1088,3 +1088,7 @@ lifecycle.
 ## 0.112.7
 
 - Stop ownership resolution when reading a private-group marker or persistent root owner ID fails, preventing unverified groups from being treated as authoritative or duplicate owners from being ignored.
+
+## 0.112.8
+
+- Stop raw-node socket resolution when Blender cannot report socket availability, preventing positional selectors from silently targeting a different physical socket.
