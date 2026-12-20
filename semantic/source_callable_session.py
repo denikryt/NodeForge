@@ -7,7 +7,7 @@ from typing import Mapping
 
 from .callable_contracts import SourceCallableContract, SourceCallableParameter, normalize_callable_keyword
 from ..compiler_identities import FunctionId, GroupCompilationIdentity, ModuleId
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from .source_callables import PreparedSourceCallable, SourceCallablePreparationKey
 
 class SourceCallableSession:
@@ -287,7 +287,7 @@ class SourceCallableSession:
         if source is None:
             source = source_supplier()
             if not isinstance(source, str):
-                raise CompileError("Internal error: source-backed callable supplier did not return source text")
+                raise InternalCompilerError("Internal error: source-backed callable supplier did not return source text")
             self.source_snapshots[function_id] = source
         return source
 
@@ -324,9 +324,9 @@ class SourceCallableSession:
         finally:
             popped = self._active_stack.pop()
             if popped != function_id:
-                raise CompileError("Internal error: source-call semantic activity stack was corrupted")
+                raise InternalCompilerError("Internal error: source-call semantic activity stack was corrupted")
         if group.source != source:
-            raise CompileError("Internal error: prepared source callable changed its captured source snapshot")
+            raise InternalCompilerError("Internal error: prepared source callable changed its captured source snapshot")
         parameters = tuple(
             SourceCallableParameter(
                 input_index=input_index,
@@ -340,7 +340,7 @@ class SourceCallableSession:
         )
         contract = SourceCallableContract(function_id, parameters, group.interface.outputs)
         if contract.function_id != key.function_id or group.identity.owner_scope != key.owner_scope:
-            raise CompileError("Internal error: prepared source callable cache key does not match semantic result")
+            raise InternalCompilerError("Internal error: prepared source callable cache key does not match semantic result")
         prepared = PreparedSourceCallable(contract, group, source_record)
         self.prepared[key] = prepared
         return prepared
@@ -394,9 +394,9 @@ class SourceCallableSession:
         finally:
             popped = self._active_stack.pop()
             if popped != function_id:
-                raise CompileError("Internal error: source function compilation stack was corrupted")
+                raise InternalCompilerError("Internal error: source function compilation stack was corrupted")
         if group.identity.owner_scope != key.owner_scope:
-            raise CompileError("Internal error: function body changed its physical owner")
+            raise InternalCompilerError("Internal error: function body changed its physical owner")
         from .ir import IRInputDeclaration
         inputs = {item.source_name: (index, item) for index, item in enumerate(group.interface.inputs)}
         parameters = []
@@ -405,7 +405,7 @@ class SourceCallableSession:
                 continue
             indexed = inputs.get(declaration.target_name)
             if indexed is None:
-                raise CompileError(f"Internal error: function interface lost parameter {declaration.target_name!r}")
+                raise InternalCompilerError(f"Internal error: function interface lost parameter {declaration.target_name!r}")
             input_index, contract = indexed
             parameters.append(SourceCallableParameter(
                 input_index=input_index,
@@ -438,7 +438,7 @@ class SourceCallableSession:
             raise CompileError("Source preparation FunctionId does not match selected canonical record")
         source_path = getattr(record, "source_path", None)
         if source_path is None or getattr(record, "module_path", None) is not None:
-            raise CompileError("Internal error: prepare_library requires a pure source-only record")
+            raise InternalCompilerError("Internal error: prepare_library requires a pure source-only record")
         return self._prepare(
             function_id=function_id,
             identity=identity,
@@ -457,7 +457,7 @@ class SourceCallableSession:
         from .ir import IRFunctionMaterialization, IRFunctionMaterializationMode
         if (not isinstance(materialization, IRFunctionMaterialization)
                 or materialization.mode is not IRFunctionMaterializationMode.INLINE):
-            raise CompileError("Internal error: inline preparation requires an INLINE source call")
+            raise InternalCompilerError("Internal error: inline preparation requires an INLINE source call")
         owner = inline_expansion_owner_scope(materialization.call_site)
         return self.get_prepared(SourceCallablePreparationKey(materialization.callee, owner))
 
@@ -466,7 +466,7 @@ class SourceCallableSession:
         try:
             return self.prepared[key]
         except KeyError as exc:
-            raise CompileError("Internal error: source-call backend requested an unprepared callable") from exc
+            raise InternalCompilerError("Internal error: source-call backend requested an unprepared callable") from exc
 
 
 

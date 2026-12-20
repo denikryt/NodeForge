@@ -1,12 +1,12 @@
 """Group interface socket creation, defaults, and persistence helpers."""
 
-INPUT_DEFAULTS_PROP = "gn_script_mvp_input_defaults"
-INPUT_DECLARATIONS_PROP = "gn_script_mvp_input_declarations"
+INPUT_DEFAULTS_PROP = "nf_input_defaults"
+INPUT_DECLARATIONS_PROP = "nf_input_declarations"
 INPUT_DECLARATIONS_SCHEMA_VERSION = 1
 NAMED_RESULTS_PROP = "nodeforge_named_results_v1"
 from collections.abc import Sequence
 
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from .socket_types import socket_type_for_nf_type
 from ..compiler_identities import InputDeclarationId
 from ..nf_types import NFType, serialize_nf_type
@@ -116,7 +116,7 @@ def _interface_socket_key(group, item, typ: NFType | None = None):
             return (name, socket_type, occurrence)
         if candidate_name == name and candidate_type == socket_type:
             occurrence += 1
-    raise CompileError(f'Internal error: input interface item {name!r} is not attached to the group')
+    raise InternalCompilerError(f'Internal error: input interface item {name!r} is not attached to the group')
 
 
 def _record_group_input_default(group, name, typ: NFType, default, *, interface_item=None):
@@ -142,10 +142,7 @@ def _record_group_input_default(group, name, typ: NFType, default, *, interface_
             key = (name, socket_type_for_nf_type(typ), 0)
         else:
             key = _interface_socket_key(group, matching[-1], typ)
-    try:
-        existing = _get_group_input_defaults(group)
-    except Exception:
-        existing = {}
+    existing = _get_group_input_defaults(group)
     records = []
     for (entry_name, socket_type, occurrence), entry in sorted(existing.items(), key=lambda item: item[0][2]):
         if (entry_name, socket_type, occurrence) == key:
@@ -165,10 +162,7 @@ def _record_group_input_default(group, name, typ: NFType, default, *, interface_
         "default": _json_safe_default(default),
     })
     data = {str(index): record for index, record in enumerate(records)}
-    try:
-        group[INPUT_DEFAULTS_PROP] = data
-    except Exception:
-        pass
+    group[INPUT_DEFAULTS_PROP] = data
 
 
 def _idprop_to_plain(value):
@@ -244,10 +238,7 @@ def _get_group_input_declarations(group):
     """Return validated declaration records keyed by stable declaration identity."""
     if group is None:
         return {}
-    try:
-        raw = group.get(INPUT_DECLARATIONS_PROP, None)
-    except Exception:
-        raw = None
+    raw = group.get(INPUT_DECLARATIONS_PROP, None)
     if raw is None:
         return {}
     data = _idprop_to_plain(raw)
@@ -342,10 +333,7 @@ def _get_group_input_defaults(group):
     """Return merged implicit and explicit defaults keyed by physical socket identity."""
     if group is None:
         return {}
-    try:
-        data = group.get(INPUT_DEFAULTS_PROP, {})
-    except Exception:
-        data = {}
+    data = group.get(INPUT_DEFAULTS_PROP, {})
     data = _idprop_to_plain(data)
     if not isinstance(data, dict):
         data = {}
@@ -411,11 +399,11 @@ def _runtime_output_for_interface_item(group_input, group, interface_item):
     try:
         index = next(i for i, item in enumerate(input_items) if _same_interface_item(item, interface_item))
     except StopIteration as exc:
-        raise CompileError("Internal error: newly created input interface item is missing") from exc
+        raise InternalCompilerError("Internal error: newly created input interface item is missing") from exc
     outputs = list(getattr(group_input, "outputs", []))
     if 0 <= index < len(outputs):
         return outputs[index]
-    raise CompileError("Internal error: newly created input socket has no Group Input output")
+    raise InternalCompilerError("Internal error: newly created input socket has no Group Input output")
 
 
 def reconcile_group_interface(group, inputs: Sequence[GroupInputContract],

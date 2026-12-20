@@ -54,6 +54,7 @@ def test_prepare_before_provision_and_recompile(invocation, monkeypatch):
     monkeypatch.setattr(compiler, 'publish_prepared_source', publish)
     outcome = wf.compile_to_target(capture_editor_source(context), wf.resolve_compile_target(context))
     assert outcome.error is None and outcome.result is not None
+    assert outcome.exception is None
     assert calls == ['prepare', 'publish']
     modifier = obj.modifiers.active
     root = outcome.result.published_tree
@@ -105,6 +106,8 @@ def test_semantic_error_does_not_provision_or_write_identity(invocation):
     before = {tree.as_pointer() for tree in bpy.data.node_groups}
     outcome = wf.compile_to_target(capture_editor_source(context), wf.resolve_compile_target(context))
     assert outcome.error and not outcome.may_have_mutated
+    assert isinstance(outcome.exception, CompileError)
+    assert outcome.exception.__traceback__ is not None
     assert not obj.modifiers and TEXT_MODULE_CONTEXT_PROP not in text
     assert {tree.as_pointer() for tree in bpy.data.node_groups} == before
 
@@ -152,12 +155,14 @@ def test_graph_failure_retains_only_needed_state(invocation, monkeypatch, dirty,
     obj, text, context = invocation
     if existing:
         wf.provision_target(wf.resolve_compile_target(context))
+    error = RootUpdateError('injected graph failure', may_have_mutated=dirty)
     def fail(*_args):
         """Report Core's structured incomplete-publication status."""
-        raise RootUpdateError('injected graph failure', may_have_mutated=dirty)
+        raise error
     monkeypatch.setattr(compiler, 'publish_prepared_source', fail)
     outcome = wf.compile_to_target(capture_editor_source(context), wf.resolve_compile_target(context))
     assert outcome.error == 'injected graph failure'
+    assert outcome.exception is error and error.__traceback__ is not None
     assert outcome.may_have_mutated == (dirty or not existing)
     assert len(obj.modifiers) == 1 and len(obj.modifiers.active.node_group.links) == 1
     assert (TEXT_MODULE_CONTEXT_PROP in text) == dirty
@@ -175,6 +180,8 @@ def test_incomplete_provision_cleans_attempt_only(invocation, monkeypatch):
     monkeypatch.setattr(wf, '_populate_scaffold', fail)
     outcome = wf.compile_to_target(capture_editor_source(context), wf.resolve_compile_target(context))
     assert outcome.error and not outcome.may_have_mutated
+    assert isinstance(outcome.exception, wf._ProvisionError)
+    assert outcome.exception.__traceback__ is not None
     assert list(obj.modifiers) == [bevel] and obj.modifiers.active == bevel
     assert {tree.as_pointer() for tree in bpy.data.node_groups} == before
     assert TEXT_MODULE_CONTEXT_PROP not in text
@@ -321,15 +328,17 @@ def test_identity_cleanup_failure_retains_undo(invocation, monkeypatch):
             """Fail metadata cleanup."""
             raise RuntimeError('injected cleanup failure')
 
+    error = RootUpdateError('clean graph failure', may_have_mutated=False)
     def fail(*_args):
         """Simulate a confirmed clean graph failure."""
-        raise RootUpdateError('clean graph failure', may_have_mutated=False)
+        raise error
 
     monkeypatch.setattr(compiler, 'publish_prepared_source', fail)
     source = replace(capture_editor_source(context), text=BrokenCleanup())
     outcome = wf.compile_to_target(source, wf.resolve_compile_target(context))
     assert outcome.may_have_mutated
     assert 'injected cleanup failure' in outcome.error
+    assert outcome.exception is error and error.__traceback__ is not None
     assert text[TEXT_MODULE_CONTEXT_PROP] == source.module_context
 
 

@@ -218,11 +218,9 @@ def write_empty_manifest(group, owner_group_uuid: str) -> None:
 
 
 def clear_group_manifest(group) -> None:
-    try:
-        if GROUP_MANIFEST_PROP in group:
-            del group[GROUP_MANIFEST_PROP]
-    except Exception:
-        pass
+    """Remove a present manifest; propagate failure to the owning operation."""
+    if GROUP_MANIFEST_PROP in group:
+        del group[GROUP_MANIFEST_PROP]
 
 
 def manifest_resources(manifest) -> list[GeneratedResourceRef]:

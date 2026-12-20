@@ -321,6 +321,15 @@ def test_migrated_arrays_and_loops_are_accepted_without_legacy_fallback():
     with pytest.raises(CompileError, match=r"Unsupported legacy .nf interface"):
         _lower("x = input_float('X') + 1")
 
+@pytest.mark.parametrize("source", ["store('x', 1)", "set_position(position())"])
+def test_contextual_geometry_statement_outside_geometry_mode_is_user_error(source):
+    """Missing geometry mode in user source is not an internal compiler invariant."""
+    with pytest.raises(CompileError, match="requires geometry mode") as caught:
+        _lower(source)
+    assert type(caught.value) is CompileError
+    assert not str(caught.value).startswith("Internal error:")
+
+
 @pytest.mark.parametrize(
     "source",
     [

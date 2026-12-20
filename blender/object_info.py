@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ..semantic.constants import OBJECT_PROPERTY_TYPES
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from .nodes import _new_node
 from .values import Value
 from .input_delivery import deliver_input
@@ -38,9 +38,9 @@ def resolve_object_property_explicit(
     if name not in OBJECT_PROPERTY_TYPES:
         raise CompileError("Object values support only .geometry, .location, .rotation and .scale")
     if transform_space not in {"ORIGINAL", "RELATIVE"}:
-        raise CompileError("Internal error: invalid Object Info transform-space configuration")
+        raise InternalCompilerError("Internal error: invalid Object Info transform-space configuration")
     if not isinstance(as_instance, bool):
-        raise CompileError("Internal error: invalid Object Info as-instance configuration")
+        raise InternalCompilerError("Internal error: invalid Object Info as-instance configuration")
     config = (transform_space, as_instance)
     if obj._object_info_outputs is None:
         try:
@@ -61,7 +61,7 @@ def resolve_object_property_explicit(
         obj._object_info_outputs = outputs
         obj._object_info_cache_config = config
     elif obj._object_info_cache_config != config:
-        raise CompileError("Internal error: Object Info backend cache configuration mismatch")
+        raise InternalCompilerError("Internal error: Object Info backend cache configuration mismatch")
     return obj._object_info_outputs[name]
 
 

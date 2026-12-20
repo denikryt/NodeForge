@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import keyword
+import logging
 import os
 import re
 import shutil
@@ -32,6 +33,8 @@ _PACKAGE_ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z0-9_]+)+$")
 _PUBLIC_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _INSTALL_TOKEN_RE = re.compile(r"^install_[A-Za-z0-9_\-]+$")
 _TEST_PACKAGES_DIR: Path | None = None
+
+_logger = logging.getLogger(__name__)
 
 
 def _current_nodeforge_version() -> tuple[int, ...]:
@@ -671,7 +674,7 @@ def install_included_packages(extension_root: Path) -> tuple[str, ...]:
         except Exception as exc:
             errors.append(f"{archive.name}: {exc}")
         finally:
-            shutil.rmtree(staging, ignore_errors=True)
+            shutil.rmtree(staging, onexc=_log_cleanup_error)
 
     for kind, source, package_id, version in candidates:
         installed = state["packages"].get(package_id)
@@ -759,7 +762,7 @@ def _install_validated_directory(source_dir: Path, manifest: PackageManifest, *,
         if installed_manifest.package_id != manifest.package_id or installed_manifest.version != manifest.version:
             raise PackageError("Copied package manifest identity changed during installation")
     except Exception:
-        shutil.rmtree(target, ignore_errors=True)
+        shutil.rmtree(target, onexc=_log_cleanup_error)
         raise
     rel = Path("installed") / manifest.package_id / token
     return {
@@ -777,7 +780,7 @@ def install_package_zip(zip_path: Path, *, replace: bool = False, origin: str = 
         root = _extract_zip_to_staging(zip_path, staging)
         return install_package_directory(root, replace=replace, origin=origin)
     finally:
-        shutil.rmtree(staging, ignore_errors=True)
+        shutil.rmtree(staging, onexc=_log_cleanup_error)
 
 
 def uninstall_package(package_id: str) -> None:
@@ -796,8 +799,8 @@ def uninstall_package(package_id: str) -> None:
     install_root = None
     try:
         install_root = _active_package_from_state(package_id, record).manifest.root
-    except Exception:
-        pass
+    except Exception as exc:
+        _logger.warning("Skipping file cleanup for package %s: %s", package_id, exc)
 
     packages.pop(package_id)
     save_package_state(state)
@@ -810,7 +813,8 @@ def _delete_old_install_dir_best_effort(package_id: str, record: Any) -> None:
     """Delete a previous install directory only when its state pointer validates."""
     try:
         active = _active_package_from_state(package_id, record)
-    except Exception:
+    except Exception as exc:
+        _logger.warning("Skipping file cleanup for package %s: %s", package_id, exc)
         return
     _delete_validated_install_dir_best_effort(active.manifest.root)
 
@@ -820,9 +824,15 @@ def _delete_validated_install_dir_best_effort(path: Path) -> None:
     try:
         root = path.resolve()
         if _is_relative_to(root, installed_dir().resolve()) and root.name.startswith("install_"):
-            shutil.rmtree(root, ignore_errors=True)
-    except Exception:
-        pass
+            shutil.rmtree(root, onexc=_log_cleanup_error)
+    except Exception as exc:
+        _logger.warning("Could not clean package directory %s: %s", path, exc)
+
+
+def _log_cleanup_error(_operation, path, exc) -> None:
+    """Report a failed removal without interrupting cleanup of other package files."""
+    if not isinstance(exc, FileNotFoundError):
+        _logger.warning("Could not remove package path %s: %s", path, exc)
 
 
 def _extract_zip_to_staging(zip_path: Path, staging: Path) -> Path:

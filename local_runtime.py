@@ -10,7 +10,7 @@ from __future__ import annotations
 import inspect
 from pathlib import Path
 
-from .errors import CompileError
+from .errors import CompileError, InternalCompilerError
 from .extensions.contracts import ExtensionCallableId
 from .extensions.registry import (
     ExtensionOwnerSession, capture_owner_code_snapshot_from_sources,
@@ -22,7 +22,7 @@ from .mesh_compute import MeshComputeDeclaration, parse_mesh_compute_source
 def local_runtime_owner_key(record) -> tuple[str, ...]:
     """Identify a registered Local Python owner by its exact canonical physical file."""
     if record.kind != "runtime" or record.source_path is None:
-        raise CompileError("Internal error: Mesh Compute runtime requires a selected Python source record")
+        raise InternalCompilerError("Internal error: Mesh Compute runtime requires a selected Python source record")
     if record.namespace == "local":
         return ("local-runtime", record.source_origin)
     if record.namespace == "examples":

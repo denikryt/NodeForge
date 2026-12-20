@@ -32,7 +32,7 @@ from .residualization import (
     CompileTimeForEffect,
 )
 from .compile_time import CompileTimeSnapshot, CompileTimeState
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from ..extensions.semantics import ExtensionDependencySource, ExtensionSemanticPayload
 from ..nf_types import NFType
 from .class_types import ClassType, RuntimeType, physical_type
@@ -496,14 +496,14 @@ def lower_basic_body(
                               normalize_independent_input, validate_root_inputs)
     validate_root_inputs(stmts, allowed=allow_root_input, source=root_source)
     if any(symbol.binding_id.owner_scope != owner_scope for symbol in initial_runtime_bindings.values()):
-        raise CompileError("Internal error: body runtime binding owner scope mismatch")
+        raise InternalCompilerError("Internal error: body runtime binding owner scope mismatch")
     local_ids = [symbol.binding_id.local_id for symbol in initial_runtime_bindings.values()]
     if len(local_ids) != len(set(local_ids)):
-        raise CompileError("Internal error: duplicate body-entry BindingId")
+        raise InternalCompilerError("Internal error: duplicate body-entry BindingId")
     initial_interface_input_origins = dict(initial_interface_input_origins or {})
     initial_binding_ids = {symbol.binding_id for symbol in initial_runtime_bindings.values()}
     if any(binding_id not in initial_binding_ids for binding_id in initial_interface_input_origins):
-        raise CompileError("Internal error: interface-input provenance references a non-entry binding")
+        raise InternalCompilerError("Internal error: interface-input provenance references a non-entry binding")
     if not all(isinstance(origin, (BindingId, InputDeclarationId)) for origin in initial_interface_input_origins.values()):
         raise TypeError("interface-input provenance must use InterfaceInputOrigin identities")
 
@@ -528,7 +528,7 @@ def lower_basic_body(
     compile_time_effects_before = tuple(tuple(items) for items in compile_time_effects_before)
     trailing_compile_time_effects = tuple(trailing_compile_time_effects)
     if compile_time_effects_before and len(compile_time_effects_before) != len(stmts):
-        raise CompileError("Internal error: compile-time effect/source alignment mismatch")
+        raise InternalCompilerError("Internal error: compile-time effect/source alignment mismatch")
     if not compile_time_effects_before:
         compile_time_effects_before = tuple(() for _ in stmts)
     state = _BodySemanticState(
@@ -580,7 +580,7 @@ def lower_basic_body(
             try:
                 value = _const_eval(effect.expression, active_compile_time.values)
             except ConstEvalUnavailable as exc:
-                raise CompileError("Internal error: erased compile-time assignment became unavailable during replay") from exc
+                raise InternalCompilerError("Internal error: erased compile-time assignment became unavailable during replay") from exc
             bind_compile_time_name(active, active_compile_time, effect.name, value)
             return
         if isinstance(effect, CompileTimeForEffect):
@@ -591,7 +591,7 @@ def lower_basic_body(
                 try:
                     iterable = _const_eval(effect.iterable_expression, active_compile_time.values)
                 except ConstEvalUnavailable as exc:
-                    raise CompileError(
+                    raise InternalCompilerError(
                         "Internal error: erased compile-time loop iterable became unavailable during replay"
                     ) from exc
                 iterator = iter(iterable)
@@ -599,7 +599,7 @@ def lower_basic_body(
                     try:
                         item = next(iterator)
                     except StopIteration as exc:
-                        raise CompileError(
+                        raise InternalCompilerError(
                             "Internal error: erased compile-time loop replay produced fewer iterations than preprocessing"
                         ) from exc
                     active_compile_time.bind(effect.target, item)
@@ -609,7 +609,7 @@ def lower_basic_body(
                 except StopIteration:
                     pass
                 else:
-                    raise CompileError(
+                    raise InternalCompilerError(
                         "Internal error: erased compile-time loop replay produced more iterations than preprocessing"
                     )
             finally:
@@ -623,11 +623,11 @@ def lower_basic_body(
         if isinstance(effect, CompileTimeAppendExpression):
             target = active_compile_time.get(effect.name)
             if not isinstance(target, list):
-                raise CompileError("Internal error: erased compile-time append lost its list target during replay")
+                raise InternalCompilerError("Internal error: erased compile-time append lost its list target during replay")
             try:
                 value = _const_eval(effect.expression, active_compile_time.values)
             except ConstEvalUnavailable as exc:
-                raise CompileError("Internal error: erased compile-time append became unavailable during replay") from exc
+                raise InternalCompilerError("Internal error: erased compile-time append became unavailable during replay") from exc
             target.append(value)
             return
         raise TypeError(f"unsupported compile-time preprocessing effect: {type(effect).__name__}")
@@ -703,7 +703,7 @@ def lower_basic_body(
             return state_record.state_binding_id
         program = builder_join_binding_program(state_record.pending_binding_ids)
         if not isinstance(program.result, IRValue):
-            raise CompileError("Internal error: GeometryBuilder snapshot did not produce Geometry")
+            raise InternalCompilerError("Internal error: GeometryBuilder snapshot did not produce Geometry")
         statement_sink.append(
             IRBindLeaves(
                 program,
@@ -826,7 +826,7 @@ def lower_basic_body(
     def bind_array_alias(active: _BodySemanticState, name: str, array_id: StructuralArrayId) -> None:
         """Bind one source name to an existing body-owned structural-array identity."""
         if array_id not in active.array_states:
-            raise CompileError("Internal error: structural array alias references missing state")
+            raise InternalCompilerError("Internal error: structural array alias references missing state")
         _clear_name_runtime_structural(active, name)
         active.array_bindings[name] = array_id
 
@@ -842,7 +842,7 @@ def lower_basic_body(
                 return
             state_record = states.get(array_id)
             if state_record is None:
-                raise CompileError("Internal error: structural array references missing state")
+                raise InternalCompilerError("Internal error: structural array references missing state")
             visiting.add(array_id)
             for item in state_record.items:
                 if isinstance(item, StructuralArrayRef):
@@ -876,32 +876,32 @@ def lower_basic_body(
             if isinstance(shape.typ, ClassType):
                 raise CompileError("Structural arrays cannot contain class values")
             if not isinstance(result, IRValue):
-                raise CompileError("Internal error: runtime structural item has no IRValue")
+                raise InternalCompilerError("Internal error: runtime structural item has no IRValue")
             binding_id = identities.allocate_binding_id()
             leaf = StructuralRuntimeLeaf(binding_id, shape.typ)
             binding = IRLeafBinding(result, binding_id, shape.typ)
             if shape.typ is TYPE_OBJECT:
                 if not isinstance(shape.object_id, ObjectSemanticId):
-                    raise CompileError("Internal error: Object array leaf has no ObjectSemanticId")
+                    raise InternalCompilerError("Internal error: Object array leaf has no ObjectSemanticId")
                 object_updates[binding_id] = shape.object_id
             return leaf, (binding,)
 
         if isinstance(shape, (TupleResultShape, NamedOutputsResultShape)):
             if isinstance(shape, TupleResultShape):
                 if not isinstance(result, IRTuple):
-                    raise CompileError("Internal error: tuple structural item has invalid IR result")
+                    raise InternalCompilerError("Internal error: tuple structural item has invalid IR result")
                 kind = StructuralBindingKind.TUPLE
                 keyed = [(("index", index), child_shape, child) for index, (child_shape, child) in enumerate(zip(shape.items, result.items))]
             else:
                 if not isinstance(result, IRNamedOutputs):
-                    raise CompileError("Internal error: named-output structural item has invalid IR result")
+                    raise InternalCompilerError("Internal error: named-output structural item has invalid IR result")
                 result_by_name = dict(result.items)
                 kind = StructuralBindingKind.NAMED_OUTPUTS
                 keyed = []
                 for item_name, child_shape in shape.items:
                     child = result_by_name.get(item_name)
                     if child is None:
-                        raise CompileError("Internal error: named-output structural result is incomplete")
+                        raise InternalCompilerError("Internal error: named-output structural result is incomplete")
                     keyed.append((("name", item_name), child_shape, child))
             leaves = []
             bindings = []
@@ -911,21 +911,21 @@ def lower_basic_body(
                 bindings.append(IRLeafBinding(child, binding_id, child_shape.typ))
                 if child_shape.typ is TYPE_OBJECT:
                     if not isinstance(child_shape.object_id, ObjectSemanticId):
-                        raise CompileError("Internal error: Object structural leaf has no ObjectSemanticId")
+                        raise InternalCompilerError("Internal error: Object structural leaf has no ObjectSemanticId")
                     object_updates[binding_id] = child_shape.object_id
             return StructuralBindingSymbol(kind, tuple(leaves)), tuple(bindings)
 
         if isinstance(shape, ArrayResultShape):
             if not isinstance(result, IRArray):
-                raise CompileError("Internal error: array structural item has invalid IR result")
+                raise InternalCompilerError("Internal error: array structural item has invalid IR result")
             if len(result.items) != len(shape.items):
-                raise CompileError("Internal error: array IR/result-shape length mismatch")
+                raise InternalCompilerError("Internal error: array IR/result-shape length mismatch")
             array_id = identities.allocate_array_id()
             child_nodes = ()
             if isinstance(node, (ast.List, ast.Tuple)):
                 child_nodes = tuple(node.elts)
             if child_nodes and len(child_nodes) != len(shape.items):
-                raise CompileError("Internal error: array AST/result-shape length mismatch")
+                raise InternalCompilerError("Internal error: array AST/result-shape length mismatch")
             items = []
             bindings = []
             for index, (child_result, child_shape) in enumerate(zip(result.items, shape.items)):
@@ -943,12 +943,12 @@ def lower_basic_body(
             planned_states[array_id] = StructuralArrayState(tuple(items))
             return StructuralArrayRef(array_id), tuple(bindings)
 
-        raise CompileError("Internal error: unsupported structural result shape")
+        raise InternalCompilerError("Internal error: unsupported structural result shape")
 
     def _plan_array_result(expr, analyzed: _AnalyzedBodyExpression, active: _BodySemanticState):
         """Plan array identity/state plus exact IR leaf publications for one expression result."""
         if not isinstance(analyzed.result_shape, ArrayResultShape) or not isinstance(analyzed.program.result, IRArray):
-            raise CompileError("Internal error: array persistence requires an IRArray result")
+            raise InternalCompilerError("Internal error: array persistence requires an IRArray result")
         root_fact = _expression_fact(analyzed, expr)
         if root_fact is not None and root_fact.array_id is not None:
             return root_fact.array_id, {}, None, {}
@@ -964,7 +964,7 @@ def lower_basic_body(
             object_updates,
         )
         if not isinstance(root_ref, StructuralArrayRef):
-            raise CompileError("Internal error: array persistence did not produce an array identity")
+            raise InternalCompilerError("Internal error: array persistence did not produce an array identity")
         combined_states = dict(active.array_states)
         combined_states.update(planned_states)
         _validate_array_graph(combined_states, root_ref.array_id)
@@ -1063,7 +1063,7 @@ def lower_basic_body(
         if item.typ is TYPE_OBJECT:
             object_id = active.object_ids_by_binding.get(item.binding_id)
             if not isinstance(object_id, ObjectSemanticId):
-                raise CompileError("Internal error: Object array loop item has no ObjectSemanticId")
+                raise InternalCompilerError("Internal error: Object array loop item has no ObjectSemanticId")
             active.object_ids_by_binding[temp_binding_id] = object_id
         source = IRValue(0, item.typ)
         program = IRProgram((IRBinding(source, 0, item.binding_id),), source)
@@ -1131,7 +1131,7 @@ def lower_basic_body(
             array_id = active.array_bindings[expr.id]
             state_record = active.array_states.get(array_id)
             if state_record is None:
-                raise CompileError("Internal error: structural array iterable references missing state")
+                raise InternalCompilerError("Internal error: structural array iterable references missing state")
             return tuple(state_record.items)
         try:
             raw = _const_eval(expr, active_compile_time.values)
@@ -1174,13 +1174,13 @@ def lower_basic_body(
         )
         analysis = analyze_expression(expr, environment)
         if analysis.object_semantics is None:
-            raise CompileError("Internal error: body expression analysis lost Object semantic registry")
+            raise InternalCompilerError("Internal error: body expression analysis lost Object semantic registry")
         if extension_registry is not None:
             for owner_key in analysis.used_extension_owners:
                 fingerprint = extension_registry.owner_fingerprint(owner_key)
                 previous = extension_dependency_sink.get(owner_key)
                 if previous is not None and previous != fingerprint:
-                    raise CompileError("Internal error: one extension owner produced conflicting fingerprints")
+                    raise InternalCompilerError("Internal error: one extension owner produced conflicting fingerprints")
                 extension_dependency_sink[owner_key] = fingerprint
         root_fact = analysis.facts[expr]
         group_context_cursor.replace(analysis.available_group_context_slots)
@@ -1215,7 +1215,7 @@ def lower_basic_body(
         """Snapshot live transient semantic dependencies into fresh hidden body bindings."""
         payload = analyzed.semantic_payload
         if payload is None or analyzed.analysis is None:
-            raise CompileError("Internal error: extension persistence requires analyzed semantic payload")
+            raise InternalCompilerError("Internal error: extension persistence requires analyzed semantic payload")
         transient = [
             dependency
             for dependency in payload.dependencies
@@ -1231,7 +1231,7 @@ def lower_basic_body(
                 accepted_nodes=accepted_nodes,
             )
             if len(carrier_values) != len(transient):
-                raise CompileError("Internal error: extension dependency carrier result count changed")
+                raise InternalCompilerError("Internal error: extension dependency carrier result count changed")
 
         if analyzed.root_input_effects is not None:
             used = {dependency.source for dependency in payload.dependencies if dependency.is_persistent}
@@ -1258,7 +1258,7 @@ def lower_basic_body(
         statement = None
         if leaf_bindings:
             if carrier is None:
-                raise CompileError("Internal error: extension persistence lost its dependency carrier")
+                raise InternalCompilerError("Internal error: extension persistence lost its dependency carrier")
             statement = IRBindLeaves(carrier, tuple(leaf_bindings))
         return persistent_payload, statement
 
@@ -1310,13 +1310,13 @@ def lower_basic_body(
                 operations.extend(rebased.operations)
                 value = rebased.result
                 if not isinstance(value, IRValue):
-                    raise CompileError("Internal error: contextual builtin operand lowered to structural result")
+                    raise InternalCompilerError("Internal error: contextual builtin operand lowered to structural result")
                 next_id += _program_value_extent(source)
             if value.typ != operand_meta.typ:
-                raise CompileError("Internal error: contextual builtin operand type changed during lowering")
+                raise InternalCompilerError("Internal error: contextual builtin operand type changed during lowering")
             arguments.append(IRCallArgument(operand_meta.parameter_name, value))
         if not hasattr(semantics.result, "typ") or semantics.result.typ is not NFType.GEOMETRY:
-            raise CompileError("Internal error: contextual geometry builtin must return Geometry")
+            raise InternalCompilerError("Internal error: contextual geometry builtin must return Geometry")
         result = IRValue(next_id, NFType.GEOMETRY)
         operations.append(
             IRCall(
@@ -1360,7 +1360,7 @@ def lower_basic_body(
             elif isinstance(assigned, NamedOutputsResultShape):
                 actual = "NAMED_OUTPUTS"
             else:
-                raise CompileError("Internal error: unsupported semantic assignment result shape")
+                raise InternalCompilerError("Internal error: unsupported semantic assignment result shape")
             raise CompileError(f"repeat_range state {name!r} changed type from {expected_type} to {actual}")
 
         def validate_repeat_extension_rebinding(
@@ -1530,7 +1530,7 @@ def lower_basic_body(
                 for name, incoming_symbol in invalidated_runtime_bindings:
                     current = active.runtime_bindings.get(name)
                     if current is None or current.binding_id != incoming_symbol.binding_id:
-                        raise CompileError(
+                        raise InternalCompilerError(
                             "Internal error: runtime-if parent binding changed before convergence publication"
                         )
                     active.runtime_bindings.pop(name)
@@ -1770,11 +1770,11 @@ def lower_basic_body(
                     if record.binding_id in builder_state_ids:
                         exit_builder = repeat_state.builder_states.get(record.source_name)
                         if exit_builder is None or exit_builder.state_binding_id != record.binding_id:
-                            raise CompileError(f"Internal error: missing GeometryBuilder Repeat state {record.source_name!r} after semantic body")
+                            raise InternalCompilerError(f"Internal error: missing GeometryBuilder Repeat state {record.source_name!r} after semantic body")
                         continue
                     exit_symbol = repeat_state.runtime_bindings.get(record.source_name)
                     if exit_symbol is None:
-                        raise CompileError(f"Internal error: missing Repeat state {record.source_name!r} after semantic body")
+                        raise InternalCompilerError(f"Internal error: missing Repeat state {record.source_name!r} after semantic body")
                     require_repeat_state_assignment(record.source_name, record.typ, exit_symbol.typ)
                 repeat = IRRepeat(iterations.program, iteration_binding_id, iteration_name, tuple(state_records), repeat_ir_body)
                 emit(repeat)
@@ -1960,7 +1960,7 @@ def lower_basic_body(
                     else:
                         active_compile_time.discard(target)
                     continue
-                raise CompileError("Internal error: unsupported semantic assignment result shape")
+                raise InternalCompilerError("Internal error: unsupported semantic assignment result shape")
 
             if isinstance(stmt, ast.AugAssign):
                 if not isinstance(stmt.target, ast.Name):
@@ -1971,13 +1971,13 @@ def lower_basic_body(
                 if current is None and (target in active.structural_bindings or target in active.array_bindings):
                     bin_expr = ast.BinOp(left=ast.Name(id=target, ctx=ast.Load()), op=stmt.op, right=stmt.value)
                     accept_expression(bin_expr, active, active_compile_time, statements)
-                    raise CompileError("Internal error: structural augmented assignment unexpectedly produced a runtime value")
+                    raise InternalCompilerError("Internal error: structural augmented assignment unexpectedly produced a runtime value")
                 if current is None:
                     raise CompileError(f"Unknown name for augmented assignment: {target}")
                 bin_expr = ast.BinOp(left=ast.Name(id=target, ctx=ast.Load()), op=stmt.op, right=stmt.value)
                 analyzed = accept_expression(bin_expr, active, active_compile_time, statements)
                 if not isinstance(analyzed.result_shape, RuntimeResultShape) or not isinstance(analyzed.program.result, IRValue):
-                    raise CompileError("Internal error: augmented assignment lowered to a structural result")
+                    raise InternalCompilerError("Internal error: augmented assignment lowered to a structural result")
                 active_compile_time.discard(target)
                 validate_repeat_state_rebinding(target, analyzed.result_shape)
                 symbol = bind_runtime(active, target, analyzed.result_shape, changed=True)
@@ -2034,7 +2034,7 @@ def lower_basic_body(
                         if not isinstance(analyzed.result_shape, ArrayResultShape) or not isinstance(analyzed.program.result, IRArray):
                             raise CompileError("builder.extend(...) expects an array of Geometry values")
                         if len(analyzed.result_shape.items) != len(analyzed.program.result.items):
-                            raise CompileError("Internal error: builder.extend array shape mismatch")
+                            raise InternalCompilerError("Internal error: builder.extend array shape mismatch")
                         for item_shape, item_result in zip(analyzed.result_shape.items, analyzed.program.result.items):
                             if not isinstance(item_shape, RuntimeResultShape) or item_shape.typ is not NFType.GEOMETRY or not isinstance(item_result, IRValue):
                                 raise CompileError("builder.extend(...) expects an array of Geometry values")
@@ -2108,7 +2108,7 @@ def lower_basic_body(
                     continue
                 if call is not None and call.func.id in {"store", "set_position"}:
                     if GroupContextSlot.CURRENT_GEOMETRY not in group_context_cursor.available_slots:
-                        raise CompileError(f"Internal error: {call.func.id}() requires geometry mode")
+                        raise CompileError(f"{call.func.id}() requires geometry mode")
                     builtin_name = "store_named_attribute" if call.func.id == "store" else "set_position"
                     program = build_contextual_call_program(
                         call, active, active_compile_time, statements, builtin_name=builtin_name
@@ -2149,7 +2149,7 @@ def lower_basic_body(
                     )
                     current_state = active.array_states.get(array_id)
                     if current_state is None:
-                        raise CompileError("Internal error: append receiver references missing structural array")
+                        raise InternalCompilerError("Internal error: append receiver references missing structural array")
                     proposed = StructuralArrayState(current_state.items + (item,))
                     combined_states = dict(active.array_states)
                     combined_states.update(planned_states)

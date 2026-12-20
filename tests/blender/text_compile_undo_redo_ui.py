@@ -110,10 +110,10 @@ def _tick():
             steps['redo'] = True
             window, area, region = _editor()
             with bpy.context.temp_override(window=window, area=area, region=region):
-                assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+                assert bpy.ops.nf.compile_expression() == {'FINISHED'}
                 assert len(_owner().modifiers) == 1
                 assert _owner().modifiers.active.node_group.name == name
-                assert bpy.ops.nodeforge.open_nf_file('INVOKE_DEFAULT') == {'RUNNING_MODAL'}
+                assert bpy.ops.nf.open_nf_file('INVOKE_DEFAULT') == {'RUNNING_MODAL'}
             steps['repeat_compile'] = True
             deadline = time.monotonic() + 10
             state = 'file_browser'

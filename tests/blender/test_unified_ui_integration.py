@@ -6,6 +6,7 @@ import bpy
 import pytest
 
 from NodeForge import ui
+from NodeForge.ui import lists as ui_lists
 from NodeForge import compiler
 
 pytestmark = pytest.mark.blender
@@ -14,7 +15,7 @@ pytestmark = pytest.mark.blender
 @pytest.fixture
 def editor_context():
     """Configure a real Geometry Nodes editor and selected owner in headless Blender."""
-    registered_here = not hasattr(bpy.types.Scene, 'gn_script_mvp')
+    registered_here = not hasattr(bpy.types.Scene, 'nf_ui')
     if registered_here:
         ui.register()
     area = next(area for area in bpy.context.screen.areas if area.type == 'VIEW_3D')
@@ -67,7 +68,7 @@ after = cube(2)
     group_pointer = group.as_pointer()
     old_nodes = (a.as_pointer(), b.as_pointer())
     with bpy.context.temp_override(area=area):
-        assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+        assert bpy.ops.nf.compile_expression() == {'FINISHED'}
     group = area.spaces.active.node_tree
     assert group.as_pointer() != group_pointer
     assert all(node.as_pointer() not in old_nodes for node in group.nodes)
@@ -83,7 +84,7 @@ def test_compile_operator_rejects_invalid_target_without_publication(editor_cont
     before = {item.as_pointer() for item in bpy.data.node_groups}
     with bpy.context.temp_override(area=area):
         with pytest.raises(RuntimeError, match='Open a base Geometry Nodes tree'):
-            bpy.ops.gn_script_mvp.compile_expression()
+            bpy.ops.nf.compile_expression()
     assert {item.as_pointer() for item in bpy.data.node_groups} == before
     assert len(group.nodes) == 0
 
@@ -105,7 +106,7 @@ def test_detach_selected_copy_operator_preserves_canonical_group(editor_context)
     other.select = True
     tree.nodes.active = other
     with bpy.context.temp_override(area=area):
-        assert bpy.ops.nodeforge.detach_selected_source_owner() == {'FINISHED'}
+        assert bpy.ops.nf.detach_selected_source_owner() == {'FINISHED'}
     assert original_node.node_tree is canonical
     assert other.node_tree is duplicate
     assert 'nodeforge_function_definition_owner' not in duplicate
@@ -119,7 +120,7 @@ def test_selected_module_reload_operator_from_bound_text(editor_context):
     return x + 1
 ''')
     with bpy.context.temp_override(area=area):
-        assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+        assert bpy.ops.nf.compile_expression() == {'FINISHED'}
     group = area.spaces.active.node_tree
     node, = [candidate for candidate in group.nodes if candidate.bl_idname == 'GeometryNodeGroup']
     assert node.node_tree.get('nodeforge_module_name') == 'bump'
@@ -134,8 +135,8 @@ def test_selected_module_reload_operator_from_bound_text(editor_context):
     return x + 6
 ''')
     with bpy.context.temp_override(area=area):
-        assert bpy.ops.nodeforge.reload_selected_library_group.poll()
-        assert bpy.ops.nodeforge.reload_selected_library_group() == {'FINISHED'}
+        assert bpy.ops.nf.reload_selected_library_group.poll()
+        assert bpy.ops.nf.reload_selected_library_group() == {'FINISHED'}
     assert node.node_tree.as_pointer() != pointer
     assert 'x + 6' in str(node.node_tree['nodeforge_library_source'])
 
@@ -165,12 +166,12 @@ def entry(radius: Float):
 ''')
     local_sources.link_local_source_folder(str(folder))
     try:
-        props = bpy.context.scene.gn_script_mvp
+        props = bpy.context.scene.nf_ui
         props.local_browser_path = str(folder)
-        ui._refresh_catalog_items(props, 'local')
+        ui_lists._refresh_catalog_items(props, 'local')
         props.local_index = next(i for i, item in enumerate(props.local_items) if item.path == str(script))
         with bpy.context.temp_override(area=area):
-            assert bpy.ops.nodeforge.compile_catalog_script(namespace='local') == {'FINISHED'}
+            assert bpy.ops.nf.compile_catalog_script(namespace='local') == {'FINISHED'}
         tree = area.spaces.active.node_tree
         assert len(tree.nodes) == 1
         node = tree.nodes[0]
@@ -203,7 +204,7 @@ result = a()
     owners = None
     for _ in range(2):
         with bpy.context.temp_override(area=area):
-            assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+            assert bpy.ops.nf.compile_expression() == {'FINISHED'}
         tree = area.spaces.active.node_tree
         groups = [node for node in tree.nodes if node.bl_idname == 'GeometryNodeGroup']
         assert [node.node_tree.get('nodeforge_module_name') for node in groups] == ['a', 'preview']

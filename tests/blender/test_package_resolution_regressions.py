@@ -8,7 +8,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from NodeForge import compiler, catalog, local_sources, packages, ui
+from NodeForge import compiler, catalog, local_sources, packages
+from NodeForge.ui import context as ui_context
+from NodeForge.ui import operators_local as ui_operators_local
+from NodeForge.ui import properties as ui_properties
 from NodeForge.blender import library_groups, storage
 from NodeForge.errors import CompileError
 from NodeForge.environment_resolution import resolve_environment
@@ -88,7 +91,7 @@ def save_setup(tmp_path, monkeypatch):
     props = SimpleNamespace(local_browser_path="", local_overwrite=False)
     dialogs = []
     context = SimpleNamespace(
-        scene=SimpleNamespace(gn_script_mvp=props),
+        scene=SimpleNamespace(nf_ui=props),
         space_data=SimpleNamespace(type='TEXT_EDITOR', text=text),
         active_node=SimpleNamespace(node_tree=selected_group),
         window_manager=SimpleNamespace(invoke_props_dialog=lambda op: dialogs.append(op) or {'RUNNING_MODAL'}),
@@ -98,13 +101,13 @@ def save_setup(tmp_path, monkeypatch):
                                report=lambda level, message: reports.append((level, message)))
     original_catalog_dir = catalog.catalog_dir
     monkeypatch.setattr(local_sources, 'ensure_local_catalog_dir', lambda: tmp_path)
-    monkeypatch.setattr(ui, '_refresh_catalog_items', lambda props, namespace: None)
+    monkeypatch.setattr(ui_operators_local, '_refresh_catalog_items', lambda props, namespace: None)
 
     def forbidden(*args, **kwargs):
         pytest.fail("Save to Local queried an implicit or group source")
 
-    for name in ('_selected_group_node', '_extract_group_source'):
-        monkeypatch.setattr(ui, name, forbidden)
+    monkeypatch.setattr(ui_context, '_selected_group_node', forbidden)
+    monkeypatch.setattr(storage, '_extract_group_source', forbidden)
     try:
         yield SimpleNamespace(text=text, props=props, context=context, operator=operator,
                               reports=reports, path=tmp_path/'saved.nf', dialogs=dialogs)
@@ -115,8 +118,8 @@ def save_setup(tmp_path, monkeypatch):
 
 def test_save_to_local_writes_exact_text_even_when_group_is_selected(save_setup):
     setup = save_setup
-    assert ui.NODEFORGE_OT_save_to_local.poll(setup.context)
-    assert ui.NODEFORGE_OT_save_to_local.execute(setup.operator, setup.context) == {'FINISHED'}
+    assert ui_operators_local.NF_OT_save_to_local.poll(setup.context)
+    assert ui_operators_local.NF_OT_save_to_local.execute(setup.operator, setup.context) == {'FINISHED'}
     assert setup.path.read_text() == setup.text.as_string()
     assert setup.props.local_script_name == 'saved'
     assert not hasattr(setup.props, 'local_source_kind')
@@ -127,11 +130,11 @@ def test_save_to_local_rejects_missing_or_empty_text_without_group_fallback(save
     setup = save_setup
     if source is None:
         setup.context.space_data.text = None
-        assert not ui.NODEFORGE_OT_save_to_local.poll(setup.context)
+        assert not ui_operators_local.NF_OT_save_to_local.poll(setup.context)
     else:
         setup.text.clear()
         setup.text.write(source)
-    assert ui.NODEFORGE_OT_save_to_local.execute(setup.operator, setup.context) == {'CANCELLED'}
+    assert ui_operators_local.NF_OT_save_to_local.execute(setup.operator, setup.context) == {'CANCELLED'}
     assert not setup.path.exists()
     assert setup.reports[-1][0] == {'ERROR'}
     assert not hasattr(setup.props, 'local_script_name')
@@ -139,9 +142,9 @@ def test_save_to_local_rejects_missing_or_empty_text_without_group_fallback(save
 
 def test_save_to_local_rejects_missing_scene_properties(save_setup):
     setup = save_setup
-    setup.context.scene.gn_script_mvp = None
-    assert not ui.NODEFORGE_OT_save_to_local.poll(setup.context)
-    assert ui.NODEFORGE_OT_save_to_local.execute(setup.operator, setup.context) == {'CANCELLED'}
+    setup.context.scene.nf_ui = None
+    assert not ui_operators_local.NF_OT_save_to_local.poll(setup.context)
+    assert ui_operators_local.NF_OT_save_to_local.execute(setup.operator, setup.context) == {'CANCELLED'}
     assert not setup.path.exists()
 
 
@@ -149,7 +152,7 @@ def test_save_to_local_invocation_uses_text_name_and_overwrite_setting(save_setu
     setup = save_setup
     setup.operator.script_name = ''
     setup.props.local_overwrite = True
-    assert ui.NODEFORGE_OT_save_to_local.invoke(setup.operator, setup.context, None) == {'RUNNING_MODAL'}
+    assert ui_operators_local.NF_OT_save_to_local.invoke(setup.operator, setup.context, None) == {'RUNNING_MODAL'}
     assert setup.operator.script_name == 'NFTest_SaveText'
     assert setup.operator.overwrite is True
     assert setup.dialogs == [setup.operator]
@@ -161,18 +164,18 @@ def test_save_to_local_preserves_existing_file_when_text_is_missing(save_setup):
     setup.path.write_text('original contents')
     setup.operator.overwrite = True
     setup.context.space_data.text = None
-    assert ui.NODEFORGE_OT_save_to_local.execute(setup.operator, setup.context) == {'CANCELLED'}
+    assert ui_operators_local.NF_OT_save_to_local.execute(setup.operator, setup.context) == {'CANCELLED'}
     assert setup.path.read_text() == 'original contents'
 
 
 def test_save_to_local_scene_and_operator_rna_have_no_source_selector():
     import NodeForge
-    was_registered = hasattr(bpy.types.Scene, 'gn_script_mvp')
+    was_registered = hasattr(bpy.types.Scene, 'nf_ui')
     if not was_registered:
         NodeForge.register()
     try:
-        assert 'local_source_kind' not in ui.GNSCRIPT_MVP_Properties.bl_rna.properties
-        assert 'source_kind' not in ui.NODEFORGE_OT_save_to_local.bl_rna.properties
+        assert 'local_source_kind' not in ui_properties.NF_Properties.bl_rna.properties
+        assert 'source_kind' not in ui_operators_local.NF_OT_save_to_local.bl_rna.properties
     finally:
         if not was_registered:
             NodeForge.unregister()

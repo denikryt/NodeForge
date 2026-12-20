@@ -15,7 +15,7 @@ from .call_resolution import (
     RuntimeCallResult,
     TupleCallResult,
 )
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from .analysis import ExpressionAnalysis, SemanticConstant
 from .consteval import _const_eval, is_negative_numeric_literal
 from .values import (
@@ -60,10 +60,10 @@ def _detach_extension_state(value, runtime_operands):
     """Replace frontend dependency slots with tagged IR operand references after actual-type verification."""
     if isinstance(value, ExtensionDependencySlot):
         if value.dependency_index >= len(runtime_operands):
-            raise CompileError("Internal error: extension dependency slot is out of range")
+            raise InternalCompilerError("Internal error: extension dependency slot is out of range")
         operand_meta = runtime_operands[value.dependency_index]
         if value.typ != operand_meta.typ:
-            raise CompileError("Internal error: extension dependency slot actual type changed before IR detachment")
+            raise InternalCompilerError("Internal error: extension dependency slot actual type changed before IR detachment")
         return IRCallOperandRef(value.dependency_index)
     if isinstance(value, ExtensionValue):
         return ExtensionValue(value.type_id, _detach_extension_state(value.storage, runtime_operands))
@@ -104,7 +104,7 @@ class _IRBuilder:
 def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accepted_nodes=None):
     """Emit one ordered IRProgram from analyzed facts or selected runtime dependency roots."""
     if not isinstance(analysis, ExpressionAnalysis) or analysis.root is not expr:
-        raise CompileError("Internal error: invalid Semantic IR expression analysis")
+        raise InternalCompilerError("Internal error: invalid Semantic IR expression analysis")
 
     builder = _IRBuilder()
 
@@ -112,14 +112,14 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
         try:
             return analysis.facts[node]
         except KeyError as exc:
-            raise CompileError(
+            raise InternalCompilerError(
                 f"Internal error: missing semantic fact for {type(node).__name__}"
             ) from exc
 
     def runtime_type(node_fact):
         shape = node_fact.result_shape
         if not isinstance(shape, RuntimeResultShape):
-            raise CompileError("Internal error: runtime IR operation received an array result")
+            raise InternalCompilerError("Internal error: runtime IR operation received an array result")
         return shape.typ
 
     def emit_constant(constant: SemanticConstant, depth):
@@ -152,7 +152,7 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
             raise CompileError("recursive structural arrays are not supported")
         state = analysis.structural_arrays.states.get(array_id)
         if state is None:
-            raise CompileError("Internal error: structural array lowering references missing state")
+            raise InternalCompilerError("Internal error: structural array lowering references missing state")
         items = []
         next_active = active | frozenset({array_id})
         for item in state.items:
@@ -164,7 +164,7 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
             elif isinstance(item, StructuralArrayRef):
                 items.append(emit_structural_array(item.array_id, depth, next_active))
             else:
-                raise CompileError("Internal error: unsupported structural array item")
+                raise InternalCompilerError("Internal error: unsupported structural array item")
         return IRArray(tuple(items))
 
     def emit_runtime_source(source, typ: RuntimeType, depth):
@@ -176,9 +176,9 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
             raise TypeError("runtime source must be ast.expr or BindingId")
         value = emit(source, depth)
         if not isinstance(value, IRValue):
-            raise CompileError("Internal error: extension runtime dependency lowered to a structural result")
+            raise InternalCompilerError("Internal error: extension runtime dependency lowered to a structural result")
         if value.typ != typ:
-            raise CompileError("Internal error: extension runtime dependency type changed during IR lowering")
+            raise InternalCompilerError("Internal error: extension runtime dependency type changed during IR lowering")
         return value
 
     def emit(node, depth):
@@ -199,29 +199,29 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
         if isinstance(node, ast.Name):
             resolved = node_fact.resolved_name
             if resolved is None:
-                raise CompileError("Internal error: analyzed name has no resolution fact")
+                raise InternalCompilerError("Internal error: analyzed name has no resolution fact")
             if resolved.kind == "runtime_binding":
                 if resolved.binding_id is None:
-                    raise CompileError("Internal error: resolved runtime binding has no BindingId")
+                    raise InternalCompilerError("Internal error: resolved runtime binding has no BindingId")
                 result = builder.new_value(runtime_type(node_fact))
                 return builder.emit(IRBinding(result, depth, resolved.binding_id))
             if resolved.kind == "structural_binding":
                 structural = resolved.structural_binding
                 if structural is None:
-                    raise CompileError("Internal error: resolved structural binding has no descriptor")
+                    raise InternalCompilerError("Internal error: resolved structural binding has no descriptor")
                 return emit_structural_binding(structural, depth)
             if resolved.kind == "structural_array":
                 if resolved.array_id is None:
-                    raise CompileError("Internal error: resolved structural array has no StructuralArrayId")
+                    raise InternalCompilerError("Internal error: resolved structural array has no StructuralArrayId")
                 return emit_structural_array(resolved.array_id, depth)
             if resolved.kind == "semantic_constant":
                 if not isinstance(resolved.value, SemanticConstant):
-                    raise CompileError("Internal error: semantic constant resolution has invalid payload")
+                    raise InternalCompilerError("Internal error: semantic constant resolution has invalid payload")
                 return emit_constant(resolved.value, depth)
             if resolved.kind == "allowed_constant":
                 result = builder.new_value(runtime_type(node_fact))
                 return builder.emit(IRLiteral(result, depth, node_fact.literal_value))
-            raise CompileError(f"Internal error: unsupported resolved-name kind {resolved.kind!r}")
+            raise InternalCompilerError(f"Internal error: unsupported resolved-name kind {resolved.kind!r}")
 
         if isinstance(node, (ast.List, ast.Tuple)):
             return IRArray(tuple(emit(child, depth + 1) for child in node.elts))
@@ -230,26 +230,26 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
             if node_fact.resolved_name is not None and node_fact.resolved_name.kind == "runtime_binding":
                 resolved = node_fact.resolved_name
                 if resolved.binding_id is None:
-                    raise CompileError("Internal error: structural projection has no BindingId")
+                    raise InternalCompilerError("Internal error: structural projection has no BindingId")
                 result = builder.new_value(runtime_type(node_fact))
                 return builder.emit(IRBinding(result, depth, resolved.binding_id))
             value = emit(node.value, depth + 1)
             if isinstance(value, IRNamedOutputs):
                 if node_fact.operation != "named_output":
-                    raise CompileError("Internal error: named-output attribute has invalid semantic operation")
+                    raise InternalCompilerError("Internal error: named-output attribute has invalid semantic operation")
                 try:
                     return value.get(node_fact.literal_value)
                 except KeyError as exc:
-                    raise CompileError("Internal error: analyzed raw output selection became invalid") from exc
+                    raise InternalCompilerError("Internal error: analyzed raw output selection became invalid") from exc
             if not isinstance(value, IRValue):
-                raise CompileError("Internal error: attribute base lowered to a structural result")
+                raise InternalCompilerError("Internal error: attribute base lowered to a structural result")
             result = builder.new_value(runtime_type(node_fact))
             if node_fact.operation == "class_field":
                 return builder.emit(IRClassField(result, depth, node_fact.class_layout, value, node.attr))
             if value.typ == TYPE_OBJECT:
                 state = node_fact.object_info_state
                 if state is None:
-                    raise CompileError("Internal error: Object property has no semantic configuration")
+                    raise InternalCompilerError("Internal error: Object property has no semantic configuration")
                 return builder.emit(
                     IRObjectProperty(
                         result,
@@ -268,32 +268,32 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
             if node_fact.resolved_name is not None and node_fact.resolved_name.kind == "runtime_binding":
                 resolved = node_fact.resolved_name
                 if resolved.binding_id is None:
-                    raise CompileError("Internal error: structural projection has no BindingId")
+                    raise InternalCompilerError("Internal error: structural projection has no BindingId")
                 result = builder.new_value(runtime_type(node_fact))
                 return builder.emit(IRBinding(result, depth, resolved.binding_id))
             if node_fact.resolved_name is not None and node_fact.resolved_name.kind == "structural_binding":
                 structural = node_fact.resolved_name.structural_binding
                 if structural is None:
-                    raise CompileError("Internal error: selected fixed structural result has no descriptor")
+                    raise InternalCompilerError("Internal error: selected fixed structural result has no descriptor")
                 return emit_structural_binding(structural, depth)
             base = emit(node.value, depth + 1)
             if isinstance(base, IRArray):
                 try:
                     return base.items[node_fact.literal_value]
                 except IndexError as exc:
-                    raise CompileError("Internal error: analyzed array index became invalid") from exc
+                    raise InternalCompilerError("Internal error: analyzed array index became invalid") from exc
             if isinstance(base, IRTuple):
                 try:
                     return base.items[node_fact.literal_value]
                 except IndexError as exc:
-                    raise CompileError("Internal error: analyzed tuple index became invalid") from exc
+                    raise InternalCompilerError("Internal error: analyzed tuple index became invalid") from exc
             if isinstance(base, IRNamedOutputs):
                 try:
                     return base.get(node_fact.literal_value)
                 except KeyError as exc:
-                    raise CompileError("Internal error: analyzed raw output selection became invalid") from exc
+                    raise InternalCompilerError("Internal error: analyzed raw output selection became invalid") from exc
             if not isinstance(base, IRValue):
-                raise CompileError("Internal error: subscript base has invalid IR result")
+                raise InternalCompilerError("Internal error: subscript base has invalid IR result")
             result = builder.new_value(runtime_type(node_fact))
             return builder.emit(IRVectorComponent(result, depth, base, node_fact.operation))
 
@@ -315,21 +315,21 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
                 return emit_runtime_source(resolved.binding_id, runtime_type(node_fact), depth)
             analyzed = node_fact.analyzed_call
             if analyzed is None:
-                raise CompileError("Internal error: semantic call fact has no normalized call payload")
+                raise InternalCompilerError("Internal error: semantic call fact has no normalized call payload")
             if analyzed.target.kind is CallableKind.OBJECT_INFO:
                 if len(node_fact.call_operand_nodes) != 1:
-                    raise CompileError("Internal error: Object.info semantic call has invalid receiver metadata")
+                    raise InternalCompilerError("Internal error: Object.info semantic call has invalid receiver metadata")
                 receiver = emit(node_fact.call_operand_nodes[0], depth + 1)
                 if not isinstance(receiver, IRValue) or receiver.typ is not TYPE_OBJECT:
-                    raise CompileError("Internal error: Object.info receiver lowered to invalid IR value")
+                    raise InternalCompilerError("Internal error: Object.info receiver lowered to invalid IR value")
                 return receiver
             if len(analyzed.runtime_operands) != len(node_fact.call_operand_nodes):
-                raise CompileError("Internal error: analyzed call operand metadata is inconsistent")
+                raise InternalCompilerError("Internal error: analyzed call operand metadata is inconsistent")
             arguments = []
             for operand_meta, operand_node in zip(analyzed.runtime_operands, node_fact.call_operand_nodes):
                 operand = emit_runtime_source(operand_node, operand_meta.typ, depth + 1)
                 if operand.typ != operand_meta.typ:
-                    raise CompileError("Internal error: analyzed call operand type changed during IR lowering")
+                    raise InternalCompilerError("Internal error: analyzed call operand type changed during IR lowering")
                 arguments.append(
                     IRCallArgument(
                         operand_meta.parameter_name,
@@ -343,7 +343,7 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
                 target = IRCallableTarget(IRCallableKind.BUILTIN, analyzed.target.source_name)
             elif analyzed.target.kind in {CallableKind.LOCAL_FUNCTION, CallableKind.LIBRARY, CallableKind.MODULE_DEFINITION}:
                 if analyzed.source_function_id is None:
-                    raise CompileError("Internal error: source-backed call is missing FunctionId")
+                    raise InternalCompilerError("Internal error: source-backed call is missing FunctionId")
                 target = IRCallableTarget(
                     IRCallableKind.SOURCE_FUNCTION,
                     analyzed.target.source_name,
@@ -357,11 +357,11 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
                     extension_overload_index=analyzed.extension_overload_index,
                 )
             else:
-                raise CompileError("Internal error: dynamic callable reached Semantic Call IR lowering")
+                raise InternalCompilerError("Internal error: dynamic callable reached Semantic Call IR lowering")
 
             if isinstance(analyzed.result, ContextReadCallResult):
                 if arguments:
-                    raise CompileError("Internal error: context-read call cannot have runtime arguments")
+                    raise InternalCompilerError("Internal error: context-read call cannot have runtime arguments")
                 result = builder.new_value(analyzed.result.typ)
                 builder.emit_operation(IRContextRead(result, depth, analyzed.result.slot))
                 return result
@@ -380,7 +380,7 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
                 results = tuple(builder.new_value(typ) for typ in analyzed.result.types)
                 structural_result = results[analyzed.result.exposed_index]
             else:
-                raise CompileError("Internal error: unsupported analyzed call result")
+                raise InternalCompilerError("Internal error: unsupported analyzed call result")
 
             options = tuple(analyzed.options)
             raw_mode = None
@@ -392,7 +392,7 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
                 elif mode == "NAMED_OUTPUTS":
                     raw_mode = IRRawNodeOutputMode.NAMED_OUTPUTS
                 else:
-                    raise CompileError("Internal error: raw node Call IR is missing output mode")
+                    raise InternalCompilerError("Internal error: raw node Call IR is missing output mode")
             static_arguments = tuple(
                 IRStaticCallArgument(item.parameter_index, item.value, item.variadic_index, item.static_type)
                 for item in analyzed.static_operands
@@ -402,7 +402,7 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
             if extension_state_type is not None:
                 extension_state = _detach_extension_state(extension_state, analyzed.runtime_operands)
                 if analysis.extension_registry is None:
-                    raise CompileError("Internal error: semantic-state extension lowering lost ExtensionRegistry")
+                    raise InternalCompilerError("Internal error: semantic-state extension lowering lost ExtensionRegistry")
                 validate_extension_ir_state(
                     extension_state_type,
                     extension_state,
@@ -437,7 +437,7 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
             left = emit(node.left, depth + 1)
             right = emit(node.right, depth + 1)
             if not isinstance(left, IRValue) or not isinstance(right, IRValue):
-                raise CompileError("Internal error: binary operand lowered to an array result")
+                raise InternalCompilerError("Internal error: binary operand lowered to an array result")
             result = builder.new_value(runtime_type(node_fact))
             return builder.emit(IRBinary(result, depth, node_fact.operation, left, right))
 
@@ -452,7 +452,7 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
             if isinstance(node.op, ast.UAdd):
                 return operand
             if not isinstance(operand, IRValue):
-                raise CompileError("Internal error: unary operand lowered to an array result")
+                raise InternalCompilerError("Internal error: unary operand lowered to an array result")
             result = builder.new_value(runtime_type(node_fact))
             return builder.emit(IRUnary(result, depth, node_fact.operation, operand))
 
@@ -461,18 +461,18 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
                 return emit(node.values[0], depth + 1)
             current = emit(node.values[0], depth + 1)
             if not isinstance(current, IRValue):
-                raise CompileError("Internal error: boolean operand lowered to an array result")
+                raise InternalCompilerError("Internal error: boolean operand lowered to an array result")
             for child in node.values[1:]:
                 nxt = emit(child, depth + 1)
                 if not isinstance(nxt, IRValue):
-                    raise CompileError("Internal error: boolean operand lowered to an array result")
+                    raise InternalCompilerError("Internal error: boolean operand lowered to an array result")
                 result = builder.new_value(TYPE_BOOL)
                 current = builder.emit(IRBoolBinary(result, depth, node_fact.operation, current, nxt))
             return current
 
         if isinstance(node, ast.Compare):
             if len(node_fact.compare_operations) != len(node.ops):
-                raise CompileError("Internal error: comparison semantic operation count mismatch")
+                raise InternalCompilerError("Internal error: comparison semantic operation count mismatch")
             comparisons = []
             left_expr = node.left
             # SEMANTIC_IR_VALUE_MIGRATION: Re-lower the shared middle source expression for
@@ -484,7 +484,7 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
                 left = emit(left_expr, depth + 1)
                 right = emit(right_expr, depth + 1)
                 if not isinstance(left, IRValue) or not isinstance(right, IRValue):
-                    raise CompileError("Internal error: comparison operand lowered to an array result")
+                    raise InternalCompilerError("Internal error: comparison operand lowered to an array result")
                 result = builder.new_value(TYPE_BOOL)
                 comparisons.append(builder.emit(IRCompare(result, depth, op, left, right)))
                 left_expr = right_expr
@@ -499,11 +499,11 @@ def lower_analyzed_expression(expr, analysis, *, dependency_sources=None, accept
             true_value = emit(node.body, depth + 1)
             false_value = emit(node.orelse, depth + 1)
             if not all(isinstance(value, IRValue) for value in (condition, true_value, false_value)):
-                raise CompileError("Internal error: conditional operand lowered to an array result")
+                raise InternalCompilerError("Internal error: conditional operand lowered to an array result")
             result = builder.new_value(runtime_type(node_fact))
             return builder.emit(IRConditional(result, depth, condition, true_value, false_value))
 
-        raise CompileError(f"Internal error: analyzed AST node {type(node).__name__} has no IR emitter")
+        raise InternalCompilerError(f"Internal error: analyzed AST node {type(node).__name__} has no IR emitter")
 
     if dependency_sources is not None:
         dependency_sources = tuple(dependency_sources)
@@ -527,7 +527,7 @@ def lower_analyzed_dependency_sources(analysis, sources, *, accepted_nodes=None)
     elif isinstance(result, IRTuple):
         leaves = tuple(result.items)
     else:
-        raise CompileError("Internal error: extension dependency carrier has invalid result shape")
+        raise InternalCompilerError("Internal error: extension dependency carrier has invalid result shape")
     return carrier, leaves
 
 

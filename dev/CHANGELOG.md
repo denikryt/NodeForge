@@ -1056,3 +1056,56 @@ lifecycle.
 ## 0.111.6
 
 - Add reproducible CPython and Blender test workflows, informational semantic branch coverage, Ruff checks, and four runtime AST debt limits. Pin release smoke-test dependencies and keep development artifacts out of extension builds.
+
+## 0.112.0
+
+- Split UI into focused modules and replace the legacy GN Script MVP classes, operator IDs, Scene property, and generated node-group source/input metadata keys with shorter NF identifiers. This is a breaking change without migration for existing scripts, keymaps, saved UI state, or group metadata.
+
+## 0.112.1
+
+- Track completed UI registration steps in one rollback list, cancel the UI startup refresh on teardown, and retain failed cleanup actions for retry without hiding the registration error.
+
+## 0.112.2
+
+- Distinguish internal compiler failures from ordinary script diagnostics, preserve caught exceptions through compilation outcomes, and log unexpected failures with their traceback at existing UI reporting boundaries without changing Undo eligibility.
+
+## 0.112.3
+
+- Abort Mesh Compute prefix creation when inherited generated-resource metadata cannot be removed, allowing the existing build transaction to discard the incomplete copy.
+
+## 0.112.4
+
+- Propagate input-default and declaration metadata access failures so incomplete interface records cannot be published or silently replace existing records during a group update.
+
+## 0.112.5
+
+- Abort point-source construction when required Mesh Line origin or offset assignment fails, preserving the existing vector assignment fallback and native compilation rollback.
+
+## 0.112.6
+
+- Propagate failures to read user-edited socket defaults during root reconciliation instead of silently replacing them with empty values; preserve the original root on failure.
+
+## 0.112.7
+
+- Stop ownership resolution when reading a private-group marker or persistent root owner ID fails, preventing unverified groups from being treated as authoritative or duplicate owners from being ignored.
+
+## 0.112.8
+
+- Stop raw-node socket resolution when Blender cannot report socket availability, preventing positional selectors from silently targeting a different physical socket.
+
+## 0.112.9
+
+- Report package file and staging cleanup failures without undoing a committed inventory change, suppressing the primary installation error, or deleting an unvalidated install path.
+
+## 0.112.10
+
+- Report unexpected editor catalog member resolution failures while retaining available sibling completions and the normal rejection of ambiguous imports.
+
+## 0.112.11
+
+- Report failures to set cosmetic node and group names, labels, and color tags without interrupting successful materialization.
+
+## 0.113.0
+
+- Standardize Blender UI and editor class names on the `NF_` prefix and operator IDs on `nf.*`. Existing keymaps and scripts using the former `nodeforge.*` operator IDs require updates. Package IDs, storage keys, and add-on identity are unchanged.
+- Simplify extension overload error handling, clarify the geometry-mode user diagnostic, and lower the broad-exception debt ceiling to 146.

@@ -202,8 +202,9 @@ def test_invalid_repository_url_is_rejected_before_install(package_inventory, tm
     raw = json.loads(manifest_path.read_text(encoding="utf-8"))
     raw["repository_url"] = repository_url
     manifest_path.write_text(json.dumps(raw), encoding="utf-8")
-    with pytest.raises(packages.PackageError, match="repository_url"):
+    with pytest.raises(packages.PackageError, match="repository_url") as caught:
         packages.install_package_directory(source)
+    assert type(caught.value) is packages.PackageError
     assert packages.load_package_state()["packages"] == {}
 
 
@@ -280,6 +281,53 @@ def test_system_resolution_uses_v2_interface_without_v1_handler_dispatch(package
     manifest = packages.active_package_manifests()[0]
     inventory = packages._normalize_package_callable_inventory(manifest, normalize_native_libraries=True)
     assert inventory.systems == {"resolved_marker": "marker"}
+@pytest.mark.parametrize("replace", [False, True])
+@pytest.mark.parametrize("cleanup_fails", [False, True])
+def test_package_cleanup_preserves_committed_state_and_reports_failures(
+    tmp_path, monkeypatch, caplog, replace, cleanup_fails,
+):
+    """Uninstall/replacement commits independently of removal of old package files."""
+    source = tmp_path / "cleanup_source"
+    functions = source / "functions"
+    functions.mkdir(parents=True)
+    (functions / "locked.nf").write_text("def locked(x: Float):\n    return x\n", encoding="utf-8")
+    (functions / "clean.nf").write_text("def clean(x: Float):\n    return x\n", encoding="utf-8")
+    package_id = "vendor.cleanup"
+    _write_manifest(source, package_id=package_id)
+    old = packages.install_package_directory(source).root
+    locked = old / "functions" / "locked.nf"
+    real_unlink = packages.os.unlink
+
+    def fail_unlink(path, *args, **kwargs):
+        """Simulate a filesystem refusal to remove one owned package file."""
+        if Path(path).name == locked.name:
+            raise PermissionError("injected package cleanup failure")
+        return real_unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        if cleanup_fails:
+            patch.setattr(packages.os, "unlink", fail_unlink)
+        if replace:
+            _write_manifest(source, package_id=package_id, version="2.0.0")
+            new = packages.install_package_directory(source, replace=True).root
+        else:
+            packages.uninstall_package(package_id)
+
+    active = packages.load_package_state()["packages"]
+    if replace:
+        assert active[package_id]["installed_version"] == "2.0.0"
+        assert new != old and (new / "functions" / "locked.nf").is_file()
+    else:
+        assert package_id not in active
+    assert (functions / "locked.nf").is_file()
+    if cleanup_fails:
+        assert locked.is_file()
+        assert not (old / "functions" / "clean.nf").exists()
+        assert str(locked) in caplog.text and "injected package cleanup failure" in caplog.text
+    else:
+        assert not old.exists()
+
+
 def test_uninstall_validates_state_pointer_before_deleting_files(package_inventory, tmp_path):
     source_a = tmp_path / "source_a"
     (source_a / "functions").mkdir(parents=True)
@@ -307,7 +355,7 @@ def test_uninstall_validates_state_pointer_before_deleting_files(package_invento
     assert b_dir.exists()
 
 
-def test_replace_skips_cleanup_when_old_pointer_is_invalid(package_inventory, tmp_path):
+def test_replace_skips_cleanup_when_old_pointer_is_invalid(package_inventory, tmp_path, caplog):
     source_old = tmp_path / "source_old"
     (source_old / "functions").mkdir(parents=True)
     (source_old / "functions" / "old.nf").write_text("output(value=1)\n", encoding="utf-8")
@@ -338,6 +386,7 @@ def test_replace_skips_cleanup_when_old_pointer_is_invalid(package_inventory, tm
     assert after["packages"]["vendor.replace"]["installed_path"] != b_path
     assert b_dir.exists()
     assert "vendor.b" in after["packages"]
+    assert "vendor.replace" in caplog.text and "installed_path" in caplog.text
 
 
 def test_install_rechecks_duplicate_package_id_at_final_commit(package_inventory, tmp_path, monkeypatch):
@@ -917,7 +966,7 @@ def test_inventory_does_not_auto_install_packages(tmp_path):
     assert packages.load_package_state()["packages"] == {}
 
 
-def test_uninstall_removes_invalid_record_without_deleting_untrusted_target(package_inventory, tmp_path):
+def test_uninstall_removes_invalid_record_without_deleting_untrusted_target(package_inventory, tmp_path, caplog):
     source = tmp_path / "invalid_source"
     (source / "functions").mkdir(parents=True)
     (source / "functions" / "demo.nf").write_text("output(value=1)\n", encoding="utf-8")
@@ -937,6 +986,7 @@ def test_uninstall_removes_invalid_record_without_deleting_untrusted_target(pack
 
     assert "vendor.invalid" not in packages.load_package_state()["packages"]
     assert marker.read_text(encoding="utf-8") == "keep"
+    assert "vendor.invalid" in caplog.text and "installed_path" in caplog.text
 
 
 def test_local_catalog_adapter_uses_build_local_transaction_cache(monkeypatch, tmp_path):

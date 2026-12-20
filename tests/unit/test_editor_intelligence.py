@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from NodeForge import catalog, packages
+from NodeForge.errors import CompileError, InternalCompilerError
 from NodeForge.environment_resolution import resolve_environment
 from NodeForge.editor.intelligence import SymbolIndex, cursor_assistance
 
@@ -47,6 +48,60 @@ def test_directory_members_and_import_alias(editor_index):
     assert hint.signatures[0].name == "go"
     assert [p.keyword for p in hint.signatures[0].parameters] == ["geometry", "scale_xy"]
     assert "scale_xy=" in [c.insert for c in hint.candidates]
+
+
+@pytest.mark.parametrize("fault_type", [RuntimeError, InternalCompilerError])
+def test_directory_member_failure_reports_diagnostic_and_keeps_other_suggestions(
+    editor_index, monkeypatch, caplog, fault_type,
+):
+    """Unexpected selection failures are visible without losing valid sibling members."""
+    _, tmp_path = editor_index
+    (tmp_path / "local" / "terrain" / "other.nf").write_text(
+        "def other(x: Float):\n    return x\n", encoding="utf-8",
+    )
+    index = SymbolIndex(resolve_environment())
+    local_index = index.environment.catalog("local").local_index
+    source = "from local import terrain as t\nx = t.|"
+    assert [item.label for item in help_at_caret(source, index).candidates] == ["move", "other"]
+    fault = fault_type("injected directory member resolution failure")
+    real_resolve = type(local_index).resolve_member
+
+    def fail_member(self, parent, name, **kwargs):
+        """Fail one actual catalog member, preserving normal selection for siblings."""
+        if parent.import_path == ("terrain",) and name == "move":
+            raise fault
+        return real_resolve(self, parent, name, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(local_index), "resolve_member", fail_member)
+        hint = help_at_caret(source, index)
+    assert [item.label for item in hint.candidates] == ["other"]
+    assert any(
+        record.name == "NodeForge.editor.intelligence"
+        and "local.terrain.move" in record.getMessage()
+        and record.exc_info is not None
+        and record.exc_info[1] is fault
+        for record in caplog.records
+    )
+    assert [item.label for item in help_at_caret(source, index).candidates] == ["move", "other"]
+
+
+def test_ambiguous_directory_member_remains_excluded_without_error_diagnostic(editor_index, caplog):
+    """An actual file/directory collision stays safely absent from the completion list."""
+    _, tmp_path = editor_index
+    terrain = tmp_path / "local" / "terrain"
+    (terrain / "move").mkdir()
+    (terrain / "move" / "child.nf").write_text(
+        "def child(x: Float):\n    return x\n", encoding="utf-8",
+    )
+    (terrain / "other.nf").write_text("def other(x: Float):\n    return x\n", encoding="utf-8")
+    index = SymbolIndex(resolve_environment())
+    local_index = index.environment.catalog("local").local_index
+    with pytest.raises(CompileError, match="file-versus-directory"):
+        local_index.resolve_member(local_index.resolve_directory(("terrain",)), "move")
+    hint = help_at_caret("from local import terrain as t\nx = t.|", index)
+    assert [item.label for item in hint.candidates] == ["other"]
+    assert not any(record.name == "NodeForge.editor.intelligence" for record in caplog.records)
 
 
 def test_local_flat_keywords_and_active_parameter(editor_index):

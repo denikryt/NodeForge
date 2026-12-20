@@ -24,16 +24,17 @@ def _icon_literals(expression):
 
 def _declared_ui_icons():
     """Yield literal icon identifiers passed to UI layout drawing methods."""
-    source = ast.parse(Path(ui.__file__).read_text(encoding="utf-8"))
-    for call in ast.walk(source):
-        if not (isinstance(call, ast.Call)
-                and isinstance(call.func, ast.Attribute)
-                and call.func.attr in {"operator", "label", "prop", "menu", "popover"}):
-            continue
-        for keyword in call.keywords:
-            if keyword.arg != "icon":
+    for path in sorted(Path(ui.__file__).parent.glob("*.py")):
+        source = ast.parse(path.read_text(encoding="utf-8"))
+        for call in ast.walk(source):
+            if not (isinstance(call, ast.Call)
+                    and isinstance(call.func, ast.Attribute)
+                    and call.func.attr in {"operator", "label", "prop", "menu", "popover"}):
                 continue
-            yield from _icon_literals(keyword.value)
+            for keyword in call.keywords:
+                if keyword.arg != "icon":
+                    continue
+                yield from _icon_literals(keyword.value)
 
 
 def test_ui_icons_exist_in_running_blender():
@@ -53,11 +54,11 @@ def test_ui_icon_validation_rejects_obsolete_modifier_icon():
 
 def test_refresh_examples_with_valid_sidebar_icons():
     """Refreshing Examples and redrawing the shared sidebar must remain valid."""
-    registered_here = not hasattr(bpy.types.Scene, "gn_script_mvp")
+    registered_here = not hasattr(bpy.types.Scene, "nf_ui")
     if registered_here:
         ui.register()
     try:
-        assert bpy.ops.nodeforge.refresh_function_library(namespace="examples") == {"FINISHED"}
+        assert bpy.ops.nf.refresh_function_library(namespace="examples") == {"FINISHED"}
         available = set(bpy.types.UILayout.bl_rna.functions["operator"].parameters["icon"].enum_items.keys())
         assert set(_declared_ui_icons()) <= available
     finally:

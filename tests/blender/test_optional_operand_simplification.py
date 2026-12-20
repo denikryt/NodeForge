@@ -38,6 +38,8 @@ def test_points_count_uses_existing_native_delivery(kind, expected):
                      "deferred": DeferredConstant(NFType.FLOAT, 4.5)}[kind]
         result = _points_geometry(tree, count)
         socket = result.socket.node.inputs[0]
+        assert tuple(result.socket.node.inputs["Start Location"].default_value) == (0.0, 0.0, 0.0)
+        assert tuple(result.socket.node.inputs["Offset"].default_value) == (0.0, 0.0, 0.0)
         if isinstance(expected, str):
             assert socket.is_linked
             assert socket.links[0].from_node.bl_idname == expected

@@ -40,19 +40,16 @@ def _socket_keys(sockets, direction):
 
 
 def _copy_socket_default_value(socket):
-    """Function `_copy_socket_default_value` used by the NodeForge addon."""
+    """Capture a readable socket value, preserving opaque Blender ID pointers."""
     if socket is None or not hasattr(socket, "default_value"):
         return None
+    val = socket.default_value
+    if isinstance(val, (float, int, bool, str)):
+        return val
     try:
-        val = socket.default_value
-        if isinstance(val, (float, int, bool, str)):
-            return val
-        try:
-            return tuple(float(v) for v in val)
-        except Exception:
-            return val
+        return tuple(float(v) for v in val)
     except Exception:
-        return None
+        return val
 
 
 def _set_captured_socket_default(socket, value):

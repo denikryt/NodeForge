@@ -94,6 +94,49 @@ def test_unified_modes_replace_only_for_semantically_physical_top_level():
     assert sum(n.bl_idname == 'GeometryNodeMeshCube' for n in root.nodes) == 1
 
 
+@pytest.mark.parametrize("attribute", [None, "color_tag", "label"])
+def test_definition_publication_survives_optional_presentation_failure(monkeypatch, caplog, attribute):
+    """Keep the compiled callable and placed node when a cosmetic RNA write fails."""
+    root = _base(f"NFTest_presentation_{attribute}")
+    source = 'def calc(v: Float) -> Float:\n    return v + 1.0\n'
+    fault = RuntimeError(f"injected {attribute} write failure")
+    if attribute is not None:
+        cls = bpy.types.GeometryNodeTree if attribute == "color_tag" else bpy.types.GeometryNodeGroup
+        original = cls.__setattr__
+
+        def fail_write(self, name, value):
+            """Fail only the selected cosmetic property assignment."""
+            if name == attribute:
+                raise fault
+            return original(self, name, value)
+
+        monkeypatch.setattr(cls, "__setattr__", fail_write)
+
+    result = compile_root(source, root)
+    root = result.published_tree
+    assert result.outcome == "GROUPS_ONLY"
+    node, = [node for node in root.nodes if node.bl_idname == "GeometryNodeGroup"]
+    group = node.node_tree
+    try:
+        assert group is not None and group.get("nodeforge_module_definition")
+        assert any(n.bl_idname == "ShaderNodeMath" and n.operation == "ADD" for n in group.nodes)
+        assert len(node.inputs) == len(node.outputs) == 1
+        assert node.inputs[0].name == "v" and node.outputs[0].name
+        assert node.label if attribute != "label" else not node.label
+        assert group.color_tag == ("NONE" if attribute == "color_tag" else "CONVERTER")
+        records = [r for r in caplog.records if r.name in {
+            "NodeForge.blender.group_assembly", "NodeForge.blender.library_groups",
+        }]
+        if attribute is None:
+            assert not records
+        else:
+            assert any(attribute in record.getMessage() and record.exc_info is not None
+                       and record.exc_info[1] is fault for record in records)
+    finally:
+        bpy.data.node_groups.remove(root)
+        bpy.data.node_groups.remove(group)
+
+
 def test_unified_groups_only_places_once_and_reuses_authority():
     """Keep existing nodes and links when recompiling a placed function group."""
     root = _base('PR1_group_only')
@@ -135,6 +178,57 @@ def test_unified_groups_only_places_once_and_reuses_authority():
     result = compiler.compile_source_in_tree('FLAG = False', root)
     root = result.published_tree
     assert result.outcome == 'GROUPS_ONLY' and group_node.node_tree is fn_group
+
+
+def test_required_id_default_capture_failure_preserves_original_group(monkeypatch):
+    """A failed Object input read must not become a published empty user override."""
+    from NodeForge.blender import root_update
+
+    source = ("def build(target: Object = None, size: Float = 1.0) -> Geometry:\n"
+              "    return cube(size)\n")
+    changed = source.replace("cube(size)", "cube(size * 2.0)")
+    root = _base("NFTest_required_id_capture")
+    owner = bpy.data.objects.new("NFTest_id_capture_owner", None)
+    root = compiler.compile_source_in_tree(
+        source, root, module_context="text:required-id-capture",
+    ).published_tree
+    node, = [item for item in root.nodes if item.bl_idname == "GeometryNodeGroup"]
+    child = node.node_tree
+    root_name, child_name = root.name, child.name
+    socket = node.inputs["target"]
+    socket.default_value = owner
+    pointer = socket.as_pointer()
+    before = {group.as_pointer() for group in bpy.data.node_groups}
+    fault = RuntimeError("injected Object default capture failure")
+    read_count = 0
+    real_get = bpy.types.NodeSocketObject.__getattribute__
+
+    def fail_read(item, name):
+        """Fail the actual value read after the existing two capability checks."""
+        nonlocal read_count
+        if name == "default_value" and item.as_pointer() == pointer:
+            read_count += 1
+            if read_count == 3:
+                raise fault
+        return real_get(item, name)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(bpy.types.NodeSocketObject, "__getattribute__", fail_read)
+            with pytest.raises(root_update.RootUpdateError, match=str(fault)) as caught:
+                compiler.compile_source_in_tree(changed, root, module_context="text:required-id-capture")
+        assert caught.value.__cause__ is fault
+        assert not caught.value.may_have_mutated
+        assert read_count == 3
+        assert {group.as_pointer() for group in bpy.data.node_groups} == before
+        assert bpy.data.node_groups.get(root_name) == root
+        assert node.node_tree == child and socket.default_value == owner
+    finally:
+        for name in (root_name, child_name):
+            live = bpy.data.node_groups.get(name)
+            if live is not None:
+                bpy.data.node_groups.remove(live)
+        bpy.data.objects.remove(owner)
 
 
 def test_unified_groups_only_reuses_group_already_placed_by_user():
@@ -348,7 +442,8 @@ def b(x: Float) -> Float:
 def test_single_compile_operator_preserves_undo_and_selected_text_origin(monkeypatch):
     """The retained Compile operator uses the Text origin and retains uncertain Undo."""
     from types import SimpleNamespace
-    from NodeForge import ui
+    from NodeForge.ui import operators_compile as ui_operators_compile
+    from NodeForge.ui import registration as ui_registration
     from NodeForge.blender.root_update import RootUpdateError
     from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
     root = _base('PR1_operator')
@@ -358,22 +453,22 @@ def test_single_compile_operator_preserves_undo_and_selected_text_origin(monkeyp
     operator = SimpleNamespace(expression='', report=lambda kind, msg: reports.append((kind, msg)))
     ctx = SimpleNamespace(space_data=SimpleNamespace(type='TEXT_EDITOR', text=text))
     from NodeForge.blender.compile_workflow import TargetPlan
-    monkeypatch.setattr(ui, 'resolve_compile_target', lambda context: TargetPlan(tree=bpy.data.node_groups['PR1_operator']))
-    assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, ctx) == {'FINISHED'}
+    monkeypatch.setattr(ui_operators_compile, 'resolve_compile_target', lambda context: TargetPlan(tree=bpy.data.node_groups['PR1_operator']))
+    assert ui_operators_compile.NF_OT_compile_expression.execute(operator, ctx) == {'FINISHED'}
     origin = text.get(TEXT_MODULE_CONTEXT_PROP)
     assert isinstance(origin, str) and origin
     root = bpy.data.node_groups["PR1_operator"]
     node, = root.nodes
     assert node.node_tree.get('nodeforge_module_name') == 'make'
     assert any(f'Placed in {root.name}: {node.node_tree.name}' == msg for _, msg in reports)
-    assert not hasattr(ui, 'GNSCRIPT_MVP_OT_update_expression')
+    assert 'NF_OT_update_expression' not in {cls.__name__ for cls in ui_registration.classes}
 
     def uncertain(*args, **kwargs):
         """Simulate a group rollback that could not restore authoritative data."""
         raise RootUpdateError('group cleanup incomplete', may_have_mutated=True)
 
     monkeypatch.setattr(compiler, 'publish_prepared_source', uncertain)
-    assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, ctx) == {'FINISHED'}
+    assert ui_operators_compile.NF_OT_compile_expression.execute(operator, ctx) == {'FINISHED'}
     assert text.get(TEXT_MODULE_CONTEXT_PROP) == origin
     assert any('group cleanup incomplete' in msg for _, msg in reports)
 
@@ -421,7 +516,8 @@ def test_internal_root_lowering_rejects_definitions_without_mutating_root():
 
 def test_compile_operator_retains_undo_on_real_postcommit_cleanup_exception(monkeypatch):
     from types import SimpleNamespace
-    from NodeForge import ui
+    from NodeForge.ui import operators_compile as ui_operators_compile
+    from NodeForge.ui import registration as ui_registration
     from NodeForge.blender import group_backend
 
     root = _base('PR1_operator_postcommit')
@@ -432,8 +528,8 @@ def test_compile_operator_retains_undo_on_real_postcommit_cleanup_exception(monk
     operator = SimpleNamespace(expression='', report=lambda kind, msg: reports.append((kind, msg)))
     context = SimpleNamespace(space_data=SimpleNamespace(type='TEXT_EDITOR', text=text))
     from NodeForge.blender.compile_workflow import TargetPlan
-    monkeypatch.setattr(ui, 'resolve_compile_target', lambda _context: TargetPlan(tree=bpy.data.node_groups[name]))
-    assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, context) == {'FINISHED'}
+    monkeypatch.setattr(ui_operators_compile, 'resolve_compile_target', lambda _context: TargetPlan(tree=bpy.data.node_groups[name]))
+    assert ui_operators_compile.NF_OT_compile_expression.execute(operator, context) == {'FINISHED'}
     text.clear()
     text.write('def calc(v: Float) -> Float:\n    return v * 2.0\n')
 
@@ -441,5 +537,5 @@ def test_compile_operator_retains_undo_on_real_postcommit_cleanup_exception(monk
         raise RuntimeError('injected original retirement failure')
 
     monkeypatch.setattr(group_backend.BlenderGroupBuildTransaction, '_retire_native_original', fail_retirement)
-    assert ui.GNSCRIPT_MVP_OT_compile_expression.execute(operator, context) == {'FINISHED'}
+    assert ui_operators_compile.NF_OT_compile_expression.execute(operator, context) == {'FINISHED'}
     assert any('injected original retirement failure' in msg for _, msg in reports)

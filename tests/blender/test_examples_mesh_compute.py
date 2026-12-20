@@ -6,6 +6,9 @@ import bpy
 import pytest
 
 from NodeForge import catalog, local_sources, ui
+from NodeForge.ui import context as ui_context
+from NodeForge.ui import lists as ui_lists
+from NodeForge.ui import panels as ui_panels
 from NodeForge.blender import mesh_compute_runtime as runtime
 from NodeForge.tests.blender.test_mesh_compute_modifier_binding import (
     SOURCE, mesh_object, _evaluated_positions,
@@ -40,7 +43,7 @@ def selected_examples(tmp_path, monkeypatch):
 @pytest.fixture
 def registered_ui():
     """Ensure real Blender operators and Scene properties are registered once."""
-    owns = not hasattr(bpy.types.Scene, 'gn_script_mvp')
+    owns = not hasattr(bpy.types.Scene, 'nf_ui')
     if owns:
         ui.register()
     yield
@@ -58,8 +61,8 @@ def _select_mesh(owner):
 
 def _select_source(nf):
     """Select a current exact Examples physical source via real UI catalog refresh."""
-    props = bpy.context.scene.gn_script_mvp
-    ui._refresh_catalog_items(props, 'examples')
+    props = bpy.context.scene.nf_ui
+    ui_lists._refresh_catalog_items(props, 'examples')
     props.example_index = next(i for i, item in enumerate(props.example_items)
                                if item.path == str(nf))
     return props
@@ -72,7 +75,7 @@ def test_selected_examples_compiles_modifier_and_removed_owner_fails_closed(
     bundled, nf = selected_examples
     _select_mesh(mesh_object)
     _select_source(nf)
-    assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='examples') == {'FINISHED'}
+    assert bpy.ops.nf.install_catalog_mesh_compute(namespace='examples') == {'FINISHED'}
     assert len(mesh_object.modifiers) == 1
     binding = runtime.get_modifier_binding(mesh_object)
     assert binding.status == 'READY'
@@ -98,7 +101,7 @@ def test_examples_modifier_poll_and_stale_source_failure(
     nf.unlink()
     before = {group.as_pointer() for group in bpy.data.node_groups}
     with pytest.raises(RuntimeError, match='unavailable'):
-        bpy.ops.nodeforge.install_catalog_mesh_compute(namespace="examples")
+        bpy.ops.nf.install_catalog_mesh_compute(namespace="examples")
     assert not mesh_object.modifiers
     assert {group.as_pointer() for group in bpy.data.node_groups} == before
 
@@ -125,7 +128,7 @@ def test_examples_add_node_group_reuses_blender_empty_modifier(
     modifier, original_group = _add_empty_gn_modifier(mesh_object)
     pointer = modifier.as_pointer()
     try:
-        assert bpy.ops.nodeforge.install_catalog_mesh_compute(namespace='examples') == {'FINISHED'}
+        assert bpy.ops.nf.install_catalog_mesh_compute(namespace='examples') == {'FINISHED'}
         assert len(mesh_object.modifiers) == 1
         assert modifier.as_pointer() == pointer
         assert runtime.get_modifier_binding(mesh_object, modifier).status == 'READY'
@@ -152,7 +155,7 @@ def test_examples_script_add_action_enabled_without_node_tree(
     _, nf = selected_examples
     _select_mesh(mesh_object)
     _select_source(nf)
-    monkeypatch.setattr(ui, '_active_gn_tree', lambda _: None)
+    monkeypatch.setattr(ui_context, '_active_gn_tree', lambda _: None)
     actions = []
 
     class Layout:
@@ -172,5 +175,5 @@ def test_examples_script_add_action_enabled_without_node_tree(
         def label(self, **kwargs):
             pass
 
-    ui._draw_library_catalog_panel(Layout(), bpy.context, 'examples', 'example_items', 'example_index', rows=7)
-    assert ('nodeforge.compile_catalog_script', True) in actions
+    ui_panels._draw_library_catalog_panel(Layout(), bpy.context, 'examples', 'example_items', 'example_index', rows=7)
+    assert ('nf.compile_catalog_script', True) in actions

@@ -119,14 +119,14 @@ def test_nf_operator_uses_registered_filter_and_preserves_native(editor, tmp_pat
     area, old = editor
     path = tmp_path / 'file.nf'
     path.write_text('x = cube(1)', encoding='utf-8')
-    owns = not hasattr(bpy.types.Scene, 'gn_script_mvp')
+    owns = not hasattr(bpy.types.Scene, 'nf_ui')
     if owns:
         ui.register()
     try:
         with bpy.context.temp_override(area=area):
-            assert bpy.ops.nodeforge.open_nf_file(filepath=str(path)) == {'FINISHED'}
+            assert bpy.ops.nf.open_nf_file(filepath=str(path)) == {'FINISHED'}
         assert area.spaces.active.text.as_string() == 'x = cube(1)'
-        assert bpy.ops.nodeforge.open_nf_file.get_rna_type().properties['filter_glob'].default == '*.nf'
+        assert bpy.ops.nf.open_nf_file.get_rna_type().properties['filter_glob'].default == '*.nf'
         assert bpy.ops.text.open.get_rna_type()
     finally:
         if owns:
@@ -167,7 +167,7 @@ def test_reveal_failure_removes_only_new_text(editor, monkeypatch):
 @pytest.mark.parametrize('legacy_scratch', [False, True])
 def test_selected_group_source_recovery_opens_new_text_without_rebinding(editor, legacy_scratch):
     """Load Script creates an independent Text and leaves the original source identity intact."""
-    from NodeForge.blender.storage import SOURCE_PROP
+    from NodeForge.blender.storage import _store_group_source
     from NodeForge.compiler import ensure_source_text_context
     from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
     area, previous = editor
@@ -179,13 +179,14 @@ def test_selected_group_source_recovery_opens_new_text_without_rebinding(editor,
     old_type, old_ui = gn.type, gn.ui_type
     root = bpy.data.node_groups.new('Recovered root', 'GeometryNodeTree')
     group = bpy.data.node_groups.new('Recovered function', 'GeometryNodeTree')
-    source = 'def recovered() -> Geometry:\n    return cube(1)'
-    group[SOURCE_PROP] = source
+    source = 'def recovered() -> Geometry:\n    # ' + 'long source ' * 200 + '\n    return cube(1)'
+    _store_group_source(group, source)
+    assert group.description.endswith('...')
     node = root.nodes.new('GeometryNodeGroup')
     node.node_tree = group
     node.select = True
     root.nodes.active = node
-    owns = not hasattr(bpy.types.Scene, 'gn_script_mvp')
+    owns = not hasattr(bpy.types.Scene, 'nf_ui')
     if owns:
         ui.register()
     gn.type = 'NODE_EDITOR'
@@ -194,12 +195,12 @@ def test_selected_group_source_recovery_opens_new_text_without_rebinding(editor,
     gn.spaces.active.pin = True
     try:
         with bpy.context.temp_override(area=gn):
-            assert bpy.ops.gn_script_mvp.load_selected_group_source() == {'FINISHED'}
+            assert bpy.ops.nf.load_selected_group_source() == {'FINISHED'}
         recovered = area.spaces.active.text
         assert recovered != previous and recovered.is_in_memory
         assert recovered.as_string() == source
         assert TEXT_MODULE_CONTEXT_PROP not in recovered
-        assert group[SOURCE_PROP] == source
+        assert group["nf_source"] == source
         assert previous.as_string() == 'original'
         assert previous[TEXT_MODULE_CONTEXT_PROP] == identity
         assert bpy.data.texts.get('NodeForge_Current') == (previous if legacy_scratch else None)
@@ -231,14 +232,14 @@ def test_new_internal_script_starts_at_top_and_has_native_highlighting(editor):
 def test_nf_save_as_delegates_to_native_file_binding(editor, tmp_path):
     """Save As appends .nf, binds the Text to disk and allows subsequent native Save."""
     area, _previous = editor
-    owns = not hasattr(bpy.types.Scene, 'gn_script_mvp')
+    owns = not hasattr(bpy.types.Scene, 'nf_ui')
     if owns:
         ui.register()
     try:
         with bpy.context.temp_override(area=area):
             text = wf.open_internal_script(bpy.context, 'airship.nf', 'x = cube(1)')
             dest = tmp_path / 'saved.nf'
-            assert bpy.ops.nodeforge.save_nf_file(filepath=str(dest.with_suffix(''))) == {'FINISHED'}
+            assert bpy.ops.nf.save_nf_file(filepath=str(dest.with_suffix(''))) == {'FINISHED'}
             assert text.filepath == str(dest) and not text.is_in_memory
             assert dest.read_text() == 'x = cube(1)'
             assert area.spaces.active.is_syntax_highlight_supported()
@@ -246,7 +247,7 @@ def test_nf_save_as_delegates_to_native_file_binding(editor, tmp_path):
             text.write('x = cube(2)')
             assert bpy.ops.text.save() == {'FINISHED'}
         assert dest.read_text() == 'x = cube(2)'
-        assert bpy.ops.nodeforge.save_nf_file.get_rna_type().properties['filter_glob'].default == '*.nf'
+        assert bpy.ops.nf.save_nf_file.get_rna_type().properties['filter_glob'].default == '*.nf'
     finally:
         if owns:
             ui.unregister()

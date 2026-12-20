@@ -12,6 +12,7 @@ import ast
 import copy
 import inspect
 import io
+import logging
 import re
 import tokenize
 from dataclasses import dataclass, field, replace
@@ -20,8 +21,10 @@ from pathlib import Path
 from ..semantic.builtin_registry import BUILTIN_NAMES
 from ..semantic.constants import TYPE_TOKEN_NAMES
 from ..result_keys import is_exact_attribute_key, validate_named_result_key
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from ..extensions.contracts import is_structured_parameter_type_spec
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -352,6 +355,8 @@ def _class_source_snapshot(source, session):
     module = ast.Module(body=declarations, type_ignores=[])
     try:
         snapshot = parse_source_module(ast.unparse(module), ModuleId("ROOT_TEXT", "editor"))
+    except InternalCompilerError:
+        raise
     except (CompileError, SyntaxError, ValueError, TypeError):
         return None
     session.module_snapshots[snapshot.module_id] = snapshot
@@ -363,6 +368,8 @@ def _class_signature(session, typ, name):
     try:
         layout = session.resolve_class_layout(typ)
         declaration = session.module_snapshots[typ.module].classes[typ.name]
+    except InternalCompilerError:
+        raise
     except (CompileError, OSError, ValueError, TypeError, KeyError):
         return ()
     parameters = tuple(
@@ -510,6 +517,8 @@ class SymbolIndex:
         session = self._class_session()
         try:
             snapshot = session.capture_source_module(record)
+        except InternalCompilerError:
+            raise
         except (CompileError, OSError, ValueError, TypeError):
             return {}
         return {name: signatures for name, declaration in snapshot.classes.items()
@@ -615,7 +624,10 @@ class SymbolIndex:
         for name in index.path_members.get(directory.import_path, {}):
             try:
                 selected = index.resolve_member(directory, name)
-            except Exception:
+            except Exception as exc:
+                if isinstance(exc, InternalCompilerError) or not isinstance(exc, CompileError):
+                    member = ".".join((index.namespace, *directory.import_path, name))
+                    _logger.warning("Could not resolve editor catalog member %s: %s", member, exc, exc_info=True)
                 continue
             if isinstance(selected, LocalDirectoryCandidate):
                 members[name] = ()
@@ -878,6 +890,8 @@ def _bare_signature_lookup(source, names, index):
                                        ModuleId('ROOT_TEXT', 'editor'))
         session = SourceCallableSession(resolved_environment=index.environment)
         environment, _ = resolve_module_callable_environment(snapshot, index.environment, session)
+    except InternalCompilerError:
+        raise
     except (CompileError, SyntaxError, ValueError, TypeError):
         return lambda name: ()
 
@@ -1002,6 +1016,8 @@ def _resolved_receiver(context, index):
         if not statements or not isinstance(statements[-1], (IRAssign, IRBindLeaves)):
             return None
         return statements[-1].value.result, session
+    except InternalCompilerError:
+        raise
     except (CompileError, OSError, SyntaxError, ValueError, TypeError, KeyError):
         return None
 
@@ -1035,6 +1051,8 @@ def _resolved_class_members(resolved):
     try:
         layout = session.resolve_class_layout(result.typ)
         declaration = session.module_snapshots[result.typ.module].classes[result.typ.name]
+    except InternalCompilerError:
+        raise
     except (CompileError, KeyError):
         return None
     return layout, declaration

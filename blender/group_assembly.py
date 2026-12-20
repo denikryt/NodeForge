@@ -2,10 +2,11 @@
 
 from contextlib import nullcontext
 import hashlib
+import logging
 
 from ..semantic.constants import TYPE_GEOMETRY
 from ..nf_types import NFType
-from ..errors import CompileError
+from ..errors import InternalCompilerError
 from ..compiler_identities import BindingId
 from .values import Value, AbsentOperand, make_value
 from .input_delivery import deliver_input
@@ -26,6 +27,8 @@ from ..semantic.group_context import GroupContextSlot
 from ..semantic.callable_contracts import canonicalize_group_input_default
 from .group_backend import BlenderGroupBuildRequest
 
+_logger = logging.getLogger(__name__)
+
 def _assert_prepared_interface_parity(group, prepared: SemanticGroupCompilation) -> None:
     """Assert realized public sockets match the frontend-owned final callable contract."""
     physical_inputs = [
@@ -37,9 +40,9 @@ def _assert_prepared_interface_parity(group, prepared: SemanticGroupCompilation)
         if getattr(item, "item_type", None) == "SOCKET" and getattr(item, "in_out", None) == "OUTPUT"
     ]
     if len(physical_inputs) != len(prepared.interface.inputs):
-        raise CompileError("Internal error: physical input count disagrees with semantic interface")
+        raise InternalCompilerError("Internal error: physical input count disagrees with semantic interface")
     if len(physical_outputs) != len(prepared.interface.outputs):
-        raise CompileError("Internal error: physical output count disagrees with semantic interface")
+        raise InternalCompilerError("Internal error: physical output count disagrees with semantic interface")
     from ..class_socket_contracts import read_class_socket_contracts
     from ..semantic.class_types import ClassType
     expected = {(item.in_out, item.identifier): (contract.typ, dict(prepared.interface.class_schemas)[contract.typ])
@@ -47,16 +50,16 @@ def _assert_prepared_interface_parity(group, prepared: SemanticGroupCompilation)
                                             (physical_outputs, prepared.interface.outputs))
                 for item, contract in zip(physical, contracts) if isinstance(contract.typ, ClassType)}
     if read_class_socket_contracts(group) != expected:
-        raise CompileError("Internal error: physical class metadata disagrees with the prepared interface")
+        raise InternalCompilerError("Internal error: physical class metadata disagrees with the prepared interface")
     for physical, contract in zip(physical_inputs, prepared.interface.inputs):
         if getattr(physical, "name", "") != contract.display_name:
-            raise CompileError("Internal error: physical input order/name disagrees with semantic interface")
+            raise InternalCompilerError("Internal error: physical input order/name disagrees with semantic interface")
         socket_type = getattr(physical, "socket_type", "") or getattr(physical, "bl_socket_idname", "")
         if socket_type != _socket_type_for(contract.typ):
-            raise CompileError("Internal error: physical input type disagrees with semantic interface")
+            raise InternalCompilerError("Internal error: physical input type disagrees with semantic interface")
         if contract.default is not None:
             if not hasattr(physical, "default_value"):
-                raise CompileError("Internal error: semantic input default has no physical default")
+                raise InternalCompilerError("Internal error: semantic input default has no physical default")
             # Blender reads Rotation defaults as Euler; semantic defaults are numeric triples.
             physical_default = canonicalize_group_input_default(
                 contract.typ,
@@ -65,13 +68,13 @@ def _assert_prepared_interface_parity(group, prepared: SemanticGroupCompilation)
                 else physical.default_value,
             )
             if physical_default != contract.default:
-                raise CompileError("Internal error: physical input default disagrees with semantic interface")
+                raise InternalCompilerError("Internal error: physical input default disagrees with semantic interface")
     for physical, contract in zip(physical_outputs, prepared.interface.outputs):
         if getattr(physical, "name", "") != contract.display_name:
-            raise CompileError("Internal error: physical output order/name disagrees with semantic interface")
+            raise InternalCompilerError("Internal error: physical output order/name disagrees with semantic interface")
         socket_type = getattr(physical, "socket_type", "") or getattr(physical, "bl_socket_idname", "")
         if socket_type != _socket_type_for(contract.typ):
-            raise CompileError("Internal error: physical output type disagrees with semantic interface")
+            raise InternalCompilerError("Internal error: physical output type disagrees with semantic interface")
 
 
 def _populate_group(
@@ -91,7 +94,7 @@ def _populate_group(
     try:
         group.color_tag = "CONVERTER"
     except Exception:
-        pass
+        _logger.warning("Could not set group color_tag for %s", request.name, exc_info=True)
     if identity.root_owner_id is not None:
         group[FUNCTION_ROOT_OWNER_ID_PROP] = identity.root_owner_id
     _store_group_source(group, prepared.source)
@@ -121,7 +124,7 @@ def _populate_group(
         elif isinstance(origin, BindingId):
             runtime_values[origin] = value
     if prepared.geometry_mode and geometry_value is None:
-        raise CompileError("Internal error: prepared Geometry input did not materialize")
+        raise InternalCompilerError("Internal error: prepared Geometry input did not materialize")
 
     session = request.source_callable_session
     materializer = FunctionMaterializer(group_backend=group_backend)
@@ -183,7 +186,7 @@ def _populate_group(
         if prepared.geometry_mode:
             current_geometry = body_result.group_context_values.get(GroupContextSlot.CURRENT_GEOMETRY)
             if not isinstance(current_geometry, (Value, AbsentOperand)) or current_geometry.typ is not TYPE_GEOMETRY:
-                raise CompileError("Internal error: prepared geometry body lost current Geometry value")
+                raise InternalCompilerError("Internal error: prepared geometry body lost current Geometry value")
             socket = next(s for s in group_output.inputs if s.identifier == outputs[0].identifier)
             if isinstance(current_geometry, AbsentOperand):
                 deliver_input(group, socket, current_geometry, context="Group Output")
@@ -197,11 +200,11 @@ def _populate_group(
         )
         expected_outputs = prepared.interface.outputs[1:] if prepared.geometry_mode else prepared.interface.outputs
         if len(body_outputs) != len(expected_outputs):
-            raise CompileError("Internal error: physical body output count disagrees with semantic summary")
+            raise InternalCompilerError("Internal error: physical body output count disagrees with semantic summary")
         out_items = outputs[1:] if prepared.geometry_mode else outputs
         for (_source_name, value), contract, item in zip(body_outputs, expected_outputs, out_items):
             if value.typ != contract.typ:
-                raise CompileError("Internal error: physical output type disagrees with semantic output contract")
+                raise InternalCompilerError("Internal error: physical output type disagrees with semantic output contract")
             socket = next(s for s in group_output.inputs if s.identifier == item.identifier)
             if isinstance(value, AbsentOperand):
                 deliver_input(group, socket, value, context="Group Output")

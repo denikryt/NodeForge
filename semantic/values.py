@@ -8,7 +8,7 @@ from types import MappingProxyType
 from typing import Mapping, TypeAlias
 
 from ..compiler_identities import BindingId
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from ..extensions.contracts import ExtensionTypeId
 from ..nf_types import NFType
 from .class_types import ClassType, RuntimeType
@@ -238,11 +238,11 @@ class StructuralBindingSymbol:
             if leaf.typ is NFType.OBJECT:
                 object_id = object_ids_by_binding.get(leaf.binding_id)
                 if not isinstance(object_id, ObjectSemanticId):
-                    raise CompileError("Internal error: Object structural leaf has no ObjectSemanticId")
+                    raise InternalCompilerError("Internal error: Object structural leaf has no ObjectSemanticId")
                 shape = RuntimeResultShape(leaf.typ, object_id)
             else:
                 if leaf.binding_id in object_ids_by_binding:
-                    raise CompileError("Internal error: non-Object structural leaf has ObjectSemanticId")
+                    raise InternalCompilerError("Internal error: non-Object structural leaf has ObjectSemanticId")
                 shape = RuntimeResultShape(leaf.typ)
             if self.kind is StructuralBindingKind.TUPLE:
                 items.append(shape)
@@ -304,11 +304,11 @@ class StructuralArrayState:
                 object_id = object_ids_by_binding.get(item.binding_id)
                 if item.typ is NFType.OBJECT:
                     if not isinstance(object_id, ObjectSemanticId):
-                        raise CompileError("Internal error: Object array leaf has no ObjectSemanticId")
+                        raise InternalCompilerError("Internal error: Object array leaf has no ObjectSemanticId")
                     items.append(RuntimeResultShape(item.typ, object_id))
                 else:
                     if object_id is not None:
-                        raise CompileError("Internal error: non-Object array leaf has ObjectSemanticId")
+                        raise InternalCompilerError("Internal error: non-Object array leaf has ObjectSemanticId")
                     items.append(RuntimeResultShape(item.typ))
             elif isinstance(item, StructuralBindingSymbol):
                 items.append(item.result_shape(object_ids_by_binding))
@@ -317,7 +317,7 @@ class StructuralArrayState:
                     raise CompileError("recursive structural arrays are not supported")
                 nested = states.get(item.array_id)
                 if nested is None:
-                    raise CompileError("Internal error: structural array references missing state")
+                    raise InternalCompilerError("Internal error: structural array references missing state")
                 items.append(
                     nested.result_shape(
                         states,
@@ -363,7 +363,7 @@ class StructuralArraySnapshot:
             raise TypeError("array_id must be a StructuralArrayId")
         state = self.states.get(array_id)
         if state is None:
-            raise CompileError("Internal error: unknown structural array identity")
+            raise InternalCompilerError("Internal error: unknown structural array identity")
         return state.result_shape(
             self.states,
             object_ids_by_binding,

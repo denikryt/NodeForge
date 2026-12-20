@@ -6,7 +6,7 @@ import inspect
 from collections import OrderedDict
 
 from .socket_types import validate_runtime_value_socket
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from ..extension_api import ExtensionBackendContext, ExtensionBackendValue
 from ..extensions.contracts import (ExtensionCallableSpec, TypeSpec,
     is_structured_parameter_type_spec, validate_structured_static_leaf)
@@ -23,22 +23,22 @@ def _selected_spec(registry, operation) -> ExtensionCallableSpec:
     """Return the semantic alternative already selected before physical lowering."""
     callable_id = operation.target.extension_callable_id
     if callable_id is None:
-        raise CompileError("Internal error: EXTENSION Call IR has no callable identity")
+        raise InternalCompilerError("Internal error: EXTENSION Call IR has no callable identity")
     family = registry.callable_specs(callable_id)
     index = operation.target.extension_overload_index
     if len(family) == 1:
         if index is not None:
-            raise CompileError("Internal error: non-overloaded extension call carries overload index")
+            raise InternalCompilerError("Internal error: non-overloaded extension call carries overload index")
         return family[0]
     if index is None or index >= len(family):
-        raise CompileError("Internal error: overloaded extension call has invalid selected alternative")
+        raise InternalCompilerError("Internal error: overloaded extension call has invalid selected alternative")
     return family[index]
 
 
 def _validate_physical_argument_value(value: Value, group) -> None:
     """Validate one compiler-owned runtime value before exposing it to an extension."""
     if not isinstance(value, Value):
-        raise CompileError("Internal error: extension runtime operand is not a Value")
+        raise InternalCompilerError("Internal error: extension runtime operand is not a Value")
     validate_runtime_value_socket(
         value.socket,
         value.typ,
@@ -96,7 +96,7 @@ def _bound_arguments(spec: ExtensionCallableSpec, operation, operands, group) ->
     by_position: dict[int, list[tuple[int | None, object]]] = {}
     for argument, value in zip(operation.arguments, operands):
         if argument.parameter_index is None:
-            raise CompileError("Internal error: extension runtime operand has no parameter position")
+            raise InternalCompilerError("Internal error: extension runtime operand has no parameter position")
         by_position.setdefault(argument.parameter_index, []).append(
             (argument.variadic_index, ExtensionBackendValue(value.socket, value.typ))
         )
@@ -115,12 +115,12 @@ def _bound_arguments(spec: ExtensionCallableSpec, operation, operands, group) ->
             continue
         if parameter.kind is inspect.Parameter.VAR_POSITIONAL:
             if any(var_index is None for var_index, _value in items):
-                raise CompileError("Internal error: extension variadic parameter lost variadic indices")
+                raise InternalCompilerError("Internal error: extension variadic parameter lost variadic indices")
             ordered = sorted(items, key=lambda item: int(item[0]))
             arguments[parameter.name] = tuple(value for _var_index, value in ordered)
             continue
         if len(items) != 1 or items[0][0] is not None:
-            raise CompileError("Internal error: extension fixed parameter reconstruction is incomplete")
+            raise InternalCompilerError("Internal error: extension fixed parameter reconstruction is incomplete")
         arguments[parameter.name] = items[0][1]
 
     return inspect.BoundArguments(signature, arguments)
@@ -162,7 +162,7 @@ def _validate_result(value, result_spec: TypeSpec, context: ExtensionBackendCont
         if names is None and len(expected_types) != 1:
             raise CompileError("Dynamic extension direct Call IR requires exactly one result")
     else:
-        raise CompileError("Internal error: non-executable result reached the physical backend")
+        raise InternalCompilerError("Internal error: non-executable result reached the physical backend")
     if expected_types != declared_types:
         raise CompileError("Extension Call IR results disagree with the selected callable contract")
     if result_spec.kind == "NAMED_RESULTS" or (result_spec.kind == "DYNAMIC_RESULTS" and names is not None):
@@ -186,10 +186,10 @@ def lower_extension_call(context, operation, operands, x, y):
         raise CompileError("Class values cannot cross the extension backend boundary")
     registry = context.extension_registry
     if registry is None:
-        raise CompileError("Internal error: EXTENSION Call IR reached backend without ExtensionRegistry")
+        raise InternalCompilerError("Internal error: EXTENSION Call IR reached backend without ExtensionRegistry")
     transaction = context.generated_resource_transaction
     if transaction is None:
-        raise CompileError("Internal error: EXTENSION Call IR reached backend without generated-resource transaction")
+        raise InternalCompilerError("Internal error: EXTENSION Call IR reached backend without generated-resource transaction")
 
     spec = _selected_spec(registry, operation)
     callable_id = operation.target.extension_callable_id
@@ -212,7 +212,7 @@ def lower_extension_call(context, operation, operands, x, y):
                 if not isinstance(stored, IRCallOperandRef):
                     return None
                 if stored.operand_index >= len(operands):
-                    raise CompileError("Internal error: extension semantic state operand reference is out of range")
+                    raise InternalCompilerError("Internal error: extension semantic state operand reference is out of range")
                 value = operands[stored.operand_index]
                 _validate_physical_argument_value(value, context.group)
                 return value.typ, ExtensionBackendValue(value.socket, value.typ)

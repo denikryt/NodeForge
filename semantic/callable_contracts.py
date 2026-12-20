@@ -6,7 +6,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from ..compiler_identities import BindingId, FunctionId, InputDeclarationId, InterfaceInputOrigin
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from ..result_keys import validate_named_result_key
 from ..nf_types import NFType
 from .class_types import ClassType, RuntimeType, class_type_key, is_class_schema_id
@@ -257,7 +257,7 @@ def bind_unified_source_arguments(
     public = tuple(parameter for parameter in parameters if parameter.public)
     by_name = {item.source_name: item for item in public}
     if any(item.source_name is None for item in public) or len(by_name) != len(public):
-        raise CompileError("Internal error: unified source signature must expose distinct parameter names")
+        raise InternalCompilerError("Internal error: unified source signature must expose distinct parameter names")
     if len(positional_values) > len(public):
         raise CompileError(f"{function_name}() got too many positional arguments")
     bound: dict[str, object] = {}
@@ -339,7 +339,7 @@ def project_group_input_layout(
     for panel_index, panel in enumerate(panels):
         for origin in panel.member_origins:
             if origin not in by_origin:
-                raise CompileError("Internal error: panel references an unknown interface input origin")
+                raise InternalCompilerError("Internal error: panel references an unknown interface input origin")
             previous = final_parent.get(origin)
             if previous is not None:
                 panel_members[previous].remove(origin)

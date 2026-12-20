@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from .errors import CompileError
+from .errors import CompileError, InternalCompilerError
 from . import packages
 
 
@@ -503,7 +503,7 @@ def _validate_resolved_record(record: LibraryEntryRecord) -> None:
     if not _is_public_function_name(record.name):
         raise CompileError(f"{record.namespace} library entry name must be a valid public NodeForge import name")
     if record.path != (record.source_path or record.module_path or record.path):
-        raise CompileError("Internal error: resolved library record path is inconsistent")
+        raise InternalCompilerError("Internal error: resolved library record path is inconsistent")
 
 
 def load_library_entry_source_for_record(record: LibraryEntryRecord) -> str:

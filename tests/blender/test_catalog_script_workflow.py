@@ -2,7 +2,8 @@
 import bpy
 import pytest
 
-from NodeForge import catalog, local_sources, ui
+from NodeForge import catalog, local_sources
+from NodeForge.ui import lists as ui_lists
 from NodeForge.blender.source_workflow import open_file_script
 from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 from NodeForge.tests.blender.test_text_compile_operator import text_editor
@@ -10,8 +11,8 @@ from NodeForge.tests.blender.test_text_compile_operator import text_editor
 
 def select_script(namespace, path, package_id=''):
     """Select a physical script row without requiring any Text be open."""
-    props = bpy.context.scene.gn_script_mvp
-    items, index = ui._items_for_namespace(props, namespace)
+    props = bpy.context.scene.nf_ui
+    items, index = ui_lists._items_for_namespace(props, namespace)
     items.clear()
     item = items.add()
     item.name = path.stem
@@ -44,7 +45,7 @@ def preview() -> Geometry:
         dirty.clear()
         dirty.write('x = nonexistent()')
         for _ in range(2):
-            assert bpy.ops.nodeforge.compile_catalog_script(namespace=namespace) == {'FINISHED'}
+            assert bpy.ops.nf.compile_catalog_script(namespace=namespace) == {'FINISHED'}
             root = obj.modifiers.active.node_group
             groups = [node for node in root.nodes if node.bl_idname == 'GeometryNodeGroup']
             assert [node.node_tree.get('nodeforge_module_name') for node in groups] == ['a', 'preview']
@@ -52,13 +53,13 @@ def preview() -> Geometry:
             assert len(obj.modifiers) == 1
             assert TEXT_MODULE_CONTEXT_PROP not in dirty
         path.write_text('x = cube(3)\ny = cube(4)', encoding='utf-8')
-        assert bpy.ops.nodeforge.compile_catalog_script(namespace=namespace) == {'FINISHED'}
+        assert bpy.ops.nf.compile_catalog_script(namespace=namespace) == {'FINISHED'}
         root = obj.modifiers.active.node_group
         assert sum(node.bl_idname == 'GeometryNodeMeshCube' for node in root.nodes) == 2
         assert dirty.as_string() == 'x = nonexistent()'
         name = root.name
         path.write_text('FLAG = False', encoding='utf-8')
-        assert bpy.ops.nodeforge.compile_catalog_script(namespace=namespace) == {'FINISHED'}
+        assert bpy.ops.nf.compile_catalog_script(namespace=namespace) == {'FINISHED'}
         assert obj.modifiers.active.node_group.name == name
         assert sum(node.bl_idname == 'GeometryNodeMeshCube' for node in obj.modifiers.active.node_group.nodes) == 2
         bpy.data.texts.remove(dirty)
@@ -74,7 +75,7 @@ def test_stale_catalog_selection_fails_before_provision(text_editor, tmp_path, m
     monkeypatch.setattr(local_sources, '_catalog_input_paths', lambda: ((tmp_path,), ()))
     select_script('local', missing)
     with bpy.context.temp_override(area=area), pytest.raises(RuntimeError, match='unavailable'):
-        bpy.ops.nodeforge.compile_catalog_script(namespace='local')
+        bpy.ops.nf.compile_catalog_script(namespace='local')
     assert not obj.modifiers
 
 
@@ -89,8 +90,8 @@ def test_file_backed_text_and_disk_module_have_distinct_reload_origins(text_edit
     with bpy.context.temp_override(area=area):
         text = open_file_script(bpy.context, path)
         try:
-            assert bpy.ops.nodeforge.compile_catalog_script(namespace='local') == {'FINISHED'}
-            assert bpy.ops.gn_script_mvp.compile_expression() == {'FINISHED'}
+            assert bpy.ops.nf.compile_catalog_script(namespace='local') == {'FINISHED'}
+            assert bpy.ops.nf.compile_expression() == {'FINISHED'}
             root = owner.modifiers.active.node_group
             nodes = [node for node in root.nodes if node.bl_idname == 'GeometryNodeGroup']
             assert len(nodes) == 2
@@ -120,9 +121,9 @@ def test_catalog_and_text_root_input_exact_source(text_editor, tmp_path, monkeyp
             dirty.clear()
             dirty.write('height=input(4.0,name="Height")\noutput(cube(height))')
             for operator, expected in (
-                (lambda: bpy.ops.nodeforge.compile_catalog_script(namespace=namespace), "Size"),
-                (lambda: bpy.ops.gn_script_mvp.compile_expression(), "Height"),
-                (lambda: bpy.ops.nodeforge.compile_catalog_script(namespace=namespace), "Size"),
+                (lambda: bpy.ops.nf.compile_catalog_script(namespace=namespace), "Size"),
+                (lambda: bpy.ops.nf.compile_expression(), "Height"),
+                (lambda: bpy.ops.nf.compile_catalog_script(namespace=namespace), "Size"),
             ):
                 assert operator() == {'FINISHED'}
                 modifier = obj.modifiers.active

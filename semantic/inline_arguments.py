@@ -1,7 +1,7 @@
 """Shared prepared-IR inline argument mapping and deferred delivery policy."""
 
 from ..compiler_identities import InputDeclarationId
-from ..errors import CompileError
+from ..errors import InternalCompilerError
 from .ir import (
     IRBinary, IRBinding, IRBoolBinary, IRCall, IRCallableKind, IRCompare,
     IRConditional, IRIf, IRInputDeclaration, IRRepeat, IRUnary, IRVectorComponent, IRClassConstruct, IRClassField, IRClassStore,
@@ -85,30 +85,30 @@ def inline_parameter_specs(operation, prepared):
     for parameter in contract.parameters:
         position = parameter.input_index
         if position >= len(interface.inputs) or position in by_position:
-            raise CompileError("Internal error: inline callable has an invalid physical input index")
+            raise InternalCompilerError("Internal error: inline callable has an invalid physical input index")
         origin = interface.inputs[position].interface_origin
         if origin is None or not isinstance(origin, InputDeclarationId):
-            raise CompileError("Internal error: inline parameter lacks a declaration identity")
+            raise InternalCompilerError("Internal error: inline parameter lacks a declaration identity")
         if parameter.interface_origin is not None and parameter.interface_origin != origin:
-            raise CompileError("Internal error: inline callable parameter declaration identity mismatch")
+            raise InternalCompilerError("Internal error: inline callable parameter declaration identity mismatch")
         by_position[position] = (parameter, interface.inputs[position], origin)
 
     specified = {}
     for arg in operation.arguments:
         position = arg.parameter_index
         if position not in by_position or position in specified:
-            raise CompileError("Internal error: inline call has invalid or duplicated runtime input position")
+            raise InternalCompilerError("Internal error: inline call has invalid or duplicated runtime input position")
         specified[position] = ("runtime", arg.value)
     for arg in operation.static_arguments:
         position = arg.parameter_index
         if position not in by_position or position in specified:
-            raise CompileError("Internal error: inline call has invalid or duplicated static input position")
+            raise InternalCompilerError("Internal error: inline call has invalid or duplicated static input position")
         specified[position] = ("static", arg.value)
 
     for position, (parameter, interface_input, origin) in by_position.items():
         mode, arg = specified.get(position, ("default", interface_input.default))
         if mode == "default" and not interface_input.has_default:
-            raise CompileError(f"Internal error: missing required inline input {parameter.display_name!r}")
+            raise InternalCompilerError(f"Internal error: missing required inline input {parameter.display_name!r}")
         if mode == "default" and arg is None:
             mode = "absent"
         yield parameter, origin, mode, arg

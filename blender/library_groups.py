@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import TYPE_CHECKING
 
 import bpy
 
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from .group_authority import is_authority_ineligible_group
 from ..compiler_identities import CORE_PACKAGE_ID, FunctionId, GroupCompilationIdentity, library_function_id_for_record, normalize_library_package_id
 from ..semantic.ir import IRFunctionMaterialization
@@ -26,6 +27,8 @@ from ..catalog import LibraryEntryRecord, _validate_resolved_record, load_librar
 
 if TYPE_CHECKING:
     from ..resolved_environment import ResolvedEnvironment
+
+_logger = logging.getLogger(__name__)
 
 def display_name_for_function(name: str) -> str:
     """Return the user-facing node title for a library entry name."""
@@ -70,11 +73,11 @@ def apply_function_node_display_name(node, function_group) -> None:
     try:
         node.name = title
     except Exception:
-        pass
+        _logger.warning("Could not set node name for %s", title, exc_info=True)
     try:
         node.label = title
     except Exception:
-        pass
+        _logger.warning("Could not set node label for %s", title, exc_info=True)
 
 
 def apply_function_group_display_name(group, function_name: str):
@@ -84,11 +87,11 @@ def apply_function_group_display_name(group, function_name: str):
         if group.name.startswith("NodeForge.fn.") or group.name == function_name or group.name == _safe_group_name(function_name):
             group.name = title
     except Exception:
-        pass
+        _logger.warning("Could not set function group name for %s", title, exc_info=True)
     try:
         group["nodeforge_function_display_name"] = title
     except Exception:
-        pass
+        _logger.warning("Could not set function group display name for %s", title, exc_info=True)
     return group
 
 
@@ -365,7 +368,7 @@ def _validate_library_function_id(function_id: FunctionId, record: LibraryEntryR
         or function_id.name != record.name
         or function_id != library_function_id_for_record(record)
     ):
-        raise CompileError(
+        raise InternalCompilerError(
             f"Internal error: reusable-call FunctionId does not match {record.namespace} library entry {record.name!r}"
         )
 
@@ -398,9 +401,9 @@ def materialize_prepared_library_callable(
     _validate_library_function_id(function_id, record)
     if materialization is not None:
         if materialization.callee != function_id:
-            raise CompileError("Internal error: reusable source call has inconsistent materialization identity")
+            raise InternalCompilerError("Internal error: reusable source call has inconsistent materialization identity")
     elif record.namespace != "local":
-        raise CompileError("Internal error: reusable source call has inconsistent materialization identity")
+        raise InternalCompilerError("Internal error: reusable source call has inconsistent materialization identity")
     spec = LibraryFunctionMaterializationSpec(
         namespace=record.namespace,
         name=record.name,
@@ -436,7 +439,7 @@ def get_or_create_library_entry_group_for_record(
 
     if prepared_callable is not None:
         if materialization_context is None:
-            raise CompileError("Internal error: prepared source call requires materialization context")
+            raise InternalCompilerError("Internal error: prepared source call requires materialization context")
         return materialize_prepared_library_callable(
             record,
             group_backend,
@@ -446,7 +449,7 @@ def get_or_create_library_entry_group_for_record(
         )
 
     if materialization is not None or function_id is not None:
-        raise CompileError("Internal error: source-call materialization must provide PreparedSourceCallable")
+        raise InternalCompilerError("Internal error: source-call materialization must provide PreparedSourceCallable")
     function_id = library_function_id_for_record(record)
     source = load_library_entry_source_for_record(record)
     identity = _direct_library_compilation_identity(function_id)

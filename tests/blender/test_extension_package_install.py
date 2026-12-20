@@ -34,6 +34,8 @@ def test_real_extension_provides_installed_packages_and_compiles_examples():
     bundled = import_module(extension.__name__ + ".bundled_packages")
     compiler = import_module(extension.__name__ + ".compiler")
     assert extension.__name__.startswith("bl_ext.")
+    properties = import_module(extension.__name__ + ".ui.properties")
+    assert properties.NF_AddonPreferences.bl_idname == extension.__name__
     examples = SMOKE_EXAMPLES
     assert set(examples) == set(bundled.BUNDLED_PACKAGES)
     active = {item.manifest.package_id: item.manifest for item in packages.active_package_records()}
@@ -63,12 +65,12 @@ def test_extension_packages_do_not_require_user_consent():
 def test_browser_lists_populate_when_startup_refresh_runs():
     """The startup refresh callback populates the catalogs in background Blender."""
     extension = _installed_extension()
-    ui = importlib.import_module(extension.__name__ + ".ui")
+    ui = importlib.import_module(extension.__name__ + ".ui.registration")
     bundled = importlib.import_module(extension.__name__ + ".bundled_packages")
     # Tests may already have consumed the one-shot timer. Blender's headless
     # pytest runner cannot guarantee when a UI event-loop callback is scheduled.
     assert ui._refresh_startup_browser_items() is None
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     assert {item.package_id for item in props.package_items} >= set(bundled.BUNDLED_PACKAGES)
     for example_name in SMOKE_EXAMPLES.values():
         assert any(
@@ -78,12 +80,12 @@ def test_browser_lists_populate_when_startup_refresh_runs():
     assert not hasattr(props, 'function_items')
 
 
-def test_startup_catalog_error_does_not_block_other_lists(monkeypatch, capsys):
+def test_startup_catalog_error_does_not_block_other_lists(monkeypatch, caplog):
     """An Examples refresh failure leaves Packages populated."""
     extension = _installed_extension()
-    ui = importlib.import_module(extension.__name__ + ".ui")
+    ui = importlib.import_module(extension.__name__ + ".ui.registration")
     bundled = importlib.import_module(extension.__name__ + ".bundled_packages")
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     props.package_items.clear()
 
     def fail_examples(scene_props, namespace):
@@ -93,7 +95,9 @@ def test_startup_catalog_error_does_not_block_other_lists(monkeypatch, capsys):
 
     monkeypatch.setattr(ui, "_refresh_catalog_items", fail_examples)
     assert ui._refresh_startup_browser_items() is None
-    assert "simulated Examples failure" in capsys.readouterr().out
+    records = [record for record in caplog.records if record.name == ui.__name__]
+    assert records and all(record.exc_info for record in records)
+    assert "simulated Examples failure" in caplog.text
     assert len(props.package_items) >= len(bundled.BUNDLED_PACKAGES)
 
 
@@ -135,9 +139,9 @@ def test_z_reenable_upgrades_an_older_included_package(tmp_path):
     updated = {r.manifest.package_id: r.manifest.version for r in packages.active_package_records()}
     assert updated[package_id] == included_version
     assert all(updated[other] == version for other, version in active_before.items() if other != package_id)
-    ui = importlib.import_module(extension.__name__ + ".ui")
+    ui = importlib.import_module(extension.__name__ + ".ui.registration")
     assert ui._refresh_startup_browser_items() is None
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     assert {row.package_id for row in props.package_items} >= set(updated)
 
 
@@ -188,7 +192,7 @@ def test_included_modeling_package_exposes_modeling_operations():
 def test_included_nodes_package_local_operator_preserves_named_outputs(tmp_path):
     """Compile a linked Local script against the actually installed Nodes library."""
     extension = _installed_extension()
-    ui = importlib.import_module(extension.__name__ + '.ui')
+    ui = importlib.import_module(extension.__name__ + '.ui.lists')
     local_sources = importlib.import_module(extension.__name__ + '.local_sources')
     marker = importlib.import_module(extension.__name__ + '.blender.interface').NAMED_RESULTS_PROP
     folder = tmp_path / 'release_named_nodes'
@@ -216,7 +220,7 @@ def entry(radius: Float):
     area.type = 'NODE_EDITOR'
     area.ui_type = 'GeometryNodeTree'
     area.spaces.active.node_tree = tree
-    props = bpy.context.scene.gn_script_mvp
+    props = bpy.context.scene.nf_ui
     previous_path = props.local_browser_path
     local_sources.link_local_source_folder(str(folder))
     try:
@@ -224,7 +228,7 @@ def entry(radius: Float):
         ui._refresh_catalog_items(props, 'local')
         props.local_index = next(i for i, item in enumerate(props.local_items) if item.path == str(script))
         with bpy.context.temp_override(area=area):
-            assert bpy.ops.nodeforge.compile_catalog_script(namespace='local') == {'FINISHED'}
+            assert bpy.ops.nf.compile_catalog_script(namespace='local') == {'FINISHED'}
         tree = area.spaces.active.node_tree
         assert len(tree.nodes) == 1
         group_node = tree.nodes[0]

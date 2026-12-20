@@ -138,6 +138,76 @@ def test_lost_private_marker_cannot_publish_working_tree(monkeypatch):
 
 
 
+def test_unreadable_private_marker_cannot_authorize_working_copy(monkeypatch):
+    """A failed private-marker read cannot make an abandoned candidate authoritative."""
+    candidate = tree("Core unreadable private marker")
+    group_authority.mark_transaction_private(candidate)
+    tx = group_backend.BlenderGroupBuildTransaction()
+    before = inventory()
+    fault = RuntimeError("injected private marker read failure")
+    real_get = bpy.types.GeometryNodeTree.get
+
+    def fail_get(group, key, *args):
+        """Fail only the private-marker read of the selected native group."""
+        if group == candidate and key == group_authority.TRANSACTION_PRIVATE_PROP:
+            raise fault
+        return real_get(group, key, *args)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(bpy.types.GeometryNodeTree, "get", fail_get)
+            with pytest.raises(RuntimeError, match=str(fault)) as caught:
+                tx.allocate_working(original=candidate)
+        assert caught.value is fault
+        assert inventory() == before
+        assert group_authority.is_transaction_private(candidate)
+        with pytest.raises(CompileError, match="authoritative"):
+            tx.allocate_working(original=candidate)
+    finally:
+        tx.rollback()
+        bpy.data.node_groups.remove(candidate)
+
+
+@pytest.mark.parametrize("unreadable", ["original", "duplicate"])
+def test_unreadable_root_owner_id_cannot_resolve_identity(monkeypatch, unreadable):
+    """Root identity resolution must not interpret a failed read as missing ownership."""
+    from NodeForge.function_instances import FUNCTION_ROOT_OWNER_ID_PROP, new_root_owner_id
+
+    root = tree("Core unreadable root owner")
+    duplicate = tree("Core duplicate root owner")
+    root_id = new_root_owner_id()
+    root[FUNCTION_ROOT_OWNER_ID_PROP] = root_id
+    if unreadable == "duplicate":
+        duplicate[FUNCTION_ROOT_OWNER_ID_PROP] = root_id
+    target = root if unreadable == "original" else duplicate
+    fault = RuntimeError("injected root owner read failure")
+    real_get = bpy.types.GeometryNodeTree.get
+    before = inventory()
+
+    def fail_get(group, key, *args):
+        """Fail only the selected group's durable root owner read."""
+        if group == target and key == FUNCTION_ROOT_OWNER_ID_PROP:
+            raise fault
+        return real_get(group, key, *args)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(bpy.types.GeometryNodeTree, "get", fail_get)
+            with pytest.raises(RuntimeError, match=str(fault)) as caught:
+                group_backend.resolve_root_group_compilation_identity(root)
+        assert caught.value is fault
+        assert inventory() == before
+        assert root[FUNCTION_ROOT_OWNER_ID_PROP] == root_id
+        if unreadable == "duplicate":
+            with pytest.raises(CompileError, match="Multiple root node groups"):
+                group_backend.resolve_root_group_compilation_identity(root)
+            group_authority.mark_transaction_private(duplicate)
+        assert group_backend.resolve_root_group_compilation_identity(root).root_owner_id == root_id
+    finally:
+        bpy.data.node_groups.remove(duplicate)
+        bpy.data.node_groups.remove(root)
+
+
 def test_setup_failure_discards_allocation(monkeypatch):
     """Immediate ownership covers exceptions during setup."""
     before = inventory()
@@ -388,6 +458,71 @@ def test_reconcile_interface_removed_type_and_default():
     assert a.identifier == ids[0] and a.default_value == 0.0
     assert b.identifier != ids[1] and b.default_value == 4
     assert not any(item.identifier == ids[1] for item in group.interface.items_tree)
+
+
+@pytest.mark.parametrize("failure", ["defaults-read", "defaults-write", "declarations-read"])
+def test_required_interface_record_failure_discards_candidate(monkeypatch, failure):
+    """A failed record operation must not publish a partially described interface."""
+    from NodeForge.blender import interface
+    from NodeForge.compiler_identities import InputDeclarationId
+    from NodeForge.nf_types import NFType
+    from NodeForge.semantic.callable_contracts import GroupInputContract
+
+    original = tree("Core required interface records")
+    tx = group_backend.BlenderGroupBuildTransaction()
+    backend = group_backend.BlenderGroupBackend(populate_candidate=lambda *args, **kwargs: None)
+    declarations = failure == "declarations-read"
+    prop = interface.INPUT_DECLARATIONS_PROP if declarations else interface.INPUT_DEFAULTS_PROP
+
+    def contracts(a, b):
+        """Build two defaulted inputs with the selected provenance contract."""
+        return tuple(GroupInputContract(name, name, NFType.FLOAT, value, True,
+                                        InputDeclarationId("test:records", name, 0) if declarations else None)
+                     for name, value in (("A", a), ("B", b)))
+
+    try:
+        interface.reconcile_group_interface(original, contracts(2.0, 3.0), ())
+        before = inventory()
+        defaults = interface._get_group_input_defaults(original)
+        assert [item["default"] for item in defaults.values()] == [2.0, 3.0]
+        fault = RuntimeError("injected interface record failure")
+        real_get = bpy.types.GeometryNodeTree.get
+        real_set = bpy.types.GeometryNodeTree.__setitem__
+
+        def fail_read(group, key, default=None):
+            """Fail while merging the second record into the already-written first."""
+            value = real_get(group, key, default)
+            if group != original and key == prop and value is not None:
+                records = value.get("records", {}) if declarations else value
+                if len(records) == 1:
+                    raise fault
+            return value
+
+        def fail_write(group, key, value):
+            """Fail on the completed record set, not the initial empty store."""
+            if group != original and key == prop and len(value) == 2:
+                raise fault
+            real_set(group, key, value)
+
+        def populate(candidate, resources):
+            """Reconcile defaults within the existing native publication boundary."""
+            interface.reconcile_group_interface(candidate, contracts(4.0, 5.0), ())
+
+        with monkeypatch.context() as patch:
+            if failure == "defaults-write":
+                patch.setattr(bpy.types.GeometryNodeTree, "__setitem__", fail_write)
+            else:
+                patch.setattr(bpy.types.GeometryNodeTree, "get", fail_read)
+            with pytest.raises(RuntimeError, match="injected interface record failure") as caught:
+                backend.publish_candidate(name=original.name, existing_group=original,
+                                          build_tx=tx, populate=populate)
+        assert caught.value is fault
+        assert inventory() == before
+        assert interface._get_group_input_defaults(original) == defaults
+        assert [item.default_value for item in original.interface.items_tree] == [2.0, 3.0]
+    finally:
+        tx.rollback()
+        bpy.data.node_groups.remove(original)
 
 
 def test_typed_interface_reconciliation_retains_renamed_declaration():

@@ -6,7 +6,7 @@ from types import MappingProxyType
 
 import pytest
 
-from NodeForge.errors import CompileError
+from NodeForge.errors import CompileError, InternalCompilerError
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
 from NodeForge.nf_types import NFType
 from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
@@ -95,3 +95,33 @@ def test_candidate_matching_is_independent_of_source_keyword_order(tmp_path):
                        'pick(mode=1.5, value=(1, 2, 3))'):
         call = ast.parse(expression, mode='eval').body
         assert analyze_expression(call, env).facts[call].analyzed_call.extension_overload_index == 1
+
+
+
+@pytest.mark.parametrize("failure_type", [CompileError, InternalCompilerError])
+def test_overload_binding_fallback_distinguishes_internal_failure(tmp_path, monkeypatch, failure_type):
+    """An ordinary candidate rejection permits another overload; an invariant failure does not."""
+    from NodeForge.semantic import analysis
+
+    env = _pick_registry(tmp_path)
+    call = ast.parse('pick((1, 2, 3), 1.5)', mode='eval').body
+    original = analysis.bind_extension_candidate
+    failure = failure_type("injected candidate error")
+    attempts = []
+
+    def bind_candidate(*args, **kwargs):
+        attempts.append(args[0])
+        if len(attempts) == 1:
+            raise failure
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(analysis, "bind_extension_candidate", bind_candidate)
+    if failure_type is InternalCompilerError:
+        with pytest.raises(InternalCompilerError, match="injected candidate error") as caught:
+            analyze_expression(call, env)
+        assert caught.value is failure
+        assert len(attempts) == 1
+    else:
+        selected = analyze_expression(call, env).facts[call].analyzed_call
+        assert len(attempts) == 2
+        assert selected.result.typ is NFType.ROTATION

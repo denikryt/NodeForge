@@ -20,6 +20,13 @@ _FORBIDDEN_REACHABILITY = (
     (f"{PACKAGE_NAME}.extensions", f"{PACKAGE_NAME}.blender"),
     (f"{PACKAGE_NAME}.catalog", f"{PACKAGE_NAME}.local_sources"),
     (f"{PACKAGE_NAME}.catalog", f"{PACKAGE_NAME}.blender"),
+    (f"{PACKAGE_NAME}.semantic", f"{PACKAGE_NAME}.ui"),
+    (f"{PACKAGE_NAME}.blender", f"{PACKAGE_NAME}.ui"),
+    (f"{PACKAGE_NAME}.extensions", f"{PACKAGE_NAME}.ui"),
+    (f"{PACKAGE_NAME}.editor", f"{PACKAGE_NAME}.ui"),
+    (f"{PACKAGE_NAME}.compiler", f"{PACKAGE_NAME}.ui"),
+    (f"{PACKAGE_NAME}.environment_resolution", f"{PACKAGE_NAME}.ui"),
+    (f"{PACKAGE_NAME}.resolved_environment", f"{PACKAGE_NAME}.ui"),
 )
 
 

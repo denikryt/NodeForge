@@ -12,8 +12,8 @@ FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 # NF_QUALITY_BASELINE_DEBT: Current debt ceilings; lower after verified improvements.
 MAX_FUNCTION_LENGTH = 1768
 TOTAL_LENGTH_EXCESS = 6994
-EXCEPT_EXCEPTION_COUNT = 158
-GLOBAL_COUNT = 15
+EXCEPT_EXCEPTION_COUNT = 146
+GLOBAL_COUNT = 10
 
 
 def raise_error(error):

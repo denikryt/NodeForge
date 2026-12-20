@@ -109,7 +109,7 @@ def popup_session(monkeypatch):
     monkeypatch.setattr(ui, 'cursor_assistance', assistance)
     context = SimpleNamespace(area=area, region=area.regions[0])
     operator = SimpleNamespace(area_pointer=17)
-    operator.modal = lambda ctx, event: ui.NODEFORGE_OT_editor_session.modal(operator, ctx, event)
+    operator.modal = lambda ctx, event: ui.NF_OT_editor_session.modal(operator, ctx, event)
     ui._refresh_state(area)
 
     def event(kind, *, unicode='', value='PRESS', ctrl=False, alt=False, oskey=False, shift=False):
@@ -305,7 +305,7 @@ def test_real_blender_text_editor_completion_and_native_navigation():
             return SimpleNamespace(**data)
 
         def modal(key, **modifiers):
-            return ui.NODEFORGE_OT_editor_session.modal(operator, bpy.context, event(key, **modifiers))
+            return ui.NF_OT_editor_session.modal(operator, bpy.context, event(key, **modifiers))
 
         with bpy.context.temp_override(area=area, region=region):
             text.from_string('x = cube(size=1)\ny = cu')
@@ -406,3 +406,19 @@ result=shape.scaled("""
     labels = [row[0] for row in rows]
     assert labels == ["scaled(", "  factor: Float = 1.0", ")", "→ Value: Shape"]
     assert not any("self" in label for label in labels)
+
+def test_internal_assistance_failure_logs_traceback(popup_session, monkeypatch, caplog):
+    """Keep the popup error string without discarding the original exception in logs."""
+    from NodeForge.errors import InternalCompilerError
+    ui, _op, context, _text, _calls, _event = popup_session
+    error = InternalCompilerError('injected assistance failure')
+
+    def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(ui, 'cursor_assistance', fail)
+    ui._refresh_state(context.area, manual=True)
+    assert ui._STATES[17].error == str(error)
+    records = [record for record in caplog.records if record.name == ui.__name__]
+    assert len(records) == 1
+    assert records[0].exc_info == (type(error), error, error.__traceback__)

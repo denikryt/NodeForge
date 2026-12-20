@@ -45,7 +45,7 @@ from .consteval import (
     ConstEvalUnavailable,
     _const_eval,
 )
-from ..errors import CompileError
+from ..errors import CompileError, InternalCompilerError
 from ..evaluation_modes import EvaluationMode
 from .evaluation_resolution import (
     CompileTimeSelection,
@@ -669,7 +669,7 @@ def analyze_builtin_call(name: str, expr: ast.Call, consts, add_runtime: Runtime
             expr.args[1],
             list(expr.keywords),
             add_runtime,
-            geometry_error="set_position(geo, position) first argument must be Geometry",
+            geometry_error=CompileError("set_position(geo, position) first argument must be Geometry"),
             position_error="set_position(geo, position) second argument must be Vector",
             selection_error="set_position(..., selection=...) expects Bool selection",
         )
@@ -689,7 +689,7 @@ def analyze_builtin_call(name: str, expr: ast.Call, consts, add_runtime: Runtime
             call_name="store_named_attribute",
             name_context="store_named_attribute() name",
             value_context="store_named_attribute() value",
-            geometry_type_error="store_named_attribute() first argument must be Geometry",
+            geometry_type_error=CompileError("store_named_attribute() first argument must be Geometry"),
         )
 
     if name == "capture_attribute":
@@ -905,7 +905,7 @@ def analyze_builtin_call(name: str, expr: ast.Call, consts, add_runtime: Runtime
     if name == "node":
         return _analyze_raw_node(expr, consts, add_runtime, runtime_binding_names)
 
-    raise CompileError(f"Internal error: missing semantic builtin analyzer for {name}")
+    raise InternalCompilerError(f"Internal error: missing semantic builtin analyzer for {name}")
 
 
 
@@ -1029,7 +1029,7 @@ def _analyze_store_operation(
     call_name: str,
     name_context: str,
     value_context: str,
-    geometry_type_error: str,
+    geometry_type_error: CompileError,
 ) -> BuiltinCallSemantics:
     """Normalize one store operation while preserving caller-specific diagnostics."""
     operands: list[AnalyzedCallOperand] = []
@@ -1074,7 +1074,7 @@ def _analyze_store_operation(
         data_type = _literal_string(kws["type"], consts, "type=")
     options.extend((("domain", domain), ("data_type", data_type)))
     if geo_typ != TYPE_GEOMETRY:
-        raise CompileError(geometry_type_error)
+        raise geometry_type_error
     return BuiltinCallSemantics(tuple(operands), tuple(options), RuntimeCallResult(TYPE_GEOMETRY))
 
 
@@ -1084,7 +1084,7 @@ def _analyze_set_position_operation(
     keywords: list[ast.keyword],
     add_runtime: RuntimeAnalyzer,
     *,
-    geometry_error: str,
+    geometry_error: CompileError,
     position_error: str,
     selection_error: str,
 ) -> BuiltinCallSemantics:
@@ -1101,7 +1101,8 @@ def _analyze_set_position_operation(
     geo = runtime(geometry_expr, "geometry", "set_position() geometry")
     pos = runtime(position_expr, "position", "set_position() position")
     selection = runtime(kws["selection"], "selection", "selection= expression") if "selection" in kws else None
-    _require_type(geo, {TYPE_GEOMETRY}, geometry_error)
+    if geo not in {TYPE_GEOMETRY}:
+        raise geometry_error
     _require_type(pos, {TYPE_VECTOR}, position_error)
     if selection is not None:
         _require_type(selection, {TYPE_BOOL}, selection_error)
@@ -1122,7 +1123,7 @@ def analyze_contextual_store_call(expr: ast.Call, consts, add_runtime: RuntimeAn
         call_name="store",
         name_context="store() attribute name",
         value_context="store() value",
-        geometry_type_error="Internal error: store() requires Geometry context",
+        geometry_type_error=InternalCompilerError("Internal error: store() requires Geometry context"),
     )
 
 
@@ -1135,7 +1136,7 @@ def analyze_contextual_set_position_call(expr: ast.Call, consts, add_runtime: Ru
         expr.args[0],
         list(expr.keywords),
         add_runtime,
-        geometry_error="Internal error: set_position() requires Geometry context",
+        geometry_error=InternalCompilerError("Internal error: set_position() requires Geometry context"),
         position_error="set_position() expects a Vector argument",
         selection_error="selection= must be a Bool expression",
     )

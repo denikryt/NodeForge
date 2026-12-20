@@ -291,6 +291,61 @@ def test_raw_math_staged_once_and_retained_without_copying():
     assert len(math_nodes) == 1 and math_nodes[0].as_pointer() != first_pointer
 
 
+def test_raw_socket_availability_failure_preserves_original_root(monkeypatch):
+    """An unreadable disabled socket must not shift a later raw positional input."""
+    from NodeForge.blender import raw_nodes
+
+    tree, _, _ = _root('NFR5_raw_availability_failure')
+    source = ('x = node("ShaderNodeTexNoise", props={"noise_dimensions": "2D"}, '
+              'inputs={2: 3.5}, output="Factor", typ=Float)\n')
+    tree = compile_root(source, tree).published_tree
+    name = tree.name
+    original_pointer = tree.as_pointer()
+    node, = [item for item in tree.nodes if item.bl_idname == 'ShaderNodeTexNoise']
+    disabled = next(socket for socket in node.inputs if socket.identifier == 'W')
+    assert disabled.is_unavailable
+    assert node.inputs['Detail'].default_value == 3.5
+    scale = node.inputs['Scale'].default_value
+    original_spec = raw_nodes.raw_node_spec(node)
+    assert original_spec['inputs'][0]['socket'].identifier == 'Detail'
+    before = {group.as_pointer() for group in bpy.data.node_groups}
+    fault = RuntimeError('injected raw socket availability read failure')
+    socket_type = type(disabled)
+    real_get = socket_type.__getattribute__
+    reads = 0
+
+    def fail_read(socket, attr):
+        """Fail availability only on the disabled W socket in a new candidate."""
+        nonlocal reads
+        if (attr == 'is_unavailable' and socket.identifier == 'W'
+                and socket.node.bl_idname == 'ShaderNodeTexNoise'
+                and socket.node.id_data.as_pointer() != original_pointer):
+            reads += 1
+            raise fault
+        return real_get(socket, attr)
+
+    try:
+        changed = source.replace('3.5', '4.5')
+        with monkeypatch.context() as patch:
+            patch.setattr(socket_type, '__getattribute__', fail_read)
+            with pytest.raises(root_update.RootUpdateError, match=str(fault)) as caught:
+                compile_root(changed, tree)
+        assert caught.value.__cause__ is fault
+        assert not caught.value.may_have_mutated
+        assert reads
+        assert {group.as_pointer() for group in bpy.data.node_groups} == before
+        assert bpy.data.node_groups[name].as_pointer() == original_pointer
+        assert raw_nodes.raw_node_spec(node) == original_spec
+        assert node.inputs['Detail'].default_value == 3.5
+        assert node.inputs['Scale'].default_value == scale
+        tree = compile_root(changed, tree).published_tree
+        node, = [item for item in tree.nodes if item.bl_idname == 'ShaderNodeTexNoise']
+        assert node.inputs['Detail'].default_value == 4.5
+        assert node.inputs['Scale'].default_value == scale
+    finally:
+        bpy.data.node_groups.remove(bpy.data.node_groups[name])
+
+
 def test_private_root_staging_preserves_manual_group_chain(monkeypatch):
     """Private lowering sees an isolated stage; old manual graph remains unchanged."""
     from NodeForge.blender import direct_composition

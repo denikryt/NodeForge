@@ -9,7 +9,7 @@ from typing import Callable
 
 import bpy
 
-from ..errors import CompileError, CompileRecoveryError
+from ..errors import CompileError, CompileRecoveryError, InternalCompilerError
 from ..compiler_identities import GroupCompilationIdentity
 from .group_build_request import BlenderGroupBuildRequest
 from .interface import has_named_results
@@ -78,10 +78,7 @@ def _validate_root_owner_id_uniqueness(root_id, existing_group=None, transaction
             continue
         if is_authority_ineligible_group(group):
             continue
-        try:
-            candidate = group.get(FUNCTION_ROOT_OWNER_ID_PROP)
-        except Exception:
-            candidate = None
+        candidate = group.get(FUNCTION_ROOT_OWNER_ID_PROP)
         if candidate and validate_root_owner_id(candidate) == root_id:
             duplicates.append(getattr(group, "name", "<unnamed>"))
     if duplicates:
@@ -92,10 +89,7 @@ def _validate_root_owner_id_uniqueness(root_id, existing_group=None, transaction
 def _root_owner_id_for_build(existing_group, transaction=None):
     """Return the persistent or candidate root owner ID using the established rules."""
     if existing_group is not None:
-        try:
-            existing = existing_group.get(FUNCTION_ROOT_OWNER_ID_PROP)
-        except Exception:
-            existing = None
+        existing = existing_group.get(FUNCTION_ROOT_OWNER_ID_PROP)
         root_id = validate_root_owner_id(existing) if existing else new_root_owner_id()
     else:
         root_id = new_root_owner_id()
@@ -458,7 +452,7 @@ class BlenderGroupBackend:
     def prepare_source_compilation(self, source: str, *, compilation_identity, **kwargs):
         """Invoke the compiler-owned pure preparation callback for one source snapshot."""
         if self._prepare_compilation is None:
-            raise CompileError("Internal error: Blender group backend has no semantic preparation callback")
+            raise InternalCompilerError("Internal error: Blender group backend has no semantic preparation callback")
         return self._prepare_compilation(source, compilation_identity=compilation_identity, **kwargs)
 
     def compile_group_callback(self, source: str, name: str = "NodeForge Group", **kwargs):

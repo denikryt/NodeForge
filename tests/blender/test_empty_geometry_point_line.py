@@ -130,6 +130,43 @@ def _input_socket(node, name, index):
     return socket if socket is not None else node.inputs[index]
 
 
+@pytest.mark.parametrize("expression", ["points(3)", "empty_geometry()"])
+def test_point_source_offset_failure_never_publishes_partial_geometry(monkeypatch, expression):
+    """An exhausted required offset write must abort the existing root publication."""
+    from NodeForge.blender import geometry, root_update
+
+    root = bpy.data.node_groups.new("NFTest_point_source_write_failure", "GeometryNodeTree")
+    original = root.nodes.new("GeometryNodeMeshCube")
+    before_nodes = {node.as_pointer() for node in root.nodes}
+    before_groups = {group.as_pointer() for group in bpy.data.node_groups}
+    real_set = geometry._set_vector_socket_default
+    fault = RuntimeError("injected Mesh Line offset failure")
+    attempted = []
+
+    def fail_offset(socket, value):
+        """Simulate failure after the supported vector assignment paths fail."""
+        if socket.node.bl_idname == "GeometryNodeMeshLine" and socket.name == "Offset":
+            attempted.append(tuple(socket.default_value))
+            raise fault
+        real_set(socket, value)
+
+    monkeypatch.setattr(geometry, "_set_vector_socket_default", fail_offset)
+    try:
+        with pytest.raises(root_update.RootUpdateError, match=str(fault)) as caught:
+            compile_root(f"geo = {expression}", root)
+        assert caught.value.__cause__ is fault
+        assert not caught.value.may_have_mutated
+        assert attempted == [(0.0, 0.0, 1.0)]
+        assert {group.as_pointer() for group in bpy.data.node_groups} == before_groups
+        assert {node.as_pointer() for node in root.nodes} == before_nodes
+        assert root.nodes.get(original.name) == original
+    finally:
+        # A regression may have published a replacement with the same root name.
+        live = bpy.data.node_groups.get("NFTest_point_source_write_failure")
+        if live is not None:
+            bpy.data.node_groups.remove(live)
+
+
 def test_empty_geometry_compiles_to_zero_count_mesh_line():
     group = compile_group('''
 def nf_fixture():
@@ -141,6 +178,8 @@ def nf_fixture():
     mesh_lines = _nodes(group, "GeometryNodeMeshLine")
     check(len(mesh_lines) == 1, f"expected one Mesh Line, found {len(mesh_lines)}")
     check(mesh_lines[0].inputs[0].default_value == 0, "empty_geometry() must use Count 0")
+    assert tuple(mesh_lines[0].inputs["Start Location"].default_value) == (0.0, 0.0, 0.0)
+    assert tuple(mesh_lines[0].inputs["Offset"].default_value) == (0.0, 0.0, 0.0)
 
 
 def test_join_empty_arrays_return_identity_without_join_node_and_evaluate_empty():
