@@ -1076,3 +1076,7 @@ lifecycle.
 ## 0.112.4
 
 - Propagate input-default and declaration metadata access failures so incomplete interface records cannot be published or silently replace existing records during a group update.
+
+## 0.112.5
+
+- Abort point-source construction when required Mesh Line origin or offset assignment fails, preserving the existing vector assignment fallback and native compilation rollback.

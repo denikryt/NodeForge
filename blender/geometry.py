@@ -206,11 +206,8 @@ def _empty_geometry(group, x=0, y=0):
     """
     node = _new_node(group, "GeometryNodeMeshLine", x, y)
     node.inputs[0].default_value = 0
-    try:
-        _set_vector_socket_default(node.inputs[2], (0, 0, 0))
-        _set_vector_socket_default(node.inputs[3], (0, 0, 0))
-    except Exception:
-        pass
+    _set_vector_socket_default(node.inputs[2], (0, 0, 0))
+    _set_vector_socket_default(node.inputs[3], (0, 0, 0))
     return Value(node.outputs[0], TYPE_GEOMETRY)
 
 
@@ -372,11 +369,8 @@ def _points_geometry(group, count, x=0, y=0):
         type_error="points(count) expects an Int count",
     )
     # Start at origin and use zero offset; set_position() can place points by Index.
-    try:
-        _set_vector_socket_default(node.inputs[2], (0, 0, 0))
-        _set_vector_socket_default(node.inputs[3], (0, 0, 0))
-    except Exception:
-        pass
+    _set_vector_socket_default(node.inputs[2], (0, 0, 0))
+    _set_vector_socket_default(node.inputs[3], (0, 0, 0))
     return Value(node.outputs[0], TYPE_GEOMETRY)
 
 
