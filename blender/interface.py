@@ -142,10 +142,7 @@ def _record_group_input_default(group, name, typ: NFType, default, *, interface_
             key = (name, socket_type_for_nf_type(typ), 0)
         else:
             key = _interface_socket_key(group, matching[-1], typ)
-    try:
-        existing = _get_group_input_defaults(group)
-    except Exception:
-        existing = {}
+    existing = _get_group_input_defaults(group)
     records = []
     for (entry_name, socket_type, occurrence), entry in sorted(existing.items(), key=lambda item: item[0][2]):
         if (entry_name, socket_type, occurrence) == key:
@@ -165,10 +162,7 @@ def _record_group_input_default(group, name, typ: NFType, default, *, interface_
         "default": _json_safe_default(default),
     })
     data = {str(index): record for index, record in enumerate(records)}
-    try:
-        group[INPUT_DEFAULTS_PROP] = data
-    except Exception:
-        pass
+    group[INPUT_DEFAULTS_PROP] = data
 
 
 def _idprop_to_plain(value):
@@ -244,10 +238,7 @@ def _get_group_input_declarations(group):
     """Return validated declaration records keyed by stable declaration identity."""
     if group is None:
         return {}
-    try:
-        raw = group.get(INPUT_DECLARATIONS_PROP, None)
-    except Exception:
-        raw = None
+    raw = group.get(INPUT_DECLARATIONS_PROP, None)
     if raw is None:
         return {}
     data = _idprop_to_plain(raw)
@@ -342,10 +333,7 @@ def _get_group_input_defaults(group):
     """Return merged implicit and explicit defaults keyed by physical socket identity."""
     if group is None:
         return {}
-    try:
-        data = group.get(INPUT_DEFAULTS_PROP, {})
-    except Exception:
-        data = {}
+    data = group.get(INPUT_DEFAULTS_PROP, {})
     data = _idprop_to_plain(data)
     if not isinstance(data, dict):
         data = {}

@@ -1072,3 +1072,7 @@ lifecycle.
 ## 0.112.3
 
 - Abort Mesh Compute prefix creation when inherited generated-resource metadata cannot be removed, allowing the existing build transaction to discard the incomplete copy.
+
+## 0.112.4
+
+- Propagate input-default and declaration metadata access failures so incomplete interface records cannot be published or silently replace existing records during a group update.

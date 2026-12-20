@@ -390,6 +390,71 @@ def test_reconcile_interface_removed_type_and_default():
     assert not any(item.identifier == ids[1] for item in group.interface.items_tree)
 
 
+@pytest.mark.parametrize("failure", ["defaults-read", "defaults-write", "declarations-read"])
+def test_required_interface_record_failure_discards_candidate(monkeypatch, failure):
+    """A failed record operation must not publish a partially described interface."""
+    from NodeForge.blender import interface
+    from NodeForge.compiler_identities import InputDeclarationId
+    from NodeForge.nf_types import NFType
+    from NodeForge.semantic.callable_contracts import GroupInputContract
+
+    original = tree("Core required interface records")
+    tx = group_backend.BlenderGroupBuildTransaction()
+    backend = group_backend.BlenderGroupBackend(populate_candidate=lambda *args, **kwargs: None)
+    declarations = failure == "declarations-read"
+    prop = interface.INPUT_DECLARATIONS_PROP if declarations else interface.INPUT_DEFAULTS_PROP
+
+    def contracts(a, b):
+        """Build two defaulted inputs with the selected provenance contract."""
+        return tuple(GroupInputContract(name, name, NFType.FLOAT, value, True,
+                                        InputDeclarationId("test:records", name, 0) if declarations else None)
+                     for name, value in (("A", a), ("B", b)))
+
+    try:
+        interface.reconcile_group_interface(original, contracts(2.0, 3.0), ())
+        before = inventory()
+        defaults = interface._get_group_input_defaults(original)
+        assert [item["default"] for item in defaults.values()] == [2.0, 3.0]
+        fault = RuntimeError("injected interface record failure")
+        real_get = bpy.types.GeometryNodeTree.get
+        real_set = bpy.types.GeometryNodeTree.__setitem__
+
+        def fail_read(group, key, default=None):
+            """Fail while merging the second record into the already-written first."""
+            value = real_get(group, key, default)
+            if group != original and key == prop and value is not None:
+                records = value.get("records", {}) if declarations else value
+                if len(records) == 1:
+                    raise fault
+            return value
+
+        def fail_write(group, key, value):
+            """Fail on the completed record set, not the initial empty store."""
+            if group != original and key == prop and len(value) == 2:
+                raise fault
+            real_set(group, key, value)
+
+        def populate(candidate, resources):
+            """Reconcile defaults within the existing native publication boundary."""
+            interface.reconcile_group_interface(candidate, contracts(4.0, 5.0), ())
+
+        with monkeypatch.context() as patch:
+            if failure == "defaults-write":
+                patch.setattr(bpy.types.GeometryNodeTree, "__setitem__", fail_write)
+            else:
+                patch.setattr(bpy.types.GeometryNodeTree, "get", fail_read)
+            with pytest.raises(RuntimeError, match="injected interface record failure") as caught:
+                backend.publish_candidate(name=original.name, existing_group=original,
+                                          build_tx=tx, populate=populate)
+        assert caught.value is fault
+        assert inventory() == before
+        assert interface._get_group_input_defaults(original) == defaults
+        assert [item.default_value for item in original.interface.items_tree] == [2.0, 3.0]
+    finally:
+        tx.rollback()
+        bpy.data.node_groups.remove(original)
+
+
 def test_typed_interface_reconciliation_retains_renamed_declaration():
     """A typed declaration retains its native socket ID across display-label edits."""
     from NodeForge.blender.interface import reconcile_group_interface, _get_group_input_declarations
