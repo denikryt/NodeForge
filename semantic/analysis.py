@@ -115,6 +115,7 @@ from .source_callables import (
     has_source_value_binding,
 )
 from ..type_capabilities import SWITCH_INPUT_TYPES
+from .object_semantics import ObjectSemanticRegistry
 from .values import (
     ArrayResultShape,
     ExtensionResultShape,
@@ -1285,30 +1286,21 @@ def analyze_expression(expr, environment):
     used_extension_owners: set[tuple[str, ...]] = set()
     if not all(isinstance(slot, GroupContextSlot) for slot in available_group_context_slots):
         raise TypeError("available_group_context_slots must contain GroupContextSlot values")
-    if environment.object_semantics is None:
-        object_ids_by_binding = None
-        object_states = None
-        next_object_id = None
-    else:
-        object_ids_by_binding = dict(environment.object_semantics.object_ids_by_binding)
-        object_states = dict(environment.object_semantics.states)
-        next_object_id = environment.object_semantics.next_object_id
+    objects = None if environment.object_semantics is None else ObjectSemanticRegistry(environment.object_semantics)
 
-    def require_body_object_semantics():
+    def require_body_object_semantics() -> ObjectSemanticRegistry:
         """Reject Object analysis that lacks the persistent body-owned semantic registry."""
-        if object_ids_by_binding is None or object_states is None:
+        if objects is None:
             raise InternalCompilerError(
                 "Internal error: Object expression analysis requires body-owned Object semantic state"
             )
+        return objects
 
-    def allocate_object_id():
-        nonlocal next_object_id
-        if object_ids_by_binding is None or object_states is None or next_object_id is None:
+    def allocate_object_id() -> ObjectSemanticId:
+        """Allocate an expression-local identity from the body-provided watermark."""
+        if objects is None:
             raise InternalCompilerError("Internal error: Object identity allocation requires body-owned semantic state")
-        object_id = ObjectSemanticId(next_object_id)
-        next_object_id += 1
-        object_states[object_id] = ObjectInfoState()
-        return object_id
+        return objects.allocate()
 
     def record(node, fact):
         facts[node] = fact
@@ -1534,8 +1526,7 @@ def analyze_expression(expr, environment):
             if node.id in environment.runtime_bindings:
                 symbol = environment.runtime_bindings[node.id]
                 if symbol.typ is NFType.OBJECT:
-                    require_body_object_semantics()
-                    object_id = object_ids_by_binding.get(symbol.binding_id)
+                    object_id = require_body_object_semantics().object_id_for_binding(symbol.binding_id)
                     if not isinstance(object_id, ObjectSemanticId):
                         raise InternalCompilerError("Internal error: Object runtime binding has no ObjectSemanticId")
                 else:
@@ -1551,7 +1542,7 @@ def analyze_expression(expr, environment):
                 structural = environment.structural_bindings[node.id]
                 if any(leaf.typ is NFType.OBJECT for leaf in structural.leaves):
                     require_body_object_semantics()
-                shape = structural.result_shape({} if object_ids_by_binding is None else object_ids_by_binding)
+                shape = structural.result_shape({} if objects is None else objects.object_ids_by_binding)
                 resolved = ResolvedName(
                     "structural_binding",
                     None,
@@ -1561,7 +1552,7 @@ def analyze_expression(expr, environment):
                 return record(node, ExpressionFact(shape, resolved_name=resolved))
             if node.id in environment.structural_arrays.bindings:
                 array_id = environment.structural_arrays.bindings[node.id]
-                object_map = {} if object_ids_by_binding is None else object_ids_by_binding
+                object_map = {} if objects is None else objects.object_ids_by_binding
                 shape = environment.structural_arrays.result_shape(array_id, object_map)
                 resolved = ResolvedName(
                     "structural_array",
@@ -1686,20 +1677,23 @@ def analyze_expression(expr, environment):
                     object_id=allocate_object_id() if field.typ is NFType.OBJECT else None,
                 ))
             if base_typ == TYPE_OBJECT:
-                require_body_object_semantics()
+                registry = require_body_object_semantics()
                 if node.attr not in OBJECT_PROPERTY_TYPES:
                     raise CompileError("Object values support only .geometry, .location, .rotation and .scale")
                 object_id = base.result_shape.object_id
                 if not isinstance(object_id, ObjectSemanticId):
                     raise InternalCompilerError("Internal error: Object property receiver has no ObjectSemanticId")
-                state = object_states.get(object_id)
+                state = registry.get_state(object_id)
                 if not isinstance(state, ObjectInfoState):
                     raise InternalCompilerError("Internal error: Object property receiver has no ObjectInfoState")
                 property_state = state
-                object_states[object_id] = ObjectInfoState(
-                    transform_space=state.transform_space,
-                    as_instance=state.as_instance,
-                    resolved=True,
+                registry.update_state(
+                    object_id,
+                    ObjectInfoState(
+                        transform_space=state.transform_space,
+                        as_instance=state.as_instance,
+                        resolved=True,
+                    ),
                 )
                 return record(
                     node,
@@ -2024,13 +2018,13 @@ def analyze_expression(expr, environment):
                         return record(node, analyze_method_call(node, receiver.result_shape.typ))
                     if node.func.attr != "info":
                         raise CompileError("Object values support only the .info() method")
-                    require_body_object_semantics()
+                    registry = require_body_object_semantics()
                     if _require_runtime_type(receiver, ".info() receiver") != TYPE_OBJECT:
                         raise CompileError(".info() can only be used on Object values")
                     object_id = receiver.result_shape.object_id
                     if not isinstance(object_id, ObjectSemanticId):
                         raise InternalCompilerError("Internal error: Object.info receiver has no ObjectSemanticId")
-                    state = object_states.get(object_id)
+                    state = registry.get_state(object_id)
                     if not isinstance(state, ObjectInfoState):
                         raise InternalCompilerError("Internal error: Object.info receiver has no ObjectInfoState")
                     if state.resolved:
@@ -2060,7 +2054,7 @@ def analyze_expression(expr, environment):
                         if type(as_instance) is not bool:
                             raise CompileError("Object.info() as_instance must be a compile-time Bool")
                     new_state = ObjectInfoState(transform_space=transform_space, as_instance=as_instance, resolved=False)
-                    object_states[object_id] = new_state
+                    registry.update_state(object_id, new_state)
                     target = ResolvedCallable(CallableKind.OBJECT_INFO, "Object.info", target="Object.info")
                     analyzed_call = AnalyzedCall(
                         target=target,
@@ -2423,10 +2417,7 @@ def analyze_expression(expr, environment):
         raise CompileError(f"Unsupported expression element: {type(node).__name__}")
 
     analyze(expr)
-    if object_ids_by_binding is None:
-        snapshot = None
-    else:
-        snapshot = ObjectSemanticSnapshot(object_ids_by_binding, object_states, next_object_id)
+    snapshot = None if objects is None else objects.snapshot()
     return ExpressionAnalysis(
         root=expr,
         facts=MappingProxyType(dict(facts)),
