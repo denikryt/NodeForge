@@ -317,3 +317,30 @@ def test_failed_builder_extend_keeps_preexisting_pending_contribution():
     assert builder.pending_binding_ids == (BindingId("scope", 1),)
     assert not builder.has_current
     assert attempt.identities.next_local_id == 2
+
+
+def test_block_cursor_keeps_emission_and_frontend_clear_local():
+    """A nested block has its own statement sink and does not clear its parent's output decision."""
+    from NodeForge.semantic.body.statements import _BlockCursor
+
+    attempt = lowerer.BodyLowerer(
+        [], owner=BodyOwner(owner_scope="scope"), entry=_entry(),
+        effects=CompileTimeEffects(),
+        services=BodyServices(callable_environment=CallableEnvironment(frozenset(), {}, {})),
+        mode=BodyMode(),
+    )
+    attempt.state.clear_auto_final_output = True
+    root = _BlockCursor(attempt.state, attempt.compile_time, None, None, (), None, True)
+    child = _BlockCursor(root.active.fork(), root.active_compile_time.fork(), None, None, (), None, False)
+    statement = _lower("1 + 2").body.statements[0]
+    child.emit_many(())
+    assert child.active.clear_auto_final_output
+    child.emit(statement)
+    assert child.statements == [statement]
+    assert not child.active.clear_auto_final_output
+    assert root.statements == []
+    assert root.active.clear_auto_final_output
+    assert child.active.identities is root.active.identities
+    root.emit_many(child.statements)
+    assert root.statements == [statement]
+    assert not root.active.clear_auto_final_output

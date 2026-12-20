@@ -14,7 +14,7 @@ from NodeForge.errors import CompileError
 from NodeForge.nf_types import NFType
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
 from NodeForge.semantic.values import StructuralArrayRef, StructuralRuntimeLeaf
-from NodeForge.semantic.body.lowerer import _runtime_if_invalidated_incoming_runtime_bindings
+from NodeForge.semantic.body.statements import _runtime_if_invalidated_incoming_runtime_bindings
 from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
 from NodeForge.semantic.ir import (
     IRAssign, IRArray, IRBindLeaves, IRBody, IRFinalExpression, IRIf,
