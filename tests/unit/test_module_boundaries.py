@@ -58,6 +58,12 @@ def _module_name(path: Path, root: Path = PACKAGE_ROOT) -> str:
 def _module_scope_import_nodes(tree: ast.Module) -> list[ast.Import | ast.ImportFrom]:
     """Collect imports executed at module initialization, excluding function/class bodies."""
     imports: list[ast.Import | ast.ImportFrom] = []
+    has_type_checking = any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "typing" and node.level == 0
+        and any(alias.name == "TYPE_CHECKING" and alias.asname is None for alias in node.names)
+        for node in tree.body
+    )
 
     def visit(statements: list[ast.stmt]) -> None:
         for statement in statements:
@@ -65,6 +71,14 @@ def _module_scope_import_nodes(tree: ast.Module) -> list[ast.Import | ast.Import
                 imports.append(statement)
                 continue
             if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            if (
+                has_type_checking and isinstance(statement, ast.If)
+                and isinstance(statement.test, ast.Name) and statement.test.id == "TYPE_CHECKING"
+            ):
+                # Type-only dependencies remain in the full ownership graph, but
+                # this graph describes runtime module initialization.
+                visit(statement.orelse)
                 continue
             for field in ("body", "orelse", "finalbody"):
                 nested = getattr(statement, field, None)
@@ -256,6 +270,27 @@ def test_architecture_forbids_cross_owner_reachability(source_prefix: str, forbi
         if path:
             violations.append(" -> ".join(path))
     assert not violations, "Forbidden dependency path(s):\n" + "\n".join(violations)
+
+
+def test_module_initialization_excludes_type_only_imports_but_keeps_runtime_branches():
+    """The initialization graph excludes typing guards, not conditional imports generally."""
+    tree = ast.parse("""
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    import type_only
+else:
+    import runtime_else
+if condition:
+    import conditional_runtime
+""")
+    imports = _module_scope_import_nodes(tree)
+    assert [alias.name for node in imports for alias in node.names] == [
+        "TYPE_CHECKING", "runtime_else", "conditional_runtime",
+    ]
+    assert any(
+        isinstance(node, ast.Import) and node.names[0].name == "type_only"
+        for node in ast.walk(tree)
+    )
 
 
 def test_production_module_scope_import_graph_is_acyclic():
