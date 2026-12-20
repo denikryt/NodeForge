@@ -1096,3 +1096,7 @@ lifecycle.
 ## 0.112.9
 
 - Report package file and staging cleanup failures without undoing a committed inventory change, suppressing the primary installation error, or deleting an unvalidated install path.
+
+## 0.112.10
+
+- Report unexpected editor catalog member resolution failures while retaining available sibling completions and the normal rejection of ambiguous imports.

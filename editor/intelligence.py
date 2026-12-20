@@ -12,6 +12,7 @@ import ast
 import copy
 import inspect
 import io
+import logging
 import re
 import tokenize
 from dataclasses import dataclass, field, replace
@@ -22,6 +23,8 @@ from ..semantic.constants import TYPE_TOKEN_NAMES
 from ..result_keys import is_exact_attribute_key, validate_named_result_key
 from ..errors import CompileError, InternalCompilerError
 from ..extensions.contracts import is_structured_parameter_type_spec
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -621,7 +624,10 @@ class SymbolIndex:
         for name in index.path_members.get(directory.import_path, {}):
             try:
                 selected = index.resolve_member(directory, name)
-            except Exception:
+            except Exception as exc:
+                if isinstance(exc, InternalCompilerError) or not isinstance(exc, CompileError):
+                    member = ".".join((index.namespace, *directory.import_path, name))
+                    _logger.warning("Could not resolve editor catalog member %s: %s", member, exc, exc_info=True)
                 continue
             if isinstance(selected, LocalDirectoryCandidate):
                 members[name] = ()
