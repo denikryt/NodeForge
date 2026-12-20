@@ -5,3 +5,8 @@ target-version = "py313"
 select = ["E9", "F"]
 # Existing findings on the measured target; revisit when the debt is removed.
 ignore = ["F401", "F402", "F403", "F405", "F811", "F821", "F841"]
+
+[tool.basedpyright]
+include = ["semantic", "errors.py", "nf_types.py", "compiler_identities.py"]
+pythonVersion = "3.13"
+typeCheckingMode = "basic"

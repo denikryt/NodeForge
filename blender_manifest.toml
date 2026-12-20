@@ -22,5 +22,5 @@ paths_exclude_pattern = [
     "*.pyo", "*.blend[1-9]", "AGENTS.md", "*.patch", "/*.zip",
     "*.log", "*.tmp", "*.tar", "*.xz",
     "pyproject.toml", "pytest.ini", "requirements-*.txt", "quality-reports/",
-    ".ruff_cache/", ".coverage*", ".ci-pytest/", "blender-dist/",
+    ".ruff_cache/", ".basedpyright/", ".coverage*", ".ci-pytest/", "blender-dist/",
 ]
