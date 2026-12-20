@@ -186,6 +186,58 @@ def test_private_prefix_never_inherits_authoritative_root_identity():
         _remove_if_live(bpy.data.node_groups, group)
 
 
+def test_manifest_removal_failure_discards_private_prefix(monkeypatch):
+    """A failed copied-manifest deletion aborts publication and rolls back exact new IDs."""
+    from NodeForge.blender.generated_resources import (
+        GROUP_MANIFEST_PROP, build_manifest, write_group_manifest,
+    )
+    from NodeForge.blender.group_backend import BlenderGroupBackend, BlenderGroupBuildTransaction
+
+    original = bpy.data.node_groups.new("nf_prefix_manifest_failure", "GeometryNodeTree")
+    tx = BlenderGroupBuildTransaction()
+    backend = BlenderGroupBackend(populate_candidate=lambda *args, **kwargs: None)
+    try:
+        original.interface.new_socket(name="Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+        original.nodes.new("NodeGroupInput")
+        write_group_manifest(original, build_manifest("nf_original_manifest_owner", []))
+        manifest = original[GROUP_MANIFEST_PROP]
+        before = {group.as_pointer() for group in bpy.data.node_groups}
+        fault = RuntimeError("injected copied manifest deletion failure")
+        attempted = []
+        working = []
+        real_delete = bpy.types.GeometryNodeTree.__delitem__
+
+        def fail_manifest_delete(group, key):
+            """Reject only deletion of the present, inherited manifest."""
+            if key == GROUP_MANIFEST_PROP and key in group:
+                attempted.append((group.as_pointer(), group[key]))
+                raise fault
+            real_delete(group, key)
+
+        def populate(group, resources):
+            """Build the actual private prefix inside the existing publication attempt."""
+            working.append(group.as_pointer())
+            node = next(node for node in group.nodes if node.bl_idname == "NodeGroupInput")
+            prefix_from_geometry_socket(group, node.outputs["Geometry"], {}, resources)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(bpy.types.GeometryNodeTree, "__delitem__", fail_manifest_delete)
+            with pytest.raises(RuntimeError, match="injected copied manifest deletion failure") as caught:
+                backend.publish_candidate(
+                    name=original.name, existing_group=original, build_tx=tx, populate=populate,
+                )
+        assert caught.value is fault
+        assert len(attempted) == 1
+        prefix_pointer, inherited_manifest = attempted[0]
+        assert prefix_pointer not in before and prefix_pointer not in working
+        assert inherited_manifest == manifest
+        assert {group.as_pointer() for group in bpy.data.node_groups} == before
+        assert original[GROUP_MANIFEST_PROP] == manifest
+    finally:
+        tx.rollback()
+        _remove_if_live(bpy.data.node_groups, original)
+
+
 def test_prefix_fails_before_group_copy_on_invalid_scalar_or_foreign_geometry():
     """Reject unsupported external sockets and scalar operands at their known boundary."""
     group = bpy.data.node_groups.new("nf_prefix_invalid", "GeometryNodeTree")

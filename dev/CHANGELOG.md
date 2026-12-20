@@ -1068,3 +1068,7 @@ lifecycle.
 ## 0.112.2
 
 - Distinguish internal compiler failures from ordinary script diagnostics, preserve caught exceptions through compilation outcomes, and log unexpected failures with their traceback at existing UI reporting boundaries without changing Undo eligibility.
+
+## 0.112.3
+
+- Abort Mesh Compute prefix creation when inherited generated-resource metadata cannot be removed, allowing the existing build transaction to discard the incomplete copy.
