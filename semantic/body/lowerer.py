@@ -15,25 +15,19 @@ from . import bindings as binding_ops
 from . import builders as builder_ops
 from .context import BodyOwner, BodyEntryState, CompileTimeEffects, BodyServices, BodyMode
 from .state import _AnalyzedBodyExpression, _BodyIdentityAllocator, _BodySemanticState
-from .statements import _BlockCursor, lower_assign, lower_augassign, lower_expr, lower_if, lower_return, tuple_target_names
+from .statements import _BlockCursor, lower_assign, lower_augassign, lower_expr, lower_for, lower_if, lower_return
 
 from ..builtin_calls import (
     analyze_contextual_store_call,
     analyze_contextual_set_position_call,
 )
 from ..constants import TYPE_OBJECT
-from ...type_capabilities import REPEAT_ITEM_TYPES
-from ..consteval import (
-    ConstEvalUnavailable,
-    _const_eval,
-)
 from ..compile_time import CompileTimeSnapshot, CompileTimeState
 from ...errors import CompileError, InternalCompilerError
 from ...extensions.semantics import ExtensionDependencySource, ExtensionSemanticPayload
 from ...nf_types import NFType
-from ..class_types import RuntimeType, physical_type
+from ..class_types import RuntimeType
 from ..group_context import GroupContextAvailabilityCursor, GroupContextSlot
-from ..runtime_bindings import RuntimeBindingSymbol, validate_runtime_binding_target
 from ..analysis import analyze_expression, build_semantic_environment
 from ..ir import (
     IRAssign,
@@ -49,32 +43,20 @@ from ..ir import (
     IRPanelDeclaration,
     IRFinalExpression,
     IRInputDeclaration,
-    IRLiteral,
     IRLeafBinding,
     IRIf,
     IRRepeat,
-    IRRepeatState,
     IROutput,
     IRProgram,
     IRValue,
     IRBinding,
 )
 from ..lowering import lower_analyzed_dependency_sources, lower_analyzed_expression
-from ..control_flow import (
-    BranchMergePolicy,
-    parse_repeat_range_for,
-    repeat_body_has_nonruntime_for,
-    repeat_mutation_names,
-    require_repeat_state_assignment,
-    RuntimeMergeSymbol,
-)
-from ..geometry_builder import GeometryBuilderState
 from ..values import (
     ArrayResultShape,
     NamedOutputsResultShape,
     ObjectInfoState,
     RuntimeResultShape,
-    StructuralArrayRef,
     StructuralArraySnapshot,
     TupleResultShape,
 )
@@ -158,28 +140,6 @@ class BasicBodyCompilation:
 
 
 
-def _ordinary_for_target_names(target_node) -> list[str]:
-    """Return the one simple-name target accepted by migrated ordinary-for semantics."""
-    if isinstance(target_node, ast.Name):
-        return [target_node.id]
-    raise CompileError("Only simple compile-time for targets are supported")
-
-
-def _unpacking_loop_target_names(target_node, body, *, structural_iterable=False) -> list[str] | None:
-    """Accept flat targets for structural arrays and collection mutation loops."""
-    if not isinstance(target_node, (ast.Tuple, ast.List)):
-        return None
-    has_collection_method = any(
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr in {"add", "extend", "append"}
-        and isinstance(node.func.value, ast.Name)
-        for statement in body
-        for node in ast.walk(statement)
-    )
-    if not structural_iterable and not has_collection_method:
-        return None
-    return tuple_target_names(target_node)
 
 
 def _rebase_ir_data(value, offset: int):
@@ -295,24 +255,6 @@ class BodyLowerer:
             clear_auto_final_output=self.state.clear_auto_final_output,
             extension_dependencies=tuple(sorted(self.extension_dependencies.items())),
         )
-
-    def _iterable_items(self, expr, active: _BodySemanticState, active_compile_time: CompileTimeState):
-        """Resolve one ordinary compile-time/structural for iterable without backend materialization."""
-        if isinstance(expr, ast.Name) and expr.id in active.array_bindings:
-            array_id = active.array_bindings[expr.id]
-            state_record = active.array_states.get(array_id)
-            if state_record is None:
-                raise InternalCompilerError("Internal error: structural array iterable references missing state")
-            return tuple(state_record.items)
-        try:
-            raw = _const_eval(expr, active_compile_time.values)
-        except ConstEvalUnavailable:
-            raw = None
-        if isinstance(raw, (list, tuple)):
-            return tuple(raw)
-        if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id == "range":
-            raise CompileError("range(...) requires compile-time integer arguments; use repeat_range(...) for Repeat Zone loops")
-        raise CompileError("for loop requires a compile-time iterable, an array, or repeat_range(...)")
 
     def analyze_runtime_expression(self, expr, active: _BodySemanticState, active_compile_time: CompileTimeState, statement_sink: list):
         """Analyze and lower an expression against the current active state."""
@@ -522,7 +464,7 @@ class BodyLowerer:
                 lower_if(cursor, stmt, terminal_return_shape=self.mode.terminal_return_shape,
                          accept_expression=self.accept_expression, lower_block=self.lower_statements)
             elif isinstance(stmt, ast.For):
-                self._lower_for(cursor, stmt)
+                lower_for(self, cursor, stmt)
             elif isinstance(stmt, ast.Assign):
                 lower_assign(self, cursor, stmt)
             elif isinstance(stmt, ast.AugAssign):
@@ -538,259 +480,6 @@ class BodyLowerer:
         if root:
             binding_ops.replay_compile_time_effects(self.effects.trailing, active, active_compile_time)
         return IRBody(tuple(cursor.statements), root_input_authored=root and bool(self.input_effects and self.input_effects.authored))
-
-    def _lower_for(self, cursor: _BlockCursor, stmt: ast.For) -> None:
-        """Lower an ordinary or runtime Repeat loop."""
-        active = cursor.active
-        active_compile_time = cursor.active_compile_time
-        statements = cursor.statements
-        control_policy = cursor.control_policy
-        repeat_merge_ids = cursor.repeat_merge_ids
-        repeat_merge_symbols = cursor.repeat_merge_symbols
-        runtime_if_builder_baseline = cursor.runtime_if_builder_baseline
-        parsed = parse_repeat_range_for(stmt)
-        if parsed is None and self.mode.terminal_return_shape is not None:
-            # A one-argument range over a runtime parameter uses the
-            # existing Repeat Zone contract; static ranges still unroll.
-            iterator = stmt.iter
-            if (isinstance(iterator, ast.Call)
-                    and isinstance(iterator.func, ast.Name)
-                    and iterator.func.id == 'range'
-                    and len(iterator.args) == 1 and not iterator.keywords
-                    and not stmt.orelse and isinstance(stmt.target, ast.Name)
-                    and isinstance(iterator.args[0], ast.Name)
-                    and iterator.args[0].id in active.runtime_bindings
-                    # A constant proven at this exact source point must
-                    # keep ordinary range() unrolling, even if its
-                    # assignment also has a runtime binding.
-                    and not (type(active_compile_time.get(iterator.args[0].id)) is int)):
-                parsed = iterator.args[0], stmt.body, stmt.target.id
-        if parsed is None:
-            unpacking_target_names = _unpacking_loop_target_names(
-                stmt.target, stmt.body,
-                structural_iterable=isinstance(stmt.iter, ast.Name) and stmt.iter.id in active.array_bindings,
-            )
-            iterable_items = self._iterable_items(stmt.iter, active, active_compile_time)
-            target_names = unpacking_target_names or _ordinary_for_target_names(stmt.target)
-            for name in target_names:
-                validate_runtime_binding_target(
-                    name, self.entry.reserved_name_labels, temporary_loop_target=True,
-                )
-                if name in active.builder_states:
-                    raise CompileError("Cannot assign over geometry_builder binding")
-
-            lexical_snapshots = {
-                name: binding_ops.snapshot_lexical_name(active, active_compile_time, name)
-                for name in target_names
-            }
-            missing = object()
-            ordinary_reservations = {
-                name: self.identities.ordinary_reservations.get(name, missing)
-                for name in target_names
-            }
-            structural_reservations = {
-                name: {
-                    key: value
-                    for key, value in self.identities.structural_reservations.items()
-                    if key[0] == name
-                }
-                for name in target_names
-            }
-            temp_binding_ids = {name: self.identities.allocate_binding_id() for name in target_names}
-            for name in target_names:
-                self.identities.ordinary_reservations[name] = temp_binding_ids[name]
-                for key in list(self.identities.structural_reservations):
-                    if key[0] == name:
-                        self.identities.structural_reservations.pop(key)
-
-            try:
-                for item in iterable_items:
-                    if len(target_names) == 1:
-                        assignments = (item,)
-                    else:
-                        if isinstance(item, StructuralArrayRef):
-                            item = active.array_states[item.array_id].items
-                        if not isinstance(item, (list, tuple)):
-                            raise CompileError(f"Cannot unpack scalar compile-time loop item into {len(target_names)} names")
-                        if len(item) != len(target_names):
-                            raise CompileError(f"Tuple unpacking expected {len(target_names)} values, got {len(item)}")
-                        assignments = tuple(item)
-                    prelude = []
-                    for name, value in zip(target_names, assignments):
-                        bound = binding_ops.bind_loop_item(
-                            active,
-                            active_compile_time,
-                            name, value,
-                            temp_binding_ids[name],
-                            reserved_name_labels=self.entry.reserved_name_labels,
-                            materialize_literal=unpacking_target_names is not None,
-                        )
-                        if bound is not None:
-                            prelude.append(bound)
-                    cursor.emit_many(prelude)
-                    lowered = self.lower_statements(
-                        stmt.body,
-                        active,
-                        active_compile_time,
-                        control_policy=control_policy,
-                        repeat_merge_ids=repeat_merge_ids,
-                        repeat_merge_symbols=repeat_merge_symbols,
-                        runtime_if_builder_baseline=runtime_if_builder_baseline,
-                        root=False,
-                    )
-                    statements.extend(lowered.statements)
-            finally:
-                for name in target_names:
-                    active.changed_runtime_ids.discard(temp_binding_ids[name])
-                    binding_ops.clear_binding_object(active, temp_binding_ids[name])
-                    binding_ops.restore_lexical_name(
-                        active,
-                        active_compile_time,
-                        name,
-                        lexical_snapshots[name],
-                    )
-                    for key in list(self.identities.structural_reservations):
-                        if key[0] == name:
-                            temp_id = self.identities.structural_reservations.pop(key)
-                            active.changed_runtime_ids.discard(temp_id)
-                            binding_ops.clear_binding_object(active, temp_id)
-                    self.identities.structural_reservations.update(structural_reservations[name])
-                    previous = ordinary_reservations[name]
-                    if previous is missing:
-                        self.identities.ordinary_reservations.pop(name, None)
-                    else:
-                        self.identities.ordinary_reservations[name] = previous
-            return
-        iterations_expr, repeat_body, iteration_name = parsed
-        validate_runtime_binding_target(
-            iteration_name, self.entry.reserved_name_labels, temporary_loop_target=True,
-        )
-        repeat_compile_time = active_compile_time.fork()
-        # The index is a runtime lexical binding inside the Repeat Zone.
-        # In particular, a module constant with this name must not fold
-        # conditions in the loop body before runtime expression analysis.
-        repeat_compile_time.discard(iteration_name)
-        try:
-            repeat_count_constant = _const_eval(iterations_expr, repeat_compile_time.values)
-        except ConstEvalUnavailable:
-            repeat_count_constant = None
-        if isinstance(repeat_count_constant, int) and not isinstance(repeat_count_constant, bool):
-            count_value = IRValue(0, NFType.INT)
-            iterations = _AnalyzedBodyExpression(
-                IRProgram((IRLiteral(count_value, 0, repeat_count_constant),), count_value),
-                RuntimeResultShape(NFType.INT),
-                active.object_snapshot(),
-            )
-        else:
-            iterations = self.accept_expression(iterations_expr, active, active_compile_time, statements)
-            if not isinstance(iterations.result_shape, RuntimeResultShape) or iterations.result_shape.typ is not NFType.INT:
-                raise CompileError("repeat_range(n) expects an Int value")
-
-        if repeat_body_has_nonruntime_for(repeat_body):
-            # Preserve the current Repeat grammar as a controlled frontend diagnostic.
-            repeat_mutation_names(repeat_body, builder_names=active.builder_states)
-            raise CompileError("repeat_range body supports assignments, builder methods, if blocks, and nested repeat_range loops")
-        repeat_region = ast.Module(body=list(repeat_body), type_ignores=[])
-        for builder_name in builder_ops.read_names(repeat_region, active):
-            builder_ops.ensure_current(active, builder_name, statements)
-        candidate_names = repeat_mutation_names(repeat_body, builder_names=active.builder_states)
-        for name in candidate_names:
-            if name in active.extension_bindings:
-                raise CompileError(
-                    f"repeat_range cannot carry or rebind package semantic value {name!r}"
-                )
-        state_records = []
-        entry_symbols = dict(active.runtime_bindings)
-        builder_state_ids = set()
-        for name in candidate_names:
-            builder_state = active.builder_states.get(name)
-            if builder_state is not None:
-                builder_ops.ensure_current(active, name, statements)
-                builder_state = active.builder_states[name]
-                builder_state_ids.add(builder_state.state_binding_id)
-                state_records.append(
-                    IRRepeatState(
-                        binding_id=builder_state.state_binding_id,
-                        source_name=name,
-                        typ=NFType.GEOMETRY,
-                        publish_to_parent=True,
-                    )
-                )
-                continue
-            symbol = entry_symbols.get(name)
-            if symbol is None:
-                continue
-            if physical_type(symbol.typ) not in REPEAT_ITEM_TYPES:
-                raise CompileError(f"repeat_range state {name!r} has unsupported type {symbol.typ}")
-            state_records.append(
-                IRRepeatState(
-                    binding_id=symbol.binding_id,
-                    source_name=name,
-                    typ=symbol.typ,
-                    publish_to_parent=symbol.binding_id not in active.lexical_iteration_ids,
-                )
-            )
-        if not state_records:
-            raise CompileError("repeat_range loop must update at least one existing variable or geometry_builder")
-        state_names = [record.source_name for record in state_records]
-        if iteration_name in state_names:
-            raise CompileError("repeat_range loop index name cannot also be a state variable")
-
-        iteration_binding_id = self.identities.allocate_binding_id()
-        repeat_state = active.fork()
-        repeat_state.runtime_bindings = dict(active.runtime_bindings)
-        repeat_state.structural_bindings = dict(active.structural_bindings)
-        repeat_state.object_ids_by_binding = dict(active.object_ids_by_binding)
-        for record in state_records:
-            if record.binding_id in builder_state_ids:
-                repeat_state.builder_states[record.source_name] = GeometryBuilderState(record.binding_id, (), True)
-            else:
-                repeat_state.runtime_bindings[record.source_name] = RuntimeBindingSymbol(record.binding_id, record.typ)
-        repeat_state.runtime_bindings[iteration_name] = RuntimeBindingSymbol(iteration_binding_id, NFType.INT)
-        repeat_state.lexical_iteration_ids.add(iteration_binding_id)
-        repeat_ir_body = self.lower_statements(
-            repeat_body,
-            repeat_state,
-            repeat_compile_time,
-            control_policy=BranchMergePolicy.REPEAT,
-            repeat_merge_ids=tuple(record.binding_id for record in state_records),
-            repeat_merge_symbols=tuple(
-                RuntimeMergeSymbol(record.binding_id, record.source_name, record.typ)
-                for record in state_records
-            ),
-            root=False,
-        )
-        for record in state_records:
-            if record.binding_id in builder_state_ids:
-                exit_builder = repeat_state.builder_states.get(record.source_name)
-                if exit_builder is None or exit_builder.state_binding_id != record.binding_id:
-                    raise InternalCompilerError(f"Internal error: missing GeometryBuilder Repeat state {record.source_name!r} after semantic body")
-                continue
-            exit_symbol = repeat_state.runtime_bindings.get(record.source_name)
-            if exit_symbol is None:
-                raise InternalCompilerError(f"Internal error: missing Repeat state {record.source_name!r} after semantic body")
-            require_repeat_state_assignment(record.source_name, record.typ, exit_symbol.typ)
-        repeat = IRRepeat(iterations.program, iteration_binding_id, iteration_name, tuple(state_records), repeat_ir_body)
-        cursor.emit(repeat)
-        # The runtime index exists only in the loop's lexical scope.
-        # Publish other body CT effects while restoring the enclosing
-        # binding (including a module constant of the same name).
-        if active_compile_time.contains(iteration_name):
-            repeat_compile_time.bind(iteration_name, active_compile_time.get(iteration_name))
-        else:
-            repeat_compile_time.discard(iteration_name)
-        active_compile_time.replace(repeat_compile_time)
-        for record in state_records:
-            if not record.publish_to_parent:
-                continue
-            if record.binding_id in builder_state_ids:
-                active.builder_states[record.source_name] = GeometryBuilderState(record.binding_id, (), True)
-                active.changed_runtime_ids.add(record.binding_id)
-                continue
-            active.runtime_bindings[record.source_name] = RuntimeBindingSymbol(record.binding_id, record.typ)
-            active.changed_runtime_ids.add(record.binding_id)
-            binding_ops.clear_binding_object(active, record.binding_id)
-            active.interface_input_origins.pop(record.binding_id, None)
 
 
 def lower_basic_body(

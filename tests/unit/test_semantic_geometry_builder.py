@@ -81,6 +81,18 @@ def test_empty_extend_clears_prior_auto_final_selection_without_builder_runtime_
     assert result.clear_auto_final_output is True
 
 
+def test_ordinary_loop_preserves_frontend_clear_after_emitted_statement():
+    """Appending an unrolled block keeps its final frontend-only output decision."""
+    result = _lower(
+        'builder = geometry_builder()\n'
+        'for i in [1]:\n'
+        '    value = 1.0\n'
+        '    builder.extend([])'
+    )
+    assert result.body.statements
+    assert result.clear_auto_final_output is True
+
+
 def test_straight_line_builder_is_semantic_owned_and_single_snapshot_avoids_join():
     result = _lower("builder = geometry_builder()\nbuilder.add(cube(1.0))\nreturn {'Geometry': builder.geometry}")
     assert result.body is not None
