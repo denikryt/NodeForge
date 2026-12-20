@@ -113,6 +113,7 @@ def test_compile_time_state_source_contracts_have_one_owner():
     )
     control_source = (root / "semantic/control_flow.py").read_text(encoding="utf-8")
     assert "constants: dict[str, object]" not in semantic_body_source
+    assert "from ..geometry_builder import" in semantic_body_source
     assert "CONTROL_FLOW_IR_LEGACY_CONSTANT_THREADING_COMPAT" not in control_source
     assert not (root / "statement_compiler.py").exists()
     assert not (root / "expression_compiler.py").exists()
