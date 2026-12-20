@@ -8,10 +8,11 @@ categories reject the complete body before Blender lowering begins.
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass, field, fields, is_dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass, replace
 from typing import Sequence
 
 from .context import BodyOwner, BodyEntryState, CompileTimeEffects, BodyServices, BodyMode
+from .state import _BodyIdentityAllocator, _BodySemanticState
 
 from ..builtin_calls import (
     analyze_contextual_store_call,
@@ -19,8 +20,7 @@ from ..builtin_calls import (
     _kw_dict,
     _check_extra,
 )
-from ...compiler_identities import BindingId, CallSiteId, ExtensionCallSiteId, FunctionId, InputDeclarationId, InterfaceInputOrigin
-from ...extensions.contracts import ExtensionCallableId
+from ...compiler_identities import BindingId
 from ..constants import TYPE_OBJECT
 from ...type_capabilities import REPEAT_ITEM_TYPES
 from ..consteval import (
@@ -248,151 +248,6 @@ def _unpacking_loop_target_names(target_node, body, *, structural_iterable=False
     return _tuple_target_names(target_node)
 
 
-@dataclass
-class _BodyIdentityAllocator:
-    """Own non-rewinding identities shared by all semantic forks in one root body."""
-
-    owner_scope: str
-    declaration_owner: str
-    next_local_id: int
-    ordinary_reservations: dict[str, BindingId]
-    structural_reservations: dict[tuple[str, tuple[str, int | str]], BindingId]
-    input_declaration_ordinals: dict[str, int]
-    call_occurrence_ordinals: dict[FunctionId, int]
-    physical_owner_scope: str = ""
-    extension_occurrence_ordinals: dict[ExtensionCallableId, int] = field(default_factory=dict)
-    next_object_id: int = 0
-    next_array_id: int = 0
-
-    def allocate_binding_id(self) -> BindingId:
-        """Allocate one monotonic body-local BindingId."""
-        binding_id = BindingId(self.owner_scope, self.next_local_id)
-        self.next_local_id += 1
-        return binding_id
-
-    def reserve_ordinary(self, name: str) -> BindingId:
-        """Return the stable body-local slot reserved for one source name."""
-        binding_id = self.ordinary_reservations.get(name)
-        if binding_id is None:
-            binding_id = self.allocate_binding_id()
-            self.ordinary_reservations[name] = binding_id
-        return binding_id
-
-    def reserve_structural(self, name: str, projection_key: tuple[str, int | str]) -> BindingId:
-        """Return the stable body-local slot for one fixed structural leaf."""
-        key = (name, projection_key)
-        binding_id = self.structural_reservations.get(key)
-        if binding_id is None:
-            binding_id = self.allocate_binding_id()
-            self.structural_reservations[key] = binding_id
-        return binding_id
-
-    def allocate_input_declaration_id(self, target_name: str) -> InputDeclarationId:
-        """Allocate one durable declaration identity without branch-local rewind."""
-        ordinal = self.input_declaration_ordinals.get(target_name, 0)
-        self.input_declaration_ordinals[target_name] = ordinal + 1
-        return InputDeclarationId(self.declaration_owner, target_name, ordinal)
-
-    @staticmethod
-    def _next_occurrence(occurrences, callee):
-        """Advance one shared, non-rewinding source or extension occurrence counter."""
-        ordinal = occurrences.get(callee, 0)
-        occurrences[callee] = ordinal + 1
-        return ordinal
-
-    def allocate_extension_call_site_id(self, callee: ExtensionCallableId) -> ExtensionCallSiteId:
-        """Allocate a physical occurrence across all structured-body forks."""
-        if not isinstance(callee, ExtensionCallableId):
-            raise TypeError("extension callee must be an ExtensionCallableId")
-        return ExtensionCallSiteId(
-            self.physical_owner_scope or self.owner_scope,
-            callee, self._next_occurrence(self.extension_occurrence_ordinals, callee),
-        )
-
-    def allocate_call_site_id(self, callee: FunctionId) -> CallSiteId:
-        """Allocate one monotonic owner-scoped source-call occurrence identity."""
-        if not isinstance(callee, FunctionId):
-            raise TypeError("callee must be a FunctionId")
-        return CallSiteId(self.owner_scope, callee,
-                          self._next_occurrence(self.call_occurrence_ordinals, callee))
-
-    def allocate_object_id(self) -> ObjectSemanticId:
-        """Allocate one monotonic Object semantic identity."""
-        object_id = ObjectSemanticId(self.next_object_id)
-        self.next_object_id += 1
-        return object_id
-
-    def allocate_array_id(self) -> StructuralArrayId:
-        """Allocate one monotonic body-local structural-array identity."""
-        array_id = StructuralArrayId(self.next_array_id)
-        self.next_array_id += 1
-        return array_id
-
-
-@dataclass(kw_only=True)
-class _BodySemanticState:
-    """Store forkable active frontend state for one structured body point."""
-
-    runtime_bindings: dict[str, RuntimeBindingSymbol]
-    structural_bindings: dict[str, StructuralBindingSymbol]
-    array_bindings: dict[str, StructuralArrayId]
-    array_states: dict[StructuralArrayId, StructuralArrayState]
-    builder_states: dict[str, GeometryBuilderState]
-    extension_bindings: dict[str, ExtensionSemanticPayload]
-    object_ids_by_binding: dict[BindingId, ObjectSemanticId]
-    object_states: dict[ObjectSemanticId, ObjectInfoState]
-    interface_input_origins: dict[BindingId, InterfaceInputOrigin]
-    panel_member_origins: dict[InterfaceInputOrigin, str]
-    panel_names: set[str]
-    identities: _BodyIdentityAllocator
-    changed_runtime_ids: set[BindingId]
-    explicitly_assigned_runtime_ids: set[BindingId]
-    lexical_iteration_ids: set[BindingId]
-    clear_auto_final_output: bool
-
-    def fork(self) -> "_BodySemanticState":
-        """Copy active state while retaining the shared non-rewinding allocator."""
-        return _BodySemanticState(
-            runtime_bindings=dict(self.runtime_bindings),
-            structural_bindings=dict(self.structural_bindings),
-            array_bindings=dict(self.array_bindings),
-            array_states=dict(self.array_states),
-            builder_states=dict(self.builder_states),
-            extension_bindings=dict(self.extension_bindings),
-            object_ids_by_binding=dict(self.object_ids_by_binding),
-            object_states=dict(self.object_states),
-            interface_input_origins=dict(self.interface_input_origins),
-            # panel declarations are root-only; branch states share the attempt-owned
-            # membership/name registries instead of forking semantic panel ownership.
-            panel_member_origins=self.panel_member_origins,
-            panel_names=self.panel_names,
-            identities=self.identities,
-            changed_runtime_ids=set(),
-            explicitly_assigned_runtime_ids=set(),
-            lexical_iteration_ids=set(self.lexical_iteration_ids),
-            clear_auto_final_output=self.clear_auto_final_output,
-        )
-
-
-    def array_snapshot(self) -> StructuralArraySnapshot:
-        """Build one detached expression-facing structural-array snapshot."""
-        return StructuralArraySnapshot(self.array_bindings, self.array_states)
-
-    def object_snapshot(self) -> ObjectSemanticSnapshot:
-        """Build an expression snapshot from active mappings and the root watermark."""
-        return ObjectSemanticSnapshot(
-            self.object_ids_by_binding,
-            self.object_states,
-            self.identities.next_object_id,
-        )
-
-    def adopt_object_snapshot(self, snapshot: ObjectSemanticSnapshot) -> None:
-        """Adopt branch-local mappings and advance the shared Object identity watermark."""
-        self.object_ids_by_binding = dict(snapshot.object_ids_by_binding)
-        self.object_states = dict(snapshot.states)
-        self.identities.next_object_id = max(self.identities.next_object_id, snapshot.next_object_id)
-
-
 def _runtime_if_invalidated_incoming_runtime_bindings(
     incoming_runtime_bindings: dict[str, RuntimeBindingSymbol],
     true_state: _BodySemanticState,
@@ -466,97 +321,103 @@ def _program_value_extent(program: IRProgram) -> int:
     return max(ids, default=-1) + 1
 
 
+class BodyLowerer:
+    """Own one root body lowering attempt and its shared semantic services."""
 
-def lower_basic_body(
-    stmts: Sequence[ast.stmt], *,
-    owner: BodyOwner, entry: BodyEntryState,
-    effects: CompileTimeEffects, services: BodyServices, mode: BodyMode,
-) -> BasicBodyCompilation:
-    """Lower one whole eligible source body to compiler-owned structured Semantic IR."""
-    owner_scope = owner.owner_scope
-    declaration_owner = owner.declaration_owner
-    source_definition_owner = owner.source_definition_owner
-    root_source = owner.root_source
-    helper_namespace = owner.helper_namespace
-    initial_runtime_bindings = entry.runtime_bindings
-    reserved_name_labels = entry.reserved_name_labels
-    lexical_owned_names = entry.lexical_owned_names
-    lexical_callable_aliases = entry.lexical_callable_aliases
-    compile_time_effects_before = effects.before
-    trailing_compile_time_effects = effects.trailing
-    callable_environment = services.callable_environment
-    source_callable_session = services.source_callable_session
-    extension_registry = services.extension_registry
-    geometry_mode = mode.geometry_mode
-    allow_root_input = mode.allow_root_input
-    allow_root_output = mode.allow_root_output
-    runtime_role = mode.runtime_role
-    terminal_return_shape = mode.terminal_return_shape
-    from ..root_inputs import (RootInputEffects, is_input_call, is_geometry_request,
-                              normalize_independent_input, validate_root_inputs)
-    validate_root_inputs(stmts, allowed=allow_root_input, source=root_source)
-    if any(symbol.binding_id.owner_scope != owner_scope for symbol in initial_runtime_bindings.values()):
-        raise InternalCompilerError("Internal error: body runtime binding owner scope mismatch")
-    local_ids = [symbol.binding_id.local_id for symbol in initial_runtime_bindings.values()]
-    identities = _BodyIdentityAllocator(
-        owner_scope=owner_scope,
-        declaration_owner=declaration_owner or owner_scope,
-        next_local_id=max(local_ids, default=-1) + 1,
-        ordinary_reservations={name: symbol.binding_id for name, symbol in initial_runtime_bindings.items()},
-        structural_reservations={},
-        input_declaration_ordinals={},
-        call_occurrence_ordinals={},
-        physical_owner_scope=owner.physical_owner_scope or owner_scope,
-    )
-    input_effects = RootInputEffects(identities) if allow_root_input else None
-    compile_time = CompileTimeState(entry.compile_time.values)
-    extension_dependencies: dict[tuple[str, ...], str] = {}
-    if compile_time_effects_before and len(compile_time_effects_before) != len(stmts):
-        raise InternalCompilerError("Internal error: compile-time effect/source alignment mismatch")
-    if not compile_time_effects_before:
-        compile_time_effects_before = tuple(() for _ in stmts)
-    state = _BodySemanticState(
-        runtime_bindings=dict(initial_runtime_bindings),
-        structural_bindings={},
-        array_bindings={},
-        array_states={},
-        builder_states={},
-        extension_bindings={},
-        object_ids_by_binding={},
-        object_states={},
-        interface_input_origins=dict(entry.interface_input_origins),
-        panel_member_origins={},
-        panel_names=set(),
-        identities=identities,
-        changed_runtime_ids=set(),
-        explicitly_assigned_runtime_ids=set(),
-        lexical_iteration_ids=set(),
-        clear_auto_final_output=False,
-    )
-    group_context_cursor = GroupContextAvailabilityCursor(
-        {GroupContextSlot.CURRENT_GEOMETRY} if geometry_mode else set()
-    )
-    for symbol in state.runtime_bindings.values():
-        if symbol.typ is TYPE_OBJECT:
-            object_id = identities.allocate_object_id()
-            state.object_ids_by_binding[symbol.binding_id] = object_id
-            state.object_states[object_id] = ObjectInfoState()
+    def __init__(
+        self, stmts: Sequence[ast.stmt], *, owner: BodyOwner, entry: BodyEntryState,
+        effects: CompileTimeEffects, services: BodyServices, mode: BodyMode,
+    ) -> None:
+        """Validate the entry and initialize the single root state and allocator."""
+        from ..root_inputs import RootInputEffects, validate_root_inputs
 
-    output_names: set[str] = set()
-    root_input_names: set[str] = input_effects.labels if input_effects else set()
-    root_input_targets: set[str] = set()
+        self.stmts = stmts
+        self.owner = owner
+        self.entry = entry
+        self.effects = effects
+        self.services = services
+        self.mode = mode
+        validate_root_inputs(stmts, allowed=mode.allow_root_input, source=owner.root_source)
+        if any(symbol.binding_id.owner_scope != owner.owner_scope for symbol in entry.runtime_bindings.values()):
+            raise InternalCompilerError("Internal error: body runtime binding owner scope mismatch")
+        local_ids = [symbol.binding_id.local_id for symbol in entry.runtime_bindings.values()]
+        self.identities = _BodyIdentityAllocator(
+            owner_scope=owner.owner_scope,
+            declaration_owner=owner.declaration_owner or owner.owner_scope,
+            next_local_id=max(local_ids, default=-1) + 1,
+            ordinary_reservations={name: symbol.binding_id for name, symbol in entry.runtime_bindings.items()},
+            structural_reservations={},
+            input_declaration_ordinals={},
+            call_occurrence_ordinals={},
+            physical_owner_scope=owner.physical_owner_scope or owner.owner_scope,
+        )
+        self.input_effects = RootInputEffects(self.identities) if mode.allow_root_input else None
+        self.compile_time = CompileTimeState(entry.compile_time.values)
+        self.extension_dependencies: dict[tuple[str, ...], str] = {}
+        if effects.before and len(effects.before) != len(stmts):
+            raise InternalCompilerError("Internal error: compile-time effect/source alignment mismatch")
+        self.compile_time_effects_before = effects.before or tuple(() for _ in stmts)
+        self.state = _BodySemanticState(
+            runtime_bindings=dict(entry.runtime_bindings),
+            structural_bindings={},
+            array_bindings={},
+            array_states={},
+            builder_states={},
+            extension_bindings={},
+            object_ids_by_binding={},
+            object_states={},
+            interface_input_origins=dict(entry.interface_input_origins),
+            panel_member_origins={},
+            panel_names=set(),
+            identities=self.identities,
+            changed_runtime_ids=set(),
+            explicitly_assigned_runtime_ids=set(),
+            lexical_iteration_ids=set(),
+            clear_auto_final_output=False,
+        )
+        self.group_context_cursor = GroupContextAvailabilityCursor(
+            {GroupContextSlot.CURRENT_GEOMETRY} if mode.geometry_mode else set()
+        )
+        for symbol in self.state.runtime_bindings.values():
+            if symbol.typ is TYPE_OBJECT:
+                object_id = self.identities.allocate_object_id()
+                self.state.object_ids_by_binding[symbol.binding_id] = object_id
+                self.state.object_states[object_id] = ObjectInfoState()
+
+        self.output_names: set[str] = set()
+        self.root_input_names: set[str] = self.input_effects.labels if self.input_effects else set()
+        self.root_input_targets: set[str] = set()
+
+    def run(self) -> BasicBodyCompilation:
+        """Lower the root block, then publish its detached result."""
+        body = self.lower_statements(self.stmts, self.state, self.compile_time, root=True)
+        return self._finalize(body)
+
+    def _finalize(self, body: IRBody) -> BasicBodyCompilation:
+        """Return accepted IR, snapshots, output summary and ordered dependencies."""
+        output_summary = _summarize_body_outputs(body, clear_auto_final_output=self.state.clear_auto_final_output)
+        return BasicBodyCompilation(
+            body,
+            self.compile_time.snapshot(),
+            self.state.array_snapshot(),
+            output_summary,
+            clear_auto_final_output=self.state.clear_auto_final_output,
+            extension_dependencies=tuple(sorted(self.extension_dependencies.items())),
+        )
 
     def bind_compile_time_name(
+        self,
         active: _BodySemanticState,
         active_compile_time: CompileTimeState,
         name: str,
         value,
     ) -> None:
         """Publish one compile-time-owned rebind after clearing stale body ownership."""
-        _clear_nonbuilder_name_ownership(active, name)
+        self._clear_nonbuilder_name_ownership(active, name)
         active_compile_time.bind(name, value)
 
     def replay_compile_time_effect(
+        self,
         effect, active: _BodySemanticState, active_compile_time: CompileTimeState
     ) -> None:
         """Replay one erased preprocessing action against source-ordered CT and body ownership state."""
@@ -565,7 +426,7 @@ def lower_basic_body(
                 value = _const_eval(effect.expression, active_compile_time.values)
             except ConstEvalUnavailable as exc:
                 raise InternalCompilerError("Internal error: erased compile-time assignment became unavailable during replay") from exc
-            bind_compile_time_name(active, active_compile_time, effect.name, value)
+            self.bind_compile_time_name(active, active_compile_time, effect.name, value)
             return
         if isinstance(effect, CompileTimeForEffect):
             had_old_target = active_compile_time.contains(effect.target)
@@ -587,7 +448,7 @@ def lower_basic_body(
                             "Internal error: erased compile-time loop replay produced fewer iterations than preprocessing"
                         ) from exc
                     active_compile_time.bind(effect.target, item)
-                    replay_compile_time_effects(effects, active, active_compile_time)
+                    self.replay_compile_time_effects(effects, active, active_compile_time)
                 try:
                     next(iterator)
                 except StopIteration:
@@ -617,36 +478,38 @@ def lower_basic_body(
         raise TypeError(f"unsupported compile-time preprocessing effect: {type(effect).__name__}")
 
     def replay_compile_time_effects(
+        self,
         effects, active: _BodySemanticState, active_compile_time: CompileTimeState
     ) -> None:
         """Replay one ordered erased-effect batch without replacing the active CT/body state."""
         for effect in effects:
-            replay_compile_time_effect(effect, active, active_compile_time)
+            self.replay_compile_time_effect(effect, active, active_compile_time)
 
-    def clear_binding_object(active: _BodySemanticState, binding_id: BindingId) -> None:
+    def clear_binding_object(self, active: _BodySemanticState, binding_id: BindingId) -> None:
+        """Remove Object provenance for a retired runtime binding."""
         active.object_ids_by_binding.pop(binding_id, None)
 
-    def _clear_nonbuilder_name_ownership(active: _BodySemanticState, name: str) -> None:
+    def _clear_nonbuilder_name_ownership(self, active: _BodySemanticState, name: str) -> None:
         """Remove non-builder semantic ownership for one source name."""
         runtime = active.runtime_bindings.pop(name, None)
         if runtime is not None:
-            clear_binding_object(active, runtime.binding_id)
+            self.clear_binding_object(active, runtime.binding_id)
             active.interface_input_origins.pop(runtime.binding_id, None)
         structural = active.structural_bindings.pop(name, None)
         if structural is not None:
             for leaf in structural.leaves:
-                clear_binding_object(active, leaf.binding_id)
+                self.clear_binding_object(active, leaf.binding_id)
         active.array_bindings.pop(name, None)
         active.extension_bindings.pop(name, None)
 
-    def _commit_builder_construction(active: _BodySemanticState, active_compile_time: CompileTimeState, name: str) -> None:
+    def _commit_builder_construction(self, active: _BodySemanticState, active_compile_time: CompileTimeState, name: str) -> None:
         """Publish one fully validated fresh frontend-only builder state atomically."""
-        binding_id = identities.allocate_binding_id()
-        _clear_nonbuilder_name_ownership(active, name)
+        binding_id = self.identities.allocate_binding_id()
+        self._clear_nonbuilder_name_ownership(active, name)
         active_compile_time.discard(name)
         active.builder_states[name] = GeometryBuilderState(binding_id)
 
-    def _builder_read_names(node, active: _BodySemanticState) -> tuple[str, ...]:
+    def _builder_read_names(self, node, active: _BodySemanticState) -> tuple[str, ...]:
         """Return deterministic builder names reached through legal ``.geometry`` reads."""
         names = []
         seen = set()
@@ -662,7 +525,7 @@ def lower_basic_body(
                 names.append(child.value.id)
         return tuple(names)
 
-    def _builder_constructor_targets(stmts) -> set[str]:
+    def _builder_constructor_targets(self, stmts) -> set[str]:
         """Return source names directly rebound to fresh builders in a statement region."""
         targets = set()
         for statement in stmts:
@@ -678,7 +541,7 @@ def lower_basic_body(
                     targets.add(child.targets[0].id)
         return targets
 
-    def ensure_builder_current(active: _BodySemanticState, name: str, statement_sink: list) -> BindingId:
+    def ensure_builder_current(self, active: _BodySemanticState, name: str, statement_sink: list) -> BindingId:
         """Materialize one frontend builder snapshot into its stable hidden Geometry slot."""
         state_record = active.builder_states.get(name)
         if state_record is None:
@@ -698,6 +561,7 @@ def lower_basic_body(
         return state_record.state_binding_id
 
     def _persist_builder_geometry_argument(
+        self,
         active: _BodySemanticState,
         analyzed: _AnalyzedBodyExpression,
         statement_sink: list,
@@ -709,7 +573,7 @@ def lower_basic_body(
             raise CompileError(diagnostic)
         if not isinstance(analyzed.program.result, IRValue):
             raise CompileError(diagnostic)
-        binding_id = identities.allocate_binding_id()
+        binding_id = self.identities.allocate_binding_id()
         statement_sink.append(
             IRBindLeaves(
                 analyzed.program,
@@ -719,7 +583,7 @@ def lower_basic_body(
         active.adopt_object_snapshot(analyzed.object_semantics)
         return binding_id
 
-    def _append_builder_binding(active: _BodySemanticState, name: str, binding_id: BindingId, statement_sink: list) -> None:
+    def _append_builder_binding(self, active: _BodySemanticState, name: str, binding_id: BindingId, statement_sink: list) -> None:
         """Apply one builder contribution while preserving pre/post-snapshot Join topology."""
         state_record = active.builder_states[name]
         if not state_record.has_current:
@@ -734,18 +598,19 @@ def lower_basic_body(
         )
         active.changed_runtime_ids.add(state_record.state_binding_id)
 
-    def bind_runtime(active: _BodySemanticState, name: str, shape: RuntimeResultShape, *, changed=True) -> RuntimeBindingSymbol:
+    def bind_runtime(self, active: _BodySemanticState, name: str, shape: RuntimeResultShape, *, changed=True) -> RuntimeBindingSymbol:
+        """Publish a runtime binding while removing stale ownership."""
         current = active.runtime_bindings.get(name)
-        binding_id = current.binding_id if current is not None else identities.reserve_ordinary(name)
+        binding_id = current.binding_id if current is not None else self.identities.reserve_ordinary(name)
         active.array_bindings.pop(name, None)
         active.extension_bindings.pop(name, None)
         old_structural = active.structural_bindings.pop(name, None)
         if old_structural is not None:
             for leaf in old_structural.leaves:
-                clear_binding_object(active, leaf.binding_id)
+                self.clear_binding_object(active, leaf.binding_id)
         symbol = RuntimeBindingSymbol(binding_id, shape.typ)
         active.runtime_bindings[name] = symbol
-        clear_binding_object(active, binding_id)
+        self.clear_binding_object(active, binding_id)
         active.interface_input_origins.pop(binding_id, None)
         if shape.typ is TYPE_OBJECT:
             active.object_ids_by_binding[binding_id] = shape.object_id
@@ -753,19 +618,21 @@ def lower_basic_body(
             active.changed_runtime_ids.add(binding_id)
         return symbol
 
-    def bind_input(active: _BodySemanticState, name: str, typ) -> RuntimeBindingSymbol:
+    def bind_input(self, active: _BodySemanticState, name: str, typ) -> RuntimeBindingSymbol:
+        """Allocate Object metadata if needed and publish an input binding."""
         object_id = None
         if typ is TYPE_OBJECT:
-            object_id = identities.allocate_object_id()
+            object_id = self.identities.allocate_object_id()
             active.object_states[object_id] = ObjectInfoState()
-        return bind_runtime(active, name, RuntimeResultShape(typ, object_id), changed=True)
+        return self.bind_runtime(active, name, RuntimeResultShape(typ, object_id), changed=True)
 
-    def bind_structural(active: _BodySemanticState, name: str, shape) -> StructuralBindingSymbol:
+    def bind_structural(self, active: _BodySemanticState, name: str, shape) -> StructuralBindingSymbol:
+        """Publish structural leaves in stable reserved binding slots."""
         active.array_bindings.pop(name, None)
         active.extension_bindings.pop(name, None)
         runtime = active.runtime_bindings.pop(name, None)
         if runtime is not None:
-            clear_binding_object(active, runtime.binding_id)
+            self.clear_binding_object(active, runtime.binding_id)
             active.interface_input_origins.pop(runtime.binding_id, None)
         previous = active.structural_bindings.get(name)
         previous_by_key = {} if previous is None else {leaf.projection_key: leaf for leaf in previous.leaves}
@@ -781,40 +648,40 @@ def lower_basic_body(
         active_ids = set()
         for projection_key, leaf_shape in keyed_shapes:
             previous_leaf = previous_by_key.get(projection_key)
-            binding_id = previous_leaf.binding_id if previous_leaf is not None else identities.reserve_structural(name, projection_key)
+            binding_id = previous_leaf.binding_id if previous_leaf is not None else self.identities.reserve_structural(name, projection_key)
             active_ids.add(binding_id)
-            clear_binding_object(active, binding_id)
+            self.clear_binding_object(active, binding_id)
             if leaf_shape.typ is TYPE_OBJECT:
                 active.object_ids_by_binding[binding_id] = leaf_shape.object_id
             leaves.append(StructuralLeafBinding(projection_key, binding_id, leaf_shape.typ))
         if previous is not None:
             for leaf in previous.leaves:
                 if leaf.binding_id not in active_ids:
-                    clear_binding_object(active, leaf.binding_id)
+                    self.clear_binding_object(active, leaf.binding_id)
         symbol = StructuralBindingSymbol(kind, tuple(leaves))
         active.structural_bindings[name] = symbol
         return symbol
 
-    def _clear_name_runtime_structural(active: _BodySemanticState, name: str) -> None:
+    def _clear_name_runtime_structural(self, active: _BodySemanticState, name: str) -> None:
         """Deactivate runtime/fixed-structural/extension ownership before another category publishes."""
         active.extension_bindings.pop(name, None)
         runtime = active.runtime_bindings.pop(name, None)
         if runtime is not None:
-            clear_binding_object(active, runtime.binding_id)
+            self.clear_binding_object(active, runtime.binding_id)
             active.interface_input_origins.pop(runtime.binding_id, None)
         structural = active.structural_bindings.pop(name, None)
         if structural is not None:
             for leaf in structural.leaves:
-                clear_binding_object(active, leaf.binding_id)
+                self.clear_binding_object(active, leaf.binding_id)
 
-    def bind_array_alias(active: _BodySemanticState, name: str, array_id: StructuralArrayId) -> None:
+    def bind_array_alias(self, active: _BodySemanticState, name: str, array_id: StructuralArrayId) -> None:
         """Bind one source name to an existing body-owned structural-array identity."""
         if array_id not in active.array_states:
             raise InternalCompilerError("Internal error: structural array alias references missing state")
-        _clear_name_runtime_structural(active, name)
+        self._clear_name_runtime_structural(active, name)
         active.array_bindings[name] = array_id
 
-    def _validate_array_graph(states, root_id: StructuralArrayId) -> None:
+    def _validate_array_graph(self, states, root_id: StructuralArrayId) -> None:
         """Reject direct or indirect structural-array cycles before state publication."""
         visiting = set()
         visited = set()
@@ -836,7 +703,7 @@ def lower_basic_body(
 
         visit(root_id)
 
-    def _expression_fact(analyzed: _AnalyzedBodyExpression, node):
+    def _expression_fact(self, analyzed: _AnalyzedBodyExpression, node):
         """Return one analyzed expression fact when the AST node belongs to this expression."""
         analysis = analyzed.analysis
         if analysis is None:
@@ -844,6 +711,7 @@ def lower_basic_body(
         return analysis.facts.get(node)
 
     def _plan_persisted_item(
+        self,
         node,
         result,
         shape,
@@ -852,7 +720,7 @@ def lower_basic_body(
         object_updates: dict[BindingId, ObjectSemanticId],
     ):
         """Plan one persistent structural item and its leaf bindings without mutating body state."""
-        node_fact = _expression_fact(analyzed, node) if node is not None else None
+        node_fact = self._expression_fact(analyzed, node) if node is not None else None
         if isinstance(shape, ArrayResultShape) and node_fact is not None and node_fact.array_id is not None:
             return StructuralArrayRef(node_fact.array_id), ()
 
@@ -861,7 +729,7 @@ def lower_basic_body(
                 raise CompileError("Structural arrays cannot contain class values")
             if not isinstance(result, IRValue):
                 raise InternalCompilerError("Internal error: runtime structural item has no IRValue")
-            binding_id = identities.allocate_binding_id()
+            binding_id = self.identities.allocate_binding_id()
             leaf = StructuralRuntimeLeaf(binding_id, shape.typ)
             binding = IRLeafBinding(result, binding_id, shape.typ)
             if shape.typ is TYPE_OBJECT:
@@ -890,7 +758,7 @@ def lower_basic_body(
             leaves = []
             bindings = []
             for projection_key, child_shape, child in keyed:
-                binding_id = identities.allocate_binding_id()
+                binding_id = self.identities.allocate_binding_id()
                 leaves.append(StructuralLeafBinding(projection_key, binding_id, child_shape.typ))
                 bindings.append(IRLeafBinding(child, binding_id, child_shape.typ))
                 if child_shape.typ is TYPE_OBJECT:
@@ -904,7 +772,7 @@ def lower_basic_body(
                 raise InternalCompilerError("Internal error: array structural item has invalid IR result")
             if len(result.items) != len(shape.items):
                 raise InternalCompilerError("Internal error: array IR/result-shape length mismatch")
-            array_id = identities.allocate_array_id()
+            array_id = self.identities.allocate_array_id()
             child_nodes = ()
             if isinstance(node, (ast.List, ast.Tuple)):
                 child_nodes = tuple(node.elts)
@@ -914,7 +782,7 @@ def lower_basic_body(
             bindings = []
             for index, (child_result, child_shape) in enumerate(zip(result.items, shape.items)):
                 child_node = child_nodes[index] if child_nodes else None
-                item, item_bindings = _plan_persisted_item(
+                item, item_bindings = self._plan_persisted_item(
                     child_node,
                     child_result,
                     child_shape,
@@ -929,17 +797,17 @@ def lower_basic_body(
 
         raise InternalCompilerError("Internal error: unsupported structural result shape")
 
-    def _plan_array_result(expr, analyzed: _AnalyzedBodyExpression, active: _BodySemanticState):
+    def _plan_array_result(self, expr, analyzed: _AnalyzedBodyExpression, active: _BodySemanticState):
         """Plan array identity/state plus exact IR leaf publications for one expression result."""
         if not isinstance(analyzed.result_shape, ArrayResultShape) or not isinstance(analyzed.program.result, IRArray):
             raise InternalCompilerError("Internal error: array persistence requires an IRArray result")
-        root_fact = _expression_fact(analyzed, expr)
+        root_fact = self._expression_fact(analyzed, expr)
         if root_fact is not None and root_fact.array_id is not None:
             return root_fact.array_id, {}, None, {}
 
         planned_states: dict[StructuralArrayId, StructuralArrayState] = {}
         object_updates: dict[BindingId, ObjectSemanticId] = {}
-        root_ref, bindings = _plan_persisted_item(
+        root_ref, bindings = self._plan_persisted_item(
             expr,
             analyzed.program.result,
             analyzed.result_shape,
@@ -951,13 +819,14 @@ def lower_basic_body(
             raise InternalCompilerError("Internal error: array persistence did not produce an array identity")
         combined_states = dict(active.array_states)
         combined_states.update(planned_states)
-        _validate_array_graph(combined_states, root_ref.array_id)
+        self._validate_array_graph(combined_states, root_ref.array_id)
         # Construct the IR statement before any Object/body-state publication so constructor
         # invariants cannot require rollback inside one source statement.
         bind_statement = IRBindLeaves(analyzed.program, tuple(bindings)) if bindings else None
         return root_ref.array_id, planned_states, bind_statement, object_updates
 
     def _commit_array_plan(
+        self,
         active: _BodySemanticState,
         analyzed: _AnalyzedBodyExpression,
         planned_states,
@@ -968,7 +837,7 @@ def lower_basic_body(
         active.array_states.update(planned_states)
         active.object_ids_by_binding.update(object_updates)
 
-    def _snapshot_lexical_name(active: _BodySemanticState, active_compile_time: CompileTimeState, name: str):
+    def _snapshot_lexical_name(self, active: _BodySemanticState, active_compile_time: CompileTimeState, name: str):
         """Capture one loop-target name across all frontend ownership domains."""
         runtime = active.runtime_bindings.get(name)
         structural = active.structural_bindings.get(name)
@@ -998,7 +867,7 @@ def lower_basic_body(
             runtime_origin,
         )
 
-    def _restore_lexical_name(active: _BodySemanticState, active_compile_time: CompileTimeState, name: str, snapshot) -> None:
+    def _restore_lexical_name(self, active: _BodySemanticState, active_compile_time: CompileTimeState, name: str, snapshot) -> None:
         """Restore one loop-target name without disturbing non-target loop mutations."""
         runtime, structural, array_id, extension_binding, had_const, const_value, object_bindings, runtime_origin = snapshot
         current_runtime = active.runtime_bindings.get(name)
@@ -1027,6 +896,7 @@ def lower_basic_body(
             active_compile_time.discard(name)
 
     def _bind_loop_runtime_leaf(
+        self,
         active: _BodySemanticState,
         active_compile_time: CompileTimeState,
         name: str,
@@ -1034,7 +904,7 @@ def lower_basic_body(
         temp_binding_id: BindingId,
     ):
         """Bind one runtime structural leaf to a lexical loop-target slot without Blender work."""
-        _clear_name_runtime_structural(active, name)
+        self._clear_name_runtime_structural(active, name)
         active.array_bindings.pop(name, None)
         active_compile_time.discard(name)
         active.runtime_bindings[name] = RuntimeBindingSymbol(temp_binding_id, item.typ)
@@ -1043,7 +913,7 @@ def lower_basic_body(
             active.interface_input_origins[temp_binding_id] = source_origin
         else:
             active.interface_input_origins.pop(temp_binding_id, None)
-        clear_binding_object(active, temp_binding_id)
+        self.clear_binding_object(active, temp_binding_id)
         if item.typ is TYPE_OBJECT:
             object_id = active.object_ids_by_binding.get(item.binding_id)
             if not isinstance(object_id, ObjectSemanticId):
@@ -1054,6 +924,7 @@ def lower_basic_body(
         return IRBindLeaves(program, (IRLeafBinding(source, temp_binding_id, item.typ),))
 
     def _bind_loop_item(
+        self,
         active: _BodySemanticState,
         active_compile_time: CompileTimeState,
         name: str,
@@ -1064,7 +935,7 @@ def lower_basic_body(
     ):
         """Bind one compile-time/structural iteration item and return optional runtime publication IR."""
         validate_runtime_binding_target(
-            name, reserved_name_labels, temporary_loop_target=True,
+            name, self.entry.reserved_name_labels, temporary_loop_target=True,
         )
         if materialize_literal and isinstance(item, (bool, int, float, str)):
             # Builder-loop literal materialization follows the canonical numeric literal
@@ -1081,16 +952,16 @@ def lower_basic_body(
             else:
                 typ = NFType.STRING
                 literal = item
-            _clear_name_runtime_structural(active, name)
+            self._clear_name_runtime_structural(active, name)
             active.array_bindings.pop(name, None)
             active_compile_time.discard(name)
             active.runtime_bindings[name] = RuntimeBindingSymbol(temp_binding_id, typ)
-            clear_binding_object(active, temp_binding_id)
+            self.clear_binding_object(active, temp_binding_id)
             result = IRValue(0, typ)
             program = IRProgram((IRLiteral(result, 0, literal),), result)
             return IRBindLeaves(program, (IRLeafBinding(result, temp_binding_id, typ),))
         if isinstance(item, StructuralRuntimeLeaf):
-            return _bind_loop_runtime_leaf(active, active_compile_time, name, item, temp_binding_id)
+            return self._bind_loop_runtime_leaf(active, active_compile_time, name, item, temp_binding_id)
         if isinstance(item, StructuralBindingSymbol):
             active.runtime_bindings.pop(name, None)
             active.array_bindings.pop(name, None)
@@ -1100,7 +971,7 @@ def lower_basic_body(
             return None
         if isinstance(item, StructuralArrayRef):
             active_compile_time.discard(name)
-            bind_array_alias(active, name, item.array_id)
+            self.bind_array_alias(active, name, item.array_id)
             return None
         active.runtime_bindings.pop(name, None)
         active.structural_bindings.pop(name, None)
@@ -1109,7 +980,7 @@ def lower_basic_body(
         active_compile_time.bind(name, item)
         return None
 
-    def _iterable_items(expr, active: _BodySemanticState, active_compile_time: CompileTimeState):
+    def _iterable_items(self, expr, active: _BodySemanticState, active_compile_time: CompileTimeState):
         """Resolve one ordinary compile-time/structural for iterable without backend materialization."""
         if isinstance(expr, ast.Name) and expr.id in active.array_bindings:
             array_id = active.array_bindings[expr.id]
@@ -1127,11 +998,12 @@ def lower_basic_body(
             raise CompileError("range(...) requires compile-time integer arguments; use repeat_range(...) for Repeat Zone loops")
         raise CompileError("for loop requires a compile-time iterable, an array, or repeat_range(...)")
 
-
-    def analyze_runtime_expression(expr, active: _BodySemanticState, active_compile_time: CompileTimeState, statement_sink: list):
-        for builder_name in _builder_read_names(expr, active):
-            ensure_builder_current(active, builder_name, statement_sink)
-        expression_inputs = input_effects.expression() if input_effects is not None else None
+    def analyze_runtime_expression(self, expr, active: _BodySemanticState, active_compile_time: CompileTimeState, statement_sink: list):
+        """Analyze and lower an expression against the current active state."""
+        extension_registry = self.services.extension_registry
+        for builder_name in self._builder_read_names(expr, active):
+            self.ensure_builder_current(active, builder_name, statement_sink)
+        expression_inputs = self.input_effects.expression() if self.input_effects is not None else None
         environment = build_semantic_environment(
             runtime_bindings=active.runtime_bindings,
             structural_bindings=active.structural_bindings,
@@ -1139,21 +1011,21 @@ def lower_basic_body(
             builder_bindings={name: state_record.state_binding_id for name, state_record in active.builder_states.items()},
             extension_bindings=active.extension_bindings,
             compile_time=active_compile_time.snapshot(),
-            reserved_name_labels=reserved_name_labels,
-            callable_environment=callable_environment,
+            reserved_name_labels=self.entry.reserved_name_labels,
+            callable_environment=self.services.callable_environment,
             object_semantics=active.object_snapshot(),
-            available_group_context_slots=group_context_cursor.snapshot(),
-            source_callable_session=source_callable_session,
-            source_definition_owner=source_definition_owner or declaration_owner or owner_scope,
-            source_owner_scope=owner_scope,
-            source_call_site_allocator=identities.allocate_call_site_id,
-            extension_call_site_allocator=identities.allocate_extension_call_site_id,
-            physical_owner_scope=identities.physical_owner_scope,
-            helper_namespace=helper_namespace,
+            available_group_context_slots=self.group_context_cursor.snapshot(),
+            source_callable_session=self.services.source_callable_session,
+            source_definition_owner=self.owner.source_definition_owner or self.owner.declaration_owner or self.owner.owner_scope,
+            source_owner_scope=self.owner.owner_scope,
+            source_call_site_allocator=self.identities.allocate_call_site_id,
+            extension_call_site_allocator=self.identities.allocate_extension_call_site_id,
+            physical_owner_scope=self.identities.physical_owner_scope,
+            helper_namespace=self.owner.helper_namespace,
             extension_registry=extension_registry,
-            runtime_role=runtime_role,
-            lexical_owned_names=lexical_owned_names,
-            lexical_callable_aliases=lexical_callable_aliases,
+            runtime_role=self.mode.runtime_role,
+            lexical_owned_names=self.entry.lexical_owned_names,
+            lexical_callable_aliases=self.entry.lexical_callable_aliases,
             root_input_effects=expression_inputs,
         )
         analysis = analyze_expression(expr, environment)
@@ -1162,12 +1034,12 @@ def lower_basic_body(
         if extension_registry is not None:
             for owner_key in analysis.used_extension_owners:
                 fingerprint = extension_registry.owner_fingerprint(owner_key)
-                previous = extension_dependencies.get(owner_key)
+                previous = self.extension_dependencies.get(owner_key)
                 if previous is not None and previous != fingerprint:
                     raise InternalCompilerError("Internal error: one extension owner produced conflicting fingerprints")
-                extension_dependencies[owner_key] = fingerprint
+                self.extension_dependencies[owner_key] = fingerprint
         root_fact = analysis.facts[expr]
-        group_context_cursor.replace(analysis.available_group_context_slots)
+        self.group_context_cursor.replace(analysis.available_group_context_slots)
         if root_fact.semantic_payload is not None:
             return _AnalyzedBodyExpression(
                 None,
@@ -1192,10 +1064,11 @@ def lower_basic_body(
         )
 
     def persist_extension_payload(
+        self,
         analyzed: _AnalyzedBodyExpression,
         active: _BodySemanticState,
         statements: list,
-) -> tuple[ExtensionSemanticPayload, IRBindLeaves | None]:
+    ) -> tuple[ExtensionSemanticPayload, IRBindLeaves | None]:
         """Snapshot live transient semantic dependencies into fresh hidden body bindings."""
         payload = analyzed.semantic_payload
         if payload is None or analyzed.analysis is None:
@@ -1230,7 +1103,7 @@ def lower_basic_body(
                 normalized.append(dependency)
                 continue
             source_value = next(transient_values)
-            binding_id = identities.allocate_binding_id()
+            binding_id = self.identities.allocate_binding_id()
             normalized.append(ExtensionDependencySource(binding_id, dependency.typ))
             leaf_bindings.append(IRLeafBinding(source_value, binding_id, dependency.typ))
 
@@ -1246,14 +1119,15 @@ def lower_basic_body(
             statement = IRBindLeaves(carrier, tuple(leaf_bindings))
         return persistent_payload, statement
 
-    def accept_expression(expr, active: _BodySemanticState, active_compile_time: CompileTimeState, statement_sink: list):
-        analyzed = analyze_runtime_expression(expr, active, active_compile_time, statement_sink)
+    def accept_expression(self, expr, active: _BodySemanticState, active_compile_time: CompileTimeState, statement_sink: list):
+        """Accept runtime IR and adopt its detached Object snapshot."""
+        analyzed = self.analyze_runtime_expression(expr, active, active_compile_time, statement_sink)
         if analyzed.semantic_payload is not None:
             raise CompileError("Package-defined semantic value cannot be used where a runtime value is required")
         active.adopt_object_snapshot(analyzed.object_semantics)
         return analyzed
 
-    def build_contextual_call_program(call, active, active_compile_time, statement_sink, *, builtin_name):
+    def build_contextual_call_program(self, call, active, active_compile_time, statement_sink, *, builtin_name):
         """Build one contextual geometry statement from existing typed builtin semantics."""
         runtime_sources = []
 
@@ -1261,7 +1135,7 @@ def lower_basic_body(
             if isinstance(child, ast.Name) and child.id == "__nodeforge_current_geometry__":
                 runtime_sources.append(None)
                 return NFType.GEOMETRY
-            analyzed = analyze_runtime_expression(child, active, active_compile_time, statement_sink)
+            analyzed = self.analyze_runtime_expression(child, active, active_compile_time, statement_sink)
             if not isinstance(analyzed.result_shape, RuntimeResultShape) or not isinstance(analyzed.program.result, IRValue):
                 if isinstance(analyzed.result_shape, TupleResultShape):
                     raise CompileError(
@@ -1314,7 +1188,14 @@ def lower_basic_body(
         operations.append(IRContextWrite(0, GroupContextSlot.CURRENT_GEOMETRY, result))
         return IRProgram(tuple(operations), result)
 
-    def lower_statements(source_stmts, active: _BodySemanticState, active_compile_time: CompileTimeState, *, control_policy=None, repeat_merge_ids=None, repeat_merge_symbols=(), runtime_if_builder_baseline=None, root=False):
+    def lower_statements(
+        self, source_stmts, active: _BodySemanticState, active_compile_time: CompileTimeState, *,
+        control_policy=None, repeat_merge_ids=None, repeat_merge_symbols=(),
+        runtime_if_builder_baseline=None, root=False,
+    ):
+        """Lower one block with explicit active state and compile-time cursor."""
+        from ..root_inputs import is_input_call, is_geometry_request, normalize_independent_input
+
         statements = []
 
         repeat_type_by_binding_id = (
@@ -1418,7 +1299,7 @@ def lower_basic_body(
 
         for index, stmt in enumerate(source_stmts):
             if root:
-                replay_compile_time_effects(compile_time_effects_before[index], active, active_compile_time)
+                self.replay_compile_time_effects(self.compile_time_effects_before[index], active, active_compile_time)
             is_final = root and index == len(source_stmts) - 1
 
             if isinstance(stmt, ast.If):
@@ -1426,11 +1307,11 @@ def lower_basic_body(
                     static_condition = _const_eval(stmt.test, active_compile_time.values)
                 except (ConstEvalUnavailable, CompileError):
                     static_condition = None
-                if terminal_return_shape is not None and type(static_condition) is bool:
+                if self.mode.terminal_return_shape is not None and type(static_condition) is bool:
                     # Reachability must agree with source call-graph analysis.
                     # Do not generate runtime IF nodes for compile-time branches.
                     chosen = stmt.body if static_condition else stmt.orelse
-                    selected_body = lower_statements(
+                    selected_body = self.lower_statements(
                         chosen, active, active_compile_time,
                         control_policy=control_policy,
                         repeat_merge_ids=repeat_merge_ids,
@@ -1443,11 +1324,11 @@ def lower_basic_body(
                 policy = control_policy or BranchMergePolicy.TOP_LEVEL
                 if policy is BranchMergePolicy.TOP_LEVEL:
                     branch_region = tuple(stmt.body) + tuple(stmt.orelse)
-                    replaced_names = _builder_constructor_targets(branch_region)
+                    replaced_names = self._builder_constructor_targets(branch_region)
                     module = ast.Module(body=list(branch_region), type_ignores=[])
-                    for builder_name in _builder_read_names(module, active):
+                    for builder_name in self._builder_read_names(module, active):
                         if builder_name not in replaced_names:
-                            ensure_builder_current(active, builder_name, statements)
+                            self.ensure_builder_current(active, builder_name, statements)
                 branch_builder_baseline = {
                     name: state_record.state_binding_id
                     for name, state_record in active.builder_states.items()
@@ -1467,10 +1348,10 @@ def lower_basic_body(
                     base_state=active,
                     compile_time=active_compile_time,
                     policy=policy,
-                    analyze_condition=lambda expr, branch_state, branch_compile_time: accept_expression(
+                    analyze_condition=lambda expr, branch_state, branch_compile_time: self.accept_expression(
                         expr, branch_state, branch_compile_time, statements
                     ),
-                    lower_branch=lambda branch, branch_state, branch_compile_time, branch_policy: lower_statements(
+                    lower_branch=lambda branch, branch_state, branch_compile_time, branch_policy: self.lower_statements(
                         branch,
                         branch_state,
                         branch_compile_time,
@@ -1518,7 +1399,7 @@ def lower_basic_body(
                             "Internal error: runtime-if parent binding changed before convergence publication"
                         )
                     active.runtime_bindings.pop(name)
-                    clear_binding_object(active, incoming_symbol.binding_id)
+                    self.clear_binding_object(active, incoming_symbol.binding_id)
                     active.interface_input_origins.pop(incoming_symbol.binding_id, None)
 
                 # Runtime merge publication is independent of compile-time state.
@@ -1533,13 +1414,13 @@ def lower_basic_body(
                     active.extension_bindings.pop(merge.source_name, None)
                     active.changed_runtime_ids.add(merge.binding_id)
                     active.explicitly_assigned_runtime_ids.add(merge.binding_id)
-                    clear_binding_object(active, merge.binding_id)
+                    self.clear_binding_object(active, merge.binding_id)
                     active.interface_input_origins.pop(merge.binding_id, None)
                 continue
 
             if isinstance(stmt, ast.For):
                 parsed = parse_repeat_range_for(stmt)
-                if parsed is None and terminal_return_shape is not None:
+                if parsed is None and self.mode.terminal_return_shape is not None:
                     # A one-argument range over a runtime parameter uses the
                     # existing Repeat Zone contract; static ranges still unroll.
                     iterator = stmt.iter
@@ -1560,38 +1441,38 @@ def lower_basic_body(
                         stmt.target, stmt.body,
                         structural_iterable=isinstance(stmt.iter, ast.Name) and stmt.iter.id in active.array_bindings,
                     )
-                    iterable_items = _iterable_items(stmt.iter, active, active_compile_time)
+                    iterable_items = self._iterable_items(stmt.iter, active, active_compile_time)
                     target_names = unpacking_target_names or _ordinary_for_target_names(stmt.target)
                     for name in target_names:
                         validate_runtime_binding_target(
-                            name, reserved_name_labels, temporary_loop_target=True,
+                            name, self.entry.reserved_name_labels, temporary_loop_target=True,
                         )
                         if name in active.builder_states:
                             raise CompileError("Cannot assign over geometry_builder binding")
 
                     lexical_snapshots = {
-                        name: _snapshot_lexical_name(active, active_compile_time, name)
+                        name: self._snapshot_lexical_name(active, active_compile_time, name)
                         for name in target_names
                     }
                     missing = object()
                     ordinary_reservations = {
-                        name: identities.ordinary_reservations.get(name, missing)
+                        name: self.identities.ordinary_reservations.get(name, missing)
                         for name in target_names
                     }
                     structural_reservations = {
                         name: {
                             key: value
-                            for key, value in identities.structural_reservations.items()
+                            for key, value in self.identities.structural_reservations.items()
                             if key[0] == name
                         }
                         for name in target_names
                     }
-                    temp_binding_ids = {name: identities.allocate_binding_id() for name in target_names}
+                    temp_binding_ids = {name: self.identities.allocate_binding_id() for name in target_names}
                     for name in target_names:
-                        identities.ordinary_reservations[name] = temp_binding_ids[name]
-                        for key in list(identities.structural_reservations):
+                        self.identities.ordinary_reservations[name] = temp_binding_ids[name]
+                        for key in list(self.identities.structural_reservations):
                             if key[0] == name:
-                                identities.structural_reservations.pop(key)
+                                self.identities.structural_reservations.pop(key)
 
                     try:
                         for item in iterable_items:
@@ -1607,7 +1488,7 @@ def lower_basic_body(
                                 assignments = tuple(item)
                             prelude = []
                             for name, value in zip(target_names, assignments):
-                                bound = _bind_loop_item(
+                                bound = self._bind_loop_item(
                                     active,
                                     active_compile_time,
                                     name,
@@ -1618,7 +1499,7 @@ def lower_basic_body(
                                 if bound is not None:
                                     prelude.append(bound)
                             emit_many(prelude)
-                            lowered = lower_statements(
+                            lowered = self.lower_statements(
                                 stmt.body,
                                 active,
                                 active_compile_time,
@@ -1632,28 +1513,28 @@ def lower_basic_body(
                     finally:
                         for name in target_names:
                             active.changed_runtime_ids.discard(temp_binding_ids[name])
-                            clear_binding_object(active, temp_binding_ids[name])
-                            _restore_lexical_name(
+                            self.clear_binding_object(active, temp_binding_ids[name])
+                            self._restore_lexical_name(
                                 active,
                                 active_compile_time,
                                 name,
                                 lexical_snapshots[name],
                             )
-                            for key in list(identities.structural_reservations):
+                            for key in list(self.identities.structural_reservations):
                                 if key[0] == name:
-                                    temp_id = identities.structural_reservations.pop(key)
+                                    temp_id = self.identities.structural_reservations.pop(key)
                                     active.changed_runtime_ids.discard(temp_id)
-                                    clear_binding_object(active, temp_id)
-                            identities.structural_reservations.update(structural_reservations[name])
+                                    self.clear_binding_object(active, temp_id)
+                            self.identities.structural_reservations.update(structural_reservations[name])
                             previous = ordinary_reservations[name]
                             if previous is missing:
-                                identities.ordinary_reservations.pop(name, None)
+                                self.identities.ordinary_reservations.pop(name, None)
                             else:
-                                identities.ordinary_reservations[name] = previous
+                                self.identities.ordinary_reservations[name] = previous
                     continue
                 iterations_expr, repeat_body, iteration_name = parsed
                 validate_runtime_binding_target(
-                    iteration_name, reserved_name_labels, temporary_loop_target=True,
+                    iteration_name, self.entry.reserved_name_labels, temporary_loop_target=True,
                 )
                 repeat_compile_time = active_compile_time.fork()
                 # The index is a runtime lexical binding inside the Repeat Zone.
@@ -1672,7 +1553,7 @@ def lower_basic_body(
                         active.object_snapshot(),
                     )
                 else:
-                    iterations = accept_expression(iterations_expr, active, active_compile_time, statements)
+                    iterations = self.accept_expression(iterations_expr, active, active_compile_time, statements)
                     if not isinstance(iterations.result_shape, RuntimeResultShape) or iterations.result_shape.typ is not NFType.INT:
                         raise CompileError("repeat_range(n) expects an Int value")
 
@@ -1681,8 +1562,8 @@ def lower_basic_body(
                     repeat_mutation_names(repeat_body, builder_names=active.builder_states)
                     raise CompileError("repeat_range body supports assignments, builder methods, if blocks, and nested repeat_range loops")
                 repeat_region = ast.Module(body=list(repeat_body), type_ignores=[])
-                for builder_name in _builder_read_names(repeat_region, active):
-                    ensure_builder_current(active, builder_name, statements)
+                for builder_name in self._builder_read_names(repeat_region, active):
+                    self.ensure_builder_current(active, builder_name, statements)
                 candidate_names = repeat_mutation_names(repeat_body, builder_names=active.builder_states)
                 for name in candidate_names:
                     if name in active.extension_bindings:
@@ -1695,7 +1576,7 @@ def lower_basic_body(
                 for name in candidate_names:
                     builder_state = active.builder_states.get(name)
                     if builder_state is not None:
-                        ensure_builder_current(active, name, statements)
+                        self.ensure_builder_current(active, name, statements)
                         builder_state = active.builder_states[name]
                         builder_state_ids.add(builder_state.state_binding_id)
                         state_records.append(
@@ -1726,7 +1607,7 @@ def lower_basic_body(
                 if iteration_name in state_names:
                     raise CompileError("repeat_range loop index name cannot also be a state variable")
 
-                iteration_binding_id = identities.allocate_binding_id()
+                iteration_binding_id = self.identities.allocate_binding_id()
                 repeat_state = active.fork()
                 repeat_state.runtime_bindings = dict(active.runtime_bindings)
                 repeat_state.structural_bindings = dict(active.structural_bindings)
@@ -1738,7 +1619,7 @@ def lower_basic_body(
                         repeat_state.runtime_bindings[record.source_name] = RuntimeBindingSymbol(record.binding_id, record.typ)
                 repeat_state.runtime_bindings[iteration_name] = RuntimeBindingSymbol(iteration_binding_id, NFType.INT)
                 repeat_state.lexical_iteration_ids.add(iteration_binding_id)
-                repeat_ir_body = lower_statements(
+                repeat_ir_body = self.lower_statements(
                     repeat_body,
                     repeat_state,
                     repeat_compile_time,
@@ -1779,7 +1660,7 @@ def lower_basic_body(
                         continue
                     active.runtime_bindings[record.source_name] = RuntimeBindingSymbol(record.binding_id, record.typ)
                     active.changed_runtime_ids.add(record.binding_id)
-                    clear_binding_object(active, record.binding_id)
+                    self.clear_binding_object(active, record.binding_id)
                     active.interface_input_origins.pop(record.binding_id, None)
                 continue
 
@@ -1791,21 +1672,21 @@ def lower_basic_body(
                     from ..class_declarations import ClassStoreExpression
                     expr = ClassStoreExpression(target_node, stmt.value)
                     target = expr.root.id
-                    validate_runtime_binding_target(target, reserved_name_labels)
-                    analyzed = accept_expression(expr, active, active_compile_time, statements)
+                    validate_runtime_binding_target(target, self.entry.reserved_name_labels)
+                    analyzed = self.accept_expression(expr, active, active_compile_time, statements)
                     active_compile_time.discard(target)
                     validate_repeat_state_rebinding(target, analyzed.result_shape)
-                    symbol = bind_runtime(active, target, analyzed.result_shape, changed=True)
+                    symbol = self.bind_runtime(active, target, analyzed.result_shape, changed=True)
                     active.explicitly_assigned_runtime_ids.add(symbol.binding_id)
                     emit(IRAssign(symbol.binding_id, target, analyzed.program))
                     continue
                 if isinstance(target_node, (ast.Tuple, ast.List)):
                     names = _tuple_target_names(target_node)
                     for name in names:
-                        validate_runtime_binding_target(name, reserved_name_labels)
+                        validate_runtime_binding_target(name, self.entry.reserved_name_labels)
                         if name in active.builder_states:
                             raise CompileError("Cannot assign over geometry_builder binding")
-                    analyzed = accept_expression(stmt.value, active, active_compile_time, statements)
+                    analyzed = self.accept_expression(stmt.value, active, active_compile_time, statements)
                     if not isinstance(analyzed.result_shape, TupleResultShape) or not isinstance(analyzed.program.result, IRTuple):
                         raise CompileError(f"Cannot unpack scalar result into {len(names)} names")
                     if len(analyzed.result_shape.items) != len(names):
@@ -1814,14 +1695,14 @@ def lower_basic_body(
                     for name, source, shape in zip(names, analyzed.program.result.items, analyzed.result_shape.items):
                         active_compile_time.discard(name)
                         validate_repeat_state_rebinding(name, shape)
-                        symbol = bind_runtime(active, name, shape, changed=True)
+                        symbol = self.bind_runtime(active, name, shape, changed=True)
                         bindings.append(IRLeafBinding(source, symbol.binding_id, shape.typ))
                     emit(IRBindLeaves(analyzed.program, tuple(bindings)))
                     continue
                 if not isinstance(target_node, ast.Name):
                     raise CompileError("Only simple assignments like name = value are supported")
                 target = target_node.id
-                validate_runtime_binding_target(target, reserved_name_labels)
+                validate_runtime_binding_target(target, self.entry.reserved_name_labels)
                 if control_policy is not None and target in active.array_bindings:
                     raise CompileError("Structural array rebinding inside runtime control flow is not supported")
 
@@ -1834,21 +1715,21 @@ def lower_basic_body(
                     raise CompileError("Cannot assign over geometry_builder binding")
 
                 if is_input_call(stmt.value) and not is_geometry_request(stmt.value):
-                    if not root or not allow_root_input:
+                    if not root or not self.mode.allow_root_input:
                         raise CompileError("input() requires an authorized root body")
-                    if target in root_input_targets:
+                    if target in self.root_input_targets:
                         raise CompileError(f"input(): duplicate declaration target {target!r}")
                     input_semantics = normalize_independent_input(
-                        stmt.value, target_node, source=root_source, consts=active_compile_time.values,
+                        stmt.value, target_node, source=self.owner.root_source, consts=active_compile_time.values,
                     )
-                    if input_semantics.display_name in root_input_names:
+                    if input_semantics.display_name in self.root_input_names:
                         raise CompileError(f"input(): duplicate input label {input_semantics.display_name!r}")
-                    input_effects.authored = True
-                    root_input_targets.add(target)
-                    root_input_names.add(input_semantics.display_name)
+                    self.input_effects.authored = True
+                    self.root_input_targets.add(target)
+                    self.root_input_names.add(input_semantics.display_name)
                     active_compile_time.discard(target)
-                    symbol = bind_input(active, target, input_semantics.typ)
-                    declaration_id = identities.allocate_input_declaration_id(target)
+                    symbol = self.bind_input(active, target, input_semantics.typ)
+                    declaration_id = self.identities.allocate_input_declaration_id(target)
                     active.interface_input_origins[symbol.binding_id] = declaration_id
                     emit(IRInputDeclaration(
                         target_binding_id=symbol.binding_id, declaration_id=declaration_id,
@@ -1864,7 +1745,7 @@ def lower_basic_body(
                         if target in active.builder_states:
                             raise CompileError("Cannot assign over geometry_builder binding")
                         raise CompileError("geometry_builder() must be assigned to a simple name")
-                    _commit_builder_construction(active, active_compile_time, target)
+                    self._commit_builder_construction(active, active_compile_time, target)
                     # Constructor is frontend-only but historically clears implicit final-output selection.
                     active.clear_auto_final_output = True
                     continue
@@ -1889,14 +1770,14 @@ def lower_basic_body(
                     else:
                         has_compile_time_value = True
                         if _is_compile_time_owned_assignment_rhs(stmt.value):
-                            bind_compile_time_name(active, active_compile_time, target, compile_time_value)
+                            self.bind_compile_time_name(active, active_compile_time, target, compile_time_value)
                             continue
-                analyzed = analyze_runtime_expression(stmt.value, active, active_compile_time, statements)
+                analyzed = self.analyze_runtime_expression(stmt.value, active, active_compile_time, statements)
                 validate_repeat_extension_rebinding(target, analyzed)
                 if analyzed.semantic_payload is not None:
                     active.adopt_object_snapshot(analyzed.object_semantics)
-                    persistent_payload, persistence_statement = persist_extension_payload(analyzed, active, statements)
-                    _clear_nonbuilder_name_ownership(active, target)
+                    persistent_payload, persistence_statement = self.persist_extension_payload(analyzed, active, statements)
+                    self._clear_nonbuilder_name_ownership(active, target)
                     active_compile_time.discard(target)
                     active.extension_bindings[target] = persistent_payload
                     if persistence_statement is not None:
@@ -1904,14 +1785,14 @@ def lower_basic_body(
                     continue
                 validate_repeat_state_rebinding(target, analyzed.result_shape)
                 if isinstance(analyzed.result_shape, ArrayResultShape):
-                    array_id, planned_states, bind_statement, object_updates = _plan_array_result(
+                    array_id, planned_states, bind_statement, object_updates = self._plan_array_result(
                         stmt.value,
                         analyzed,
                         active,
                     )
-                    _commit_array_plan(active, analyzed, planned_states, object_updates)
+                    self._commit_array_plan(active, analyzed, planned_states, object_updates)
                     active_compile_time.discard(target)
-                    bind_array_alias(active, target, array_id)
+                    self.bind_array_alias(active, target, array_id)
                     if bind_statement is not None:
                         emit(bind_statement)
                     continue
@@ -1922,7 +1803,7 @@ def lower_basic_body(
                     source_binding_id = _program_binding_source(analyzed.program)
                     source_origin = active.interface_input_origins.get(source_binding_id) if source_binding_id is not None else None
                     unchanged = existing is not None and _program_is_binding_identity(analyzed.program, existing.binding_id)
-                    symbol = bind_runtime(active, target, analyzed.result_shape, changed=not unchanged)
+                    symbol = self.bind_runtime(active, target, analyzed.result_shape, changed=not unchanged)
                     if source_origin is not None:
                         active.interface_input_origins[symbol.binding_id] = source_origin
                     active.explicitly_assigned_runtime_ids.add(symbol.binding_id)
@@ -1935,7 +1816,7 @@ def lower_basic_body(
                         active_compile_time.discard(target)
                     continue
                 if isinstance(analyzed.result_shape, (TupleResultShape, NamedOutputsResultShape)) and isinstance(analyzed.program.result, (IRTuple, IRNamedOutputs)):
-                    structural = bind_structural(active, target, analyzed.result_shape)
+                    structural = self.bind_structural(active, target, analyzed.result_shape)
                     sources = analyzed.program.result.items if isinstance(analyzed.program.result, IRTuple) else tuple(value for _name, value in analyzed.program.result.items)
                     bindings = tuple(IRLeafBinding(source, leaf.binding_id, leaf.typ) for source, leaf in zip(sources, structural.leaves))
                     emit(IRBindLeaves(analyzed.program, bindings))
@@ -1950,21 +1831,21 @@ def lower_basic_body(
                 if not isinstance(stmt.target, ast.Name):
                     raise CompileError("Only simple augmented assignments like name += value are supported")
                 target = stmt.target.id
-                validate_runtime_binding_target(target, reserved_name_labels)
+                validate_runtime_binding_target(target, self.entry.reserved_name_labels)
                 current = active.runtime_bindings.get(target)
                 if current is None and (target in active.structural_bindings or target in active.array_bindings):
                     bin_expr = ast.BinOp(left=ast.Name(id=target, ctx=ast.Load()), op=stmt.op, right=stmt.value)
-                    accept_expression(bin_expr, active, active_compile_time, statements)
+                    self.accept_expression(bin_expr, active, active_compile_time, statements)
                     raise InternalCompilerError("Internal error: structural augmented assignment unexpectedly produced a runtime value")
                 if current is None:
                     raise CompileError(f"Unknown name for augmented assignment: {target}")
                 bin_expr = ast.BinOp(left=ast.Name(id=target, ctx=ast.Load()), op=stmt.op, right=stmt.value)
-                analyzed = accept_expression(bin_expr, active, active_compile_time, statements)
+                analyzed = self.accept_expression(bin_expr, active, active_compile_time, statements)
                 if not isinstance(analyzed.result_shape, RuntimeResultShape) or not isinstance(analyzed.program.result, IRValue):
                     raise InternalCompilerError("Internal error: augmented assignment lowered to a structural result")
                 active_compile_time.discard(target)
                 validate_repeat_state_rebinding(target, analyzed.result_shape)
-                symbol = bind_runtime(active, target, analyzed.result_shape, changed=True)
+                symbol = self.bind_runtime(active, target, analyzed.result_shape, changed=True)
                 active.explicitly_assigned_runtime_ids.add(symbol.binding_id)
                 emit(IRAssign(symbol.binding_id, target, analyzed.program))
                 continue
@@ -1973,13 +1854,13 @@ def lower_basic_body(
                 call = _top_level_simple_call(stmt)
                 if call is not None and call.func.id == "output":
                     from ..root_outputs import output_items
-                    if not root or not allow_root_output:
+                    if not root or not self.mode.allow_root_output:
                         raise CompileError("output() is only supported as a top-level call in a root script")
-                    for out_name, value_expr in output_items(call, source=root_source):
-                        if out_name in output_names:
+                    for out_name, value_expr in output_items(call, source=self.owner.root_source):
+                        if out_name in self.output_names:
                             raise CompileError(f"output(): duplicate output label {out_name!r}")
-                        output_names.add(out_name)
-                        analyzed = accept_expression(value_expr, active, active_compile_time, statements)
+                        self.output_names.add(out_name)
+                        analyzed = self.accept_expression(value_expr, active, active_compile_time, statements)
                         if (not isinstance(analyzed.result_shape, RuntimeResultShape)
                                 or not isinstance(analyzed.program.result, IRValue)
                                 or analyzed.program.result.typ is not NFType.GEOMETRY):
@@ -2008,13 +1889,13 @@ def lower_basic_body(
                             raise CompileError("builder.add(...) expects one positional Geometry argument")
                         raise CompileError("builder.extend(...) expects one positional array argument")
                     if method == "add":
-                        analyzed = analyze_runtime_expression(method_call.args[0], active, active_compile_time, statements)
-                        binding_id = _persist_builder_geometry_argument(
+                        analyzed = self.analyze_runtime_expression(method_call.args[0], active, active_compile_time, statements)
+                        binding_id = self._persist_builder_geometry_argument(
                             active, analyzed, statements, diagnostic="builder.add(...) expects Geometry"
                         )
-                        _append_builder_binding(active, builder_name, binding_id, statements)
+                        self._append_builder_binding(active, builder_name, binding_id, statements)
                     else:
-                        analyzed = analyze_runtime_expression(method_call.args[0], active, active_compile_time, statements)
+                        analyzed = self.analyze_runtime_expression(method_call.args[0], active, active_compile_time, statements)
                         if not isinstance(analyzed.result_shape, ArrayResultShape) or not isinstance(analyzed.program.result, IRArray):
                             raise CompileError("builder.extend(...) expects an array of Geometry values")
                         if len(analyzed.result_shape.items) != len(analyzed.program.result.items):
@@ -2025,7 +1906,7 @@ def lower_basic_body(
                         # Validate the complete array before publishing any builder mutation.
                         bindings = []
                         for item_result in analyzed.program.result.items:
-                            binding_id = identities.allocate_binding_id()
+                            binding_id = self.identities.allocate_binding_id()
                             bindings.append((item_result, binding_id))
                         if bindings:
                             emit(
@@ -2036,7 +1917,7 @@ def lower_basic_body(
                             )
                         active.adopt_object_snapshot(analyzed.object_semantics)
                         for _result, binding_id in bindings:
-                            _append_builder_binding(active, builder_name, binding_id, statements)
+                            self._append_builder_binding(active, builder_name, binding_id, statements)
                     # Builder mutation clears implicit final-output selection even when no executable
                     # IR is needed (for example, extend([])).
                     active.clear_auto_final_output = True
@@ -2091,10 +1972,10 @@ def lower_basic_body(
                     active.clear_auto_final_output = True
                     continue
                 if call is not None and call.func.id in {"store", "set_position"}:
-                    if GroupContextSlot.CURRENT_GEOMETRY not in group_context_cursor.available_slots:
+                    if GroupContextSlot.CURRENT_GEOMETRY not in self.group_context_cursor.available_slots:
                         raise CompileError(f"{call.func.id}() requires geometry mode")
                     builtin_name = "store_named_attribute" if call.func.id == "store" else "set_position"
-                    program = build_contextual_call_program(
+                    program = self.build_contextual_call_program(
                         call, active, active_compile_time, statements, builtin_name=builtin_name
                     )
                     emit(IRDiscardExpression(program))
@@ -2120,10 +2001,10 @@ def lower_basic_body(
                     if control_policy is not None:
                         raise CompileError("Structural array append inside runtime control flow is not supported")
 
-                    analyzed = analyze_runtime_expression(append_call.args[0], active, active_compile_time, statements)
+                    analyzed = self.analyze_runtime_expression(append_call.args[0], active, active_compile_time, statements)
                     planned_states = {}
                     object_updates = {}
-                    item, bindings = _plan_persisted_item(
+                    item, bindings = self._plan_persisted_item(
                         append_call.args[0],
                         analyzed.program.result,
                         analyzed.result_shape,
@@ -2138,7 +2019,7 @@ def lower_basic_body(
                     combined_states = dict(active.array_states)
                     combined_states.update(planned_states)
                     combined_states[array_id] = proposed
-                    _validate_array_graph(combined_states, array_id)
+                    self._validate_array_graph(combined_states, array_id)
                     bind_statement = IRBindLeaves(analyzed.program, tuple(bindings)) if bindings else None
 
                     # All recursive/cycle and IR leaf-binding checks are complete before Object or
@@ -2153,7 +2034,7 @@ def lower_basic_body(
                     continue
                 analyzed = None
                 if isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Attribute):
-                    analyzed = accept_expression(stmt.value, active, active_compile_time, statements)
+                    analyzed = self.accept_expression(stmt.value, active, active_compile_time, statements)
                     operation = analyzed.program.operations[-1] if analyzed.program.operations else None
                     method = (isinstance(operation, IRCall)
                               and operation.target.kind is IRCallableKind.SOURCE_FUNCTION
@@ -2177,7 +2058,7 @@ def lower_basic_body(
                         "Only assignments, array append, for/if blocks, store(), set_position() and output() may appear before the final expression"
                     )
                 if analyzed is None:
-                    analyzed = accept_expression(stmt.value, active, active_compile_time, statements)
+                    analyzed = self.accept_expression(stmt.value, active, active_compile_time, statements)
                 if isinstance(analyzed.result_shape, ArrayResultShape):
                     raise CompileError("A final expression cannot be an array; use join(array) or index it")
                 if not isinstance(analyzed.result_shape, RuntimeResultShape) or not isinstance(analyzed.program.result, IRValue):
@@ -2193,10 +2074,10 @@ def lower_basic_body(
                 continue
 
             if isinstance(stmt, ast.Return):
-                if not root or terminal_return_shape is None or not is_final:
+                if not root or self.mode.terminal_return_shape is None or not is_final:
                     raise CompileError("return is permitted only as a function's final statement")
-                for element in terminal_return_shape.elements:
-                    analyzed = accept_expression(element.expression, active, active_compile_time, statements)
+                for element in self.mode.terminal_return_shape.elements:
+                    analyzed = self.accept_expression(element.expression, active, active_compile_time, statements)
                     if not isinstance(analyzed.result_shape, RuntimeResultShape) or not isinstance(analyzed.program.result, IRValue):
                         raise CompileError(f"return element {element.index + 1} must produce one runtime value")
                     emit(IROutput(element.socket_name, analyzed.program))
@@ -2204,19 +2085,17 @@ def lower_basic_body(
 
             raise CompileError("Unsupported statement")
         if root:
-            replay_compile_time_effects(trailing_compile_time_effects, active, active_compile_time)
-        return IRBody(tuple(statements), root_input_authored=root and bool(input_effects and input_effects.authored))
+            self.replay_compile_time_effects(self.effects.trailing, active, active_compile_time)
+        return IRBody(tuple(statements), root_input_authored=root and bool(self.input_effects and self.input_effects.authored))
 
-    body = lower_statements(stmts, state, compile_time, root=True)
-    output_summary = _summarize_body_outputs(body, clear_auto_final_output=state.clear_auto_final_output)
-    return BasicBodyCompilation(
-        body,
-        compile_time.snapshot(),
-        state.array_snapshot(),
-        output_summary,
-        clear_auto_final_output=state.clear_auto_final_output,
-        extension_dependencies=tuple(sorted(extension_dependencies.items())),
-    )
+
+def lower_basic_body(
+    stmts: Sequence[ast.stmt], *,
+    owner: BodyOwner, entry: BodyEntryState,
+    effects: CompileTimeEffects, services: BodyServices, mode: BodyMode,
+) -> BasicBodyCompilation:
+    """Lower one whole eligible source body to compiler-owned structured Semantic IR."""
+    return BodyLowerer(stmts, owner=owner, entry=entry, effects=effects, services=services, mode=mode).run()
 
 
 __all__ = ["BasicBodyCompilation", "BodyOutputSummary", "lower_basic_body"]

@@ -142,3 +142,82 @@ def test_extension_dependencies_are_sorted_unique_and_attempt_local(monkeypatch)
         _lower(source, registry=registry)
     monkeypatch.setattr(registry, "owner_fingerprint", fingerprint)
     assert _lower(source, registry=registry).extension_dependencies == result.extension_dependencies
+
+
+def test_body_lowerer_owns_one_attempt_and_borrows_services():
+    """Separate attempts share only the supplied input records and service objects."""
+    from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES
+    from NodeForge.semantic.ir import IRFinalExpression, IRInputDeclaration
+
+    stmts = ast.parse("x = input(1)\nx + n").body
+    effect = CompileTimeBindExpression("n", ast.Constant(value=2))
+    effects = CompileTimeEffects(before=((), (effect,)))
+    registry = ExtensionRegistry.empty()
+    callables = CallableEnvironment(INPUT_DECLARATION_BUILTIN_NAMES, {}, {})
+    services = BodyServices(callable_environment=callables, extension_registry=registry)
+    owner = BodyOwner(owner_scope="scope")
+    entry = _entry()
+    mode = BodyMode(allow_root_input=True)
+    first, second = (
+        lowerer.BodyLowerer(stmts, owner=owner, entry=entry, effects=effects,
+                            services=services, mode=mode)
+        for _ in range(2)
+    )
+    assert first.services is second.services is services
+    assert first.services.callable_environment is callables
+    assert first.services.extension_registry is registry
+    assert first.state is not second.state
+    assert first.compile_time is not second.compile_time
+    assert first.identities is first.state.identities
+    assert first.identities is first.input_effects.identities
+    assert first.identities is not second.identities
+    assert first.root_input_names is first.input_effects.labels
+    assert first.root_input_names is not second.root_input_names
+    assert first.group_context_cursor is not second.group_context_cursor
+    assert first.extension_dependencies is not second.extension_dependencies
+
+    result = first.run()
+    assert isinstance(result.body.statements[0], IRInputDeclaration)
+    assert isinstance(result.body.statements[-1], IRFinalExpression)
+    assert result.final_compile_time.values["n"] == 2
+    assert first.input_effects.authored
+    assert not second.input_effects.authored
+    assert not second.state.runtime_bindings
+    assert not second.compile_time.values
+    assert second.run() == result
+
+
+def test_body_forks_copy_active_maps_and_share_nonrewinding_allocator():
+    """Fork-local Object and array publications do not replace root mappings."""
+    from NodeForge.semantic.values import ObjectInfoState, ObjectSemanticId, ObjectSemanticSnapshot, StructuralArrayState
+
+    binding = BindingId("scope", 4)
+    attempt = lowerer.BodyLowerer(
+        [], owner=BodyOwner(owner_scope="scope"),
+        entry=_entry(runtime_bindings={"obj": RuntimeBindingSymbol(binding, NFType.OBJECT)}),
+        effects=CompileTimeEffects(),
+        services=BodyServices(callable_environment=CallableEnvironment(frozenset(), {}, {})),
+        mode=BodyMode(),
+    )
+    root = attempt.state
+    left, right = root.fork(), root.fork()
+    assert left.identities is right.identities is root.identities
+    assert left.panel_names is right.panel_names is root.panel_names
+    assert left.panel_member_origins is right.panel_member_origins is root.panel_member_origins
+    left.runtime_bindings.pop("obj")
+    assert "obj" in root.runtime_bindings and "obj" in right.runtime_bindings
+    assert left.identities.allocate_binding_id() == BindingId("scope", 5)
+    assert right.identities.allocate_binding_id() == BindingId("scope", 6)
+    initial_object = root.object_snapshot()
+    assert initial_object.next_object_id == 1
+    new_object = ObjectSemanticId(1)
+    left.adopt_object_snapshot(ObjectSemanticSnapshot({}, {new_object: ObjectInfoState()}, 2))
+    assert right.object_snapshot().next_object_id == 2
+    assert new_object not in root.object_states and new_object not in right.object_states
+    assert initial_object.next_object_id == 1
+    root.adopt_object_snapshot(initial_object)
+    assert root.object_snapshot().next_object_id == 2
+    array_id = left.identities.allocate_array_id()
+    left.array_states[array_id] = StructuralArrayState(())
+    assert array_id not in root.array_states and array_id not in right.array_states
+    assert right.identities.allocate_array_id().local_id == array_id.local_id + 1

@@ -125,7 +125,7 @@ def test_direct_output_and_exact_geometry_binding():
 
 def test_speculative_geometry_declaration_is_not_published_without_use():
     """Only accepted effects enter the body; a later read still creates one declaration."""
-    from NodeForge.semantic.body.lowerer import _BodyIdentityAllocator
+    from NodeForge.semantic.body.state import _BodyIdentityAllocator
     from NodeForge.semantic.root_inputs import RootInputEffects
     identities = _BodyIdentityAllocator("test", "test", 0, {}, {}, {}, {})
     owner = RootInputEffects(identities)
@@ -284,7 +284,7 @@ def test_inline_root_mode_matches_argument_and_return_materialization(source, mo
 def test_promotion_normalization_is_pure_and_allocation_is_idempotent():
     """Only accepted normalization reserves one identity per marker/parameter."""
     import ast
-    from NodeForge.semantic.body.lowerer import _BodyIdentityAllocator
+    from NodeForge.semantic.body.state import _BodyIdentityAllocator
     from NodeForge.semantic.root_inputs import RootInputEffects, parse_promotion_request, normalize_promotion
 
     ids = _BodyIdentityAllocator("test", "test", 0, {}, {}, {}, {})

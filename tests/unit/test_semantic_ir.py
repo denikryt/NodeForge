@@ -207,6 +207,7 @@ def test_semantic_modules_are_blender_independent_and_ir_is_immutable():
     import NodeForge.semantic.extension_calls as extension_calls_module
     import NodeForge.semantic.body as semantic_body_package
     import NodeForge.semantic.body.lowerer as semantic_body_module
+    import NodeForge.semantic.body.state as semantic_body_state_module
     import NodeForge.semantic.control_flow as semantic_control_flow_module
     import NodeForge.semantic.ir as semantic_ir_module
     import NodeForge.semantic.lowering as semantic_lowering_module
@@ -217,6 +218,7 @@ def test_semantic_modules_are_blender_independent_and_ir_is_immutable():
         extension_calls_module,
         semantic_body_package,
         semantic_body_module,
+        semantic_body_state_module,
         semantic_control_flow_module,
         semantic_ir_module,
         semantic_lowering_module,

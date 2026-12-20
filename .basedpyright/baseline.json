@@ -809,7 +809,7 @@
                 "code": "reportArgumentType",
                 "range": {
                     "startColumn": 32,
-                    "endColumn": 70,
+                    "endColumn": 75,
                     "lineCount": 1
                 }
             },
@@ -832,8 +832,8 @@
             {
                 "code": "reportArgumentType",
                 "range": {
-                    "startColumn": 58,
-                    "endColumn": 79,
+                    "startColumn": 63,
+                    "endColumn": 84,
                     "lineCount": 1
                 }
             },
@@ -872,8 +872,8 @@
             {
                 "code": "reportOptionalMemberAccess",
                 "range": {
-                    "startColumn": 34,
-                    "endColumn": 42,
+                    "startColumn": 39,
+                    "endColumn": 47,
                     "lineCount": 1
                 }
             },
@@ -984,8 +984,8 @@
             {
                 "code": "reportArgumentType",
                 "range": {
-                    "startColumn": 41,
-                    "endColumn": 49,
+                    "startColumn": 46,
+                    "endColumn": 54,
                     "lineCount": 1
                 }
             },

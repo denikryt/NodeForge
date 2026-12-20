@@ -121,7 +121,7 @@ def _analyze(owner, source, *, effects=True):
     """Analyze one authored occurrence with observable declaration allocation."""
     from dataclasses import replace
     from NodeForge.semantic.analysis import analyze_expression
-    from NodeForge.semantic.body.lowerer import _BodyIdentityAllocator
+    from NodeForge.semantic.body.state import _BodyIdentityAllocator
     from NodeForge.semantic.root_inputs import RootInputEffects
     from NodeForge.tests.unit.test_extension_dynamic_results import _dynamic_semantic_environment
 
@@ -389,7 +389,7 @@ def test_semantic_promotion_rejections(tmp_path, source):
 def test_semantic_failed_invocation_does_not_author_effect(tmp_path):
     """An invocation that fails before packing does not register bulk authority."""
     from NodeForge.semantic.analysis import SemanticEnvironment, analyze_expression
-    from NodeForge.semantic.body.lowerer import _BodyIdentityAllocator
+    from NodeForge.semantic.body.state import _BodyIdentityAllocator
     from NodeForge.semantic.root_inputs import RootInputEffects
 
     _, registry, calls = _semantic_fixture(tmp_path)
@@ -504,7 +504,7 @@ def sample(*values: Annotated[Float, EvaluationMode.RUNTIME_ONLY],
 def test_rejected_enclosing_expression_has_no_published_effect(tmp_path):
     """A successful inner semantic call does not publish authority on a rejected root."""
     from NodeForge.semantic.analysis import SemanticEnvironment, analyze_expression
-    from NodeForge.semantic.body.lowerer import _BodyIdentityAllocator
+    from NodeForge.semantic.body.state import _BodyIdentityAllocator
     from NodeForge.semantic.root_inputs import RootInputEffects
 
     _, registry, calls = _semantic_fixture(tmp_path)
