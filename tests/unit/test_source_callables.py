@@ -584,6 +584,24 @@ def test_invalid_utf8_source_is_reported_as_contextual_compile_error(tmp_path):
     assert isinstance(exc.value.__cause__, UnicodeDecodeError)
 
 
+def test_read_selected_nf_script_keeps_read_error_context_for_invalid_utf8(tmp_path):
+    """Selected-script reads wrap the decode error in the existing read-error context."""
+    from NodeForge import catalog
+
+    path = tmp_path / "bad.nf"
+    path.write_bytes(b"\xff")
+    record = catalog.LibraryEntryRecord(
+        "examples", "bad", "script", path, source_path=path,
+        source_origin=catalog._path_key(path), package_id="vendor.example"
+    )
+
+    with pytest.raises(CompileError, match=r"Could not read script") as exc:
+        catalog.read_selected_nf_script(record)
+
+    assert str(path) in str(exc.value)
+    assert "Could not decode" in str(exc.value)
+
+
 def test_prepare_library_normalizes_invalid_utf8_to_compile_error(tmp_path):
     """SourceCallableSession.prepare_library uses the contextual source loader."""
     from NodeForge import catalog

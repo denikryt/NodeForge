@@ -542,6 +542,8 @@ def read_selected_nf_script(record: LibraryEntryRecord) -> str:
         raise CompileError(f"Current {record.namespace} .nf script is unavailable: {record.source_origin}")
     try:
         return load_library_entry_source_for_record(record)
+    except CompileError as exc:
+        raise CompileError(f"Could not read script {path}: {exc}") from exc
     except (OSError, UnicodeError) as exc:
         raise CompileError(f"Could not read script {path}: {exc}") from exc
 
