@@ -402,6 +402,24 @@ def test_semantic_dynamic_resolver_reads_optional_none_once_per_call(tmp_path):
     assert isinstance(semantic.RESOLVED[1]["optional"], ResultRuntimeArg)
 
 
+def test_failed_semantic_result_resolution_does_not_invoke_semantic_body(tmp_path):
+    """A dynamic resolver failure stops before invoking semantic code or publishing a fact."""
+    from NodeForge.tests.unit.test_extension_optional_defaults import (
+        _SEMANTIC_BACKEND_INTERFACE, _SEMANTIC_BACKEND, _analyzed, _owner,
+    )
+
+    semantic_source = _SEMANTIC_BACKEND.replace(
+        'return {"value": NFType.FLOAT, "index": NFType.INT}',
+        'raise ValueError("invalid result")',
+    )
+    owner = _owner(tmp_path, _SEMANTIC_BACKEND_INTERFACE, semantic=semantic_source)
+    with pytest.raises(CompileError, match="Dynamic result resolver .* failed: invalid result"):
+        _analyzed(owner, "sample(f)")
+    semantic = owner._phase_modules["SEMANTIC"]["semantic"]
+    assert len(semantic.RESOLVED) == 1
+    assert semantic.SEEN == []
+
+
 @pytest.mark.parametrize('schema, names, types', [
     ('NFType.FLOAT', None, ('FLOAT',)),
     ('NFType.VECTOR', None, ('VECTOR',)),

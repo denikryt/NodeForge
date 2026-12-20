@@ -47,7 +47,7 @@ from .class_types import ClassType
 from .consteval import ConstEvalUnavailable, _const_eval
 from .evaluation_resolution import CompileTimeSelection, RuntimeRequired, resolve_argument_evaluation
 from .expression_facts import ExpressionFact, SemanticEnvironment, _require_runtime_type, _semantic_result_shape
-from .extension_input_promotion import PromotedArgument, bind_extension_candidate, prepare_extension_arguments
+from .extension_input_promotion import ExtensionArguments, PromotedArgument, bind_extension_candidate, prepare_extension_arguments
 from .ir import IRExtensionMaterialization, IRExtensionMaterializationMode
 from .root_inputs import PromotionRequest
 from .values import ExtensionResultShape, SemanticResultShape
@@ -99,6 +99,11 @@ def _extension_materialization(modifiers, environment, resolved):
     return IRExtensionMaterialization(mode, site)
 
 
+_BackendCandidate = tuple[int, ExtensionCallableSpec, inspect.BoundArguments]
+_AcquiredOperands = dict[int, CompileTimeSelection | ResultRuntimeArg]
+_StructuredOperands = dict[str, tuple[tuple[int | str, ...], tuple[ast.expr | ResultStaticArg, ...]]]
+
+
 def _analyze_extension_backend_call(
     node: ast.Call,
     cleaned_call: ast.Call,
@@ -108,7 +113,7 @@ def _analyze_extension_backend_call(
     call_result_shape: Callable[[CallResultSpec], SemanticResultShape],
     extension_materialization,
 ):
-    """Preserve the reviewed backend-only extension acquisition/overload path."""
+    """Bind, acquire, select and materialize a backend-only extension call."""
     name = resolved.source_name
     if any(isinstance(argument, ast.Starred) for argument in cleaned_call.args):
         raise CompileError(f"{name}() does not support caller-side * argument expansion")
@@ -121,7 +126,22 @@ def _analyze_extension_backend_call(
     if registry is None:
         raise InternalCompilerError("Internal error: extension call has no immutable extension registry")
     family = registry.callable_specs(resolved.target)
-    candidates: list[tuple[int, ExtensionCallableSpec, inspect.BoundArguments]] = []
+    candidates, promotion_errors = _bind_backend_candidates(family, arguments, name)
+    acquired, structured = _acquire_backend_operands(
+        candidates, len(family), arguments, environment, name, analyze,
+    )
+    selected = _select_backend_candidate(candidates, acquired, structured, promotion_errors, name)
+    return _backend_call_fact(
+        node, resolved, environment, arguments, registry, len(family), selected,
+        acquired, structured, call_result_shape, extension_materialization,
+    )
+
+
+def _bind_backend_candidates(
+    family: tuple[ExtensionCallableSpec, ...], arguments: ExtensionArguments, name: str,
+) -> tuple[list[_BackendCandidate], list[str]]:
+    """Bind all syntactically eligible overloads without evaluating ordinary operands."""
+    candidates: list[_BackendCandidate] = []
     promotion_errors = []
     for index, spec in enumerate(family):
         try:
@@ -139,6 +159,20 @@ def _analyze_extension_backend_call(
             raise CompileError("; ".join(dict.fromkeys(promotion_errors)))
         raise CompileError(f"{name}() arguments do not match any declared extension signature")
 
+    return candidates, promotion_errors
+
+
+def _static_leaf(value, item_spec):
+    """Select and detach one already acquired static value."""
+    typ = select_declared_nf_type(item_spec, static_nf_type(value, declared=item_spec))
+    return ResultStaticArg(typ, canonicalize_group_input_default(typ, value))
+
+
+def _acquire_backend_operands(
+    candidates: list[_BackendCandidate], family_size: int, arguments: ExtensionArguments,
+    environment: SemanticEnvironment, name: str, analyze: Callable[[ast.AST], ExpressionFact],
+) -> tuple[_AcquiredOperands, _StructuredOperands]:
+    """Acquire each explicit operand once with the agreed evaluation mode."""
     explicit_nodes = arguments.ordinary_nodes
     candidate_modes = [_extension_explicit_modes(spec, bound) for _idx, spec, bound in candidates]
     required_modes: dict[int, EvaluationMode] = {}
@@ -156,9 +190,9 @@ def _analyze_extension_backend_call(
     # Untyped triples follow each candidate's declared NF_SET.
     # Defaults are already detached contract data.
     acquired: dict[int, CompileTimeSelection | ResultRuntimeArg] = {}
-    structured = {}
+    structured: _StructuredOperands = {}
     structured_sources = {}
-    if len(family) == 1:
+    if family_size == 1:
         _, spec, bound = candidates[0]
         for parameter in spec.parameters:
             if is_structured_parameter_type_spec(parameter.type_spec):
@@ -185,11 +219,6 @@ def _analyze_extension_backend_call(
         if isinstance(actual_type, ClassType):
             raise CompileError(f"{name}() cannot accept class-typed runtime arguments")
         return ResultRuntimeArg(actual_type)
-
-    def static_leaf(value, item_spec):
-        """Select and detach one already acquired static value."""
-        typ = select_declared_nf_type(item_spec, static_nf_type(value, declared=item_spec))
-        return ResultStaticArg(typ, canonicalize_group_input_default(typ, value))
 
     for source_node in explicit_nodes:
         mode = required_modes[id(source_node)]
@@ -227,7 +256,7 @@ def _analyze_extension_backend_call(
                 raise CompileError("Structured list must be a display or compile-time list") from exc
             if type(values) is not list:
                 raise CompileError("Structured list requires a list value")
-            structured[parameter.name] = (tuple(range(len(values))), tuple(static_leaf(v, item_spec) for v in values))
+            structured[parameter.name] = (tuple(range(len(values))), tuple(_static_leaf(v, item_spec) for v in values))
             continue
         acquired_leaves = []
         for leaf in leaves:
@@ -235,7 +264,7 @@ def _analyze_extension_backend_call(
                 raise CompileError("Structured list does not support expansion")
             selection = acquire(leaf, mode)
             if isinstance(selection, CompileTimeSelection):
-                acquired_leaves.append(static_leaf(selection.value, item_spec))
+                acquired_leaves.append(_static_leaf(selection.value, item_spec))
             else:
                 if not type_spec_accepts_nf(item_spec, selection.typ):
                     raise CompileError(f"{name}() structured leaf type {str(selection.typ)} is not accepted")
@@ -243,6 +272,14 @@ def _analyze_extension_backend_call(
                 acquired_leaves.append(leaf)
         structured[parameter.name] = (tuple(keys), tuple(acquired_leaves))
 
+    return acquired, structured
+
+
+def _select_backend_candidate(
+    candidates: list[_BackendCandidate], acquired: _AcquiredOperands,
+    structured: _StructuredOperands, promotion_errors: list[str], name: str,
+) -> _BackendCandidate:
+    """Select an exact match before compatible overloads, preserving ambiguity diagnostics."""
     deferred_ambiguity: AmbiguousStaticNFType | None = None
 
     def candidate_matches(item, *, exact: bool) -> bool:
@@ -311,6 +348,17 @@ def _analyze_extension_backend_call(
             raise CompileError(f"{name}() call is ambiguous between multiple compatible extension overloads")
         selected = compatible[0]
 
+    return selected
+
+
+def _backend_call_fact(
+    node: ast.Call, resolved: ResolvedCallable, environment: SemanticEnvironment,
+    arguments: ExtensionArguments, registry: object, family_size: int,
+    selected: _BackendCandidate, acquired: _AcquiredOperands, structured: _StructuredOperands,
+    call_result_shape: Callable[[CallResultSpec], SemanticResultShape], extension_materialization,
+) -> ExpressionFact:
+    """Build ordered physical operands, resolve the result and accept bulk promotions."""
+    effects = environment.root_input_effects
     selected_index, selected_spec, selected_bound = selected
     runtime_nodes: list[ast.expr | BindingId] = []
     runtime_operands: list[AnalyzedCallOperand] = []
@@ -362,7 +410,7 @@ def _analyze_extension_backend_call(
                         AnalyzedCallOperand(parameter.name, selection.typ, parameter_index, transport_variadic)
                     )
                 else:
-                    leaf = static_leaf(selection.value, parameter.type_spec)
+                    leaf = _static_leaf(selection.value, parameter.type_spec)
                     resolved_items.append(leaf)
                     static_operands.append(
                         AnalyzedStaticCallOperand(parameter_index, leaf.value, transport_variadic)
@@ -378,7 +426,7 @@ def _analyze_extension_backend_call(
             tuple(resolved_items) if parameter.kind is inspect.Parameter.VAR_POSITIONAL else resolved_items[0]
         )
 
-    overload_index = selected_index if len(family) > 1 else None
+    overload_index = selected_index if family_size > 1 else None
     resolved_schema = None
     if selected_spec.result.kind == "DYNAMIC_RESULTS":
         resolved_schema = registry.invoke_result_resolver(
@@ -402,7 +450,6 @@ def _analyze_extension_backend_call(
         analyzed_call=analyzed_call,
         call_operand_nodes=tuple(runtime_nodes),
     )
-
 
 
 def _common_semantic_list_item_type_spec(
@@ -517,6 +564,25 @@ def _analyze_extension_semantic_call(
     name = resolved.source_name
     if execution_form is ExtensionExecutionForm.SEMANTIC_ONLY:
         reject_unsupported_modifiers(name, modifiers)
+    arguments, bound = _bind_semantic_arguments(cleaned_call, spec, environment, name, analyze)
+    registry = environment.extension_registry
+    if registry is None:
+        raise InternalCompilerError("Internal error: semantic extension call has no immutable extension registry")
+    invocation = SemanticInvocation(registry)
+
+    _bind_semantic_invocation(bound, spec, environment, name, registry, invocation, analyze, facts)
+    resolved_schema, semantic_payload = _invoke_and_pack_semantic(spec, bound, registry, invocation, semantic_return)
+    return _semantic_call_fact(
+        node, resolved, environment, arguments, spec, semantic_return, execution_form,
+        resolved_schema, semantic_payload, call_result_shape, extension_materialization,
+    )
+
+
+def _bind_semantic_arguments(
+    cleaned_call: ast.Call, spec: ExtensionCallableSpec, environment: SemanticEnvironment,
+    name: str, analyze: Callable[[ast.AST], ExpressionFact],
+) -> tuple[ExtensionArguments, inspect.BoundArguments]:
+    """Prepare promotion requests, expand semantic lists and bind the declared signature."""
     effects = environment.root_input_effects
     arguments = prepare_extension_arguments(
         cleaned_call.args, cleaned_call.keywords, name, effects, environment.const_eval_values,
@@ -547,11 +613,16 @@ def _analyze_extension_semantic_call(
     except TypeError as exc:
         raise CompileError(f"{name}() arguments do not match its declared extension signature") from exc
 
-    registry = environment.extension_registry
-    if registry is None:
-        raise InternalCompilerError("Internal error: semantic extension call has no immutable extension registry")
-    invocation = SemanticInvocation(registry)
+    return arguments, bound
 
+
+def _bind_semantic_invocation(
+    bound: inspect.BoundArguments, spec: ExtensionCallableSpec, environment: SemanticEnvironment,
+    name: str, registry: object, invocation: SemanticInvocation,
+    analyze: Callable[[ast.AST], ExpressionFact], facts: dict[ast.AST, ExpressionFact],
+) -> None:
+    """Acquire bound values in declaration order and populate the invocation."""
+    effects = environment.root_input_effects
     for parameter in spec.parameters:
         bound_value = (
             bound.arguments.get(parameter.name, ())
@@ -639,6 +710,12 @@ def _analyze_extension_semantic_call(
         else:
             bound.arguments[parameter.name] = acquired_items[0]
 
+
+def _invoke_and_pack_semantic(
+    spec: ExtensionCallableSpec, bound: inspect.BoundArguments, registry: object,
+    invocation: SemanticInvocation, semantic_return: TypeSpec,
+) -> tuple[NFType | tuple[tuple[str, NFType], ...] | None, ExtensionSemanticPayload]:
+    """Resolve dynamic results, invoke semantic code once and compact the packed payload."""
     resolved_schema = None
     if spec.result.kind == "DYNAMIC_RESULTS":
         resolver_arguments = {}
@@ -664,6 +741,18 @@ def _analyze_extension_semantic_call(
     semantic_value = registry.invoke_semantic(spec.id, *bound.args, **bound.kwargs)
     packed = invocation.pack_result(semantic_return, semantic_value)
     semantic_payload = compact_extension_semantic_payload(semantic_return, packed, invocation.dependencies)
+    return resolved_schema, semantic_payload
+
+
+def _semantic_call_fact(
+    node: ast.Call, resolved: ResolvedCallable, environment: SemanticEnvironment,
+    arguments: ExtensionArguments, spec: ExtensionCallableSpec, semantic_return: TypeSpec,
+    execution_form: ExtensionExecutionForm, resolved_schema: NFType | tuple[tuple[str, NFType], ...] | None,
+    semantic_payload: ExtensionSemanticPayload, call_result_shape: Callable[[CallResultSpec], SemanticResultShape],
+    extension_materialization,
+) -> ExpressionFact:
+    """Publish semantic-only or executable facts and the original bulk authorization."""
+    effects = environment.root_input_effects
     packed = semantic_payload.value
     dependencies = semantic_payload.dependencies
 
