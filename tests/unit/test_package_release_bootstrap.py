@@ -99,6 +99,30 @@ def test_malformed_inventory_never_overwritten(tmp_path):
         assert not list(packages.installed_dir().glob('**/install_*'))
 
 
+def test_zip_cleanup_failure_preserves_primary_install_error(tmp_path, monkeypatch, caplog):
+    """A staging cleanup failure must not replace the original installation error."""
+    candidate = archive(tmp_path / "a", "vendor.sample", "1.0.0")
+    state = packages.state_path()
+    state.write_text('{"schema_version": 1, "packages": null}', encoding="utf-8")
+    before = state.read_bytes()
+    real_unlink = packages.os.unlink
+
+    def fail_unlink(path, *args, **kwargs):
+        """Refuse deletion of the extracted source, not the package state."""
+        if Path(path).name == "entry.nf":
+            raise PermissionError("injected staging cleanup failure")
+        return real_unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(packages.os, "unlink", fail_unlink)
+        with pytest.raises(packages.PackageError, match="packages must be an object"):
+            packages.install_package_zip(candidate)
+    assert state.read_bytes() == before
+    assert not list(packages.installed_dir().glob('**/install_*'))
+    remaining, = (packages.packages_dir() / ".staging").rglob("entry.nf")
+    assert str(remaining) in caplog.text and "injected staging cleanup failure" in caplog.text
+
+
 def test_individual_corrupt_package_does_not_get_replaced(tmp_path):
     """A malformed installed record is not interpreted as an absent package."""
     candidate = archive(tmp_path / 'a', 'vendor.sample', '2.0.0')

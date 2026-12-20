@@ -1092,3 +1092,7 @@ lifecycle.
 ## 0.112.8
 
 - Stop raw-node socket resolution when Blender cannot report socket availability, preventing positional selectors from silently targeting a different physical socket.
+
+## 0.112.9
+
+- Report package file and staging cleanup failures without undoing a committed inventory change, suppressing the primary installation error, or deleting an unvalidated install path.
