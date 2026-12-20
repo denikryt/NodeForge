@@ -678,7 +678,7 @@ def test_persistent_extension_values_core_adds_no_extension_value_ir_or_lsystem_
     # semantic runtime values still use ordinary IRCall operands and bindings.
     assert "class IRExtensionMaterialization" in ir_source
     assert "class IRExtensionRuntimeLeaf" not in ir_source
-    for name in ("semantic/body.py", "semantic/analysis.py", "extensions/semantics.py"):
+    for name in ("semantic/body.py", "semantic/analysis.py", "semantic/expression_facts.py", "semantic/extension_calls.py", "extensions/semantics.py"):
         source = (root / name).read_text(encoding="utf-8")
         assert "nodeforge.lsystem" not in source.lower()
         assert "lsystem" not in source.lower()

@@ -301,3 +301,13 @@ def test_all_relative_import_module_bases_exist():
                 unresolved.append(f"{current_module}:{node.lineno} -> {base}")
 
     assert not unresolved, "Unresolved relative import base(s):\n" + "\n".join(unresolved)
+
+
+def test_expression_facts_and_extension_calls_do_not_import_analyzer():
+    """Expression records and extension analysis must not depend on their consumer."""
+    graph = _build_import_graph(module_scope_only=False)
+    semantic = f"{PACKAGE_NAME}.semantic"
+    assert f"{semantic}.analysis" not in graph[f"{semantic}.extension_calls"]
+    assert not graph[f"{semantic}.expression_facts"] & {
+        f"{semantic}.analysis", f"{semantic}.extension_calls",
+    }

@@ -183,6 +183,8 @@ def test_semantic_modules_are_blender_independent_and_no_aggregate_nftypes_exist
         "semantic/values.py",
         "semantic/ir.py",
         "semantic/analysis.py",
+        "semantic/expression_facts.py",
+        "semantic/extension_calls.py",
         "semantic/lowering.py",
         "semantic/body.py",
     ):

@@ -203,6 +203,8 @@ def test_function_materialization_ir_enforces_shared_unique_invariants():
 
 def test_semantic_modules_are_blender_independent_and_ir_is_immutable():
     import NodeForge.semantic.analysis as semantic_analysis_module
+    import NodeForge.semantic.expression_facts as expression_facts_module
+    import NodeForge.semantic.extension_calls as extension_calls_module
     import NodeForge.semantic.body as semantic_body_module
     import NodeForge.semantic.control_flow as semantic_control_flow_module
     import NodeForge.semantic.ir as semantic_ir_module
@@ -210,6 +212,8 @@ def test_semantic_modules_are_blender_independent_and_ir_is_immutable():
 
     semantic_modules = (
         semantic_analysis_module,
+        expression_facts_module,
+        extension_calls_module,
         semantic_body_module,
         semantic_control_flow_module,
         semantic_ir_module,

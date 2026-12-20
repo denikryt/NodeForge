@@ -581,3 +581,12 @@ def test_object_info_static_options_distinguish_unavailable_from_hard_errors():
         )
     with pytest.raises(CompileError, match="not expects Bool"):
         _analyze("obj.info(as_instance=not 1)", bindings={"obj": TYPE_OBJECT})
+
+
+def test_expression_facts_exports_preserve_record_identity():
+    """Both module paths expose the same records, not compatibility subclasses."""
+    from NodeForge.semantic import analysis, expression_facts
+
+    for name in ("SemanticConstant", "SemanticEnvironment", "ResolvedName", "ExpressionFact", "ExpressionAnalysis"):
+        assert name in analysis.__all__
+        assert getattr(analysis, name) is getattr(expression_facts, name)

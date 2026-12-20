@@ -82,6 +82,8 @@ def test_frontend_compile_time_modules_do_not_import_bpy():
         "semantic/body.py",
         "semantic/control_flow.py",
         "semantic/analysis.py",
+        "semantic/expression_facts.py",
+        "semantic/extension_calls.py",
     ):
         source = (root / relative).read_text(encoding="utf-8")
         assert "import bpy" not in source, relative

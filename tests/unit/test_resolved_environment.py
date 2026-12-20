@@ -435,6 +435,8 @@ def test_compilation_modules_do_not_call_live_resolution_apis():
         for name in (
             "compiler.py",
             "semantic/analysis.py",
+            "semantic/expression_facts.py",
+            "semantic/extension_calls.py",
             "blender/ir_lowering.py",
             "blender/function_materializer.py",
             "blender/local_functions.py",

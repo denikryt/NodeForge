@@ -405,7 +405,7 @@ def test_semantic_failed_invocation_does_not_author_effect(tmp_path):
 def test_other_operand_selects_candidate_and_override_is_evaluated_once(tmp_path, monkeypatch):
     """Ordinary evidence selects one candidate, while marker evaluation remains call-local."""
     from NodeForge.tests.unit.test_extension_optional_defaults import _owner
-    from NodeForge.semantic import analysis as analyzer, root_inputs
+    from NodeForge.semantic import extension_calls as analyzer, root_inputs
 
     source = _OVERLOADS.replace(
         "from NodeForge import Float,", "from NodeForge import Bool, String, Float,"
