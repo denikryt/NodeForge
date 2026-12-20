@@ -1080,3 +1080,7 @@ lifecycle.
 ## 0.112.5
 
 - Abort point-source construction when required Mesh Line origin or offset assignment fails, preserving the existing vector assignment fallback and native compilation rollback.
+
+## 0.112.6
+
+- Propagate failures to read user-edited socket defaults during root reconciliation instead of silently replacing them with empty values; preserve the original root on failure.

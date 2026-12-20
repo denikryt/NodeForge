@@ -137,6 +137,57 @@ def test_unified_groups_only_places_once_and_reuses_authority():
     assert result.outcome == 'GROUPS_ONLY' and group_node.node_tree is fn_group
 
 
+def test_required_id_default_capture_failure_preserves_original_group(monkeypatch):
+    """A failed Object input read must not become a published empty user override."""
+    from NodeForge.blender import root_update
+
+    source = ("def build(target: Object = None, size: Float = 1.0) -> Geometry:\n"
+              "    return cube(size)\n")
+    changed = source.replace("cube(size)", "cube(size * 2.0)")
+    root = _base("NFTest_required_id_capture")
+    owner = bpy.data.objects.new("NFTest_id_capture_owner", None)
+    root = compiler.compile_source_in_tree(
+        source, root, module_context="text:required-id-capture",
+    ).published_tree
+    node, = [item for item in root.nodes if item.bl_idname == "GeometryNodeGroup"]
+    child = node.node_tree
+    root_name, child_name = root.name, child.name
+    socket = node.inputs["target"]
+    socket.default_value = owner
+    pointer = socket.as_pointer()
+    before = {group.as_pointer() for group in bpy.data.node_groups}
+    fault = RuntimeError("injected Object default capture failure")
+    read_count = 0
+    real_get = bpy.types.NodeSocketObject.__getattribute__
+
+    def fail_read(item, name):
+        """Fail the actual value read after the existing two capability checks."""
+        nonlocal read_count
+        if name == "default_value" and item.as_pointer() == pointer:
+            read_count += 1
+            if read_count == 3:
+                raise fault
+        return real_get(item, name)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(bpy.types.NodeSocketObject, "__getattribute__", fail_read)
+            with pytest.raises(root_update.RootUpdateError, match=str(fault)) as caught:
+                compiler.compile_source_in_tree(changed, root, module_context="text:required-id-capture")
+        assert caught.value.__cause__ is fault
+        assert not caught.value.may_have_mutated
+        assert read_count == 3
+        assert {group.as_pointer() for group in bpy.data.node_groups} == before
+        assert bpy.data.node_groups.get(root_name) == root
+        assert node.node_tree == child and socket.default_value == owner
+    finally:
+        for name in (root_name, child_name):
+            live = bpy.data.node_groups.get(name)
+            if live is not None:
+                bpy.data.node_groups.remove(live)
+        bpy.data.objects.remove(owner)
+
+
 def test_unified_groups_only_reuses_group_already_placed_by_user():
     """A manual instance of the same group already satisfies placement."""
     source = 'def evaluate(v: Float) -> Float:\n    return v + 1.0\n'
