@@ -11,37 +11,37 @@ import ast
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from typing import Mapping
 
-from .builtin_calls import (
+from ..builtin_calls import (
     analyze_contextual_store_call,
     analyze_contextual_set_position_call,
     _kw_dict,
     _check_extra,
 )
-from ..compiler_identities import BindingId, CallSiteId, ExtensionCallSiteId, FunctionId, InputDeclarationId, InterfaceInputOrigin
-from ..extensions.contracts import ExtensionCallableId
-from .constants import TYPE_OBJECT
-from ..type_capabilities import REPEAT_ITEM_TYPES
-from .consteval import (
+from ...compiler_identities import BindingId, CallSiteId, ExtensionCallSiteId, FunctionId, InputDeclarationId, InterfaceInputOrigin
+from ...extensions.contracts import ExtensionCallableId
+from ..constants import TYPE_OBJECT
+from ...type_capabilities import REPEAT_ITEM_TYPES
+from ..consteval import (
     ConstEvalUnavailable,
     _const_eval,
     _is_compile_time_owned_assignment_rhs,
 )
-from .residualization import (
+from ..residualization import (
     CompileTimeAppendExpression,
     CompileTimeBindExpression,
     CompileTimeForEffect,
 )
-from .compile_time import CompileTimeSnapshot, CompileTimeState
-from ..errors import CompileError, InternalCompilerError
-from ..extensions.semantics import ExtensionDependencySource, ExtensionSemanticPayload
-from ..nf_types import NFType
-from .class_types import ClassType, RuntimeType, physical_type
-from .numeric_semantics import normalize_float_constant, normalize_int_constant
-from .group_context import GroupContextAvailabilityCursor, GroupContextSlot
-from .parsing import _literal_string
-from .runtime_bindings import RuntimeBindingSymbol, validate_runtime_binding_target
-from .analysis import analyze_expression, build_semantic_environment
-from .ir import (
+from ..compile_time import CompileTimeSnapshot, CompileTimeState
+from ...errors import CompileError, InternalCompilerError
+from ...extensions.semantics import ExtensionDependencySource, ExtensionSemanticPayload
+from ...nf_types import NFType
+from ..class_types import ClassType, RuntimeType, physical_type
+from ..numeric_semantics import normalize_float_constant, normalize_int_constant
+from ..group_context import GroupContextAvailabilityCursor, GroupContextSlot
+from ..parsing import _literal_string
+from ..runtime_bindings import RuntimeBindingSymbol, validate_runtime_binding_target
+from ..analysis import analyze_expression, build_semantic_environment
+from ..ir import (
     IRAssign,
     IRBindLeaves,
     IRBody,
@@ -68,8 +68,8 @@ from .ir import (
     IRValue,
     IRBinding,
 )
-from .lowering import lower_analyzed_dependency_sources, lower_analyzed_expression
-from .control_flow import (
+from ..lowering import lower_analyzed_dependency_sources, lower_analyzed_expression
+from ..control_flow import (
     BranchMergePolicy,
     lower_runtime_if,
     parse_repeat_range_for,
@@ -78,12 +78,12 @@ from .control_flow import (
     require_repeat_state_assignment,
     RuntimeMergeSymbol,
 )
-from .geometry_builder import (
+from ..geometry_builder import (
     GeometryBuilderState,
     join_binding_program as builder_join_binding_program,
     validate_geometry_builder_constructor,
 )
-from .values import (
+from ..values import (
     ArrayResultShape,
     NamedOutputsResultShape,
     ObjectInfoState,
@@ -492,7 +492,7 @@ def lower_basic_body(
     root_source: str | None = None,
 ):
     """Lower one whole eligible source body to compiler-owned structured Semantic IR."""
-    from .root_inputs import (RootInputEffects, is_input_call, is_geometry_request,
+    from ..root_inputs import (RootInputEffects, is_input_call, is_geometry_request,
                               normalize_independent_input, validate_root_inputs)
     validate_root_inputs(stmts, allowed=allow_root_input, source=root_source)
     if any(symbol.binding_id.owner_scope != owner_scope for symbol in initial_runtime_bindings.values()):
@@ -1804,7 +1804,7 @@ def lower_basic_body(
                     raise CompileError("Assignment supports one name or one flat unpacking target")
                 target_node = stmt.targets[0]
                 if isinstance(target_node, ast.Attribute):
-                    from .class_declarations import ClassStoreExpression
+                    from ..class_declarations import ClassStoreExpression
                     expr = ClassStoreExpression(target_node, stmt.value)
                     target = expr.root.id
                     validate_runtime_binding_target(target, reserved_name_labels)
@@ -1988,7 +1988,7 @@ def lower_basic_body(
             if isinstance(stmt, ast.Expr):
                 call = _top_level_simple_call(stmt)
                 if call is not None and call.func.id == "output":
-                    from .root_outputs import output_items
+                    from ..root_outputs import output_items
                     if not root or not allow_root_output:
                         raise CompileError("output() is only supported as a top-level call in a root script")
                     for out_name, value_expr in output_items(call, source=root_source):

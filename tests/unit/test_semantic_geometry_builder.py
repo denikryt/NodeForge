@@ -257,8 +257,10 @@ def test_semantic_builder_module_has_no_backend_dependencies():
     ):
         assert forbidden not in code_only
 
-    semantic_body_source = (root / "semantic/body.py").read_text(encoding="utf-8")
-    assert "from .geometry_builder import" in semantic_body_source
+    semantic_body_source = "\n".join(
+        path.read_text(encoding="utf-8") for path in sorted((root / "semantic/body").rglob("*.py"))
+    )
+    assert "from ..geometry_builder import" in semantic_body_source
     assert "GeometryBuilder(" not in semantic_body_source
 
 

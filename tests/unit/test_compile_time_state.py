@@ -79,7 +79,7 @@ def test_frontend_compile_time_modules_do_not_import_bpy():
         "semantic/consteval.py",
         "semantic/residualization.py",
         "semantic/evaluation_resolution.py",
-        "semantic/body.py",
+        *(str(path.relative_to(root)) for path in sorted((root / "semantic/body").rglob("*.py"))),
         "semantic/control_flow.py",
         "semantic/analysis.py",
         "semantic/expression_facts.py",
@@ -108,7 +108,9 @@ def test_compile_time_state_source_contracts_have_one_owner():
                 direct_accesses.append((str(path.relative_to(root)), node.lineno))
     assert direct_accesses == []
 
-    semantic_body_source = (root / "semantic/body.py").read_text(encoding="utf-8")
+    semantic_body_source = "\n".join(
+        path.read_text(encoding="utf-8") for path in sorted((root / "semantic/body").rglob("*.py"))
+    )
     control_source = (root / "semantic/control_flow.py").read_text(encoding="utf-8")
     assert "constants: dict[str, object]" not in semantic_body_source
     assert "CONTROL_FLOW_IR_LEGACY_CONSTANT_THREADING_COMPAT" not in control_source

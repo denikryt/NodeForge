@@ -15,7 +15,7 @@ from NodeForge.extensions.registry import (
 from NodeForge.nf_types import NFType
 from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
 from NodeForge.semantic.analysis import SemanticEnvironment, analyze_expression
-from NodeForge.semantic.body import _BodyIdentityAllocator
+from NodeForge.semantic.body.lowerer import _BodyIdentityAllocator
 from NodeForge.semantic.call_resolution import CallableEnvironment, NamedOutputsCallResult
 from NodeForge.semantic.ir import (
     IRCall, IRExtensionMaterializationMode, IRExtensionMaterialization,

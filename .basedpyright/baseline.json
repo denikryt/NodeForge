@@ -420,7 +420,7 @@
                 }
             }
         ],
-        "./semantic/body.py": [
+        "./semantic/body/lowerer.py": [
             {
                 "code": "reportAttributeAccessIssue",
                 "range": {
