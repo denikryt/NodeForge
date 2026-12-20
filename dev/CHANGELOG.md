@@ -1100,3 +1100,7 @@ lifecycle.
 ## 0.112.10
 
 - Report unexpected editor catalog member resolution failures while retaining available sibling completions and the normal rejection of ambiguous imports.
+
+## 0.112.11
+
+- Report failures to set cosmetic node and group names, labels, and color tags without interrupting successful materialization.

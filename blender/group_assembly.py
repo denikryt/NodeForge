@@ -2,6 +2,7 @@
 
 from contextlib import nullcontext
 import hashlib
+import logging
 
 from ..semantic.constants import TYPE_GEOMETRY
 from ..nf_types import NFType
@@ -25,6 +26,8 @@ from .function_materializer import FunctionMaterializationContext, FunctionMater
 from ..semantic.group_context import GroupContextSlot
 from ..semantic.callable_contracts import canonicalize_group_input_default
 from .group_backend import BlenderGroupBuildRequest
+
+_logger = logging.getLogger(__name__)
 
 def _assert_prepared_interface_parity(group, prepared: SemanticGroupCompilation) -> None:
     """Assert realized public sockets match the frontend-owned final callable contract."""
@@ -91,7 +94,7 @@ def _populate_group(
     try:
         group.color_tag = "CONVERTER"
     except Exception:
-        pass
+        _logger.warning("Could not set group color_tag for %s", request.name, exc_info=True)
     if identity.root_owner_id is not None:
         group[FUNCTION_ROOT_OWNER_ID_PROP] = identity.root_owner_id
     _store_group_source(group, prepared.source)

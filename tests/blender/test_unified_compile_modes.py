@@ -94,6 +94,49 @@ def test_unified_modes_replace_only_for_semantically_physical_top_level():
     assert sum(n.bl_idname == 'GeometryNodeMeshCube' for n in root.nodes) == 1
 
 
+@pytest.mark.parametrize("attribute", [None, "color_tag", "label"])
+def test_definition_publication_survives_optional_presentation_failure(monkeypatch, caplog, attribute):
+    """Keep the compiled callable and placed node when a cosmetic RNA write fails."""
+    root = _base(f"NFTest_presentation_{attribute}")
+    source = 'def calc(v: Float) -> Float:\n    return v + 1.0\n'
+    fault = RuntimeError(f"injected {attribute} write failure")
+    if attribute is not None:
+        cls = bpy.types.GeometryNodeTree if attribute == "color_tag" else bpy.types.GeometryNodeGroup
+        original = cls.__setattr__
+
+        def fail_write(self, name, value):
+            """Fail only the selected cosmetic property assignment."""
+            if name == attribute:
+                raise fault
+            return original(self, name, value)
+
+        monkeypatch.setattr(cls, "__setattr__", fail_write)
+
+    result = compile_root(source, root)
+    root = result.published_tree
+    assert result.outcome == "GROUPS_ONLY"
+    node, = [node for node in root.nodes if node.bl_idname == "GeometryNodeGroup"]
+    group = node.node_tree
+    try:
+        assert group is not None and group.get("nodeforge_module_definition")
+        assert any(n.bl_idname == "ShaderNodeMath" and n.operation == "ADD" for n in group.nodes)
+        assert len(node.inputs) == len(node.outputs) == 1
+        assert node.inputs[0].name == "v" and node.outputs[0].name
+        assert node.label if attribute != "label" else not node.label
+        assert group.color_tag == ("NONE" if attribute == "color_tag" else "CONVERTER")
+        records = [r for r in caplog.records if r.name in {
+            "NodeForge.blender.group_assembly", "NodeForge.blender.library_groups",
+        }]
+        if attribute is None:
+            assert not records
+        else:
+            assert any(attribute in record.getMessage() and record.exc_info is not None
+                       and record.exc_info[1] is fault for record in records)
+    finally:
+        bpy.data.node_groups.remove(root)
+        bpy.data.node_groups.remove(group)
+
+
 def test_unified_groups_only_places_once_and_reuses_authority():
     """Keep existing nodes and links when recompiling a placed function group."""
     root = _base('PR1_group_only')

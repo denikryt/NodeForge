@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import TYPE_CHECKING
 
@@ -26,6 +27,8 @@ from ..catalog import LibraryEntryRecord, _validate_resolved_record, load_librar
 
 if TYPE_CHECKING:
     from ..resolved_environment import ResolvedEnvironment
+
+_logger = logging.getLogger(__name__)
 
 def display_name_for_function(name: str) -> str:
     """Return the user-facing node title for a library entry name."""
@@ -70,11 +73,11 @@ def apply_function_node_display_name(node, function_group) -> None:
     try:
         node.name = title
     except Exception:
-        pass
+        _logger.warning("Could not set node name for %s", title, exc_info=True)
     try:
         node.label = title
     except Exception:
-        pass
+        _logger.warning("Could not set node label for %s", title, exc_info=True)
 
 
 def apply_function_group_display_name(group, function_name: str):
@@ -84,11 +87,11 @@ def apply_function_group_display_name(group, function_name: str):
         if group.name.startswith("NodeForge.fn.") or group.name == function_name or group.name == _safe_group_name(function_name):
             group.name = title
     except Exception:
-        pass
+        _logger.warning("Could not set function group name for %s", title, exc_info=True)
     try:
         group["nodeforge_function_display_name"] = title
     except Exception:
-        pass
+        _logger.warning("Could not set function group display name for %s", title, exc_info=True)
     return group
 
 
