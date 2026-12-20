@@ -270,3 +270,50 @@ def test_failed_ordinary_loop_restores_compile_time_alias():
     assert original == [1]
     assert "target" not in attempt.identities.ordinary_reservations
     assert attempt.identities.next_local_id == 1
+
+
+def test_failed_array_append_does_not_publish_planned_object_leaves_or_arrays():
+    """Cycle rejection leaves the existing array and Object map intact after leaf planning."""
+    from NodeForge.errors import CompileError
+
+    binding = BindingId("scope", 0)
+    attempt = lowerer.BodyLowerer(
+        ast.parse("a = []\na.append([obj, a])").body,
+        owner=BodyOwner(owner_scope="scope"),
+        entry=_entry(runtime_bindings={"obj": RuntimeBindingSymbol(binding, NFType.OBJECT)}),
+        effects=CompileTimeEffects(),
+        services=BodyServices(callable_environment=CallableEnvironment(frozenset(), {}, {})),
+        mode=BodyMode(),
+    )
+    objects = attempt.state.object_snapshot()
+    with pytest.raises(CompileError, match="recursive structural arrays are not supported"):
+        attempt.run()
+    array_id = attempt.state.array_bindings["a"]
+    assert set(attempt.state.array_states) == {array_id}
+    assert attempt.state.array_states[array_id].items == ()
+    assert attempt.state.object_snapshot() == objects
+    # The rejected plan reserved IDs but never published its new leaf or array.
+    assert attempt.identities.next_local_id == 2
+    assert attempt.identities.next_array_id == 2
+
+
+def test_failed_builder_extend_keeps_preexisting_pending_contribution():
+    """Invalid array leaves cannot append a partial GeometryBuilder contribution."""
+    from NodeForge.errors import CompileError
+    from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
+
+    attempt = lowerer.BodyLowerer(
+        ast.parse("builder = geometry_builder()\nbuilder.add(cube(1.0))\n"
+                  "builder.extend([cube(2.0), 1.0])").body,
+        owner=BodyOwner(owner_scope="scope"), entry=_entry(),
+        effects=CompileTimeEffects(),
+        services=BodyServices(callable_environment=CallableEnvironment(IR_CAPABLE_BUILTIN_NAMES, {}, {})),
+        mode=BodyMode(),
+    )
+    with pytest.raises(CompileError, match="builder.extend"):
+        attempt.run()
+    builder = attempt.state.builder_states["builder"]
+    assert builder.state_binding_id == BindingId("scope", 0)
+    assert builder.pending_binding_ids == (BindingId("scope", 1),)
+    assert not builder.has_current
+    assert attempt.identities.next_local_id == 2

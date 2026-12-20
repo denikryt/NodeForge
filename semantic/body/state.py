@@ -1,4 +1,4 @@
-"""Root identity allocation and forkable semantic body state."""
+"""Root identities, forkable body state and analyzed expression handoff."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from ...compiler_identities import BindingId, CallSiteId, ExtensionCallSiteId, F
 from ...extensions.contracts import ExtensionCallableId
 from ...extensions.semantics import ExtensionSemanticPayload
 from ..geometry_builder import GeometryBuilderState
+from ..ir import IRProgram
 from ..runtime_bindings import RuntimeBindingSymbol
 from ..values import (
     ObjectInfoState, ObjectSemanticId, ObjectSemanticSnapshot,
@@ -158,3 +159,22 @@ class _BodySemanticState:
         self.object_ids_by_binding = dict(snapshot.object_ids_by_binding)
         self.object_states = dict(snapshot.states)
         self.identities.next_object_id = max(self.identities.next_object_id, snapshot.next_object_id)
+
+
+@dataclass(frozen=True)
+class _AnalyzedBodyExpression:
+    """Carry one analyzed body expression as either executable IR or frontend semantic state."""
+
+    program: IRProgram | None
+    result_shape: object
+    object_semantics: ObjectSemanticSnapshot
+    analysis: object | None = None
+    semantic_payload: ExtensionSemanticPayload | None = None
+    root_input_effects: object | None = None
+
+    def __post_init__(self) -> None:
+        """Require exactly one root representation: executable IR or package semantic payload."""
+        has_program = self.program is not None
+        has_payload = self.semantic_payload is not None
+        if has_program == has_payload:
+            raise ValueError("body expression requires exactly one of program or semantic_payload")

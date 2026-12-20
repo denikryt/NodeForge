@@ -11,9 +11,11 @@ import ast
 from dataclasses import dataclass, fields, is_dataclass, replace
 from typing import Sequence
 
+from . import arrays as array_ops
 from . import bindings as binding_ops
+from . import builders as builder_ops
 from .context import BodyOwner, BodyEntryState, CompileTimeEffects, BodyServices, BodyMode
-from .state import _BodyIdentityAllocator, _BodySemanticState
+from .state import _AnalyzedBodyExpression, _BodyIdentityAllocator, _BodySemanticState
 
 from ..builtin_calls import (
     analyze_contextual_store_call,
@@ -77,25 +79,17 @@ from ..control_flow import (
 )
 from ..geometry_builder import (
     GeometryBuilderState,
-    join_binding_program as builder_join_binding_program,
     validate_geometry_builder_constructor,
 )
 from ..values import (
     ArrayResultShape,
     NamedOutputsResultShape,
     ObjectInfoState,
-    ObjectSemanticId,
-    ObjectSemanticSnapshot,
     RuntimeResultShape,
     SemanticResultShape,
-    StructuralArrayId,
     StructuralArrayRef,
     StructuralArraySnapshot,
     StructuralArrayState,
-    StructuralBindingKind,
-    StructuralBindingSymbol,
-    StructuralLeafBinding,
-    StructuralRuntimeLeaf,
     TupleResultShape,
 )
 
@@ -175,25 +169,6 @@ class BasicBodyCompilation:
             raise TypeError("output_summary must be a BodyOutputSummary")
         if not isinstance(self.clear_auto_final_output, bool):
             raise TypeError("clear_auto_final_output must be a bool")
-
-
-@dataclass(frozen=True)
-class _AnalyzedBodyExpression:
-    """Carry one analyzed body expression as either executable IR or frontend semantic state."""
-
-    program: IRProgram | None
-    result_shape: object
-    object_semantics: ObjectSemanticSnapshot
-    analysis: object | None = None
-    semantic_payload: ExtensionSemanticPayload | None = None
-    root_input_effects: object | None = None
-
-    def __post_init__(self) -> None:
-        """Require exactly one root representation: executable IR or package semantic payload."""
-        has_program = self.program is not None
-        has_payload = self.semantic_payload is not None
-        if has_program == has_payload:
-            raise ValueError("body expression requires exactly one of program or semantic_payload")
 
 
 
@@ -400,258 +375,6 @@ class BodyLowerer:
             extension_dependencies=tuple(sorted(self.extension_dependencies.items())),
         )
 
-    def _commit_builder_construction(self, active: _BodySemanticState, active_compile_time: CompileTimeState, name: str) -> None:
-        """Publish one fully validated fresh frontend-only builder state atomically."""
-        binding_id = self.identities.allocate_binding_id()
-        binding_ops.clear_nonbuilder_name_ownership(active, name)
-        active_compile_time.discard(name)
-        active.builder_states[name] = GeometryBuilderState(binding_id)
-
-    def _builder_read_names(self, node, active: _BodySemanticState) -> tuple[str, ...]:
-        """Return deterministic builder names reached through legal ``.geometry`` reads."""
-        names = []
-        seen = set()
-        for child in ast.walk(node):
-            if (
-                isinstance(child, ast.Attribute)
-                and child.attr == "geometry"
-                and isinstance(child.value, ast.Name)
-                and child.value.id in active.builder_states
-                and child.value.id not in seen
-            ):
-                seen.add(child.value.id)
-                names.append(child.value.id)
-        return tuple(names)
-
-    def _builder_constructor_targets(self, stmts) -> set[str]:
-        """Return source names directly rebound to fresh builders in a statement region."""
-        targets = set()
-        for statement in stmts:
-            for child in ast.walk(statement):
-                if (
-                    isinstance(child, ast.Assign)
-                    and len(child.targets) == 1
-                    and isinstance(child.targets[0], ast.Name)
-                    and isinstance(child.value, ast.Call)
-                    and isinstance(child.value.func, ast.Name)
-                    and child.value.func.id == "geometry_builder"
-                ):
-                    targets.add(child.targets[0].id)
-        return targets
-
-    def ensure_builder_current(self, active: _BodySemanticState, name: str, statement_sink: list) -> BindingId:
-        """Materialize one frontend builder snapshot into its stable hidden Geometry slot."""
-        state_record = active.builder_states.get(name)
-        if state_record is None:
-            raise CompileError(f"Unknown name: {name}")
-        if state_record.has_current:
-            return state_record.state_binding_id
-        program = builder_join_binding_program(state_record.pending_binding_ids)
-        if not isinstance(program.result, IRValue):
-            raise InternalCompilerError("Internal error: GeometryBuilder snapshot did not produce Geometry")
-        statement_sink.append(
-            IRBindLeaves(
-                program,
-                (IRLeafBinding(program.result, state_record.state_binding_id, NFType.GEOMETRY),),
-            )
-        )
-        active.builder_states[name] = state_record.current()
-        return state_record.state_binding_id
-
-    def _persist_builder_geometry_argument(
-        self,
-        active: _BodySemanticState,
-        analyzed: _AnalyzedBodyExpression,
-        statement_sink: list,
-        *,
-        diagnostic: str,
-    ) -> BindingId:
-        """Persist one validated Geometry expression into a hidden frontend-owned binding."""
-        if not isinstance(analyzed.result_shape, RuntimeResultShape) or analyzed.result_shape.typ is not NFType.GEOMETRY:
-            raise CompileError(diagnostic)
-        if not isinstance(analyzed.program.result, IRValue):
-            raise CompileError(diagnostic)
-        binding_id = self.identities.allocate_binding_id()
-        statement_sink.append(
-            IRBindLeaves(
-                analyzed.program,
-                (IRLeafBinding(analyzed.program.result, binding_id, NFType.GEOMETRY),),
-            )
-        )
-        active.adopt_object_snapshot(analyzed.object_semantics)
-        return binding_id
-
-    def _append_builder_binding(self, active: _BodySemanticState, name: str, binding_id: BindingId, statement_sink: list) -> None:
-        """Apply one builder contribution while preserving pre/post-snapshot Join topology."""
-        state_record = active.builder_states[name]
-        if not state_record.has_current:
-            active.builder_states[name] = state_record.with_pending(binding_id)
-            return
-        program = builder_join_binding_program((state_record.state_binding_id, binding_id))
-        statement_sink.append(
-            IRBindLeaves(
-                program,
-                (IRLeafBinding(program.result, state_record.state_binding_id, NFType.GEOMETRY),),
-            )
-        )
-        active.changed_runtime_ids.add(state_record.state_binding_id)
-
-    def _validate_array_graph(self, states, root_id: StructuralArrayId) -> None:
-        """Reject direct or indirect structural-array cycles before state publication."""
-        visiting = set()
-        visited = set()
-
-        def visit(array_id):
-            if array_id in visiting:
-                raise CompileError("recursive structural arrays are not supported")
-            if array_id in visited:
-                return
-            state_record = states.get(array_id)
-            if state_record is None:
-                raise InternalCompilerError("Internal error: structural array references missing state")
-            visiting.add(array_id)
-            for item in state_record.items:
-                if isinstance(item, StructuralArrayRef):
-                    visit(item.array_id)
-            visiting.remove(array_id)
-            visited.add(array_id)
-
-        visit(root_id)
-
-    def _expression_fact(self, analyzed: _AnalyzedBodyExpression, node):
-        """Return one analyzed expression fact when the AST node belongs to this expression."""
-        analysis = analyzed.analysis
-        if analysis is None:
-            return None
-        return analysis.facts.get(node)
-
-    def _plan_persisted_item(
-        self,
-        node,
-        result,
-        shape,
-        analyzed: _AnalyzedBodyExpression,
-        planned_states: dict[StructuralArrayId, StructuralArrayState],
-        object_updates: dict[BindingId, ObjectSemanticId],
-    ):
-        """Plan one persistent structural item and its leaf bindings without mutating body state."""
-        node_fact = self._expression_fact(analyzed, node) if node is not None else None
-        if isinstance(shape, ArrayResultShape) and node_fact is not None and node_fact.array_id is not None:
-            return StructuralArrayRef(node_fact.array_id), ()
-
-        if isinstance(shape, RuntimeResultShape):
-            if isinstance(shape.typ, ClassType):
-                raise CompileError("Structural arrays cannot contain class values")
-            if not isinstance(result, IRValue):
-                raise InternalCompilerError("Internal error: runtime structural item has no IRValue")
-            binding_id = self.identities.allocate_binding_id()
-            leaf = StructuralRuntimeLeaf(binding_id, shape.typ)
-            binding = IRLeafBinding(result, binding_id, shape.typ)
-            if shape.typ is TYPE_OBJECT:
-                if not isinstance(shape.object_id, ObjectSemanticId):
-                    raise InternalCompilerError("Internal error: Object array leaf has no ObjectSemanticId")
-                object_updates[binding_id] = shape.object_id
-            return leaf, (binding,)
-
-        if isinstance(shape, (TupleResultShape, NamedOutputsResultShape)):
-            if isinstance(shape, TupleResultShape):
-                if not isinstance(result, IRTuple):
-                    raise InternalCompilerError("Internal error: tuple structural item has invalid IR result")
-                kind = StructuralBindingKind.TUPLE
-                keyed = [(("index", index), child_shape, child) for index, (child_shape, child) in enumerate(zip(shape.items, result.items))]
-            else:
-                if not isinstance(result, IRNamedOutputs):
-                    raise InternalCompilerError("Internal error: named-output structural item has invalid IR result")
-                result_by_name = dict(result.items)
-                kind = StructuralBindingKind.NAMED_OUTPUTS
-                keyed = []
-                for item_name, child_shape in shape.items:
-                    child = result_by_name.get(item_name)
-                    if child is None:
-                        raise InternalCompilerError("Internal error: named-output structural result is incomplete")
-                    keyed.append((("name", item_name), child_shape, child))
-            leaves = []
-            bindings = []
-            for projection_key, child_shape, child in keyed:
-                binding_id = self.identities.allocate_binding_id()
-                leaves.append(StructuralLeafBinding(projection_key, binding_id, child_shape.typ))
-                bindings.append(IRLeafBinding(child, binding_id, child_shape.typ))
-                if child_shape.typ is TYPE_OBJECT:
-                    if not isinstance(child_shape.object_id, ObjectSemanticId):
-                        raise InternalCompilerError("Internal error: Object structural leaf has no ObjectSemanticId")
-                    object_updates[binding_id] = child_shape.object_id
-            return StructuralBindingSymbol(kind, tuple(leaves)), tuple(bindings)
-
-        if isinstance(shape, ArrayResultShape):
-            if not isinstance(result, IRArray):
-                raise InternalCompilerError("Internal error: array structural item has invalid IR result")
-            if len(result.items) != len(shape.items):
-                raise InternalCompilerError("Internal error: array IR/result-shape length mismatch")
-            array_id = self.identities.allocate_array_id()
-            child_nodes = ()
-            if isinstance(node, (ast.List, ast.Tuple)):
-                child_nodes = tuple(node.elts)
-            if child_nodes and len(child_nodes) != len(shape.items):
-                raise InternalCompilerError("Internal error: array AST/result-shape length mismatch")
-            items = []
-            bindings = []
-            for index, (child_result, child_shape) in enumerate(zip(result.items, shape.items)):
-                child_node = child_nodes[index] if child_nodes else None
-                item, item_bindings = self._plan_persisted_item(
-                    child_node,
-                    child_result,
-                    child_shape,
-                    analyzed,
-                    planned_states,
-                    object_updates,
-                )
-                items.append(item)
-                bindings.extend(item_bindings)
-            planned_states[array_id] = StructuralArrayState(tuple(items))
-            return StructuralArrayRef(array_id), tuple(bindings)
-
-        raise InternalCompilerError("Internal error: unsupported structural result shape")
-
-    def _plan_array_result(self, expr, analyzed: _AnalyzedBodyExpression, active: _BodySemanticState):
-        """Plan array identity/state plus exact IR leaf publications for one expression result."""
-        if not isinstance(analyzed.result_shape, ArrayResultShape) or not isinstance(analyzed.program.result, IRArray):
-            raise InternalCompilerError("Internal error: array persistence requires an IRArray result")
-        root_fact = self._expression_fact(analyzed, expr)
-        if root_fact is not None and root_fact.array_id is not None:
-            return root_fact.array_id, {}, None, {}
-
-        planned_states: dict[StructuralArrayId, StructuralArrayState] = {}
-        object_updates: dict[BindingId, ObjectSemanticId] = {}
-        root_ref, bindings = self._plan_persisted_item(
-            expr,
-            analyzed.program.result,
-            analyzed.result_shape,
-            analyzed,
-            planned_states,
-            object_updates,
-        )
-        if not isinstance(root_ref, StructuralArrayRef):
-            raise InternalCompilerError("Internal error: array persistence did not produce an array identity")
-        combined_states = dict(active.array_states)
-        combined_states.update(planned_states)
-        self._validate_array_graph(combined_states, root_ref.array_id)
-        # Construct the IR statement before any Object/body-state publication so constructor
-        # invariants cannot require rollback inside one source statement.
-        bind_statement = IRBindLeaves(analyzed.program, tuple(bindings)) if bindings else None
-        return root_ref.array_id, planned_states, bind_statement, object_updates
-
-    def _commit_array_plan(
-        self,
-        active: _BodySemanticState,
-        analyzed: _AnalyzedBodyExpression,
-        planned_states,
-        object_updates,
-    ) -> None:
-        """Publish one fully validated structural-array plan atomically to frontend state."""
-        active.adopt_object_snapshot(analyzed.object_semantics)
-        active.array_states.update(planned_states)
-        active.object_ids_by_binding.update(object_updates)
-
     def _iterable_items(self, expr, active: _BodySemanticState, active_compile_time: CompileTimeState):
         """Resolve one ordinary compile-time/structural for iterable without backend materialization."""
         if isinstance(expr, ast.Name) and expr.id in active.array_bindings:
@@ -673,8 +396,8 @@ class BodyLowerer:
     def analyze_runtime_expression(self, expr, active: _BodySemanticState, active_compile_time: CompileTimeState, statement_sink: list):
         """Analyze and lower an expression against the current active state."""
         extension_registry = self.services.extension_registry
-        for builder_name in self._builder_read_names(expr, active):
-            self.ensure_builder_current(active, builder_name, statement_sink)
+        for builder_name in builder_ops.read_names(expr, active):
+            builder_ops.ensure_current(active, builder_name, statement_sink)
         expression_inputs = self.input_effects.expression() if self.input_effects is not None else None
         environment = build_semantic_environment(
             runtime_bindings=active.runtime_bindings,
@@ -996,11 +719,11 @@ class BodyLowerer:
                 policy = control_policy or BranchMergePolicy.TOP_LEVEL
                 if policy is BranchMergePolicy.TOP_LEVEL:
                     branch_region = tuple(stmt.body) + tuple(stmt.orelse)
-                    replaced_names = self._builder_constructor_targets(branch_region)
+                    replaced_names = builder_ops.constructor_targets(branch_region)
                     module = ast.Module(body=list(branch_region), type_ignores=[])
-                    for builder_name in self._builder_read_names(module, active):
+                    for builder_name in builder_ops.read_names(module, active):
                         if builder_name not in replaced_names:
-                            self.ensure_builder_current(active, builder_name, statements)
+                            builder_ops.ensure_current(active, builder_name, statements)
                 branch_builder_baseline = {
                     name: state_record.state_binding_id
                     for name, state_record in active.builder_states.items()
@@ -1234,8 +957,8 @@ class BodyLowerer:
                     repeat_mutation_names(repeat_body, builder_names=active.builder_states)
                     raise CompileError("repeat_range body supports assignments, builder methods, if blocks, and nested repeat_range loops")
                 repeat_region = ast.Module(body=list(repeat_body), type_ignores=[])
-                for builder_name in self._builder_read_names(repeat_region, active):
-                    self.ensure_builder_current(active, builder_name, statements)
+                for builder_name in builder_ops.read_names(repeat_region, active):
+                    builder_ops.ensure_current(active, builder_name, statements)
                 candidate_names = repeat_mutation_names(repeat_body, builder_names=active.builder_states)
                 for name in candidate_names:
                     if name in active.extension_bindings:
@@ -1248,7 +971,7 @@ class BodyLowerer:
                 for name in candidate_names:
                     builder_state = active.builder_states.get(name)
                     if builder_state is not None:
-                        self.ensure_builder_current(active, name, statements)
+                        builder_ops.ensure_current(active, name, statements)
                         builder_state = active.builder_states[name]
                         builder_state_ids.add(builder_state.state_binding_id)
                         state_records.append(
@@ -1417,7 +1140,7 @@ class BodyLowerer:
                         if target in active.builder_states:
                             raise CompileError("Cannot assign over geometry_builder binding")
                         raise CompileError("geometry_builder() must be assigned to a simple name")
-                    self._commit_builder_construction(active, active_compile_time, target)
+                    builder_ops.commit_construction(active, active_compile_time, target)
                     # Constructor is frontend-only but historically clears implicit final-output selection.
                     active.clear_auto_final_output = True
                     continue
@@ -1457,12 +1180,12 @@ class BodyLowerer:
                     continue
                 validate_repeat_state_rebinding(target, analyzed.result_shape)
                 if isinstance(analyzed.result_shape, ArrayResultShape):
-                    array_id, planned_states, bind_statement, object_updates = self._plan_array_result(
+                    array_id, planned_states, bind_statement, object_updates = array_ops.plan_array_result(
                         stmt.value,
                         analyzed,
                         active,
                     )
-                    self._commit_array_plan(active, analyzed, planned_states, object_updates)
+                    array_ops.commit_array_plan(active, analyzed, planned_states, object_updates)
                     active_compile_time.discard(target)
                     binding_ops.bind_array_alias(active, target, array_id)
                     if bind_statement is not None:
@@ -1562,10 +1285,10 @@ class BodyLowerer:
                         raise CompileError("builder.extend(...) expects one positional array argument")
                     if method == "add":
                         analyzed = self.analyze_runtime_expression(method_call.args[0], active, active_compile_time, statements)
-                        binding_id = self._persist_builder_geometry_argument(
+                        binding_id = builder_ops.persist_geometry_argument(
                             active, analyzed, statements, diagnostic="builder.add(...) expects Geometry"
                         )
-                        self._append_builder_binding(active, builder_name, binding_id, statements)
+                        builder_ops.append_binding(active, builder_name, binding_id, statements)
                     else:
                         analyzed = self.analyze_runtime_expression(method_call.args[0], active, active_compile_time, statements)
                         if not isinstance(analyzed.result_shape, ArrayResultShape) or not isinstance(analyzed.program.result, IRArray):
@@ -1589,7 +1312,7 @@ class BodyLowerer:
                             )
                         active.adopt_object_snapshot(analyzed.object_semantics)
                         for _result, binding_id in bindings:
-                            self._append_builder_binding(active, builder_name, binding_id, statements)
+                            builder_ops.append_binding(active, builder_name, binding_id, statements)
                     # Builder mutation clears implicit final-output selection even when no executable
                     # IR is needed (for example, extend([])).
                     active.clear_auto_final_output = True
@@ -1676,8 +1399,8 @@ class BodyLowerer:
                     analyzed = self.analyze_runtime_expression(append_call.args[0], active, active_compile_time, statements)
                     planned_states = {}
                     object_updates = {}
-                    item, bindings = self._plan_persisted_item(
-                        append_call.args[0],
+                    item, bindings = array_ops.plan_persisted_item(
+                        active.identities, append_call.args[0],
                         analyzed.program.result,
                         analyzed.result_shape,
                         analyzed,
@@ -1691,7 +1414,7 @@ class BodyLowerer:
                     combined_states = dict(active.array_states)
                     combined_states.update(planned_states)
                     combined_states[array_id] = proposed
-                    self._validate_array_graph(combined_states, array_id)
+                    array_ops.validate_array_graph(combined_states, array_id)
                     bind_statement = IRBindLeaves(analyzed.program, tuple(bindings)) if bindings else None
 
                     # All recursive/cycle and IR leaf-binding checks are complete before Object or
