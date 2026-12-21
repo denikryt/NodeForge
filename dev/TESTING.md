@@ -70,19 +70,26 @@ finished.
 
 ## Runtime quality checks
 
-Run Ruff and the metrics script from the checkout root. Only runtime Python
-sources are checked: root modules, `semantic/`, `blender/`, `extensions/`,
-`editor/` and `ui/`.
+Run Ruff, Basedpyright and the metrics script from the checkout root.
+Ruff and the metrics script check runtime Python sources: root modules,
+`semantic/`, `blender/`, `extensions/`, `editor/` and `ui/`.
 
 ```sh
 runtime_dirs=(semantic/ blender/ extensions/ editor/ ui/)
 "$work/venv/bin/ruff" check ./*.py "${runtime_dirs[@]}"
 "$python" tools/quality/metrics.py report
 "$python" tools/quality/metrics.py check
+"$work/venv/bin/basedpyright"
 ```
 
 Ruff checks the selected clean rules in `pyproject.toml`. Rules with
 pre-existing findings are excluded until addressed separately.
+
+Basedpyright checks `semantic/`, `errors.py`, `nf_types.py` and
+`compiler_identities.py` in basic mode. Existing diagnostics are tracked in
+`.basedpyright/baseline.json`. Run the checker locally and commit removed
+baseline entries with their fixes. CI rejects new type errors and stale
+baseline entries. Do not add new errors to the baseline.
 
 The metrics check rejects growth in maximum function length, the sum of each
 function's length in excess of 100 lines, `except Exception` handlers and

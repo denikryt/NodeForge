@@ -101,11 +101,11 @@ def test_candidate_matching_is_independent_of_source_keyword_order(tmp_path):
 @pytest.mark.parametrize("failure_type", [CompileError, InternalCompilerError])
 def test_overload_binding_fallback_distinguishes_internal_failure(tmp_path, monkeypatch, failure_type):
     """An ordinary candidate rejection permits another overload; an invariant failure does not."""
-    from NodeForge.semantic import analysis
+    from NodeForge.semantic import extension_calls
 
     env = _pick_registry(tmp_path)
     call = ast.parse('pick((1, 2, 3), 1.5)', mode='eval').body
-    original = analysis.bind_extension_candidate
+    original = extension_calls.bind_extension_candidate
     failure = failure_type("injected candidate error")
     attempts = []
 
@@ -115,7 +115,7 @@ def test_overload_binding_fallback_distinguishes_internal_failure(tmp_path, monk
             raise failure
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(analysis, "bind_extension_candidate", bind_candidate)
+    monkeypatch.setattr(extension_calls, "bind_extension_candidate", bind_candidate)
     if failure_type is InternalCompilerError:
         with pytest.raises(InternalCompilerError, match="injected candidate error") as caught:
             analyze_expression(call, env)

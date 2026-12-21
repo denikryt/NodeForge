@@ -103,7 +103,7 @@ def test_runtime_if_input_declarations_are_rejected():
 
 def test_runtime_if_object_identity_watermark_is_shared_and_non_rewinding(monkeypatch):
     """Branch-local Object maps share one monotonic root identity watermark."""
-    import NodeForge.semantic.body as semantic_body
+    import NodeForge.semantic.body.lowerer as semantic_body
 
     original = semantic_body.analyze_expression
     snapshots = []

@@ -185,7 +185,14 @@ def test_i5_negative_invalid_body_raises_instead_of_returning_legacy_retry_senti
     """Unsupported source is rejected at the semantic boundary rather than delegated elsewhere."""
     with pytest.raises(CompileError):
         _lower("x = definitely_not_a_callable(1)\nreturn {'out': x}")
-    for relative in ("semantic/analysis.py", "semantic/body.py", "semantic/control_flow.py", "semantic/group.py"):
+    for relative in (
+        "semantic/analysis.py",
+        "semantic/expression_facts.py",
+        "semantic/extension_calls.py",
+        *(str(path.relative_to(ROOT)) for path in sorted((ROOT / "semantic/body").rglob("*.py"))),
+        "semantic/control_flow.py",
+        "semantic/group.py",
+    ):
         source = (ROOT / relative).read_text(encoding="utf-8")
         for token in ("BODY_UNSUPPORTED", "legacy_binding_names", "unsupported_sentinel", "_BuiltinOperandUnsupported"):
             assert token not in source, (relative, token)
@@ -247,7 +254,7 @@ def test_i8_negative_permanent_extension_path_contains_no_v1_callable_kinds_or_c
     """The permanent extension path has no SYSTEM/BACKEND_HELPER/Compiler.compile escape lane."""
     combined = "\n".join(
         (ROOT / relative).read_text(encoding="utf-8")
-        for relative in ("semantic/analysis.py", "semantic/lowering.py", "extensions/registry.py")
+        for relative in ("semantic/analysis.py", "semantic/expression_facts.py", "semantic/extension_calls.py", "semantic/lowering.py", "extensions/registry.py")
     )
     for token in ("CallableKind.SYSTEM", "CallableKind.BACKEND_HELPER", "Compiler.compile("):
         assert token not in combined

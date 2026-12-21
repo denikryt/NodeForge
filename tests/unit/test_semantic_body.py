@@ -14,7 +14,7 @@ from NodeForge.errors import CompileError
 from NodeForge.nf_types import NFType
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
 from NodeForge.semantic.values import StructuralArrayRef, StructuralRuntimeLeaf
-from NodeForge.semantic.body import _runtime_if_invalidated_incoming_runtime_bindings
+from NodeForge.semantic.body.statements import _runtime_if_invalidated_incoming_runtime_bindings
 from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
 from NodeForge.semantic.ir import (
     IRAssign, IRArray, IRBindLeaves, IRBody, IRFinalExpression, IRIf,
@@ -407,7 +407,9 @@ def test_basic_body_frontend_has_no_backend_dependencies_or_compiler_mutation():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2]
-    source = (root / "semantic/body.py").read_text(encoding="utf-8")
+    source = "\n".join(
+        path.read_text(encoding="utf-8") for path in sorted((root / "semantic/body").rglob("*.py"))
+    )
     import io
     import tokenize
     code_only = "".join(
@@ -1476,3 +1478,16 @@ def test_runtime_if_survival_rejects_same_name_with_different_binding_identity()
     assert _runtime_if_invalidated_incoming_runtime_bindings(
         {"value": incoming}, true_state, false_state
     ) == (("value", incoming),)
+
+
+def test_body_package_preserves_public_lowering_exports():
+    """The package exposes its implementation's exact public classes and function."""
+    from NodeForge.semantic import body
+    from NodeForge.semantic.body import context, lowerer
+
+    lowering = {"BasicBodyCompilation", "BodyOutputSummary", "lower_basic_body"}
+    contexts = {"BodyOwner", "BodyEntryState", "CompileTimeEffects", "BodyServices", "BodyMode"}
+    assert set(body.__all__) == lowering | contexts
+    for names, module in ((lowering, lowerer), (contexts, context)):
+        for name in names:
+            assert getattr(body, name) is getattr(module, name)

@@ -19,7 +19,7 @@ from NodeForge.semantic.constants import (
     TYPE_STRING,
     TYPE_VECTOR,
 )
-from NodeForge.errors import CompileError
+from NodeForge.errors import CompileError, InternalCompilerError
 from NodeForge.semantic.consteval import _const_eval
 from NodeForge.compiler_identities import BindingId
 from NodeForge.semantic.call_resolution import CallableEnvironment
@@ -366,8 +366,66 @@ def test_object_expression_requires_body_owned_semantic_state_only_when_reached(
     """Object use without its persistent registry is a controlled internal error, not a retry signal."""
     arithmetic = _analyze("1.0 + 2.0", bindings={"obj": TYPE_OBJECT}, object_registry=False)
     assert arithmetic.facts[arithmetic.root].result_shape == RuntimeResultShape(TYPE_FLOAT)
-    with pytest.raises(CompileError, match="requires body-owned Object semantic state"):
+    assert arithmetic.object_semantics is None
+    with pytest.raises(InternalCompilerError, match="requires body-owned Object semantic state"):
         _analyze("obj.geometry", bindings={"obj": TYPE_OBJECT}, object_registry=False)
+
+
+def test_object_analysis_keeps_input_snapshot_detached_after_success_and_failure():
+    """An Object update or resolution cannot escape an expression without its returned snapshot."""
+    env = _env(bindings={"obj": TYPE_OBJECT})
+    object_id = env.object_semantics.object_ids_by_binding[env.runtime_bindings["obj"].binding_id]
+    initial = env.object_semantics
+
+    with pytest.raises(CompileError, match="Unknown name: missing"):
+        analyze_expression(_expr("[obj.info(as_instance=False).geometry, missing]"), env)
+
+    assert env.object_semantics == initial
+    assert initial.states[object_id] == ObjectInfoState()
+    assert initial.next_object_id == 1
+
+    configured = analyze_expression(_expr("obj.info(as_instance=False)"), env)
+    assert configured.facts[configured.root].result_shape.object_id == object_id
+    assert configured.object_semantics.states[object_id] == ObjectInfoState(as_instance=False)
+    assert configured.object_semantics.next_object_id == 1
+
+    resolved = analyze_expression(
+        _expr("obj.geometry"), dataclasses.replace(env, object_semantics=configured.object_semantics),
+    )
+    assert resolved.facts[resolved.root].object_info_state == ObjectInfoState(as_instance=False)
+    assert resolved.object_semantics.states[object_id] == ObjectInfoState(as_instance=False, resolved=True)
+    assert configured.object_semantics.states[object_id] == ObjectInfoState(as_instance=False)
+    with pytest.raises(CompileError, match="cannot be changed after Object Info has been resolved"):
+        analyze_expression(
+            _expr("obj.info(as_instance=True)"), dataclasses.replace(env, object_semantics=resolved.object_semantics),
+        )
+    assert initial.states[object_id] == ObjectInfoState()
+
+
+def test_expression_dispatch_preserves_ast_subclasses_order_and_detached_facts():
+    """Dispatch uses the original AST nodes, and each invocation owns fresh facts."""
+    class NameSubclass(ast.Name):
+        pass
+
+    left = NameSubclass(id="x", ctx=ast.Load())
+    right = ast.Constant(value=1)
+    root = ast.BinOp(left=left, op=ast.Add(), right=right)
+    environment = _env(bindings={"x": TYPE_INT})
+
+    first = analyze_expression(root, environment)
+    repeated = analyze_expression(root, environment)
+    other = analyze_expression(right, environment)
+
+    assert first.root is root
+    assert tuple(first.facts) == (left, right, root)
+    assert first.facts[left].resolved_name.binding_id == BindingId("test-owner", 0)
+    assert first.facts[root].result_shape == RuntimeResultShape(TYPE_INT)
+    assert repeated.facts == first.facts
+    assert tuple(other.facts) == (right,)
+    assert tuple(first.facts) == (left, right, root)
+    with pytest.raises(TypeError):
+        first.facts[left] = first.facts[right]
+
 
 def test_unknown_calls_and_unknown_names_are_direct_errors():
     with pytest.raises(CompileError, match=r"Unsupported function: f"):
@@ -523,3 +581,12 @@ def test_object_info_static_options_distinguish_unavailable_from_hard_errors():
         )
     with pytest.raises(CompileError, match="not expects Bool"):
         _analyze("obj.info(as_instance=not 1)", bindings={"obj": TYPE_OBJECT})
+
+
+def test_expression_facts_exports_preserve_record_identity():
+    """Both module paths expose the same records, not compatibility subclasses."""
+    from NodeForge.semantic import analysis, expression_facts
+
+    for name in ("SemanticConstant", "SemanticEnvironment", "ResolvedName", "ExpressionFact", "ExpressionAnalysis"):
+        assert name in analysis.__all__
+        assert getattr(analysis, name) is getattr(expression_facts, name)

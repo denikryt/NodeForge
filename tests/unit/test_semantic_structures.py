@@ -183,8 +183,10 @@ def test_semantic_modules_are_blender_independent_and_no_aggregate_nftypes_exist
         "semantic/values.py",
         "semantic/ir.py",
         "semantic/analysis.py",
+        "semantic/expression_facts.py",
+        "semantic/extension_calls.py",
         "semantic/lowering.py",
-        "semantic/body.py",
+        *(str(path.relative_to(root)) for path in sorted((root / "semantic/body").rglob("*.py"))),
     ):
         source = (root / relative).read_text(encoding="utf-8")
         assert "import bpy" not in source

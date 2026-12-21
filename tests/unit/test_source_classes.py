@@ -439,3 +439,74 @@ else:
 leaf.dimensions.height = 3.0
 """).body
     assert repeat_mutation_names(statements) == ("leaf", "other")
+
+
+@pytest.mark.parametrize("explicit_self", [False, True])
+def test_method_call_analyzes_receiver_once_before_binding(explicit_self):
+    """A constructor receiver is reused, and explicit self fails before argument analysis."""
+    import ast
+
+    from NodeForge.compiler_identities import CallSiteId
+    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.analysis import ExpressionAnalyzer, SemanticEnvironment
+    from NodeForge.semantic.call_resolution import CallableKind
+    from NodeForge.semantic.source_callable_session import SourceCallableSession
+
+    resolved_environment = ResolvedEnvironment({
+        name: ResolvedCatalog(name, {}) for name in ("functions", "examples", "local")
+    })
+    session = SourceCallableSession(resolved_environment=resolved_environment)
+    snapshot, session = _preflight("""
+class Shape:
+    width: Float
+    def measure(self, offset: Float) -> Float:
+        return self.width + offset
+""", session=session)
+    callable_environment, _ = session.callable_environment_for_module(snapshot)
+    allocated = []
+
+    def allocate(callee):
+        """Record each unique source-call occurrence."""
+        occurrence = CallSiteId("test:receiver", callee, len(allocated))
+        allocated.append(occurrence)
+        return occurrence
+
+    environment = SemanticEnvironment(
+        {
+            "width": RuntimeBindingSymbol(BindingId("test:receiver", 0), NFType.FLOAT),
+            "offset": RuntimeBindingSymbol(BindingId("test:receiver", 1), NFType.FLOAT),
+        },
+        {}, {}, {}, callable_environment,
+        source_callable_session=session,
+        source_call_site_allocator=allocate,
+    )
+    extra = ", self=missing" if explicit_self else ""
+    root = ast.parse(f"Shape(width).measure(offset, __unique__=True{extra})", mode="eval").body
+    receiver = root.func.value
+    visited = []
+
+    class RecordingAnalyzer(ExpressionAnalyzer):
+        """Track visits made during this expression's analysis."""
+
+        def analyze(self, node):
+            """Record the original node before delegating."""
+            visited.append(node)
+            return super().analyze(node)
+
+    analyzer = RecordingAnalyzer(environment)
+    if explicit_self:
+        with pytest.raises(CompileError, match="cannot accept an explicit self argument"):
+            analyzer.run(root)
+        assert visited == [root, receiver, receiver.args[0]]
+        assert allocated == []
+        assert not session.prepared
+    else:
+        analysis = analyzer.run(root)
+        fact = analysis.facts[root]
+        assert visited == [root, receiver, receiver.args[0], root.args[0]]
+        assert tuple(analysis.facts) == (receiver.args[0], receiver, root.args[0], root)
+        assert fact.analyzed_call.target.kind is CallableKind.MODULE_DEFINITION
+        assert fact.call_operand_nodes == (receiver, root.args[0])
+        assert len(allocated) == 1
+        assert fact.analyzed_call.materialization.call_site == allocated[0]
+        assert fact.result_shape == RuntimeResultShape(NFType.FLOAT)

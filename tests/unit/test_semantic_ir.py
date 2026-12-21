@@ -203,14 +203,22 @@ def test_function_materialization_ir_enforces_shared_unique_invariants():
 
 def test_semantic_modules_are_blender_independent_and_ir_is_immutable():
     import NodeForge.semantic.analysis as semantic_analysis_module
-    import NodeForge.semantic.body as semantic_body_module
+    import NodeForge.semantic.expression_facts as expression_facts_module
+    import NodeForge.semantic.extension_calls as extension_calls_module
+    import NodeForge.semantic.body as semantic_body_package
+    import NodeForge.semantic.body.lowerer as semantic_body_module
+    import NodeForge.semantic.body.state as semantic_body_state_module
     import NodeForge.semantic.control_flow as semantic_control_flow_module
     import NodeForge.semantic.ir as semantic_ir_module
     import NodeForge.semantic.lowering as semantic_lowering_module
 
     semantic_modules = (
         semantic_analysis_module,
+        expression_facts_module,
+        extension_calls_module,
+        semantic_body_package,
         semantic_body_module,
+        semantic_body_state_module,
         semantic_control_flow_module,
         semantic_ir_module,
         semantic_lowering_module,
@@ -673,10 +681,13 @@ def test_obsolete_structural_array_fallback_markers_are_retired():
     root = Path(__file__).resolve().parents[2]
     obsolete = {
         "compiler.py": ("COMPILE_TIME_STATE_LEGACY_STRUCTURAL_COMPAT", "STRUCTURAL_ARRAYS_LEGACY_STRUCTURAL_COMPAT"),
-        "semantic/body.py": (
-            "CONTROL_FLOW_IR_BODY_REMAINING_FALLBACK",
-            "CONTROL_FLOW_IR_NESTED_ATOMIC_FALLBACK",
-        ),
+        **{
+            str(path.relative_to(root)): (
+                "CONTROL_FLOW_IR_BODY_REMAINING_FALLBACK",
+                "CONTROL_FLOW_IR_NESTED_ATOMIC_FALLBACK",
+            )
+            for path in sorted((root / "semantic/body").rglob("*.py"))
+        },
         "semantic/residualization.py": ("STRUCTURAL_ARRAYS_GEOMETRY_BUILDER_LOOP_COMPAT",),
     }
     for relative, marker_names in obsolete.items():

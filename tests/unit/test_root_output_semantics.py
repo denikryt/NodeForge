@@ -8,7 +8,7 @@ from NodeForge.errors import CompileError
 from NodeForge.nf_types import NFType
 from NodeForge.semantic.root_outputs import root_compile_mode
 from NodeForge.semantic.source_modules import parse_source_module
-from NodeForge.semantic.body import lower_basic_body
+from NodeForge.tests.unit.body_fixture import lower_body_fixture
 from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
@@ -18,7 +18,7 @@ from NodeForge.semantic.ir import IROutput
 def _prepare(source, kind="ROOT_TEXT"):
     """Use the lexical and typed source boundaries without Blender."""
     snapshot = parse_source_module(source, ModuleId(kind, "/tmp/test.nf", "test.package" if kind == "PACKAGE" else ""))
-    return lower_basic_body(snapshot.statements, initial_runtime_bindings={},
+    return lower_body_fixture(snapshot.statements, initial_runtime_bindings={},
                             initial_compile_time=CompileTimeSnapshot({}),
                             reserved_name_labels={}, owner_scope="test",
                             callable_environment=CallableEnvironment(

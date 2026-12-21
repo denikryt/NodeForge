@@ -21,7 +21,7 @@ from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackag
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
 from NodeForge.semantic.source_bindings import PackageNamespaceBinding
 from NodeForge.semantic.analysis import build_semantic_environment
-from NodeForge.semantic.body import lower_basic_body
+from NodeForge.tests.unit.body_fixture import lower_body_fixture
 from NodeForge.semantic.ir import (
     IRBindLeaves, IRCall, IRFinalExpression, IRIf, IRLeafBinding, IRProgram, IRRepeat, IRValue,
 )
@@ -58,7 +58,7 @@ def _lower(tmp_path: Path, source: str, *, bindings=None, preprocess=False):
         kwargs["trailing_compile_time_effects"] = preprocessed.trailing_effects
     else:
         initial_compile_time = CompileTimeSnapshot({})
-    result = lower_basic_body(
+    result = lower_body_fixture(
         stmts,
         initial_runtime_bindings=bindings or {},
         initial_compile_time=initial_compile_time,
@@ -118,6 +118,7 @@ def test_assignment_snapshots_runtime_dependency_into_fresh_hidden_binding(tmp_p
         "part = make(x)\nconsume(part)\n",
         bindings=dict([_binding("x", 0, NFType.INT)]),
     )
+    assert tuple(owner for owner, _ in result.extension_dependencies) == (("system", "vendor.semantic", "records"),)
     snapshot, consumer = result.body.statements
     assert isinstance(snapshot, IRBindLeaves)
     assert snapshot.value.operations[0].binding_id == BindingId("scope", 0)
@@ -678,7 +679,13 @@ def test_persistent_extension_values_core_adds_no_extension_value_ir_or_lsystem_
     # semantic runtime values still use ordinary IRCall operands and bindings.
     assert "class IRExtensionMaterialization" in ir_source
     assert "class IRExtensionRuntimeLeaf" not in ir_source
-    for name in ("semantic/body.py", "semantic/analysis.py", "extensions/semantics.py"):
+    for name in (
+        *(str(path.relative_to(root)) for path in sorted((root / "semantic/body").rglob("*.py"))),
+        "semantic/analysis.py",
+        "semantic/expression_facts.py",
+        "semantic/extension_calls.py",
+        "extensions/semantics.py",
+    ):
         source = (root / name).read_text(encoding="utf-8")
         assert "nodeforge.lsystem" not in source.lower()
         assert "lsystem" not in source.lower()

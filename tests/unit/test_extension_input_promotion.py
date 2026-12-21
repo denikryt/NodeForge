@@ -121,7 +121,7 @@ def _analyze(owner, source, *, effects=True):
     """Analyze one authored occurrence with observable declaration allocation."""
     from dataclasses import replace
     from NodeForge.semantic.analysis import analyze_expression
-    from NodeForge.semantic.body import _BodyIdentityAllocator
+    from NodeForge.semantic.body.state import _BodyIdentityAllocator
     from NodeForge.semantic.root_inputs import RootInputEffects
     from NodeForge.tests.unit.test_extension_dynamic_results import _dynamic_semantic_environment
 
@@ -316,11 +316,11 @@ def _semantic_fixture(tmp_path):
 
 def _semantic_body(tmp_path, source, *, authorized=True):
     """Lower a root body with a real semantic extension owner."""
-    from NodeForge.semantic.body import lower_basic_body
+    from NodeForge.tests.unit.body_fixture import lower_body_fixture
     from NodeForge.semantic.compile_time import CompileTimeSnapshot
 
     owner, registry, calls = _semantic_fixture(tmp_path)
-    result = lower_basic_body(
+    result = lower_body_fixture(
         ast.parse(source).body, initial_runtime_bindings={},
         initial_compile_time=CompileTimeSnapshot({}), reserved_name_labels={},
         owner_scope="scope", callable_environment=calls, extension_registry=registry,
@@ -389,7 +389,7 @@ def test_semantic_promotion_rejections(tmp_path, source):
 def test_semantic_failed_invocation_does_not_author_effect(tmp_path):
     """An invocation that fails before packing does not register bulk authority."""
     from NodeForge.semantic.analysis import SemanticEnvironment, analyze_expression
-    from NodeForge.semantic.body import _BodyIdentityAllocator
+    from NodeForge.semantic.body.state import _BodyIdentityAllocator
     from NodeForge.semantic.root_inputs import RootInputEffects
 
     _, registry, calls = _semantic_fixture(tmp_path)
@@ -405,7 +405,7 @@ def test_semantic_failed_invocation_does_not_author_effect(tmp_path):
 def test_other_operand_selects_candidate_and_override_is_evaluated_once(tmp_path, monkeypatch):
     """Ordinary evidence selects one candidate, while marker evaluation remains call-local."""
     from NodeForge.tests.unit.test_extension_optional_defaults import _owner
-    from NodeForge.semantic import analysis as analyzer, root_inputs
+    from NodeForge.semantic import extension_calls as analyzer, root_inputs
 
     source = _OVERLOADS.replace(
         "from NodeForge import Float,", "from NodeForge import Bool, String, Float,"
@@ -504,7 +504,7 @@ def sample(*values: Annotated[Float, EvaluationMode.RUNTIME_ONLY],
 def test_rejected_enclosing_expression_has_no_published_effect(tmp_path):
     """A successful inner semantic call does not publish authority on a rejected root."""
     from NodeForge.semantic.analysis import SemanticEnvironment, analyze_expression
-    from NodeForge.semantic.body import _BodyIdentityAllocator
+    from NodeForge.semantic.body.state import _BodyIdentityAllocator
     from NodeForge.semantic.root_inputs import RootInputEffects
 
     _, registry, calls = _semantic_fixture(tmp_path)

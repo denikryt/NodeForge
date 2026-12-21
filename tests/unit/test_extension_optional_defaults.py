@@ -234,6 +234,7 @@ from NodeForge.extension_result_api import ResultStaticArg, ResultRuntimeArg
 SEEN = []
 RESOLVED = []
 def sample(base, *, optional=None) -> _State:
+    assert len(RESOLVED) == len(SEEN) + 1
     SEEN.append(optional)
     return _State(base, optional)
 def _result_types_sample(arguments):

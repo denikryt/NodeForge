@@ -21,7 +21,7 @@ from ..extensions.registry import library_owner_key
 from .parsing import _assigned_names, _binding_names, _extract_function_imports, normalized_statements
 from .source_modules import SourceModuleSnapshot, SourceCallGraph, parse_source_module, resolve_source_module, resolve_source_call_graph
 from .runtime_bindings import allows_existing_top_level_shadow, format_reserved_binding_label
-from .body import lower_basic_body
+from .body import BodyOwner, BodyEntryState, CompileTimeEffects, BodyServices, BodyMode, lower_basic_body
 from .ir import IRBody
 
 
@@ -657,29 +657,36 @@ def analyze_group_source(
         local_namespaces=local_directories,
         local_definition_refs=resolved_source_module.definition_refs, class_types=classes,
     )
-    extension_dependencies: dict[tuple[str, ...], str] = {}
     body_compilation = lower_basic_body(
         stmts,
-        initial_runtime_bindings={},
-        initial_compile_time=preprocessed.initial_compile_time,
-        reserved_name_labels=reserved_name_labels,
-        callable_environment=callable_environment,
-        owner_scope=compilation_identity.owner_scope,
-        declaration_owner=compilation_identity.declaration_owner,
-        physical_owner_scope=compilation_identity.physical_owner_scope,
-        geometry_mode=geometry_mode,
-        initial_interface_input_origins={},
-        compile_time_effects_before=preprocessed.effects_before,
-        trailing_compile_time_effects=preprocessed.trailing_effects,
-        source_callable_session=source_callable_session,
-        source_definition_owner=compilation_identity.definition_owner,
-        helper_namespace=helper_namespace,
-        extension_registry=resolved_environment.extension_registry,
-        extension_dependency_sink=extension_dependencies,
-        runtime_role=role,
-        allow_root_output=True,
-        allow_root_input=allow_root_input,
-        root_source=source_module.source,
+        owner=BodyOwner(
+            owner_scope=compilation_identity.owner_scope,
+            declaration_owner=compilation_identity.declaration_owner,
+            physical_owner_scope=compilation_identity.physical_owner_scope,
+            source_definition_owner=compilation_identity.definition_owner,
+            helper_namespace=helper_namespace,
+            root_source=source_module.source,
+        ),
+        entry=BodyEntryState(
+            runtime_bindings={},
+            compile_time=preprocessed.initial_compile_time,
+            reserved_name_labels=reserved_name_labels,
+        ),
+        effects=CompileTimeEffects(
+            before=preprocessed.effects_before,
+            trailing=preprocessed.trailing_effects,
+        ),
+        services=BodyServices(
+            callable_environment=callable_environment,
+            source_callable_session=source_callable_session,
+            extension_registry=resolved_environment.extension_registry,
+        ),
+        mode=BodyMode(
+            geometry_mode=geometry_mode,
+            runtime_role=role,
+            allow_root_output=True,
+            allow_root_input=allow_root_input,
+        ),
     )
     interface = GroupInterfaceContract((), ())
     return SemanticGroupCompilation(
@@ -689,7 +696,7 @@ def analyze_group_source(
         body=body_compilation.body,
         interface=interface,
         geometry_mode=geometry_mode,
-        extension_dependencies=tuple(sorted(extension_dependencies.items(), key=lambda row: row[0])),
+        extension_dependencies=body_compilation.extension_dependencies,
         source_call_graph=source_call_graph,
     )
 

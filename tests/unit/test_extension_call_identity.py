@@ -9,7 +9,7 @@ from NodeForge.extensions.contracts import ExtensionCallableId
 from NodeForge.function_instances import (
     extension_instance_key_for, function_group_owner_scope, instance_key_for,
 )
-from NodeForge.semantic.body import _BodyIdentityAllocator, _BodySemanticState
+from NodeForge.semantic.body.state import _BodyIdentityAllocator, _BodySemanticState
 
 
 def _allocator(physical="root-A"):
