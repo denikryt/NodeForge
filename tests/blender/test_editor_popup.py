@@ -274,7 +274,8 @@ def test_real_blender_text_editor_completion_and_native_navigation():
     import bpy
     from NodeForge.editor import blender_ui as ui
     from NodeForge.editor.intelligence import SymbolIndex
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.resolved_environment import ResolvedEnvironment
 
     area = bpy.context.screen.areas[0]
     old_type = area.type

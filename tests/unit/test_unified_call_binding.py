@@ -7,7 +7,8 @@ import pytest
 from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.core.errors import CompileError
 from NodeForge.core.nf_types import NFType
-from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+from NodeForge.semantic.source_environment import ResolvedCatalog
+from NodeForge.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.callable_contracts import SourceCallableParameter, bind_unified_source_arguments
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRCall, IRFunctionMaterializationMode

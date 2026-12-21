@@ -252,7 +252,7 @@ def test_class_marker_is_computed_once_per_prepared_layout(monkeypatch):
 
 
 def test_class_only_package_owner_type_lookup():
-    from NodeForge.resolved_environment import ResolvedPackageNamespace
+    from NodeForge.semantic.source_environment import ResolvedPackageNamespace
     from NodeForge.semantic.source_modules import parse_source_module
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     module = ModuleId("PACKAGE", "shape.nf", "flora")
@@ -273,8 +273,9 @@ def test_class_only_package_owner_type_lookup():
 
 def _local_class_environment(tmp_path, files):
     from NodeForge import catalog
-    from NodeForge.local_index import LocalSourceIndex
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.core.local_index import LocalSourceIndex
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.resolved_environment import ResolvedEnvironment
     for name, source in files.items():
         (tmp_path / name).write_text(source)
     index = LocalSourceIndex.from_discovery(*catalog.discover_local_sources((tmp_path,), ()))
@@ -363,7 +364,8 @@ def test_class_interface_schema_changes_without_changing_pass_through_ir():
     from NodeForge.semantic.source_modules import parse_source_module
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     from NodeForge.semantic.function_bodies import compile_function_definition
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.resolved_environment import ResolvedEnvironment
     env = ResolvedEnvironment({name: ResolvedCatalog(name, {}) for name in ("functions", "examples", "local")})
     source = "class Shape:\n    width: Float\nclass Leaf:\n    shape: Shape\ndef identity(value: Leaf) -> Leaf:\n    return value"
     def prepare(text):
@@ -445,7 +447,8 @@ def test_method_call_analyzes_receiver_once_before_binding(explicit_self):
     import ast
 
     from NodeForge.core.compiler_identities import CallSiteId
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.analysis import ExpressionAnalyzer, SemanticEnvironment
     from NodeForge.semantic.call_resolution import CallableKind
     from NodeForge.semantic.source_callable_session import SourceCallableSession

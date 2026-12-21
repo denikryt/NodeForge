@@ -7,15 +7,10 @@ from typing import Mapping
 
 from .core.errors import CompileError, InternalCompilerError
 from . import packages, catalog, local_sources
-from .resolved_environment import (
-    _freeze_package_selection,
-    PackageCallableExport,
-    ResolvedCatalog,
-    ResolvedCatalogFailure,
-    ResolvedCompileErrorFailure,
-    ResolvedEnvironment,
-    ResolvedOSErrorFailure,
-    ResolvedPackageNamespace,
+from .resolved_environment import _freeze_package_selection, ResolvedEnvironment
+from .semantic.source_environment import (
+    PackageCallableExport, ResolvedCatalog, ResolvedCatalogFailure, ResolvedCompileErrorFailure,
+    ResolvedOSErrorFailure, ResolvedPackageNamespace,
 )
 
 def _resolved_failure_from_exception(exc: Exception) -> ResolvedCatalogFailure:
@@ -270,7 +265,7 @@ def _resolve_environment_parts(*, capture_local: bool):
         )
     else:
         try:
-            from .local_index import ExamplesSourceIndex
+            from .core.local_index import ExamplesSourceIndex
             legacy_records = tuple(record for record in candidates
                                    if not record.folder_path and record.kind != "runtime")
             entries = catalog.unique_records_from_candidates(namespace, legacy_records)
@@ -314,7 +309,7 @@ def _resolve_environment_parts(*, capture_local: bool):
 
 def _capture_local_catalog() -> ResolvedCatalog:
     """Capture a complete immutable Local inventory or a replayable failure."""
-    from .local_index import LocalSourceIndex
+    from .core.local_index import LocalSourceIndex
 
     try:
         roots, files = local_sources._catalog_input_paths()
@@ -420,6 +415,10 @@ class _CompilationEnvironment:
     def package_by_import_name(self, import_name: str) -> ResolvedPackageNamespace | None:
         """Delegate canonical package lookup to the captured non-Local selection."""
         return self._parts.package_by_import_name(import_name)
+
+    def package_by_id(self, package_id: str) -> ResolvedPackageNamespace | None:
+        """Look up an owner in the captured non-Local package selection."""
+        return self._parts.package_namespaces.get(package_id)
 
 
 def _make_compilation_environment() -> _CompilationEnvironment:

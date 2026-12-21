@@ -12,7 +12,7 @@ from NodeForge.core.errors import CompileError
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
 from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
-from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
+from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedPackageNamespace
 from NodeForge.semantic.source_bindings import LibraryBinding, PackageNamespaceBinding
 from NodeForge.semantic.analysis import SemanticEnvironment, analyze_expression
 from NodeForge.semantic.ir import IRCall, IRCallableKind

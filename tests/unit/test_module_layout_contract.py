@@ -15,6 +15,10 @@ CANONICAL_OWNER_ANCHORS = (
     "local_sources.py",
     "core/__init__.py",
     "core/evaluation_modes.py",
+    "core/source_catalog.py",
+    "core/local_index.py",
+    "core/version.py",
+    "semantic/source_environment.py",
     "extension_api.py",
     "extension_annotations.py",
     "extension_result_api.py",
@@ -35,6 +39,7 @@ RETIRED_OWNER_PATHS = (
     "extensions/contracts.py",
     "extensions/values.py",
     "extensions/semantics.py",
+    "local_index.py",
 )
 
 

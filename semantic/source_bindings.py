@@ -9,7 +9,7 @@ from ..core.compiler_identities import SourceDefinitionRef
 from ..core.errors import CompileError
 
 from ..core.extension_contracts import ExtensionCallableId
-from ..resolved_environment import ResolvedPackageNamespace
+from .source_environment import ResolvedPackageNamespace
 from .parsing import _target_binding_names
 
 
@@ -108,7 +108,7 @@ class LocalDirectoryNamespaceBinding:
 
     def __post_init__(self):
         """Reject descriptors from a different or ambiguous snapshot at binding time."""
-        from ..local_index import DirectorySourceIndex, LocalDirectoryCandidate
+        from ..core.local_index import DirectorySourceIndex, LocalDirectoryCandidate
         if type(self.expose_unqualified) is not bool:
             raise TypeError("Directory namespace bare-call capability must be Bool")
         if (not self.source_name or not isinstance(self.index_snapshot, DirectorySourceIndex)

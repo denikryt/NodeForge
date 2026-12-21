@@ -4,7 +4,7 @@ from helpers import *
 from NodeForge.core.compiler_identities import parse_module_definition_function_id
 from NodeForge.blender.group_authority import detach_selected_source_owner, TRANSACTION_PRIVATE_PROP
 from NodeForge.blender import library_groups
-from NodeForge.catalog import LibraryEntryRecord, _path_key
+from NodeForge.core.source_catalog import LibraryEntryRecord, _path_key
 from NodeForge.core.compiler_identities import library_function_id_for_record
 from NodeForge.function_instances import FUNCTION_DEFINITION_OWNER_PROP, stamp_function_metadata
 

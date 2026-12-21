@@ -24,7 +24,7 @@ from NodeForge.core.extension_values import (
 )
 from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
-from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
+from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedPackageNamespace
 from NodeForge.semantic.source_bindings import PackageNamespaceBinding
 from NodeForge.semantic.analysis import SemanticEnvironment, analyze_expression
 from NodeForge.semantic.ir import IRCall, IRCallOperandRef

@@ -167,7 +167,7 @@ def prepare_direct_source(source: str, target=None, *, module_context: str | Non
     from .semantic.source_modules import parse_source_module
     from .blender.direct_composition import validate_prepared_direct, prepare_definition_entries
     from .blender.root_update import validate_base_target
-    from .catalog import _path_key
+    from .core.source_catalog import _path_key
 
     if not isinstance(source, str) or not source.strip():
         raise CompileError('Compile Script requires a nonblank selected Text source')
@@ -471,7 +471,7 @@ def create_examples_source_group(source_origin: str, package_id: str = ""):
     environment = resolve_environment()
     selected = environment.catalog("examples")
     selected._raise_if_failed()
-    from .catalog import _path_key
+    from .core.source_catalog import _path_key
     origin = _path_key(source_origin)
     record = None if selected.examples_index is None else selected.examples_index.find_origin(origin)
     if (record is None or record.package_id != package_id or record.source_path is None

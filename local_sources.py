@@ -13,6 +13,7 @@ from typing import Iterable
 
 from .core.errors import CompileError
 from . import catalog
+from .core.source_catalog import LibraryEntryRecord, _canonical_path, _path_key, is_public_local_name
 
 
 _LOCAL_SOURCES_REGISTRY_VERSION = 1
@@ -25,16 +26,6 @@ def _local_sources_registry_path() -> Path:
     root = Path(bpy.utils.user_resource("DATAFILES", path="nodeforge", create=True))
     root.mkdir(parents=True, exist_ok=True)
     return root / "local_sources.json"
-
-
-def _canonical_path(path: Path | str) -> Path:
-    """Return a normalized absolute filesystem path without requiring it to exist."""
-    return catalog._canonical_path(path)
-
-
-def _path_key(path: Path | str) -> str:
-    """Return a platform-normalized key used to compare configured source roots."""
-    return catalog._path_key(path)
 
 
 def _paths_overlap(first: Path | str, second: Path | str) -> bool:
@@ -254,19 +245,19 @@ def _catalog_input_paths() -> tuple[tuple[Path, ...], tuple[Path, ...]]:
 
 def local_source_index():
     """Build one immutable current Local index for live browser/direct operations."""
-    from .local_index import LocalSourceIndex
+    from .core.local_index import LocalSourceIndex
 
     roots, files = _catalog_input_paths()
     return LocalSourceIndex.from_discovery(*catalog.discover_local_sources(roots, files))
 
 
-def local_candidate_records() -> tuple[catalog.LibraryEntryRecord, ...]:
+def local_candidate_records() -> tuple[LibraryEntryRecord, ...]:
     """Return all distinct physical records from one current Local snapshot."""
     return local_source_index().all_records()
 
 
 
-def find_local_entry_record(name: str) -> catalog.LibraryEntryRecord | None:
+def find_local_entry_record(name: str) -> LibraryEntryRecord | None:
     """Return one current Local source record by public name."""
     catalog._validate_public_entry_name(name, "local library entry")
     return local_source_index().find_flat_function(name)
@@ -417,7 +408,7 @@ def validate_new_local_name(raw: str, *, directory: bool) -> str:
         raise CompileError("Source filenames containing spaces are not supported.\nRename the source using a valid identifier.")
     if keyword.iskeyword(name):
         raise CompileError(f"Name {name!r} is a reserved Python keyword. Use a valid non-keyword identifier.")
-    if not catalog.is_public_local_name(name):
+    if not is_public_local_name(name):
         raise CompileError("Local name must be an entire valid public ASCII identifier")
     return name
 

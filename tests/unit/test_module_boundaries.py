@@ -356,3 +356,16 @@ def test_shared_contracts_and_semantic_do_not_import_extension_implementation():
     )
     forbidden = set(_modules_with_prefix(graph, f"{PACKAGE_NAME}.extensions"))
     assert not [(module, target) for module in consumers for target in graph[module] & forbidden]
+
+
+def test_shared_source_models_do_not_import_concrete_environment():
+    """Catalog identities and semantic selection data cannot perform discovery."""
+    graph = _build_import_graph(module_scope_only=False)
+    core = _modules_with_prefix(graph, f"{PACKAGE_NAME}.core")
+    semantic = _modules_with_prefix(graph, f"{PACKAGE_NAME}.semantic")
+    concrete = {f"{PACKAGE_NAME}.{name}" for name in (
+        "catalog", "resolved_environment", "environment_resolution", "local_sources", "local_runtime", "packages",
+    )}
+    assert not [(owner, target) for owner in core + semantic for target in graph[owner] & concrete]
+    assert not [(owner, target) for owner in core for target in graph[owner]
+                if target.startswith(f"{PACKAGE_NAME}.semantic.")]

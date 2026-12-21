@@ -126,8 +126,9 @@ v = v
 
 def test_explicit_local_module_import_materializes_canonical_definition(tmp_path):
     from NodeForge import catalog
-    from NodeForge.local_index import LocalSourceIndex
-    from NodeForge.resolved_environment import ResolvedEnvironment, ResolvedCatalog
+    from NodeForge.core.local_index import LocalSourceIndex
+    from NodeForge.resolved_environment import ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
     local_file = tmp_path / 'local_geometry.nf'
     local_file.write_text('''def local_mod_leaf(x: Float) -> Float:
     return x + 5

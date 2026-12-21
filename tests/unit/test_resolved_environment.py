@@ -15,14 +15,8 @@ import NodeForge
 from NodeForge import packages
 from NodeForge.core.errors import CompileError
 from NodeForge.core.compiler_identities import library_function_id, local_function_id
-from NodeForge.resolved_environment import (
-    PackageCallableExport,
-    ResolvedCatalog,
-    ResolvedCompileErrorFailure,
-    ResolvedEnvironment,
-    ResolvedOSErrorFailure,
-    ResolvedPackageNamespace,
-)
+from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedCatalog, ResolvedCompileErrorFailure, ResolvedOSErrorFailure, ResolvedPackageNamespace
+from NodeForge.resolved_environment import ResolvedEnvironment
 from NodeForge.environment_resolution import resolve_environment
 
 
@@ -349,10 +343,11 @@ def test_source_call_migration_removes_v1_extension_execution_and_keeps_v2_bound
 
 def test_source_callable_session_uses_exact_resolved_record_without_live_discovery(tmp_path):
     """Local module preparation reuses the exact indexed source snapshot during one attempt."""
-    from NodeForge.catalog import LibraryEntryRecord
+    from NodeForge.core.source_catalog import LibraryEntryRecord
     from NodeForge.core.compiler_identities import ModuleId, GroupCompilationIdentity, module_definition_function_id
-    from NodeForge.local_index import LocalSourceIndex
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.core.local_index import LocalSourceIndex
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     from NodeForge.semantic.call_resolution import CallableEnvironment
     from NodeForge.semantic.builtin_registry import BUILTIN_NAMES

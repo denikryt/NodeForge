@@ -29,7 +29,8 @@ from ..function_instances import (
     FUNCTION_INSTANCE_KEY_PROP,
     direct_library_owner_scope_for_id,
 )
-from ..catalog import LibraryEntryRecord, _validate_resolved_record, load_library_entry_source_for_record
+from ..core.source_catalog import LibraryEntryRecord
+from ..catalog import _validate_resolved_record, load_library_entry_source_for_record
 
 if TYPE_CHECKING:
     from ..resolved_environment import ResolvedEnvironment

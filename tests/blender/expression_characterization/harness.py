@@ -495,7 +495,7 @@ def _case_local_sources(case_id):
 
 def _normalize_local_class_identity(result, fixture):
     """Keep Local class snapshots portable while preserving distinct owner/schema IDs."""
-    from NodeForge.catalog import _path_key
+    from NodeForge.core.source_catalog import _path_key
     from NodeForge.core.compiler_identities import ModuleId
     from NodeForge.core.class_types import ClassType, class_type_marker
     origins = {}

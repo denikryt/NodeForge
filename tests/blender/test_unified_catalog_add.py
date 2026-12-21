@@ -5,7 +5,7 @@ import json
 import pytest
 
 from NodeForge import compiler, packages
-from NodeForge.catalog import _path_key
+from NodeForge.core.source_catalog import _path_key
 
 pytestmark = pytest.mark.blender
 

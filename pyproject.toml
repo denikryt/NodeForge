@@ -7,6 +7,6 @@ select = ["E9", "F"]
 ignore = ["F401", "F402", "F403", "F405", "F811", "F821", "F841"]
 
 [tool.basedpyright]
-include = ["semantic", "core/errors.py", "core/nf_types.py", "core/compiler_identities.py", "core/class_types.py", "core/value_defaults.py"]
+include = ["semantic", "core/errors.py", "core/nf_types.py", "core/compiler_identities.py", "core/class_types.py", "core/value_defaults.py", "core/source_catalog.py"]
 pythonVersion = "3.13"
 typeCheckingMode = "basic"

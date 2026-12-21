@@ -1,6 +1,6 @@
 """NodeForge Blender addon package."""
 
-NODEFORGE_VERSION = (0, 113, 1)
+from .core.version import NODEFORGE_VERSION
 
 bl_info = {
     "name": "NodeForge",

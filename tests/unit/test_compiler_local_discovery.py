@@ -10,8 +10,9 @@ import pytest
 from NodeForge import catalog, environment_resolution as resolution, local_sources, packages
 from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.core.errors import CompileError
-from NodeForge.local_index import LocalSourceIndex
-from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment, ResolvedPackageNamespace
+from NodeForge.core.local_index import LocalSourceIndex
+from NodeForge.semantic.source_environment import ResolvedCatalog, ResolvedPackageNamespace
+from NodeForge.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRCall, IRCallableKind
 from NodeForge.semantic.source_callable_session import SourceCallableSession
@@ -234,3 +235,18 @@ def test_registry_changes_before_demand_and_frozen_failure_after_repair(inputs, 
             selected.names()
     assert not resolution._make_compilation_environment().catalog('local').names()
     assert counters == dict(inputs=4, discovery=3, index=3)
+
+
+def test_compile_view_package_lookup_is_frozen_and_never_demands_local(inputs, counters, tmp_path):
+    """Canonical ID and import-name selection share one captured namespace."""
+    install(tmp_path, {"noise": "def noise(x: Float) -> Float:\n    return x\n"})
+    view = resolution._make_compilation_environment()
+    namespace = view.package_by_import_name("p")
+    assert namespace is not None
+    assert view.package_by_id("vendor.demo") is namespace
+    assert view.package_by_id("missing.owner") is None
+    assert counters == dict(inputs=0, discovery=0, index=0)
+    selected = view.catalog("local")
+    assert view.catalog("local") is selected
+    assert view.package_by_id("vendor.demo") is namespace
+    assert counters == dict(inputs=1, discovery=1, index=1)

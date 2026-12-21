@@ -13,6 +13,7 @@ import pytest
 
 from NodeForge import packages
 from NodeForge.core.errors import CompileError
+from NodeForge.core.source_catalog import LibraryEntryRecord
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +36,8 @@ class _FakeGroupBackend:
     def _environment(self):
         """Return one minimal immutable environment for source-only adapter fixtures."""
         if self._resolved_environment is None:
-            from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+            from NodeForge.semantic.source_environment import ResolvedCatalog
+            from NodeForge.resolved_environment import ResolvedEnvironment
             self._resolved_environment = ResolvedEnvironment(
                 {
                     "functions": ResolvedCatalog("functions", {}),
@@ -1016,7 +1018,8 @@ def test_local_catalog_adapter_uses_build_local_transaction_cache(monkeypatch, t
     fake_bpy = types.SimpleNamespace(data=types.SimpleNamespace(node_groups=groups),
                                      app=types.SimpleNamespace(driver_namespace={}))
     monkeypatch.setitem(sys.modules, 'bpy', fake_bpy)
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.resolved_environment import ResolvedEnvironment
     environment = ResolvedEnvironment({key: ResolvedCatalog(key, {})
                                        for key in ('functions', 'examples', 'local')})
     source = 'def demo(value: Float) -> Float:\n    return value\n'
@@ -1060,10 +1063,10 @@ def test_functions_catalog_keeps_duplicate_member_rows_owner_qualified(monkeypat
     """Functions records retain owner identity instead of collapsing duplicate public names."""
     from NodeForge import catalog
 
-    def record(package_id: str, name: str) -> catalog.LibraryEntryRecord:
+    def record(package_id: str, name: str) -> LibraryEntryRecord:
         path = tmp_path / f"{package_id.replace('.', '_')}_{name}.nf"
         path.write_text("output(value=1)\n", encoding="utf-8")
-        return catalog.LibraryEntryRecord(
+        return LibraryEntryRecord(
             namespace="functions", name=name, kind="source", path=path, source_path=path,
             package_id=package_id, package_name=package_id, package_version="1.0.0",
         )
@@ -1086,11 +1089,11 @@ def test_package_function_reload_uses_persisted_owner_and_never_substitutes_same
     from NodeForge import catalog
     library_groups = importlib.reload(library_groups)
 
-    def record(package_id: str, name: str) -> catalog.LibraryEntryRecord:
+    def record(package_id: str, name: str) -> LibraryEntryRecord:
         """Create one reloadable owner-specific source record."""
         path = tmp_path / f"{package_id.replace('.', '_')}_{name}.nf"
         path.write_text("output(value=1)\n", encoding="utf-8")
-        return catalog.LibraryEntryRecord(
+        return LibraryEntryRecord(
             namespace="functions",
             name=name,
             kind="source",

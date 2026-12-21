@@ -77,7 +77,7 @@ def parse_class_declaration(node: ast.ClassDef, module) -> ClassDeclaration:
 def resolve_visible_class(path, class_types, local_namespaces, package_namespaces, session):
     """Resolve constructor/type spelling against already selected namespace owners."""
     from .source_bindings import SourceModuleNamespaceBinding, LocalDirectoryNamespaceBinding
-    from ..local_index import LocalDirectoryCandidate
+    from ..core.local_index import LocalDirectoryCandidate
     if not path:
         return None
     first, *rest = path

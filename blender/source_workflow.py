@@ -150,7 +150,7 @@ def open_internal_script(context, name, source):
 def _canonical_file_text(path):
     """Find a unique local editable Text bound to the exact physical file."""
     import bpy
-    from ..catalog import _path_key
+    from ..core.source_catalog import _path_key
     matches = [text for text in bpy.data.texts
                if text.filepath and _path_key(bpy.path.abspath(text.filepath, library=text.library)) == _path_key(path)]
     if len(matches) > 1:

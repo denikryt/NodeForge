@@ -7,7 +7,8 @@ import pytest
 from NodeForge.core.compiler_identities import GroupCompilationIdentity, InputDeclarationId
 from NodeForge.core.errors import CompileError
 from NodeForge.core.nf_types import NFType
-from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+from NodeForge.semantic.source_environment import ResolvedCatalog
+from NodeForge.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.function_bodies import compile_function_definition

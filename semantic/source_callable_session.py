@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 from types import MappingProxyType
-from typing import Mapping
+from typing import Mapping, cast
 
 from .callable_contracts import SourceCallableContract, SourceCallableParameter, normalize_callable_keyword
 from ..core.compiler_identities import FunctionId, GroupCompilationIdentity, ModuleId
 from ..core.errors import CompileError, InternalCompilerError
 from .source_callables import PreparedSourceCallable, SourceCallablePreparationKey
+from .services import SourceEnvironment
 
 class SourceCallableSession:
     """Own one root-attempt source snapshot and owner-specific preparation cache."""
 
-    def __init__(self, *, resolved_environment) -> None:
+    def __init__(self, *, resolved_environment: SourceEnvironment) -> None:
         """Share one eager environment or compiler demand view through recursive preparation."""
         self.resolved_environment = resolved_environment
         self.source_snapshots: dict[FunctionId, str] = {}
@@ -56,8 +57,9 @@ class SourceCallableSession:
         supplied revision/context or a unique live Text ID binding.
         """
         from .source_modules import parse_source_module
-        from ..catalog import _path_key
-        module = function_id.module
+        from ..core.source_catalog import _path_key
+        # Selected module-definition identities require a ModuleId at construction.
+        module = cast(ModuleId, function_id.module)
         if module.kind == 'PACKAGE':
             package = self.resolved_environment.package_by_id(module.package_id)
             if package is None:

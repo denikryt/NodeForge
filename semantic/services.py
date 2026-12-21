@@ -7,6 +7,8 @@ from typing import Iterable, Mapping, Protocol
 from ..core.extension_contracts import ExtensionCallableId, ExtensionCallableSpec, ExtensionTypeId, TypeSpec
 from ..core.extension_values import NominalTypeRegistry
 from ..core.nf_types import NFType
+from ..core.source_catalog import LibraryEntryRecord
+from .source_environment import ResolvedCatalog, ResolvedPackageNamespace
 
 
 class ExtensionRegistryView(NominalTypeRegistry, Protocol):
@@ -44,4 +46,33 @@ class ExtensionRegistryView(NominalTypeRegistry, Protocol):
 
     def has_implementation(self, callable_id: ExtensionCallableId) -> bool:
         """Report whether a physical implementation is declared."""
+        ...
+
+
+class SourceEnvironment(Protocol):
+    """Borrow the catalog and package selection of one compilation."""
+
+    @property
+    def extension_registry(self) -> ExtensionRegistryView:
+        """Return the current sealed semantic extension view."""
+        ...
+
+    def catalog(self, namespace: str) -> ResolvedCatalog:
+        """Select one catalog, retaining its existing demand semantics."""
+        ...
+
+    def package_by_import_name(self, import_name: str) -> ResolvedPackageNamespace | None:
+        """Return the selected package for a source import name."""
+        ...
+
+    def package_by_id(self, package_id: str) -> ResolvedPackageNamespace | None:
+        """Return the selected package for its canonical owner ID."""
+        ...
+
+
+class LocalRuntimeAdmission(Protocol):
+    """Optional root-compilation capability for explicit Mesh Compute imports."""
+
+    def admit_local_runtime(self, record: LibraryEntryRecord) -> ExtensionCallableId:
+        """Admit one explicitly selected runtime record."""
         ...

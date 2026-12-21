@@ -112,3 +112,18 @@ assert not hasattr(services.ExtensionRegistryView, 'invoke_implementation')
 """
     env = dict(os.environ, PYTHONPATH=str(root.parent))
     subprocess.run([sys.executable, "-c", code], cwd=root, env=env, check=True)
+
+
+def test_canonical_version_matches_public_export_and_manifest():
+    """Package compatibility and release metadata share the canonical version."""
+    import tomllib
+    from NodeForge import NODEFORGE_VERSION, bl_info
+    from NodeForge.core.version import NODEFORGE_VERSION as canonical_version
+    from NodeForge.packages import _current_nodeforge_version
+
+    root = Path(__file__).resolve().parents[2]
+    manifest = tomllib.loads((root / "blender_manifest.toml").read_text())
+    assert NODEFORGE_VERSION is canonical_version
+    assert bl_info["version"] is canonical_version
+    assert _current_nodeforge_version() == canonical_version
+    assert manifest["version"] == ".".join(map(str, canonical_version))

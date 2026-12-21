@@ -12,7 +12,8 @@ from NodeForge.core.errors import CompileError
 from NodeForge.function_instances import (
     function_materialization_owner_scope, instance_key_for_materialization,
 )
-from NodeForge.resolved_environment import ResolvedEnvironment, ResolvedCatalog
+from NodeForge.resolved_environment import ResolvedEnvironment
+from NodeForge.semantic.source_environment import ResolvedCatalog
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRCall, IRFunctionMaterialization, IRFunctionMaterializationMode as Mode
 from NodeForge.semantic.source_callable_session import SourceCallableSession

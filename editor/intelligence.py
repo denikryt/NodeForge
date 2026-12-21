@@ -618,7 +618,7 @@ class SymbolIndex:
 
     def _directory_members(self, index, directory, alias, namespaces):
         """Expose module and directory members without treating files as callables."""
-        from ..local_index import LocalDirectoryCandidate
+        from ..core.local_index import LocalDirectoryCandidate
 
         members = {}
         for name in index.path_members.get(directory.import_path, {}):
@@ -658,7 +658,7 @@ class SymbolIndex:
 
     def _source_import(self, module, name):
         """Resolve an imported module/directory or a definition inside a file."""
-        from ..local_index import LocalDirectoryCandidate
+        from ..core.local_index import LocalDirectoryCandidate
         base, *path = module.split('.')
         catalog = self.environment.catalog(base)
         index = self._source_index(module)
@@ -683,7 +683,7 @@ class SymbolIndex:
 
     def import_names(self, module):
         """Offer actual importable members of a root, directory, or source module."""
-        from ..local_index import LocalDirectoryCandidate
+        from ..core.local_index import LocalDirectoryCandidate
         if module == 'packages':
             return {ns.import_name for ns in self.environment.package_namespaces.values()
                     if ns.failure is None}
@@ -711,7 +711,7 @@ class SymbolIndex:
 
     def import_paths(self, module):
         """Complete only physical path components after 'from local/examples.'."""
-        from ..local_index import LocalDirectoryCandidate
+        from ..core.local_index import LocalDirectoryCandidate
         base, *path = module.split('.')
         index = self._source_index(module)
         if index is None:
@@ -758,7 +758,7 @@ class SymbolIndex:
                         continue
                     self._package_members(namespace, item.asname or item.name, namespaces)
             elif module.split('.')[0] in {"local", "examples"}:
-                from ..local_index import LocalDirectoryCandidate
+                from ..core.local_index import LocalDirectoryCandidate
                 for item in statement.names:
                     if item.name == '*':
                         continue

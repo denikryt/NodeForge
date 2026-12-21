@@ -89,7 +89,7 @@ def runtime_source_active(namespace: str, source_path: str | Path, package_id: s
 def capture_local_runtime_session(record) -> tuple[ExtensionCallableId, ExtensionOwnerSession]:
     """Capture one registered Local source and its v2 adapter without running its code."""
     owner_key = local_runtime_owner_key(record)
-    from .catalog import _path_key
+    from .core.source_catalog import _path_key
     if record.source_origin != _path_key(record.source_path):
         raise CompileError("Selected Local runtime source has inconsistent canonical identity")
     if not runtime_source_active(record.namespace, record.source_path, record.package_id):

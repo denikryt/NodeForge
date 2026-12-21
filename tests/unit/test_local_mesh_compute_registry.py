@@ -15,6 +15,7 @@ from NodeForge.local_runtime import local_runtime_owner_key
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRCall, IRCallableKind
 from NodeForge.semantic.source_callable_session import SourceCallableSession
+from NodeForge.core.source_catalog import _path_key
 
 
 @pytest.fixture
@@ -75,7 +76,7 @@ def test_explicit_import_creates_canonical_extension_ir_without_user_execution(l
     group = _prepare(source, view)
     candidates = [call for call in _all_calls(group.body) if call.target.kind is IRCallableKind.EXTENSION]
     assert len(candidates) == 1
-    target = ExtensionCallableId(('local-runtime', catalog._path_key(source_file)), 'erosion')
+    target = ExtensionCallableId(('local-runtime', _path_key(source_file)), 'erosion')
     assert candidates[0].target.extension_callable_id == target
     assert view.extension_registry.contains(target)
     assert group.extension_dependencies == ((target.owner, view.extension_registry.owner_fingerprint(target.owner)),)
@@ -89,7 +90,7 @@ def test_captured_backend_invokes_exact_source_only_during_trusted_phase(library
 
     view = environment_resolution._make_compilation_environment()
     group = _prepare('from local import erosion\nsource_geo = cube(1)\ngeo = erosion(source_geo)\nresult = geo', view)
-    target = ExtensionCallableId(('local-runtime', catalog._path_key(file)), 'erosion')
+    target = ExtensionCallableId(('local-runtime', _path_key(file)), 'erosion')
     seen = []
 
     def compute(geometry, **kwargs):
@@ -150,7 +151,7 @@ def test_recompile_captures_modified_source_without_reusing_implementation(libra
 
     before = environment_resolution._make_compilation_environment()
     _prepare('from local import erosion\nsource_geo = cube(1)\nresult = erosion(source_geo)', before)
-    owner = ('local-runtime', catalog._path_key(file))
+    owner = ('local-runtime', _path_key(file))
     old = before.extension_registry.owner_fingerprint(owner)
     file.write_text(file.read_text().replace('2.0', '3.0'))
     after = environment_resolution._make_compilation_environment()
@@ -169,7 +170,7 @@ def test_qualified_local_python_import_uses_same_canonical_identity(library):
     group = _prepare('from local.terrain import erosion as terrain_erosion\n'
                      'geo = cube(1)\n'
                      'result = terrain_erosion(geo)', view)
-    owner = ('local-runtime', catalog._path_key(file))
+    owner = ('local-runtime', _path_key(file))
     assert group.extension_dependencies[0][0] == owner
     assert view.extension_registry.contains(ExtensionCallableId(owner, 'erosion'))
 

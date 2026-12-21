@@ -29,9 +29,8 @@ from NodeForge.semantic.residualization import _preprocess_compile_time
 from NodeForge.core.errors import CompileError
 from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.parsing import normalized_statements
-from NodeForge.resolved_environment import (
-    PackageCallableExport, ResolvedCatalog, ResolvedEnvironment, ResolvedPackageNamespace,
-)
+from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedCatalog, ResolvedPackageNamespace
+from NodeForge.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRPanelDeclaration
 from NodeForge.semantic.source_callables import SourceCallablePreparationKey
@@ -361,7 +360,7 @@ def test_local_catalog_cache_miss_supplies_real_fingerprint_inputs_and_hit_reuse
             return group
 
     source = 'x = input_float("X")\noutput(x)\n'
-    from NodeForge.catalog import _path_key
+    from NodeForge.core.source_catalog import _path_key
     from NodeForge.function_instances import direct_library_owner_scope_for_id
     record = _Record("local", "demo", Path("demo.nf").resolve(), package_id="", package_version="", source_origin=_path_key("demo.nf"))
     function_id = library_function_id_for_record(record)

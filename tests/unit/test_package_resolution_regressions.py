@@ -13,10 +13,8 @@ from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.core.errors import CompileError
 from NodeForge.core.extension_contracts import ExtensionCallableId
 from NodeForge.core.compiler_identities import library_owner_key
-from NodeForge.resolved_environment import (
-    PackageCallableExport, ResolvedCatalog, ResolvedEnvironment,
-    ResolvedPackageNamespace,
-)
+from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedCatalog, ResolvedPackageNamespace
+from NodeForge.resolved_environment import ResolvedEnvironment
 from NodeForge.environment_resolution import resolve_environment
 from NodeForge.semantic.group import analyze_group_source
 
@@ -153,7 +151,7 @@ def test_invalid_python_example_is_deferred_catalog_failure(tmp_path, corruption
 
 
 def reload_environment(tmp_path, namespace, *, owner_present=True):
-    from NodeForge.catalog import LibraryEntryRecord
+    from NodeForge.core.source_catalog import LibraryEntryRecord
     path = tmp_path / 'foo.nf'
     path.write_text('def foo() -> Float:\n    return 1.0\n')
     record = LibraryEntryRecord(namespace, 'foo', 'source', path, source_path=path,
@@ -162,7 +160,7 @@ def reload_environment(tmp_path, namespace, *, owner_present=True):
     catalogs = {n: ResolvedCatalog(n, {'foo': record} if n == namespace and n != 'functions' and owner_present else {})
                 for n in ('functions', 'examples', 'local')}
     if namespace == 'local':
-        from NodeForge.local_index import LocalSourceIndex
+        from NodeForge.core.local_index import LocalSourceIndex
         catalogs['local'] = ResolvedCatalog('local', {}, local_index=LocalSourceIndex.from_discovery((record,) if owner_present else ()))
     owners = {}
     if namespace == 'functions' and owner_present:

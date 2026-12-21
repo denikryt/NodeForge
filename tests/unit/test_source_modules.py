@@ -150,7 +150,8 @@ def test_resolver_cannot_publish_refs_for_wrong_module():
 def test_forward_call_uses_one_frontend_resolution_path():
     """The semantic compiler accepts declaration order without a second parser."""
     from NodeForge.core.compiler_identities import GroupCompilationIdentity
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.group import analyze_group_source
 
     source = 'result = move(2)\ndef move(value: Float):\n    return value\n'
@@ -174,7 +175,8 @@ def test_forward_call_uses_one_frontend_resolution_path():
 
 def _empty_environment():
     """Return the minimal complete resolved environment for frontend tests."""
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.resolved_environment import ResolvedEnvironment
 
     return ResolvedEnvironment({
         'functions': ResolvedCatalog('functions', {}),

@@ -14,6 +14,7 @@ from NodeForge.blender.source_workflow import (
 )
 from NodeForge.core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 from NodeForge.core.errors import CompileError
+from NodeForge.core.source_catalog import LibraryEntryRecord, _path_key
 
 
 @pytest.fixture
@@ -94,17 +95,17 @@ def test_exact_catalog_capture_and_structural_lookup(tmp_path, monkeypatch):
         calls.append('local')
         return (a, b), ()
     monkeypatch.setattr(local_sources, '_catalog_input_paths', inputs)
-    source = capture_catalog_source('local', catalog._path_key(first))
+    source = capture_catalog_source('local', _path_key(first))
     assert source.source == 'x = cube(1)'
     assert source.source_module_id.kind == 'LOCAL'
-    assert source.source_module_id.origin == catalog._path_key(first)
+    assert source.source_module_id.origin == _path_key(first)
     assert source.module_context is None and source.text is None
     assert calls == ['local']
     def fail_environment():
         """Structural opening must not use declaration admission."""
         pytest.fail('Open resolved compilation environment')
     monkeypatch.setattr(compiler, '_make_compilation_environment', fail_environment)
-    record, raw = resolve_structural_catalog_script('local', catalog._path_key(second))
+    record, raw = resolve_structural_catalog_script('local', _path_key(second))
     assert raw == 'invalid DSL !!!' and record.source_path == second
     second.unlink()
     with pytest.raises(CompileError, match='unavailable'):
@@ -124,9 +125,9 @@ def test_structural_local_lookup_nested_and_individually_linked_sources(tmp_path
     monkeypatch.setattr(local_sources, '_catalog_input_paths',
                         lambda: ((managed, linked), (paths[2],)))
     candidates = {record.source_origin: record for record in local_sources.local_candidate_records()}
-    assert set(candidates) == {catalog._path_key(path) for path in paths}
+    assert set(candidates) == {_path_key(path) for path in paths}
     for i, path in enumerate(paths):
-        origin = catalog._path_key(path)
+        origin = _path_key(path)
         record, source = resolve_structural_catalog_script('local', origin)
         assert record == candidates[origin]
         assert source == f'invalid DSL {i} !!!'
@@ -136,7 +137,7 @@ def test_selected_script_rejects_bad_path_and_owner(tmp_path):
     """A frozen record cannot admit a different path, non-script, owner or invalid UTF-8."""
     path = tmp_path / 'script.nf'
     path.write_bytes(b'\xff')
-    record = catalog.LibraryEntryRecord('examples', 'script', 'script', path,
+    record = LibraryEntryRecord('examples', 'script', 'script', path,
                                         source_path=path, source_origin=str(path), package_id='vendor.example')
     with pytest.raises(CompileError, match='unavailable'):
         catalog.exact_catalog_record([record], 'examples', str(path), 'wrong')
@@ -186,7 +187,7 @@ def test_non_nf_script_records_are_rejected(tmp_path, kind, suffix):
     """Other catalog record types do not enter the ordinary script workflow."""
     path = tmp_path / ('script' + suffix)
     path.write_text('x = cube(1)', encoding='utf-8')
-    record = catalog.LibraryEntryRecord('local', 'script', kind, path, source_path=path,
+    record = LibraryEntryRecord('local', 'script', kind, path, source_path=path,
                                         source_origin=str(path))
     with pytest.raises(CompileError, match='unavailable'):
         catalog.read_selected_nf_script(record)

@@ -36,7 +36,7 @@ def _extension_id(name: str, package_id: str = "vendor.pkg") -> ExtensionCallabl
 
 def _package_binding(alias: str, exports: dict[str, ExtensionCallableId], *, package_id="vendor.pkg"):
     """Return one exact source package binding for pure resolver tests."""
-    from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
+    from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedPackageNamespace
     from NodeForge.semantic.source_bindings import PackageNamespaceBinding
 
     namespace = ResolvedPackageNamespace(
@@ -225,7 +225,7 @@ def test_local_or_explicit_import_collision_with_package_is_ambiguous(tmp_path, 
         resolve_simple_callable("foo", CallableEnvironment(frozenset(), {}, {"foo": binding}, {"pkg": package}))
 
     from NodeForge import catalog
-    from NodeForge.local_index import LocalSourceIndex
+    from NodeForge.core.local_index import LocalSourceIndex
     from NodeForge.semantic import call_resolution
     from NodeForge.semantic.source_bindings import LocalDirectoryNamespaceBinding
     (tmp_path / 'terrain').mkdir()

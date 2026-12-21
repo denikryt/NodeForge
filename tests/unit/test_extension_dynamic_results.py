@@ -118,7 +118,7 @@ def _dynamic_semantic_environment(owner: ExtensionOwnerSession):
     from types import MappingProxyType
     from NodeForge.core.compiler_identities import BindingId
     from NodeForge.core.nf_types import NFType
-    from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
+    from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedPackageNamespace
     from NodeForge.semantic.call_resolution import CallableEnvironment
     from NodeForge.semantic.source_bindings import PackageNamespaceBinding
     from NodeForge.semantic.analysis import SemanticEnvironment

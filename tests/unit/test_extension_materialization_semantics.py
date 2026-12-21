@@ -13,7 +13,7 @@ from NodeForge.extensions.registry import (
     ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot,
 )
 from NodeForge.core.nf_types import NFType
-from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
+from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedPackageNamespace
 from NodeForge.semantic.analysis import SemanticEnvironment, analyze_expression
 from NodeForge.semantic.body.state import _BodyIdentityAllocator
 from NodeForge.semantic.call_resolution import CallableEnvironment, NamedOutputsCallResult

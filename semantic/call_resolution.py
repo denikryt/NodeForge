@@ -13,6 +13,7 @@ from ..core.compiler_identities import (
     library_function_id,
     library_function_id_for_record,
 )
+from ..core.source_catalog import ambiguous_callable_error
 from ..core.errors import CompileError
 from .group_context import GROUP_CONTEXT_SPECS, GroupContextSlot
 from ..core.extension_contracts import (
@@ -26,7 +27,7 @@ from ..core.class_types import ClassType, RuntimeType
 from .ir import IRFunctionMaterialization, IRExtensionMaterialization
 
 if TYPE_CHECKING:
-    from ..resolved_environment import PackageCallableExport
+    from .source_environment import PackageCallableExport
 
 
 class CallableKind(Enum):
@@ -360,7 +361,6 @@ class AnalyzedCall:
             raise TypeError("result must be a call result specification")
 
 
-
 @dataclass(frozen=True)
 class _UnresolvedCallable:
     """Sentinel preserving established diagnostics after pure name resolution."""
@@ -448,7 +448,7 @@ def _local_candidate_spelling(alias, binding, environment):
 
 def local_directory_candidates_for_unqualified(name, environment):
     """Select canonical .nf candidates from opted-in frozen directory namespaces."""
-    from ..local_index import LocalDirectoryCandidate
+    from ..core.local_index import LocalDirectoryCandidate
     from .source_bindings import LibraryBinding
 
     if name in environment.callable_builtins or name in {"output", "store", "panel"}:
@@ -478,7 +478,6 @@ def _qualified_local_spellings(name, environment):
     """Return verified Local qualifications for a value-bound or ambiguous name."""
     return tuple(spelling for alias, binding in local_directory_candidates_for_unqualified(name, environment)
                  if (spelling := _local_candidate_spelling(alias, binding, environment)) is not None)
-
 
 
 def non_callable_source_binding_error(name: str, environment: CallableEnvironment) -> CompileError:
@@ -535,23 +534,10 @@ def resolve_package_callable(
     return _resolved_from_package_export(f"{package_alias}.{member}", export)
 
 
-def ambiguous_callable_error(name, labels, suggestions=(), *, package=False):
-    """Format candidate ambiguity at the shared Local/package resolution boundary."""
-    if package:
-        return CompileError(
-            f"Ambiguous callable {name!r}: {', '.join(labels)}. "
-            "Use a qualified package call or an import alias to select one candidate."
-        )
-    message = f"Ambiguous callable {name!r}.\n\nCandidates:\n" + "\n".join(f"  {label}" for label in labels)
-    if suggestions:
-        message += "\n\nUse an explicit import:\n" + "\n".join(f"  {item}" for item in suggestions)
-    return CompileError(message)
-
-
 def resolve_local_callable(alias, member, environment):
     """Resolve one frontend-only directory alias to an existing library call target."""
     from .source_bindings import LibraryBinding
-    from ..local_index import LocalDirectoryCandidate
+    from ..core.local_index import LocalDirectoryCandidate
 
     binding = environment.local_namespaces[alias]
     from .source_bindings import SourceModuleNamespaceBinding

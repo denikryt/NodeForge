@@ -39,7 +39,7 @@ _logger = logging.getLogger(__name__)
 
 def _current_nodeforge_version() -> tuple[int, ...]:
     """Return the runtime version without relying on Blender's stripped bl_info."""
-    from . import NODEFORGE_VERSION
+    from .core.version import NODEFORGE_VERSION
     raw = NODEFORGE_VERSION
     if not isinstance(raw, (tuple, list)) or not raw:
         raise PackageError("NodeForge runtime version is unavailable")

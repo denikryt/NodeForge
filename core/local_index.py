@@ -3,10 +3,10 @@
 from dataclasses import dataclass
 import os
 from types import MappingProxyType
-from typing import Mapping, ClassVar
+from typing import Mapping, ClassVar, cast
 
-from .catalog import LibraryEntryRecord, is_public_local_name
-from .core.errors import CompileError
+from .source_catalog import LibraryEntryRecord, is_public_local_name
+from .errors import CompileError
 
 
 @dataclass(frozen=True)
@@ -124,7 +124,7 @@ class DirectorySourceIndex:
         """Reject collisions at selection and return exactly one member kind."""
         files, dirs = member.source_origins, member.directory_candidates
         if len(files) > 1 and not dirs:
-            from .semantic.call_resolution import ambiguous_callable_error
+            from .source_catalog import ambiguous_callable_error
             labels, suggestions = [], []
             for origin in files:
                 qualified = self.qualified_imports(origin)
@@ -140,9 +140,10 @@ class DirectorySourceIndex:
             raise CompileError(f"Ambiguous {self.namespace.title()} {kind} import {name!r}: " + ', '.join(paths))
         return self.by_origin[files[0]] if files else (dirs[0] if dirs else None)
 
-    def find_flat_function(self, name):
+    def find_flat_function(self, name) -> LibraryEntryRecord | None:
         """Select an unambiguous flat callable independent of directory names."""
-        return self._select(name, LocalMember(self.flat_candidates.get(name, ())))
+        # A flat member has source origins only, so _select cannot return a directory.
+        return cast(LibraryEntryRecord | None, self._select(name, LocalMember(self.flat_candidates.get(name, ()))))
 
     def resolve_root_import(self, name):
         """Select a globally flat file or explicitly imported root directory."""

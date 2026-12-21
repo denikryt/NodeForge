@@ -269,7 +269,8 @@ def test_core_builtin_declarations_remain_reserved_in_root_sources(tmp_path):
     """Package-qualified names do not relax root-script DSL binding rules."""
     from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.resolved_environment import ResolvedEnvironment
     env = ResolvedEnvironment({name: ResolvedCatalog(name, {})
                                for name in ('functions', 'examples', 'local')})
     identity = GroupCompilationIdentity(None, 'ROOT/NESTED', 'ROOT/NESTED', 'ROOT/NESTED')

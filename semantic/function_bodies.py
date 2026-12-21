@@ -7,6 +7,7 @@ It consumes original AST nodes, not generated ``input_*`` / ``output()`` source.
 from __future__ import annotations
 
 import ast
+from .services import SourceEnvironment
 from typing import Mapping
 
 from ..core.compiler_identities import GroupCompilationIdentity
@@ -30,7 +31,7 @@ def compile_function_definition(
     *,
     compilation_identity: GroupCompilationIdentity,
     callable_environment: CallableEnvironment,
-    resolved_environment,
+    resolved_environment: SourceEnvironment,
     compile_time_values: Mapping[str, object] | None = None,
     source_callable_session=None,
     helper_namespace: str = "Function",

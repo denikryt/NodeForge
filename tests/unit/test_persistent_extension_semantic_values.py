@@ -17,7 +17,7 @@ from NodeForge.core.extension_contracts import ExtensionTypeId, TypeSpec
 from NodeForge.semantic.extension_semantics import ExtensionDependencySource, ExtensionSemanticPayload
 from NodeForge.core.extension_values import ExtensionDependencySlot, ExtensionValue
 from NodeForge.core.nf_types import NFType
-from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
+from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedPackageNamespace
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
 from NodeForge.semantic.source_bindings import PackageNamespaceBinding
 from NodeForge.semantic.analysis import build_semantic_environment

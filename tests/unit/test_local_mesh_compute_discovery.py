@@ -7,7 +7,7 @@ import pytest
 
 from NodeForge import catalog, local_sources
 from NodeForge.core.errors import CompileError
-from NodeForge.local_index import LocalSourceIndex
+from NodeForge.core.local_index import LocalSourceIndex
 
 
 def _python(path, *, marker=None):

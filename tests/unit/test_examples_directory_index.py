@@ -9,8 +9,9 @@ import pytest
 from NodeForge import catalog
 from NodeForge.core.compiler_identities import GroupCompilationIdentity, library_function_id_for_record
 from NodeForge.core.errors import CompileError
-from NodeForge.local_index import ExamplesSourceIndex, LocalDirectoryCandidate
-from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+from NodeForge.core.local_index import ExamplesSourceIndex, LocalDirectoryCandidate
+from NodeForge.semantic.source_environment import ResolvedCatalog
+from NodeForge.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRCall, IRCallableKind
 from NodeForge.semantic.source_callable_session import SourceCallableSession

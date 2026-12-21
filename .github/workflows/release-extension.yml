@@ -33,7 +33,7 @@ jobs:
           python3 - <<'PY'
           import ast, os, pathlib, tomllib
           manifest = tomllib.loads(pathlib.Path('blender_manifest.toml').read_text())
-          data = ast.parse(pathlib.Path('__init__.py').read_text())
+          data = ast.parse(pathlib.Path('core/version.py').read_text())
           version = next(node.value for node in data.body if isinstance(node, ast.Assign)
                          and any(isinstance(t, ast.Name) and t.id == 'NODEFORGE_VERSION' for t in node.targets))
           declared = '.'.join(map(str, ast.literal_eval(version)))

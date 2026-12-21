@@ -131,7 +131,7 @@ def test_selected_module_reload_rolls_back_before_backend_commit():
 def test_selected_module_reload_resolves_exact_local_source(tmp_path, monkeypatch):
     """Standalone Local Add and selected Reload share canonical file identity."""
     from NodeForge import local_sources
-    from NodeForge.catalog import _path_key
+    from NodeForge.core.source_catalog import _path_key
     folder = tmp_path / 'local'
     folder.mkdir()
     path = folder / 'tools.nf'

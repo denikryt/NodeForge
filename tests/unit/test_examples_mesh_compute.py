@@ -10,6 +10,7 @@ from NodeForge.core.errors import CompileError
 from NodeForge.core.extension_contracts import ExtensionCallableId
 from NodeForge.local_runtime import local_runtime_owner_key
 from NodeForge.tests.unit.test_local_mesh_compute_registry import _prepare
+from NodeForge.core.source_catalog import _path_key
 
 pytestmark = pytest.mark.unit
 
@@ -53,7 +54,7 @@ def test_ast_only_discovery_executes_no_unselected_python(example_root):
     records = env.catalog('examples').records()
     assert [(entry.name, entry.kind) for entry in records] == [('erosion', 'runtime')]
     group = _prepare(root_code(), env)
-    target = ExtensionCallableId(('examples-runtime', 'core', catalog._path_key(source)), 'erosion')
+    target = ExtensionCallableId(('examples-runtime', 'core', _path_key(source)), 'erosion')
     assert env.extension_registry.contains(target)
     assert not marker.exists()
 
@@ -120,7 +121,7 @@ def test_source_edit_and_removal_use_fresh_root_snapshots(example_root):
     file = write_python(example_root)
     first = environment_resolution._make_compilation_environment()
     _prepare(root_code(), first)
-    owner = ('examples-runtime', 'core', catalog._path_key(file))
+    owner = ('examples-runtime', 'core', _path_key(file))
     fingerprint = first.extension_registry.owner_fingerprint(owner)
     file.write_text(file.read_text().replace('2.0', '3.0'))
     second = environment_resolution._make_compilation_environment()

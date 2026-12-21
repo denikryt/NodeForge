@@ -218,7 +218,8 @@ def g():
 
 def _compiled_defaults(source):
     from NodeForge.core.compiler_identities import GroupCompilationIdentity
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     from NodeForge.semantic.group import analyze_group_source
     environment = ResolvedEnvironment({
@@ -324,7 +325,8 @@ def test_pure_contract_does_not_eagerly_check_runtime_body_operations():
 
 def test_unused_invalid_default_fails_before_any_function_preparation():
     from NodeForge.core.compiler_identities import GroupCompilationIdentity
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     env = ResolvedEnvironment({
@@ -349,7 +351,8 @@ x = ok()"""
 
 def test_valid_unused_definition_does_not_prepare_runtime_or_extensions():
     from NodeForge.core.compiler_identities import GroupCompilationIdentity
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     env = ResolvedEnvironment({
@@ -372,7 +375,8 @@ x = ok()"""
 
 
 def test_imported_module_preflight_validates_unselected_definition():
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     env = ResolvedEnvironment({
         name: ResolvedCatalog(name, {}) for name in ("functions", "examples", "local")

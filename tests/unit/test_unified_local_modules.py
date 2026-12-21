@@ -5,8 +5,9 @@ import pytest
 from NodeForge import catalog
 from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.core.errors import CompileError
-from NodeForge.local_index import LocalSourceIndex
-from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+from NodeForge.core.local_index import LocalSourceIndex
+from NodeForge.semantic.source_environment import ResolvedCatalog
+from NodeForge.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.call_resolution import (
     CallableEnvironment,
     CallableKind,
@@ -18,6 +19,7 @@ from NodeForge.semantic.source_bindings import SourceModuleNamespaceBinding, Sou
 from NodeForge.semantic.source_callable_session import SourceCallableSession
 from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.parsing import FunctionImport
+from NodeForge.core.source_catalog import _path_key
 
 
 def _source(root, relative, source):
@@ -62,7 +64,7 @@ unsafe = cube(1.0)''')
     assert isinstance(member, SourceDefinitionBinding)
     assert member.definition == module.member('move').definition
     assert member.snapshot is module.snapshot
-    assert member.definition.module.origin == catalog._path_key(path)
+    assert member.definition.module.origin == _path_key(path)
     assert len(session.module_snapshots) == 1
     callable_env = CallableEnvironment(frozenset(IR_CAPABLE_BUILTIN_NAMES), {}, direct,
                                        local_namespaces=modules)

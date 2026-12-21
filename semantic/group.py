@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
+from typing import cast
 
 from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 from . import builtin_registry
@@ -28,6 +29,7 @@ from .source_modules import (
 from .runtime_bindings import allows_existing_top_level_shadow, format_reserved_binding_label
 from .body import BodyOwner, BodyEntryState, CompileTimeEffects, BodyServices, BodyMode, lower_basic_body
 from .ir import IRBody
+from .services import LocalRuntimeAdmission, SourceEnvironment
 
 
 @dataclass(frozen=True)
@@ -73,7 +75,7 @@ def _validate_import_bindings(
     import_pairs,
     body_stmts,
     local_function_defs,
-    resolved_environment,
+    resolved_environment: SourceEnvironment,
     inherited_imports=None,
     additional_reserved_names=frozenset(),
     inherited_local_namespaces=None,
@@ -116,7 +118,7 @@ def _validate_import_bindings(
                 if getattr(runtime, "kind", None) != "runtime":
                     raise
                 selected = runtime
-            from ..local_index import LocalDirectoryCandidate
+            from ..core.local_index import LocalDirectoryCandidate
             if path and not isinstance(selected, LocalDirectoryCandidate):
                 # The module itself is a file; the imported name selects a def.
                 record = selected
@@ -134,7 +136,7 @@ def _validate_import_bindings(
                 # position simultaneously. Explicit directory-member imports
                 # resolve the directory; a file-qualified member resolves the
                 # module only when the path is not a directory.
-                from ..local_index import LocalDirectoryCandidate
+                from ..core.local_index import LocalDirectoryCandidate
                 try:
                     directory = index.resolve_directory(path)
                 except CompileError:
@@ -162,10 +164,10 @@ def _validate_import_bindings(
             raise CompileError(f"Unknown {namespace} import: {canonical_name}")
         if inherited_record is not None and inherited_record is not record:
             raise InternalCompilerError("Internal error: inherited library binding does not match resolved environment")
-        from ..local_index import LocalDirectoryCandidate
+        from ..core.local_index import LocalDirectoryCandidate
+        source_path = getattr(record, "source_path", None)
         if (base_namespace in {"local", "examples"}
-                and getattr(record, "source_path", None) is not None
-                and record.source_path.suffix == ".nf"):
+                and source_path is not None and source_path.suffix == ".nf"):
 
             if source_callable_session is None:
                 from .source_callable_session import SourceCallableSession
@@ -200,8 +202,8 @@ def _validate_import_bindings(
                 namespace=base_namespace,
             )
             return
-        if (base_namespace == "local" and getattr(record, "source_path", None) is not None
-                and record.source_path.suffix == ".nodeforge"):
+        if (base_namespace == "local" and source_path is not None
+                and source_path.suffix == ".nodeforge"):
             raise CompileError("Legacy .nodeforge modules are unsupported; use .nf")
         namespace = base_namespace
         extension_callable_id = None
@@ -213,7 +215,7 @@ def _validate_import_bindings(
                     "Python Mesh Compute must be compiled from a root .nf script "
                     "with Install Mesh Compute; it cannot be added as a library node group"
                 )
-            extension_callable_id = resolved_environment.admit_local_runtime(record)
+            extension_callable_id = cast(LocalRuntimeAdmission, resolved_environment).admit_local_runtime(record)
         elif getattr(record, "interface_path", None) is not None and getattr(record, "source_path", None) is None:
             extension_callable_id = ExtensionCallableId(library_owner_key(record), canonical_name)
             if not resolved_environment.extension_registry.contains(extension_callable_id):
@@ -235,11 +237,6 @@ def _validate_import_bindings(
             if namespace.split(".")[0] == "local":
                 raise CompileError("Local star imports are unsupported; select a file module or an explicit function member")
             for library_name in sorted(resolved_environment.catalog(namespace).names(), key=str.lower):
-                if namespace == "local":
-                    flat = resolved_environment.catalog("local").local_index.flat_candidates.get(library_name, ())
-                    # Local runtime sources need a particular explicit import.
-                    if flat and all(resolved_environment.catalog("local").local_index.by_origin[origin].kind == "runtime" for origin in flat):
-                        continue
                 validate_pair(namespace, library_name, library_name, flat_only=True)
         else:
             validate_pair(namespace, import_request.canonical_name, import_request.exposed_name,
@@ -285,7 +282,7 @@ def _validate_package_import_bindings(
     requests,
     body_stmts,
     local_function_defs,
-    resolved_environment,
+    resolved_environment: SourceEnvironment,
     inherited_package_bindings=None,
 ):
     """Resolve exact package namespace imports for one source scope."""
@@ -488,7 +485,7 @@ def _validate_interface_directive_placement(stmts):
                 raise CompileError("panel() is a top-level interface declaration")
 
 
-def resolve_module_callable_environment(source_module, resolved_environment, source_callable_session):
+def resolve_module_callable_environment(source_module, resolved_environment: SourceEnvironment, source_callable_session):
     """Build import/definition bindings for a captured module without executing its body.
 
     The same import validators as direct source compilation supply the lexical
@@ -536,7 +533,7 @@ def analyze_group_source(
     source: str,
     *,
     compilation_identity: GroupCompilationIdentity,
-    resolved_environment,
+    resolved_environment: SourceEnvironment,
     inherited_local_functions=None,
     inherited_imported_library_functions=None,
     inherited_package_namespaces=None,
