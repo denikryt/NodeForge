@@ -2,14 +2,14 @@ from helpers import *
 
 from NodeForge.blender import library_groups
 
-from NodeForge import local_sources
+from NodeForge.environment import local_sources
 
 import json
 import tempfile
 from pathlib import Path
 
-from NodeForge import packages
-from NodeForge import environment_resolution
+from NodeForge.environment import packages
+from NodeForge.environment import environment_resolution
 from NodeForge.semantic import source_callable_session
 
 

@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from NodeForge import catalog, local_sources
+from NodeForge.environment import catalog, local_sources
 from NodeForge.core.errors import CompileError
 from NodeForge.core.local_index import LocalSourceIndex
 

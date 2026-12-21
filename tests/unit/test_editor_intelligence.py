@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge import catalog, packages
+from NodeForge.environment import catalog, packages
 from NodeForge.core.errors import CompileError, InternalCompilerError
-from NodeForge.environment_resolution import resolve_environment
+from NodeForge.environment.environment_resolution import resolve_environment
 from NodeForge.editor.intelligence import SymbolIndex, cursor_assistance
 
 pytestmark = pytest.mark.unit
@@ -25,7 +25,7 @@ def editor_index(tmp_path, monkeypatch):
         'def radius(radius: Float = 1.0) -> Float:\n'
         '    return radius\n', encoding="utf-8"
     )
-    monkeypatch.setattr("NodeForge.local_sources._catalog_input_paths", lambda: ((local,), ()))
+    monkeypatch.setattr("NodeForge.environment.local_sources._catalog_input_paths", lambda: ((local,), ()))
     packages.set_packages_dir_for_tests(tmp_path / "packages")
     yield SymbolIndex(resolve_environment()), tmp_path
     packages.set_packages_dir_for_tests(None)

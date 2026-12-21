@@ -6,7 +6,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from NodeForge import packages
+from NodeForge.environment import packages
 from NodeForge.semantic.constants import TYPE_STRING
 from NodeForge.blender.interface import _get_group_input_defaults
 

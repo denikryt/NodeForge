@@ -1,7 +1,7 @@
 """Rev2 F03/F05/F10: selected sources use their own final CT revision."""
 
 from helpers import *
-from NodeForge import local_sources
+from NodeForge.environment import local_sources
 from NodeForge.function_instances import FUNCTION_INSTANCE_KEY_PROP
 from test_module_compile_time_fingerprints import _evaluate_float_output
 

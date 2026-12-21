@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge import packages
+from NodeForge.environment import packages
 from NodeForge.core.errors import CompileError
 from NodeForge.core.source_catalog import LibraryEntryRecord
 
@@ -37,7 +37,7 @@ class _FakeGroupBackend:
         """Return one minimal immutable environment for source-only adapter fixtures."""
         if self._resolved_environment is None:
             from NodeForge.semantic.source_environment import ResolvedCatalog
-            from NodeForge.resolved_environment import ResolvedEnvironment
+            from NodeForge.environment.resolved_environment import ResolvedEnvironment
             self._resolved_environment = ResolvedEnvironment(
                 {
                     "functions": ResolvedCatalog("functions", {}),
@@ -734,7 +734,7 @@ def test_directory_install_accepts_module_and_directory_with_same_stem(package_i
 
     installed = packages.install_package_directory(source)
     assert installed.package_id == "vendor.dupefunc"
-    from NodeForge.package_function_index import scan_package_functions
+    from NodeForge.environment.package_function_index import scan_package_functions
     owners = scan_package_functions(installed.root / "functions")
     assert [(owner.canonical_owner, owner.kind) for owner in owners] == [
         ("foo", "script"), ("foo", "script"),
@@ -1019,7 +1019,7 @@ def test_local_catalog_adapter_uses_build_local_transaction_cache(monkeypatch, t
                                      app=types.SimpleNamespace(driver_namespace={}))
     monkeypatch.setitem(sys.modules, 'bpy', fake_bpy)
     from NodeForge.semantic.source_environment import ResolvedCatalog
-    from NodeForge.resolved_environment import ResolvedEnvironment
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     environment = ResolvedEnvironment({key: ResolvedCatalog(key, {})
                                        for key in ('functions', 'examples', 'local')})
     source = 'def demo(value: Float) -> Float:\n    return value\n'
@@ -1061,7 +1061,7 @@ def test_local_catalog_adapter_uses_build_local_transaction_cache(monkeypatch, t
 
 def test_functions_catalog_keeps_duplicate_member_rows_owner_qualified(monkeypatch, tmp_path):
     """Functions records retain owner identity instead of collapsing duplicate public names."""
-    from NodeForge import catalog
+    from NodeForge.environment import catalog
 
     def record(package_id: str, name: str) -> LibraryEntryRecord:
         path = tmp_path / f"{package_id.replace('.', '_')}_{name}.nf"
@@ -1086,7 +1086,7 @@ def test_package_function_reload_uses_persisted_owner_and_never_substitutes_same
     )
     monkeypatch.setitem(sys.modules, "bpy", fake_bpy)
     import NodeForge.blender.library_groups as library_groups
-    from NodeForge import catalog
+    from NodeForge.environment import catalog
     library_groups = importlib.reload(library_groups)
 
     def record(package_id: str, name: str) -> LibraryEntryRecord:

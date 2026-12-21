@@ -9,7 +9,8 @@ import bpy
 if os.environ.get('NODEFORGE_CORE_PARENT'):sys.path.insert(0,os.environ['NODEFORGE_CORE_PARENT'])
 sys.path.insert(0,str(Path(__file__).resolve().parents[1] / 'generator'))
 from inspect_contract import marker, sanitized
-from NodeForge import compiler, packages
+from NodeForge import compiler
+from NodeForge.environment import packages
 from NodeForge.result_keys import is_exact_attribute_key
 
 SOCKETS={'Float':'NodeSocketFloat','Int':'NodeSocketInt','Bool':'NodeSocketBool','Vector':'NodeSocketVector',

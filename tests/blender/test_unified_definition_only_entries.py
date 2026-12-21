@@ -251,7 +251,7 @@ def test_mixed_mode_transitions_and_text_identity():
 
 def test_mixed_imported_definitions_are_demand_driven(tmp_path, monkeypatch):
     """Foreign uncalled entries are not placed by the selected module's Compile."""
-    from NodeForge import local_sources
+    from NodeForge.environment import local_sources
     monkeypatch.setattr(local_sources, '_default_local_catalog_dir', lambda: tmp_path)
     monkeypatch.setattr(local_sources, '_local_sources_registry_path', lambda: tmp_path / 'registry.json')
     (tmp_path / 'shapes.nf').write_text('def a() -> Geometry:\n    return cube(2)\ndef foreign_unused() -> Geometry:\n    return cube(7)\n')

@@ -275,7 +275,7 @@ def test_real_blender_text_editor_completion_and_native_navigation():
     from NodeForge.editor import blender_ui as ui
     from NodeForge.editor.intelligence import SymbolIndex
     from NodeForge.semantic.source_environment import ResolvedCatalog
-    from NodeForge.resolved_environment import ResolvedEnvironment
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
 
     area = bpy.context.screen.areas[0]
     old_type = area.type
@@ -393,7 +393,7 @@ def test_raw_node_declared_selectors_match_blender_mesh_cube_sockets():
 def test_class_method_popup_hides_self_and_displays_class_return():
     """The real class-aware editor projection fits the ordinary popup contract."""
     from NodeForge.editor.intelligence import SymbolIndex, cursor_assistance
-    from NodeForge.environment_resolution import resolve_environment
+    from NodeForge.environment.environment_resolution import resolve_environment
     source = """class Shape:
     width: Float
     def scaled(self, factor: Float = 1.0) -> Shape:

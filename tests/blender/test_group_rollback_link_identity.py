@@ -5,7 +5,8 @@ from pathlib import Path
 import bpy
 import pytest
 
-from NodeForge import compiler, packages
+from NodeForge import compiler
+from NodeForge.environment import packages
 from NodeForge.blender.group_backend import BlenderGroupBuildTransaction
 from helpers import prepared_create_or_update
 from test_update_group import _evaluate_group_geometry_vertices as evaluate

@@ -36,7 +36,7 @@ def main(value: Float):
 @pytest.mark.parametrize('inline', [False, True])
 def test_named_extension_results_match_keys_not_backend_order(tmp_path, static, inline):
     """Same-typed backend leaves are independently connected by exact key."""
-    from NodeForge import packages
+    from NodeForge.environment import packages
     from test_extension_dynamic_results import _write_package
     from helpers import compile_group
     root = tmp_path / 'fixture'
@@ -118,7 +118,8 @@ def main(value: Float):
 
 def test_grouped_extension_named_rename_drops_external_link(tmp_path):
     """A rebuilt extension occurrence retains authority but not a renamed output link."""
-    from NodeForge import packages, compiler
+    from NodeForge.environment import packages
+    from NodeForge import compiler
     from NodeForge.blender.interface import NAMED_RESULTS_PROP
     from NodeForge.blender.extension_group_materializer import EXTENSION_FINGERPRINT_PROP
     from test_extension_dynamic_results import _write_package
@@ -168,7 +169,8 @@ def _result_types_foo(arguments):
 ])
 def test_grouped_extension_named_output_update(tmp_path, before, after, expected):
     """A rebuilt extension occurrence matches exact physical output identity across shapes."""
-    from NodeForge import packages, compiler
+    from NodeForge.environment import packages
+    from NodeForge import compiler
     from NodeForge.blender.interface import NAMED_RESULTS_PROP
     from test_extension_dynamic_results import _write_package
     from helpers import compile_group
@@ -234,7 +236,7 @@ def foo(value: Annotated[Float, EvaluationMode.RUNTIME_ONLY]) -> {annotation}: .
 def bundled_nodes():
     """Install the exact generated owner from this repository into an isolated inventory."""
     from pathlib import Path
-    from NodeForge import packages
+    from NodeForge.environment import packages
     packages.install_package_directory(Path(__file__).resolve().parents[2] / 'packages' / 'nodes')
 
 
@@ -287,7 +289,7 @@ def test_generated_invalid_collection_schema_is_rejected_before_publication(bund
 @pytest.mark.parametrize('inline', [False, True])
 def test_package_source_named_results(tmp_path, inline):
     """Source exports and local functions share identical named projection rules."""
-    from NodeForge import packages
+    from NodeForge.environment import packages
     from test_qualified_package_callables import _write_source_package
     from helpers import compile_group
     root = tmp_path / 'named_package'
@@ -527,7 +529,7 @@ def test_generated_wrong_scalar_physical_name(tmp_path, inline):
     """Same-typed native output with the wrong name is rejected before publication."""
     import shutil
     from pathlib import Path
-    from NodeForge import packages
+    from NodeForge.environment import packages
     from NodeForge.core.errors import CompileError
     from helpers import compile_group
     target = tmp_path / 'nodes'

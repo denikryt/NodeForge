@@ -203,7 +203,7 @@ def test_disk_root_input_authorization(kind, tmp_path):
 
 def test_import_and_selected_reload_ignore_root_input(tmp_path, monkeypatch):
     """Import and selected group reload materialize definitions only."""
-    from NodeForge import local_sources
+    from NodeForge.environment import local_sources
     folder = tmp_path / "local"
     folder.mkdir()
     path = folder / "shapes.nf"

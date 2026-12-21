@@ -78,7 +78,7 @@ def _refresh_state(area, *, manual=False) -> None:
         try:
             global _SYMBOLS
             if _SYMBOLS is None:
-                from ..environment_resolution import resolve_environment
+                from ..environment.environment_resolution import resolve_environment
                 _SYMBOLS = SymbolIndex(resolve_environment())
             state.help = cursor_assistance(key[1], key[2], key[3], _SYMBOLS, manual=manual)
         except Exception as exc:

@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from .core.errors import CompileError, InternalCompilerError
-from .core.source_catalog import LibraryEntryRecord, _canonical_path, _path_key, _is_public_function_name, is_public_local_name
+from ..core.errors import CompileError, InternalCompilerError
+from ..core.source_catalog import LibraryEntryRecord, _canonical_path, _path_key, _is_public_function_name, is_public_local_name
 from . import packages
 
 
@@ -35,7 +35,7 @@ CATALOGS = {
 
 def _package_root() -> Path:
     """Return the NodeForge package directory."""
-    return Path(__file__).resolve().parent
+    return Path(__file__).resolve().parents[1]
 
 
 def _catalog(namespace: str) -> LibraryCatalog:
@@ -162,7 +162,7 @@ def _example_source_positions(root, *, package_id, package_name, package_version
                 # Check canonical ownership before inspecting any source bytes.
                 if not _canonical_path(path).is_relative_to(canonical_root):
                     raise CompileError(f"Examples source resolves outside its catalog root: {path}")
-                from .mesh_compute import has_mesh_compute_declaration
+                from ..mesh_compute import has_mesh_compute_declaration
                 if path.stat().st_size > 1_048_576:
                     continue
                 try:
@@ -374,7 +374,7 @@ def discover_local_sources(local_roots, local_files=()):
             return
         if path.suffix == ".py":
             # Discovery may parse a file but must never import or execute it.
-            from .mesh_compute import has_mesh_compute_declaration
+            from ..mesh_compute import has_mesh_compute_declaration
             try:
                 if canonical.stat().st_size > 1_048_576:
                     raise CompileError(f"Local Python source exceeds 1 MiB: {canonical}")

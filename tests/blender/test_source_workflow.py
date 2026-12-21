@@ -5,7 +5,8 @@ from types import SimpleNamespace
 import bpy
 import pytest
 
-from NodeForge import catalog, compiler, local_sources
+from NodeForge.environment import catalog, local_sources
+from NodeForge import compiler
 from NodeForge.blender.source_workflow import (
     capture_catalog_source,
     capture_editor_source,
@@ -160,7 +161,7 @@ def test_selected_script_rejects_bad_path_and_owner(tmp_path):
 
 def test_bundled_and_package_examples_open_structurally(tmp_path, monkeypatch):
     """Open uses only structural owner registration and admits invalid DSL unchanged."""
-    from NodeForge import packages
+    from NodeForge.environment import packages
     bundled = tmp_path / 'bundled'
     installed = tmp_path / 'packaged'
     for root in (bundled, installed):

@@ -8,7 +8,7 @@ from pathlib import Path
 import bpy
 from bpy.props import PointerProperty
 
-from .. import packages
+from ..environment import packages
 from ..core.errors import CompileError, InternalCompilerError
 from ..blender import generated_resources
 from . import lists

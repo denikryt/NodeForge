@@ -8,7 +8,8 @@ import bpy
 import pytest
 
 from helpers import check
-from NodeForge import catalog, compiler, local_sources, packages
+from NodeForge.environment import catalog, local_sources, packages
+from NodeForge import compiler
 from NodeForge.blender.group_authority import detach_selected_source_owner
 from NodeForge.core.compiler_identities import parse_module_definition_function_id
 from NodeForge.function_instances import (
@@ -37,7 +38,7 @@ def _source_owner(namespace, tmp_path, monkeypatch):
             'contents': {'functions': 'functions'}, 'permissions': {'python': False},
         }), encoding='utf-8')
         packages.install_package_directory(root)
-        from NodeForge.environment_resolution import resolve_environment
+        from NodeForge.environment.environment_resolution import resolve_environment
         record = resolve_environment().package_by_id('vendor.reload').find('grow').record
         return record.source_path, 'from packages import reloadpkg\n', 'reloadpkg.grow'
     source_root = tmp_path / namespace

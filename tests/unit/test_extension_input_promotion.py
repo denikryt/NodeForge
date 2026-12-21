@@ -524,7 +524,7 @@ def test_source_omission_and_extension_promotion_share_root_effects(tmp_path):
     """A nested extension marker and source bulk marker share one root declaration owner."""
     from NodeForge.core.compiler_identities import GroupCompilationIdentity, ModuleId
     from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedCatalog, ResolvedPackageNamespace
-    from NodeForge.resolved_environment import ResolvedEnvironment
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.ir import IRInputDeclaration
     from NodeForge.semantic.source_callable_session import SourceCallableSession

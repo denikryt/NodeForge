@@ -7,11 +7,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from NodeForge import catalog, environment_resolution, local_sources
+from NodeForge.environment import catalog, environment_resolution, local_sources
 from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.core.errors import CompileError
 from NodeForge.core.extension_contracts import ExtensionCallableId
-from NodeForge.local_runtime import local_runtime_owner_key
+from NodeForge.environment.local_runtime import local_runtime_owner_key
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRCall, IRCallableKind
 from NodeForge.semantic.source_callable_session import SourceCallableSession
@@ -195,7 +195,7 @@ def test_individually_linked_file_requires_registration(library, tmp_path):
     view = environment_resolution._make_compilation_environment()
     _prepare('from local import erosion\ngeo = cube(1)\n'
              'result = erosion(geo)', view)
-    from NodeForge.local_runtime import runtime_source_active
+    from NodeForge.environment.local_runtime import runtime_source_active
     assert runtime_source_active('local', linked)
     local_sources.unlink_local_source_file(linked)
     assert not runtime_source_active('local', linked)

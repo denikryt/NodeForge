@@ -423,7 +423,7 @@ def test_repeat_pair_stages_and_survives_physical_cutover_twice():
 
 def test_update_accepts_import_and_rejects_missing_import_without_root_change(tmp_path, monkeypatch):
     """Update reuses the Local module resolver and preflights unresolved imports."""
-    from NodeForge import local_sources
+    from NodeForge.environment import local_sources
     monkeypatch.setattr(local_sources, '_default_local_catalog_dir', lambda: tmp_path)
     monkeypatch.setattr(local_sources, '_local_sources_registry_path', lambda: tmp_path / 'registry.json')
     (tmp_path / 'shapes.nf').write_text('def model() -> Geometry:\n    return cube(2)\n')

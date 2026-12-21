@@ -2,7 +2,7 @@
 
 from helpers import *
 
-from NodeForge import local_sources
+from NodeForge.environment import local_sources
 
 import json
 import math
@@ -11,7 +11,8 @@ from pathlib import Path
 
 import bpy
 
-from NodeForge import compiler, packages
+from NodeForge import compiler
+from NodeForge.environment import packages
 from NodeForge.semantic.constants import TYPE_BUNDLE
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import bpy
 import pytest
 
-from NodeForge import local_sources
+from NodeForge.environment import local_sources
 from NodeForge.blender import mesh_compute_runtime as runtime
 from NodeForge.compiler import create_mesh_compute_modifier
 from NodeForge.tests.blender.test_mesh_compute_modifier_binding import (

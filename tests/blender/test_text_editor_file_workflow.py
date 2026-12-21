@@ -4,7 +4,8 @@ from pathlib import Path
 import bpy
 import pytest
 
-from NodeForge import catalog, local_sources, ui
+from NodeForge.environment import catalog, local_sources
+from NodeForge import ui
 from NodeForge.blender import source_workflow as wf
 from NodeForge.core.errors import CompileError
 

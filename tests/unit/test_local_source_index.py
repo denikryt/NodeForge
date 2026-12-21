@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge import catalog, local_sources
+from NodeForge.environment import catalog, local_sources
 from NodeForge.core.compiler_identities import library_function_id, library_function_id_for_record
-from NodeForge.environment_resolution import resolve_environment
+from NodeForge.environment.environment_resolution import resolve_environment
 from NodeForge.core.errors import CompileError
 from NodeForge.core.local_index import LocalSourceIndex
 from NodeForge.function_instances import direct_library_owner_scope_for_id

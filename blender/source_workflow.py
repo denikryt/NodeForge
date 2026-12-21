@@ -185,9 +185,9 @@ def open_file_script(context, path):
 
 def resolve_structural_catalog_script(namespace: str, source_origin: str, package_id: str = ""):
     """Coordinate physical source discovery without compiler or extension admission."""
-    from .. import catalog, packages
+    from ..environment import catalog, packages
     if namespace == "local":
-        from ..local_sources import local_candidate_records
+        from ..environment.local_sources import local_candidate_records
         records = local_candidate_records()
     elif namespace == "examples":
         manifests = packages.active_package_manifest_snapshot()
@@ -204,7 +204,7 @@ def resolve_structural_catalog_script(namespace: str, source_origin: str, packag
 def open_catalog_script(context, namespace, source_origin, package_id=''):
     """Open live managed Local as a file-backed Text, or a detached working copy."""
     from pathlib import Path
-    from ..local_sources import ensure_local_catalog_dir
+    from ..environment.local_sources import ensure_local_catalog_dir
     record, source = resolve_structural_catalog_script(namespace, source_origin, package_id)
     path = Path(record.source_origin)
     if namespace == 'local' and path.is_relative_to(ensure_local_catalog_dir().resolve()):

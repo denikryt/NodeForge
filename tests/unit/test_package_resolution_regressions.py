@@ -8,14 +8,14 @@ import os
 
 import pytest
 
-from NodeForge import packages
+from NodeForge.environment import packages
 from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.core.errors import CompileError
 from NodeForge.core.extension_contracts import ExtensionCallableId
 from NodeForge.core.compiler_identities import library_owner_key
 from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedCatalog, ResolvedPackageNamespace
-from NodeForge.resolved_environment import ResolvedEnvironment
-from NodeForge.environment_resolution import resolve_environment
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
+from NodeForge.environment.environment_resolution import resolve_environment
 from NodeForge.semantic.group import analyze_group_source
 
 pytestmark = pytest.mark.unit
@@ -204,7 +204,7 @@ def test_reload_record_and_backend_share_one_snapshot(tmp_path, monkeypatch, nam
 
 
 def test_bundled_python_example_is_registered_without_package_namespace(tmp_path, monkeypatch):
-    from NodeForge import catalog
+    from NodeForge.environment import catalog
     root = write_package(tmp_path / 'bundled', 'fixture.bundled', examples=True)
     write_example(root)
     original = catalog.catalog_dir

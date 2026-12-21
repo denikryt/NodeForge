@@ -2,7 +2,7 @@
 
 import pytest
 
-from NodeForge import environment_resolution, local_sources
+from NodeForge.environment import environment_resolution, local_sources
 from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.core.errors import CompileError
 from NodeForge.semantic.group import analyze_group_source

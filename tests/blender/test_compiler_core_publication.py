@@ -639,7 +639,8 @@ def test_integrated_equivalent_native_group_cycle(monkeypatch):
 
 def test_native_root_and_child_registered_resources(tmp_path, monkeypatch):
     """Generated extension resources belong to the same root-and-child attempt."""
-    from NodeForge import compiler, packages
+    from NodeForge import compiler
+    from NodeForge.environment import packages
     from NodeForge.blender import direct_composition
     from NodeForge.blender.generated_resources import read_group_manifest
     from NodeForge.blender.root_update import RootUpdateError

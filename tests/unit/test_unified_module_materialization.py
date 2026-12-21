@@ -7,7 +7,7 @@ from NodeForge.core.compiler_identities import (
 from NodeForge.function_instances import function_materialization_owner_scope
 from NodeForge.core.errors import CompileError
 from NodeForge.semantic.ir import IRCall
-from NodeForge.resolved_environment import ResolvedEnvironment
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.source_environment import ResolvedCatalog
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.source_callable_session import SourceCallableSession

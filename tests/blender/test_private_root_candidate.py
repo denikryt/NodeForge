@@ -2,7 +2,8 @@
 
 import bpy
 import pytest
-from NodeForge import compiler, packages
+from NodeForge import compiler
+from NodeForge.environment import packages
 from NodeForge.blender import root_candidate
 from NodeForge.blender.group_backend import BlenderGroupBuildTransaction
 from NodeForge.blender.generated_resources import GeneratedResourceTransaction

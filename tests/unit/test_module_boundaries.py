@@ -18,15 +18,15 @@ _IGNORED_TOP_LEVEL = {"tests", "dev", "plans", "examples", "erosion_study", "loc
 _FORBIDDEN_REACHABILITY = (
     (f"{PACKAGE_NAME}.semantic", f"{PACKAGE_NAME}.blender"),
     (f"{PACKAGE_NAME}.extensions", f"{PACKAGE_NAME}.blender"),
-    (f"{PACKAGE_NAME}.catalog", f"{PACKAGE_NAME}.local_sources"),
-    (f"{PACKAGE_NAME}.catalog", f"{PACKAGE_NAME}.blender"),
+    (f"{PACKAGE_NAME}.environment.catalog", f"{PACKAGE_NAME}.environment.local_sources"),
+    (f"{PACKAGE_NAME}.environment.catalog", f"{PACKAGE_NAME}.blender"),
     (f"{PACKAGE_NAME}.semantic", f"{PACKAGE_NAME}.ui"),
     (f"{PACKAGE_NAME}.blender", f"{PACKAGE_NAME}.ui"),
     (f"{PACKAGE_NAME}.extensions", f"{PACKAGE_NAME}.ui"),
     (f"{PACKAGE_NAME}.editor", f"{PACKAGE_NAME}.ui"),
     (f"{PACKAGE_NAME}.compiler", f"{PACKAGE_NAME}.ui"),
-    (f"{PACKAGE_NAME}.environment_resolution", f"{PACKAGE_NAME}.ui"),
-    (f"{PACKAGE_NAME}.resolved_environment", f"{PACKAGE_NAME}.ui"),
+    (f"{PACKAGE_NAME}.environment.environment_resolution", f"{PACKAGE_NAME}.ui"),
+    (f"{PACKAGE_NAME}.environment.resolved_environment", f"{PACKAGE_NAME}.ui"),
 )
 
 
@@ -363,7 +363,7 @@ def test_shared_source_models_do_not_import_concrete_environment():
     graph = _build_import_graph(module_scope_only=False)
     core = _modules_with_prefix(graph, f"{PACKAGE_NAME}.core")
     semantic = _modules_with_prefix(graph, f"{PACKAGE_NAME}.semantic")
-    concrete = {f"{PACKAGE_NAME}.{name}" for name in (
+    concrete = {f"{PACKAGE_NAME}.environment.{name}" for name in (
         "catalog", "resolved_environment", "environment_resolution", "local_sources", "local_runtime", "packages",
     )}
     assert not [(owner, target) for owner in core + semantic for target in graph[owner] & concrete]

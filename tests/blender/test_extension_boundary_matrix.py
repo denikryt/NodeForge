@@ -6,7 +6,8 @@ import json
 import bpy
 import pytest
 
-from NodeForge import compiler, packages
+from NodeForge import compiler
+from NodeForge.environment import packages
 from NodeForge.blender.extension_group_materializer import EXTENSION_AUTHORITY_PROP
 from NodeForge.blender.root_update import RootUpdateError
 from NodeForge.core.errors import CompileError
@@ -190,7 +191,8 @@ def test_grouped_extension_identity_survives_actual_blend_save_reopen(tmp_path):
         from pathlib import Path
         sys.path.insert(0, {str(project.parent)!r})
         import bpy
-        from NodeForge import compiler, packages
+        from NodeForge import compiler
+        from NodeForge.environment import packages
         from NodeForge.blender.extension_group_materializer import EXTENSION_AUTHORITY_PROP
         from NodeForge.function_instances import COMPOSITION_ROOT_ID_PROP
         # The package may already be registered by the parent Blender process.

@@ -91,7 +91,7 @@ value = value
 
 def test_imported_package_module_definition_is_nested_and_import_has_no_effect(tmp_path):
     import json
-    from NodeForge import packages
+    from NodeForge.environment import packages
     root = tmp_path / 'package_source'
     source_dir = root / 'functions'
     source_dir.mkdir(parents=True)
@@ -125,9 +125,9 @@ v = v
 
 
 def test_explicit_local_module_import_materializes_canonical_definition(tmp_path):
-    from NodeForge import catalog
+    from NodeForge.environment import catalog
     from NodeForge.core.local_index import LocalSourceIndex
-    from NodeForge.resolved_environment import ResolvedEnvironment
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.source_environment import ResolvedCatalog
     local_file = tmp_path / 'local_geometry.nf'
     local_file.write_text('''def local_mod_leaf(x: Float) -> Float:

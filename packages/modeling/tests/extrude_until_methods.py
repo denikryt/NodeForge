@@ -135,7 +135,8 @@ def main():
         parser.add_argument('--'+name, type=Path, required=True)
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
     sys.path.insert(0, str(args.nodeforge.resolve().parent))
-    from NodeForge import compiler, packages
+    from NodeForge import compiler
+    from NodeForge.environment import packages
     with tempfile.TemporaryDirectory() as d:
         packages.set_packages_dir_for_tests(Path(d))
         packages.install_package_zip(args.package)

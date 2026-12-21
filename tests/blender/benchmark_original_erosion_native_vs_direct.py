@@ -20,7 +20,8 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from NodeForge import compiler, local_sources, packages
+from NodeForge import compiler
+from NodeForge.environment import local_sources, packages
 from NodeForge.mesh_compute import normalize_mesh_result
 from NodeForge.blender import mesh_compute_runtime as rt
 from NodeForge.blender.mesh_compute_runtime import EvaluatedMeshCompute

@@ -30,10 +30,10 @@ from ..function_instances import (
     direct_library_owner_scope_for_id,
 )
 from ..core.source_catalog import LibraryEntryRecord
-from ..catalog import _validate_resolved_record, load_library_entry_source_for_record
+from ..environment.catalog import _validate_resolved_record, load_library_entry_source_for_record
 
 if TYPE_CHECKING:
-    from ..resolved_environment import ResolvedEnvironment
+    from ..environment.resolved_environment import ResolvedEnvironment
 
 _logger = logging.getLogger(__name__)
 
@@ -181,7 +181,7 @@ def resolve_reloadable_library_entry(
         if not package_id or package_id == CORE_PACKAGE_ID:
             raise CompileError("Selected package function has no canonical package owner")
     if resolved_environment is None:
-        from ..environment_resolution import resolve_environment
+        from ..environment.environment_resolution import resolve_environment
         resolved_environment = resolve_environment()
     if namespace == "local":
         origin = str(group.get("nodeforge_library_source_origin") or "")

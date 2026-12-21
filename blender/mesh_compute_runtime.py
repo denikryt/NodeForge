@@ -437,7 +437,7 @@ def _can_skip_foreign_depsgraph_updates(scene) -> bool:
     full validation. This is an optimization, never a cache authority.
     """
     import bpy
-    from ..local_runtime import runtime_source_active
+    from ..environment.local_runtime import runtime_source_active
 
     if scene is None or bpy.context.scene is not scene:
         return False
@@ -879,7 +879,7 @@ def evaluate_modifier_binding(owner, modifier=None, *, source_scene=None, skip_u
     previous_published = binding.last_published
     try:
         if binding.prepared.source_origin is not None:
-            from ..local_runtime import runtime_source_active
+            from ..environment.local_runtime import runtime_source_active
             if not runtime_source_active(binding.prepared.source_namespace,
                                          binding.prepared.source_origin,
                                          binding.prepared.source_package_id):

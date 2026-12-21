@@ -5,12 +5,12 @@ from dataclasses import fields, is_dataclass
 
 import pytest
 
-from NodeForge import catalog
+from NodeForge.environment import catalog
 from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.core.errors import CompileError
 from NodeForge.core.local_index import LocalSourceIndex
 from NodeForge.semantic.source_environment import ResolvedCatalog
-from NodeForge.resolved_environment import ResolvedEnvironment
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRCall, IRCallableKind
 from NodeForge.semantic.source_callable_session import SourceCallableSession

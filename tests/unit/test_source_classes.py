@@ -272,10 +272,10 @@ def test_class_only_package_owner_type_lookup():
 
 
 def _local_class_environment(tmp_path, files):
-    from NodeForge import catalog
+    from NodeForge.environment import catalog
     from NodeForge.core.local_index import LocalSourceIndex
     from NodeForge.semantic.source_environment import ResolvedCatalog
-    from NodeForge.resolved_environment import ResolvedEnvironment
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     for name, source in files.items():
         (tmp_path / name).write_text(source)
     index = LocalSourceIndex.from_discovery(*catalog.discover_local_sources((tmp_path,), ()))
@@ -365,7 +365,7 @@ def test_class_interface_schema_changes_without_changing_pass_through_ir():
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     from NodeForge.semantic.function_bodies import compile_function_definition
     from NodeForge.semantic.source_environment import ResolvedCatalog
-    from NodeForge.resolved_environment import ResolvedEnvironment
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     env = ResolvedEnvironment({name: ResolvedCatalog(name, {}) for name in ("functions", "examples", "local")})
     source = "class Shape:\n    width: Float\nclass Leaf:\n    shape: Shape\ndef identity(value: Leaf) -> Leaf:\n    return value"
     def prepare(text):
@@ -448,7 +448,7 @@ def test_method_call_analyzes_receiver_once_before_binding(explicit_self):
 
     from NodeForge.core.compiler_identities import CallSiteId
     from NodeForge.semantic.source_environment import ResolvedCatalog
-    from NodeForge.resolved_environment import ResolvedEnvironment
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.analysis import ExpressionAnalyzer, SemanticEnvironment
     from NodeForge.semantic.call_resolution import CallableKind
     from NodeForge.semantic.source_callable_session import SourceCallableSession

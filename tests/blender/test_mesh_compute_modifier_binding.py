@@ -7,7 +7,7 @@ from array import array
 import bpy
 import pytest
 
-from NodeForge import local_sources
+from NodeForge.environment import local_sources
 from NodeForge.compiler import create_mesh_compute_modifier
 from NodeForge.blender import mesh_compute_runtime as runtime
 

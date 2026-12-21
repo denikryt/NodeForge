@@ -380,7 +380,7 @@ def test_group_semantic_preparation_rejects_undeclared_root_inputs():
     """Top-level source never synthesizes implicit input sockets."""
     from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.source_environment import ResolvedCatalog
-    from NodeForge.resolved_environment import ResolvedEnvironment
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.group import analyze_group_source
 
     environment = ResolvedEnvironment(

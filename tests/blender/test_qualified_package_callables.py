@@ -6,7 +6,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from NodeForge import packages
+from NodeForge.environment import packages
 
 
 def _write_source_package(root: Path, package_id: str, functions: dict[str, str]) -> None:

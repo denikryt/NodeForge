@@ -4,9 +4,9 @@ from pathlib import Path
 
 from bpy.types import UIList
 
-from .. import packages
-from ..catalog import structural_examples_records
-from ..local_sources import ensure_local_catalog_dir, local_browser_records
+from ..environment import packages
+from ..environment.catalog import structural_examples_records
+from ..environment.local_sources import ensure_local_catalog_dir, local_browser_records
 
 
 _PACKAGE_BOOTSTRAP_ERRORS: tuple[str, ...] = ()

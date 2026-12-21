@@ -30,7 +30,7 @@ from NodeForge.core.errors import CompileError
 from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.parsing import normalized_statements
 from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedCatalog, ResolvedPackageNamespace
-from NodeForge.resolved_environment import ResolvedEnvironment
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRPanelDeclaration
 from NodeForge.semantic.source_callables import SourceCallablePreparationKey

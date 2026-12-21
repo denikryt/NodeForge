@@ -18,8 +18,8 @@ from .core.compiler_identities import ModuleId
 from .blender.group_assembly import _populate_group
 from .blender.group_backend import BlenderGroupBackend
 from .blender.group_build_request import BlenderGroupBuildRequest
-from .resolved_environment import ResolvedEnvironment
-from .environment_resolution import resolve_environment, _make_compilation_environment
+from .environment.resolved_environment import ResolvedEnvironment
+from .environment.environment_resolution import resolve_environment, _make_compilation_environment
 
 
 class _ResolvedEnvironmentBoundBackend(BlenderGroupBackend):
@@ -366,7 +366,7 @@ def _materialize_standalone_module_definition(snapshot, definition, backend):
 
 def _resolve_selected_catalog_record(namespace, source_origin, package_id="", *, resolved_environment=None):
     """Resolve the exact selection in one admitted environment, never by display name."""
-    from .catalog import exact_catalog_record
+    from .environment.catalog import exact_catalog_record
     if namespace not in {"local", "examples"}:
         raise CompileError("Expected a selected Local or Examples source")
     environment = resolved_environment if resolved_environment is not None else _make_compilation_environment()
@@ -380,7 +380,7 @@ def _resolve_selected_catalog_record(namespace, source_origin, package_id="", *,
 
 def resolve_catalog_script(namespace, source_origin, package_id="", *, resolved_environment=None):
     """Capture one admitted ordinary .nf source plus its exact environment."""
-    from .catalog import read_selected_nf_script
+    from .environment.catalog import read_selected_nf_script
     record, environment = _resolve_selected_catalog_record(
         namespace, source_origin, package_id, resolved_environment=resolved_environment)
     return record, read_selected_nf_script(record), environment
@@ -394,7 +394,7 @@ def create_selected_library_group_auto(namespace: str, source_origin: str, owner
     Ordinary catalog entries keep their existing reusable materialization path;
     an explicitly used Python callback installs the root modifier instead.
     """
-    from .catalog import read_selected_nf_script
+    from .environment.catalog import read_selected_nf_script
     record, environment = _resolve_selected_catalog_record(
         namespace, source_origin, package_id, resolved_environment=resolved_environment)
     if (record.source_path is not None and record.source_path.suffix == ".nf"

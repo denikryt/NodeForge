@@ -11,9 +11,9 @@ import tempfile
 from pathlib import Path
 from typing import Iterable
 
-from .core.errors import CompileError
+from ..core.errors import CompileError
 from . import catalog
-from .core.source_catalog import LibraryEntryRecord, _canonical_path, _path_key, is_public_local_name
+from ..core.source_catalog import LibraryEntryRecord, _canonical_path, _path_key, is_public_local_name
 
 
 _LOCAL_SOURCES_REGISTRY_VERSION = 1
@@ -245,7 +245,7 @@ def _catalog_input_paths() -> tuple[tuple[Path, ...], tuple[Path, ...]]:
 
 def local_source_index():
     """Build one immutable current Local index for live browser/direct operations."""
-    from .core.local_index import LocalSourceIndex
+    from ..core.local_index import LocalSourceIndex
 
     roots, files = _catalog_input_paths()
     return LocalSourceIndex.from_discovery(*catalog.discover_local_sources(roots, files))

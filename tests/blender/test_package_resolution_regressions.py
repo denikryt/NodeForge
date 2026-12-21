@@ -8,13 +8,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from NodeForge import compiler, catalog, local_sources, packages
+from NodeForge import compiler
+from NodeForge.environment import catalog, local_sources, packages
 from NodeForge.ui import context as ui_context
 from NodeForge.ui import operators_local as ui_operators_local
 from NodeForge.ui import properties as ui_properties
 from NodeForge.blender import library_groups, storage
 from NodeForge.core.errors import CompileError
-from NodeForge.environment_resolution import resolve_environment
+from NodeForge.environment.environment_resolution import resolve_environment
 
 
 def _package(root, package_id, namespace, *, python=False):

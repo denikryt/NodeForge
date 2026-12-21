@@ -21,7 +21,7 @@ import warnings
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from NodeForge import local_sources
+from NodeForge.environment import local_sources
 from NodeForge.blender import mesh_compute_runtime as runtime
 from NodeForge.compiler import create_mesh_compute_modifier
 

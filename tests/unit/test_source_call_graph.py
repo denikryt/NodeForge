@@ -8,7 +8,7 @@ from NodeForge.semantic.source_modules import parse_source_module, resolve_sourc
 from NodeForge.semantic.source_callable_session import SourceCallableSession
 from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.semantic.source_environment import ResolvedCatalog
-from NodeForge.resolved_environment import ResolvedEnvironment
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source
 
 
@@ -747,10 +747,10 @@ def test_uninvoked_entry_expression_and_control_flow_calls(source):
 def test_foreign_same_name_call_does_not_suppress_local_entry(tmp_path, monkeypatch):
     """The same leaf name in another module has a distinct definition identity."""
     from test_nested_package_functions import _install_namespace_package
-    from NodeForge import local_sources
+    from NodeForge.environment import local_sources
     monkeypatch.setattr(local_sources, "_catalog_input_paths", lambda: ((), ()))
-    from NodeForge import packages
-    from NodeForge.environment_resolution import resolve_environment
+    from NodeForge.environment import packages
+    from NodeForge.environment.environment_resolution import resolve_environment
     from NodeForge.semantic.source_modules import uninvoked_entries
     try:
         _install_namespace_package(tmp_path, {'foreign.nf': 'def a() -> Float:\n    return 2.0\n'})

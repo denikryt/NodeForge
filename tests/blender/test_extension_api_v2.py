@@ -12,7 +12,7 @@ import bpy
 import pytest
 
 from helpers import compile_group
-from NodeForge import packages
+from NodeForge.environment import packages
 from NodeForge.core.errors import CompileError
 
 pytestmark = pytest.mark.blender

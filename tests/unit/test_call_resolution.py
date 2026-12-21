@@ -224,7 +224,7 @@ def test_local_or_explicit_import_collision_with_package_is_ambiguous(tmp_path, 
     with pytest.raises(Exception, match="Ambiguous callable 'foo'"):
         resolve_simple_callable("foo", CallableEnvironment(frozenset(), {}, {"foo": binding}, {"pkg": package}))
 
-    from NodeForge import catalog
+    from NodeForge.environment import catalog
     from NodeForge.core.local_index import LocalSourceIndex
     from NodeForge.semantic import call_resolution
     from NodeForge.semantic.source_bindings import LocalDirectoryNamespaceBinding
@@ -261,6 +261,7 @@ def test_resolver_module_has_no_live_catalog_package_or_system_discovery_imports
     source = Path(module.__file__).read_text(encoding="utf-8")
     assert "from .library import" not in source
     assert "from .packages import" not in source
+    assert "from ..environment" not in source
     assert "from .systems.registry import" not in source
     assert "import bpy" not in source
     assert "from .values import" not in source

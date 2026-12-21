@@ -4,8 +4,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-LOCAL_SOURCE = ROOT / "local_sources.py"
-CATALOG_SOURCE = ROOT / "catalog.py"
+LOCAL_SOURCE = ROOT / "environment" / "local_sources.py"
+CATALOG_SOURCE = ROOT / "environment" / "catalog.py"
 
 
 def test_local_catalog_uses_blender_user_resource_not_package_local_dir():

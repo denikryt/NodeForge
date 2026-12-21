@@ -15,7 +15,8 @@ from helpers import (
     _evaluated_mesh_snapshot,
     _socket_identifier_by_name,
 )
-from NodeForge import compiler, packages
+from NodeForge import compiler
+from NodeForge.environment import packages
 from NodeForge.core.errors import CompileError
 
 

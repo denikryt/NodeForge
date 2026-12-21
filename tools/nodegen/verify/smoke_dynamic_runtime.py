@@ -4,7 +4,7 @@ from pathlib import Path
 import bpy
 if os.environ.get('NODEFORGE_CORE_PARENT'):sys.path.insert(0,os.environ['NODEFORGE_CORE_PARENT'])
 sys.path.insert(0,str(Path(__file__).parent))
-from NodeForge import packages
+from NodeForge.environment import packages
 from validate_nodes import run_case
 
 def main():

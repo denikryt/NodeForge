@@ -518,7 +518,7 @@ result = rgba()
 def test_nested_package_inline_identity_and_source_add(tmp_path):
     """Qualified same-name package exports inline independently and still support Add."""
     import json
-    from NodeForge import packages
+    from NodeForge.environment import packages
 
     packages.set_packages_dir_for_tests(tmp_path / 'installed')
     try:
@@ -581,7 +581,7 @@ result = wrapper(2.0)
 def test_inline_rotation_package_function_uses_caller_tree(tmp_path):
     """Imported Rotation defaults materialize in the immediate caller's tree."""
     import json
-    from NodeForge import packages
+    from NodeForge.environment import packages
 
     packages.set_packages_dir_for_tests(tmp_path / 'installed')
     try:
@@ -708,7 +708,7 @@ result = outer(2.0)
 def test_installed_nodeforge_nodes_constants_respect_socket_fallbacks(tmp_path):
     """Real v1.3 wrapper defaults preserve ordinary and contextual socket semantics."""
     from pathlib import Path
-    from NodeForge import packages
+    from NodeForge.environment import packages
 
     source_root = Path(__file__).resolve().parents[3] / 'nodeforge.nodes'
     if not (source_root / 'nodeforge_package.json').exists():

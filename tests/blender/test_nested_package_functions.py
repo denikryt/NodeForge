@@ -6,7 +6,8 @@ from pathlib import Path
 import bpy
 import pytest
 
-from NodeForge import compiler, packages
+from NodeForge import compiler
+from NodeForge.environment import packages
 from NodeForge.core.errors import CompileError
 
 
@@ -86,7 +87,7 @@ def native(value: Annotated[Float, EvaluationMode.RUNTIME_ONLY]) -> Float: ...
 def test_package_index_preserves_exact_canonical_members_without_functions_browser(tmp_path):
     """Removing Functions UI preserves both same-named semantic exports."""
     from NodeForge.ui import registration as ui_registration
-    from NodeForge.environment_resolution import resolve_environment
+    from NodeForge.environment.environment_resolution import resolve_environment
 
     _install_source_package(tmp_path / 'source')
     namespace = resolve_environment().package_by_id('vendor.nested')

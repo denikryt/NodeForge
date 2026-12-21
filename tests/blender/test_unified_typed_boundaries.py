@@ -102,9 +102,9 @@ def test_definition_only_invalid_unused_parameter_does_not_mutate_user_tree():
 
 def test_imported_default_uses_definition_module_not_caller_constants(tmp_path):
     """Imported defaults are evaluated with the defining module's captured constants."""
-    from NodeForge import catalog
+    from NodeForge.environment import catalog
     from NodeForge.core.local_index import LocalSourceIndex
-    from NodeForge.resolved_environment import ResolvedEnvironment
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.source_environment import ResolvedCatalog
 
     local_file = tmp_path / 'defaults.nf'

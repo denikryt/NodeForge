@@ -14,7 +14,7 @@ from NodeForge.function_instances import (
     function_group_owner_scope,
 )
 from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedCatalog, ResolvedPackageNamespace
-from NodeForge.resolved_environment import ResolvedEnvironment
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source
 
 pytestmark = pytest.mark.unit

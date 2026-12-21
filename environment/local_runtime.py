@@ -10,13 +10,13 @@ from __future__ import annotations
 import inspect
 from pathlib import Path
 
-from .core.errors import CompileError, InternalCompilerError
-from .core.extension_contracts import ExtensionCallableId
-from .extensions.registry import (
+from ..core.errors import CompileError, InternalCompilerError
+from ..core.extension_contracts import ExtensionCallableId
+from ..extensions.registry import (
     ExtensionOwnerSession, capture_owner_code_snapshot_from_sources,
 )
 from .local_sources import is_registered_local_python_source
-from .mesh_compute import MeshComputeDeclaration, parse_mesh_compute_source
+from ..mesh_compute import MeshComputeDeclaration, parse_mesh_compute_source
 
 
 def local_runtime_owner_key(record) -> tuple[str, ...]:
@@ -44,7 +44,7 @@ def _interface_source(declaration: MeshComputeDeclaration) -> str:
         params.append(f"{name}: Annotated[{typ[kind]}, EvaluationMode.{mode}]{suffix}")
     return (
         "from typing import Annotated\n"
-        f"from {__package__} import EvaluationMode, Geometry, Float, Int, Bool\n"
+        f"from {__package__.rsplit('.', 1)[0]} import EvaluationMode, Geometry, Float, Int, Bool\n"
         "EXTENSION_API = 2\n"
         f"EXTENSIONS = {{{declaration.name!r}: '.backend:{declaration.name}'}}\n"
         f"def {declaration.name}({', '.join(params)}) -> Geometry:\n    ...\n"
@@ -89,7 +89,7 @@ def runtime_source_active(namespace: str, source_path: str | Path, package_id: s
 def capture_local_runtime_session(record) -> tuple[ExtensionCallableId, ExtensionOwnerSession]:
     """Capture one registered Local source and its v2 adapter without running its code."""
     owner_key = local_runtime_owner_key(record)
-    from .core.source_catalog import _path_key
+    from ..core.source_catalog import _path_key
     if record.source_origin != _path_key(record.source_path):
         raise CompileError("Selected Local runtime source has inconsistent canonical identity")
     if not runtime_source_active(record.namespace, record.source_path, record.package_id):

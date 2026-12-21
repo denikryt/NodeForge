@@ -5,7 +5,7 @@ from __future__ import annotations
 import bpy
 import pytest
 
-from NodeForge import catalog
+from NodeForge.environment import catalog
 from NodeForge.compiler import create_examples_source_group, create_expression_group
 from NodeForge.core.errors import CompileError
 

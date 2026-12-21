@@ -419,7 +419,7 @@ def test_const_scalar_inputs_in_private_prefix_are_typed_and_uniform():
 
 def test_regular_group_compile_rejects_unbound_local_python_before_blender_mutation(tmp_path, monkeypatch):
     """Ordinary create_expression_group cannot accidentally publish an empty runtime group."""
-    from NodeForge import local_sources
+    from NodeForge.environment import local_sources
     from NodeForge.compiler import create_expression_group
     from NodeForge.core.errors import CompileError
 

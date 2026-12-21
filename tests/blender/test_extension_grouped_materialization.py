@@ -7,7 +7,8 @@ import bpy
 import pytest
 
 from helpers import compile_group
-from NodeForge import packages, compiler
+from NodeForge.environment import packages
+from NodeForge import compiler
 from NodeForge.blender.extension_group_materializer import EXTENSION_AUTHORITY_PROP
 from test_extension_dynamic_results import _write_package
 

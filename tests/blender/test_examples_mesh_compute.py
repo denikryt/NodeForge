@@ -5,7 +5,8 @@ from __future__ import annotations
 import bpy
 import pytest
 
-from NodeForge import catalog, local_sources, ui
+from NodeForge.environment import catalog, local_sources
+from NodeForge import ui
 from NodeForge.ui import context as ui_context
 from NodeForge.ui import lists as ui_lists
 from NodeForge.ui import panels as ui_panels
@@ -71,7 +72,7 @@ def _select_source(nf):
 def test_selected_examples_compiles_modifier_and_removed_owner_fails_closed(
         selected_examples, registered_ui, mesh_object):
     """Examples compile without grants and invalidate when the source disappears."""
-    from NodeForge.local_runtime import runtime_source_active
+    from NodeForge.environment.local_runtime import runtime_source_active
     bundled, nf = selected_examples
     _select_mesh(mesh_object)
     _select_source(nf)

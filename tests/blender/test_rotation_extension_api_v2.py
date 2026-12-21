@@ -7,7 +7,8 @@ import json
 import bpy
 import pytest
 
-from NodeForge import compiler, packages
+from NodeForge import compiler
+from NodeForge.environment import packages
 from NodeForge.core.errors import CompileError
 from NodeForge.core.value_defaults import normalize_float_constant
 

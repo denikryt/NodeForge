@@ -374,7 +374,8 @@ def test_output_popup_has_three_forms_and_no_expression_return():
 
 def test_imported_module_and_selected_reload_do_not_publish_root_outputs(tmp_path, monkeypatch):
     """Only compiling a full root executes its output directives."""
-    from NodeForge import compiler, local_sources
+    from NodeForge import compiler
+    from NodeForge.environment import local_sources
 
     folder = tmp_path / "local"
     folder.mkdir()

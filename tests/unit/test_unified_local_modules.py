@@ -2,12 +2,12 @@
 
 import pytest
 
-from NodeForge import catalog
+from NodeForge.environment import catalog
 from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.core.errors import CompileError
 from NodeForge.core.local_index import LocalSourceIndex
 from NodeForge.semantic.source_environment import ResolvedCatalog
-from NodeForge.resolved_environment import ResolvedEnvironment
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.call_resolution import (
     CallableEnvironment,
     CallableKind,
@@ -161,7 +161,7 @@ def test_calling_a_file_module_without_member_is_a_source_error(tmp_path):
 
 def test_unselected_local_registry_failure_is_lazy_and_replayed(tmp_path, monkeypatch):
     """Local-free modules do not evaluate a broken registry; selected imports do."""
-    from NodeForge import environment_resolution, local_sources
+    from NodeForge.environment import environment_resolution, local_sources
     registry = tmp_path / 'registry.json'
     registry.write_text('{"version":999,"roots":[]}', encoding='utf-8')
     monkeypatch.setattr(local_sources, '_local_sources_registry_path', lambda: registry)

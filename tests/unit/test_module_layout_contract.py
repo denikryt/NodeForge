@@ -11,8 +11,9 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 # boundaries; internal implementation filenames are free to evolve inside each owner.
 CANONICAL_OWNER_ANCHORS = (
     "compiler.py",
-    "catalog.py",
-    "local_sources.py",
+    "environment/__init__.py",
+    "environment/catalog.py",
+    "environment/local_sources.py",
     "core/__init__.py",
     "core/evaluation_modes.py",
     "core/source_catalog.py",
@@ -40,6 +41,14 @@ RETIRED_OWNER_PATHS = (
     "extensions/values.py",
     "extensions/semantics.py",
     "local_index.py",
+    "packages.py",
+    "local_sources.py",
+    "local_runtime.py",
+    "catalog.py",
+    "package_function_index.py",
+    "bundled_packages.py",
+    "environment_resolution.py",
+    "resolved_environment.py",
 )
 
 

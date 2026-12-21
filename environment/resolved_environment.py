@@ -6,10 +6,10 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping
 
-from .core.errors import CompileError
-from .core.source_catalog import LibraryEntryRecord
-from .extensions.registry import ExtensionRegistry
-from .semantic.source_environment import ResolvedCatalog, ResolvedPackageNamespace, _CATALOG_NAMES
+from ..core.errors import CompileError
+from ..core.source_catalog import LibraryEntryRecord
+from ..extensions.registry import ExtensionRegistry
+from ..semantic.source_environment import ResolvedCatalog, ResolvedPackageNamespace, _CATALOG_NAMES
 
 
 def _freeze_package_selection(package_namespaces, extension_registry):

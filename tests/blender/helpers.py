@@ -22,7 +22,7 @@ from NodeForge.core.errors import CompileError
 from NodeForge.blender import generated_resources
 from NodeForge.blender import group_backend as blender_group_backend
 from NodeForge.blender.values import Value
-from NodeForge.environment_resolution import resolve_environment
+from NodeForge.environment.environment_resolution import resolve_environment
 from NodeForge.semantic import builtin_registry as registry
 
 

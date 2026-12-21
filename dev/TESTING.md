@@ -72,10 +72,10 @@ finished.
 
 Run Ruff, Basedpyright and the metrics script from the checkout root.
 Ruff and the metrics script check runtime Python sources: root modules,
-`core/`, `semantic/`, `blender/`, `extensions/`, `editor/` and `ui/`.
+`core/`, `environment/`, `semantic/`, `blender/`, `extensions/`, `editor/` and `ui/`.
 
 ```sh
-runtime_dirs=(core/ semantic/ blender/ extensions/ editor/ ui/)
+runtime_dirs=(core/ environment/ semantic/ blender/ extensions/ editor/ ui/)
 "$work/venv/bin/ruff" check ./*.py "${runtime_dirs[@]}"
 "$python" tools/quality/metrics.py report
 "$python" tools/quality/metrics.py check

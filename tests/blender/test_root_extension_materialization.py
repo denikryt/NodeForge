@@ -6,7 +6,8 @@ from pathlib import Path
 import bpy
 import pytest
 
-from NodeForge import compiler, packages
+from NodeForge import compiler
+from NodeForge.environment import packages
 from NodeForge.core.errors import CompileError
 from NodeForge.blender.generated_resources import read_group_manifest
 from NodeForge.blender.extension_group_materializer import EXTENSION_AUTHORITY_PROP
@@ -271,7 +272,8 @@ def test_collection_save_reopen_and_recompile(tmp_path):
 from pathlib import Path
 sys.path.insert(0, {str(project.parent)!r})
 import bpy
-from NodeForge import compiler, packages
+from NodeForge import compiler
+from NodeForge.environment import packages
 packages.set_packages_dir_for_tests(Path({str(tmp_path / 'packages-subprocess')!r}))
 packages.install_package_directory(Path({str(project / 'packages/nodes')!r}))
 source = """from packages import nodes

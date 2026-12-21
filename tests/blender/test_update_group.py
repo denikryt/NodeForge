@@ -1,6 +1,6 @@
 from helpers import *
 
-from NodeForge import local_sources
+from NodeForge.environment import local_sources
 from NodeForge.blender import update as blender_update
 
 

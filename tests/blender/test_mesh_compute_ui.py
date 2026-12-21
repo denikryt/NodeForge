@@ -7,7 +7,8 @@ from helpers import compile_root
 import bpy
 import pytest
 
-from NodeForge import local_sources, ui
+from NodeForge.environment import local_sources
+from NodeForge import ui
 from NodeForge.ui import context as ui_context
 from NodeForge.ui import lists as ui_lists
 from NodeForge.ui import operators_compile as ui_operators_compile

@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from NodeForge import packages
+from NodeForge.environment import packages
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]

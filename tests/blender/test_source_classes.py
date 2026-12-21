@@ -661,7 +661,8 @@ output(point(vector(x,third,moved.width)))
 
 @pytest.mark.parametrize("kind", ["LOCAL", "EXAMPLES", "PACKAGE"])
 def test_private_method_reload_from_class_only_source_owner(kind, tmp_path, monkeypatch):
-    from NodeForge import compiler, local_sources, packages
+    from NodeForge import compiler
+    from NodeForge.environment import local_sources, packages
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
     from NodeForge.class_socket_contracts import read_class_socket_contracts
     import json
@@ -794,7 +795,8 @@ shape=Shape(2.0)
 
 
 def test_methods_with_same_declaration_path_in_distinct_modules(tmp_path, monkeypatch):
-    from NodeForge import compiler, local_sources
+    from NodeForge import compiler
+    from NodeForge.environment import local_sources
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
     local = tmp_path / "local"
     local.mkdir()
@@ -1024,7 +1026,8 @@ def test_class_method_statements_do_not_mutate_receiver_or_create_builder_state(
 @pytest.mark.parametrize("imported", [False, True])
 def test_class_input_independent_entry(mixed, imported, tmp_path, monkeypatch):
     """Compile uncalled class-typed definitions through the ordinary Text path."""
-    from NodeForge import compiler, local_sources
+    from NodeForge import compiler
+    from NodeForge.environment import local_sources
     from NodeForge.class_socket_contracts import read_class_socket_contracts
 
     declaration = "class Shape:\n    width: Float\n"
@@ -1130,7 +1133,8 @@ wrapper = Wrapper(raw)
 ], ids=["shared", "unique", "inline"])
 def test_imported_method_and_function_call_parity(tmp_path, monkeypatch, modifiers, group_count, unique_count):
     """Free and receiver calls share defining constants, nominal types and materialization policy."""
-    from NodeForge import compiler, local_sources
+    from NodeForge import compiler
+    from NodeForge.environment import local_sources
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
     from NodeForge.semantic.source_callables import deserialize_module_parameter_signature
     from NodeForge.class_socket_contracts import read_class_socket_contracts

@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
 import pytest
 
-from NodeForge import packages
+from NodeForge.environment import catalog, packages
+from NodeForge.environment.bundled_packages import BUNDLED_PACKAGES
 
 
 @pytest.fixture(autouse=True)
@@ -307,3 +310,18 @@ def test_independent_zip_and_source_packages_still_install_together(tmp_path):
     shutil.copyfile(extra, bundle / extra.name)
     assert packages.install_included_packages(extension) == ()
     assert {r.manifest.package_id for r in packages.active_package_records()} == {'nodeforge.nodes', 'vendor.math'}
+
+
+def test_release_mapping_is_standalone_in_arbitrarily_named_checkout(tmp_path):
+    """The release workflow reads the canonical mapping without importing the add-on."""
+    root = Path(__file__).resolve().parents[2]
+    checkout = tmp_path / "arbitrary-checkout"
+    (checkout / "environment").mkdir(parents=True)
+    shutil.copy2(root / "environment/bundled_packages.py", checkout / "environment")
+    result = subprocess.run(
+        [sys.executable, "-I", "-c",
+         'import json, runpy; print(json.dumps(runpy.run_path("environment/bundled_packages.py")["BUNDLED_PACKAGES"]))'],
+        cwd=checkout, check=True, capture_output=True, text=True,
+    )
+    assert json.loads(result.stdout) == BUNDLED_PACKAGES
+    assert catalog._package_root() == root

@@ -6,8 +6,8 @@ import types
 
 import pytest
 
-from NodeForge import packages
-from NodeForge.environment_resolution import resolve_environment
+from NodeForge.environment import packages
+from NodeForge.environment.environment_resolution import resolve_environment
 from NodeForge.core.errors import CompileError
 from NodeForge.semantic.call_resolution import (CallableEnvironment, CallableKind,
     resolve_package_callable)

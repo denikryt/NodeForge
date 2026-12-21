@@ -119,7 +119,7 @@ def test_canonical_version_matches_public_export_and_manifest():
     import tomllib
     from NodeForge import NODEFORGE_VERSION, bl_info
     from NodeForge.core.version import NODEFORGE_VERSION as canonical_version
-    from NodeForge.packages import _current_nodeforge_version
+    from NodeForge.environment.packages import _current_nodeforge_version
 
     root = Path(__file__).resolve().parents[2]
     manifest = tomllib.loads((root / "blender_manifest.toml").read_text())

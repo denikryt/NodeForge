@@ -20,7 +20,8 @@ for _path in (ROOT, PACKAGE_PARENT):
 
 import bpy
 
-from NodeForge import compiler, local_sources, packages
+from NodeForge import compiler
+from NodeForge.environment import local_sources, packages
 from NodeForge.function_instances import FUNCTION_INSTANCE_KEY_PROP, FUNCTION_DEFINITION_OWNER_PROP
 from NodeForge.core.errors import CompileError
 

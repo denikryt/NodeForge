@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from NodeForge import packages
+from NodeForge.environment import packages
 
 
 def _make_package(root: Path, *, version: str = "1.0.0", value: float = 1.0) -> None:
