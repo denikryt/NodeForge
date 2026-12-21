@@ -8,7 +8,7 @@ from bpy.types import Operator
 from bpy.props import StringProperty
 
 from ..compiler import update_mesh_compute_modifier, update_library_catalog_group
-from ..errors import CompileError, InternalCompilerError
+from ..core.errors import CompileError, InternalCompilerError
 from ..blender.storage import _extract_group_source
 from ..blender.source_workflow import (
     current_text_or_none, read_editor_source, capture_editor_source, SourceInput,

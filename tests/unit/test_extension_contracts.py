@@ -5,7 +5,7 @@ import inspect
 import pytest
 
 from NodeForge.blender.socket_types import socket_type_for_nf_type
-from NodeForge.evaluation_modes import EvaluationMode
+from NodeForge.core.evaluation_modes import EvaluationMode
 from NodeForge.extensions.contracts import (
     ExtensionCallableId,
     ExtensionCallableSpec,
@@ -14,7 +14,7 @@ from NodeForge.extensions.contracts import (
     TypeSpec,
     validate_extension_argument_positions,
 )
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 
 pytestmark = pytest.mark.unit
 

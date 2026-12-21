@@ -1,11 +1,11 @@
 """Explicit single-user function-group detachment preserves user graph/resources."""
 
 from helpers import *
-from NodeForge.compiler_identities import parse_module_definition_function_id
+from NodeForge.core.compiler_identities import parse_module_definition_function_id
 from NodeForge.blender.group_authority import detach_selected_source_owner, TRANSACTION_PRIVATE_PROP
 from NodeForge.blender import library_groups
 from NodeForge.catalog import LibraryEntryRecord, _path_key
-from NodeForge.compiler_identities import library_function_id_for_record
+from NodeForge.core.compiler_identities import library_function_id_for_record
 from NodeForge.function_instances import FUNCTION_DEFINITION_OWNER_PROP, stamp_function_metadata
 
 
@@ -24,7 +24,7 @@ v = v
     root = bpy.data.node_groups.new('NFTest_module_detachment', 'GeometryNodeTree')
     root = compile_root(initial, root).published_tree
     original = _group('detachable_function')
-    from NodeForge.compiler_identities import parse_module_definition_function_id
+    from NodeForge.core.compiler_identities import parse_module_definition_function_id
     module_context = parse_module_definition_function_id(original['nodeforge_module_definition']).module.origin
     copy = original.copy()
     copy["nodeforge_resource_provenance_probe"] = "retain"

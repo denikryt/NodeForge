@@ -2,12 +2,12 @@
 
 import ast
 
-from ..errors import CompileError
-from ..nf_types import NFType
+from ..core.errors import CompileError
+from ..core.nf_types import NFType
 from .inline_arguments import inline_parameter_specs, inline_parameter_is_direct_single_sink
 from .value_materialization import (join_is_identity, named_vector_requires_output,
                                     vector_components_are_deferred)
-from ..result_keys import validate_named_result_key
+from ..core.result_keys import validate_named_result_key
 from .ir import (IRAssign, IRBindLeaves, IRBinding, IRCall, IRCallableKind,
                  IRDiscardExpression, IRFinalExpression, IROutput, IRInputDeclaration,
                  IRFunctionMaterializationMode, IRLiteral, IRVectorLiteral, IRPanelDeclaration)

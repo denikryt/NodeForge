@@ -6,8 +6,8 @@ from dataclasses import dataclass
 import bpy
 
 from .. import compiler
-from ..compiler_identities import TEXT_MODULE_CONTEXT_PROP
-from ..errors import CompileError
+from ..core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+from ..core.errors import CompileError
 from .root_update import RootUpdateError, validate_base_target
 
 

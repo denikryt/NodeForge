@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .errors import CompileError
+from .core.errors import CompileError
 from .blender.library_groups import (
     materialize_library_entry_group_for_record,
     resolve_reloadable_library_entry,
@@ -14,7 +14,7 @@ from .semantic.source_callable_session import SourceCallableSession
 from .semantic.group import SemanticGroupCompilation, analyze_group_source
 from .semantic.source_modules import SourceModuleSnapshot
 from .blender.direct_composition import PreparedDefinitionEntry
-from .compiler_identities import ModuleId
+from .core.compiler_identities import ModuleId
 from .blender.group_assembly import _populate_group
 from .blender.group_backend import BlenderGroupBackend
 from .blender.group_build_request import BlenderGroupBuildRequest
@@ -61,14 +61,14 @@ def _prepare_mesh_compute_root(backend, source: str, *, name: str, existing_grou
     Unlike an ordinary function Node Group it can therefore host root-only
     Extension API callbacks, while every function it calls remains NESTED.
     """
-    from .compiler_identities import ModuleId, module_definition_function_id
+    from .core.compiler_identities import ModuleId, module_definition_function_id
     from .semantic.source_modules import (
         parse_source_module, resolve_source_module, resolve_source_call_graph,
     )
     from .semantic.function_signatures import compile_function_signature
     from .semantic.source_callables import serialize_local_signature
     from .semantic.runtime_capabilities import RuntimeRole
-    from .nf_types import NFType
+    from .core.nf_types import NFType
 
     identity = backend.resolve_root_compilation_identity(existing_group)
     module_id = ModuleId("ROOT_TEXT", f"mesh-compute:{identity.root_owner_id}")
@@ -104,7 +104,7 @@ def _prepare_mesh_compute_root(backend, source: str, *, name: str, existing_grou
         runtime_role=RuntimeRole.ROOT,
     ).group
     inputs, outputs = prepared.interface.inputs, prepared.interface.outputs
-    from .semantic.class_types import ClassType
+    from .core.class_types import ClassType
     if any(isinstance(item.typ, ClassType) for item in (*inputs, *outputs)):
         raise CompileError("Mesh Compute modifier entry cannot expose class sockets")
     if _requires_mesh_compute(prepared) and (
@@ -126,7 +126,7 @@ def create_expression_group(source: str, name: str = "NodeForge Group"):
     Use ``compile_source_in_tree`` for executable top-level composition.
     """
     from uuid import uuid4
-    from .compiler_identities import ModuleId
+    from .core.compiler_identities import ModuleId
     from .semantic.source_modules import parse_source_module, resolve_source_module
 
     snapshot = parse_source_module(source, ModuleId("ROOT_TEXT", f"standalone:{uuid4().hex}"))
@@ -161,7 +161,7 @@ class PreparedDirectSource:
 def prepare_direct_source(source: str, target=None, *, module_context: str | None = None,
                           source_module_id: ModuleId | None = None, resolved_environment=None) -> PreparedDirectSource:
     """Validate the root and required entries before any physical graph construction."""
-    from .compiler_identities import GroupCompilationIdentity, ModuleId
+    from .core.compiler_identities import GroupCompilationIdentity, ModuleId
     from .function_instances import (COMPOSITION_ROOT_ID_PROP, function_group_owner_scope,
                                      new_root_owner_id, validate_root_owner_id)
     from .semantic.source_modules import parse_source_module
@@ -316,7 +316,7 @@ def _materialize_standalone_module_definition(snapshot, definition, backend):
     This is a user-requested Add, not a module import or initial base-tree
     composition. Executable top-level source statements are never evaluated.
     """
-    from .compiler_identities import GroupCompilationIdentity, module_definition_function_id
+    from .core.compiler_identities import GroupCompilationIdentity, module_definition_function_id
     from .function_instances import function_materialization_owner_scope
     from .semantic.function_signatures import compile_function_signature
     from .semantic.source_callables import serialize_local_signature
@@ -400,7 +400,7 @@ def create_selected_library_group_auto(namespace: str, source_origin: str, owner
     if (record.source_path is not None and record.source_path.suffix == ".nf"
             and record.kind == "script"):
         from .semantic.source_modules import parse_source_module, resolve_source_module, resolve_source_call_graph
-        from .compiler_identities import ModuleId
+        from .core.compiler_identities import ModuleId
 
         source = read_selected_nf_script(record)
         module_id = ModuleId(namespace.upper(), record.source_origin)
@@ -540,7 +540,7 @@ def ensure_source_text_context(text, *, persist=True) -> str:
     """
     import bpy
     import uuid
-    from .compiler_identities import TEXT_MODULE_CONTEXT_PROP
+    from .core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 
     if text is None or not any(item is text for item in bpy.data.texts):
         raise CompileError('A live Blender Text is required for source binding')
@@ -562,7 +562,7 @@ def _reload_selected_module_definition(
     group, backend, *, explicit_source=None, module_context=None,
 ):
     """Reload an exact MODULE_DEF specialization into its selected datablock."""
-    from .compiler_identities import (
+    from .core.compiler_identities import (
         GroupCompilationIdentity, parse_module_definition_function_id,
     )
     from .semantic.source_callables import deserialize_module_parameter_signature
@@ -680,7 +680,7 @@ def update_expression_group(group, source: str):
             'Update requires a canonical MODULE_DEF Function Node Group; '
             'legacy generated-root scripts are unsupported'
         )
-    from .compiler_identities import parse_module_definition_function_id
+    from .core.compiler_identities import parse_module_definition_function_id
     function_id = parse_module_definition_function_id(group['nodeforge_module_definition'])
     if function_id.module.kind != 'ROOT_TEXT':
         raise CompileError('Use source Reload for Local, Examples and package definitions')

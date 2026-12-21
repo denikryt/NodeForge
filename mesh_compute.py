@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Callable, Mapping
 
-from .errors import CompileError
+from .core.errors import CompileError
 
 
 @dataclass(frozen=True)

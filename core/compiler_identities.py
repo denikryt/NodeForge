@@ -12,7 +12,7 @@ import json
 from dataclasses import dataclass
 from typing import TypeAlias
 
-from .extensions.contracts import ExtensionCallableId
+from ..extensions.contracts import ExtensionCallableId
 
 CORE_PACKAGE_ID = "__nodeforge_core__"
 TEXT_MODULE_CONTEXT_PROP = "nodeforge_source_text_context_v1"
@@ -314,7 +314,7 @@ def library_function_id(namespace: str, package_id: str | None, name: str) -> Fu
 def library_function_id_for_record(record) -> FunctionId:
     """Construct imported identity with mandatory canonical origin for Local sources."""
     if record.namespace == "examples" and getattr(record, "folder_path", ""):
-        from .catalog import is_public_local_name
+        from ..catalog import is_public_local_name
         from pathlib import PurePosixPath
         directory = PurePosixPath(record.folder_path)
         if (not all(is_public_local_name(part) for part in directory.parts)
@@ -328,7 +328,7 @@ def library_function_id_for_record(record) -> FunctionId:
     if record.namespace != "local":
         return library_function_id(record.namespace, record.package_id, record.name)
     import os
-    from .catalog import is_public_local_name
+    from ..catalog import is_public_local_name
 
     origin = getattr(record, "source_origin", "")
     if (

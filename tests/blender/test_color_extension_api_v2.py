@@ -13,10 +13,10 @@ import pytest
 
 from helpers import compile_group
 from NodeForge import Color, packages
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.extension_api import ExtensionBackendContext
 from NodeForge.extension_annotations import MARKER_TO_NF_TYPE
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 
 pytestmark = pytest.mark.blender
 

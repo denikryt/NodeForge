@@ -1,6 +1,6 @@
 """Structured errors preserve exception identity, not only string descriptions."""
 
-from NodeForge.errors import CompileRecoveryError, CompileError, InternalCompilerError, NFError
+from NodeForge.core.errors import CompileRecoveryError, CompileError, InternalCompilerError, NFError
 from NodeForge.packages import PackageError
 
 

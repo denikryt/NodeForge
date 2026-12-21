@@ -14,7 +14,7 @@ from NodeForge.blender.mesh_compute_runtime import (
 )
 from NodeForge.blender.mesh_compute_transports import direct_mesh_update
 from NodeForge.extension_api import ExtensionBackendValue
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 
 pytestmark = pytest.mark.blender
 
@@ -421,7 +421,7 @@ def test_regular_group_compile_rejects_unbound_local_python_before_blender_mutat
     """Ordinary create_expression_group cannot accidentally publish an empty runtime group."""
     from NodeForge import local_sources
     from NodeForge.compiler import create_expression_group
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     root = tmp_path / "Local"
     root.mkdir()

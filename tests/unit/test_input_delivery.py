@@ -3,8 +3,8 @@
 import pytest
 
 from NodeForge.blender.values import ConstantPayload, DeferredConstant, Value
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 
 
 def test_deferred_payload_canonicalizes_numeric_and_vector_data():

@@ -2,7 +2,7 @@
 
 import pytest
 
-from NodeForge.compiler_identities import (
+from NodeForge.core.compiler_identities import (
     CallSiteId, ExtensionCallSiteId, GroupCompilationIdentity, local_function_id,
 )
 from NodeForge.extensions.contracts import ExtensionCallableId

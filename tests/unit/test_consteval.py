@@ -8,16 +8,12 @@ from NodeForge.semantic.consteval import (
     _const_eval,
     try_runtime_fold,
 )
-from NodeForge.semantic.compile_time import (
-    CompileTimeState,
-    ConstVector,
-    _is_const_number,
-    _is_const_vector_like,
-)
+from NodeForge.semantic.compile_time import CompileTimeState, _is_const_number, _is_const_vector_like
+from NodeForge.core.value_defaults import ConstVector
 from NodeForge.semantic.residualization import _collect_preprocessing_written_names
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
-from NodeForge.semantic.numeric_semantics import normalize_float_constant
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
+from NodeForge.core.value_defaults import normalize_float_constant
 
 pytestmark = pytest.mark.unit
 

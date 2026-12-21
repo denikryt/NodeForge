@@ -2,9 +2,9 @@
 
 import pytest
 
-from NodeForge.compiler_identities import ModuleId
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.compiler_identities import ModuleId
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 from NodeForge.tests.unit.body_fixture import lower_body_fixture
 from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment
@@ -143,7 +143,7 @@ def test_speculative_geometry_declaration_is_not_published_without_use():
 
 def _prepare_module(source, kind="ROOT_TEXT"):
     """Prepare an actual typed source module with its own source-call session."""
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     from NodeForge.tests.unit.test_source_callables import _environment
@@ -210,7 +210,7 @@ def test_geometry_cannot_be_promoted_but_explicit_geometry_read_is_allowed():
 
 
 def test_imported_promotion_uses_defining_module_defaults(tmp_path):
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     from NodeForge.tests.unit.test_local_namespace_resolution import environment

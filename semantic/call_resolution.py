@@ -7,12 +7,22 @@ from enum import Enum, auto
 from types import MappingProxyType
 from typing import Mapping, TYPE_CHECKING
 
-from ..compiler_identities import FunctionId, SourceDefinitionRef, library_function_id, library_function_id_for_record
-from ..errors import CompileError
+from ..core.compiler_identities import (
+    FunctionId,
+    SourceDefinitionRef,
+    library_function_id,
+    library_function_id_for_record,
+)
+from ..core.errors import CompileError
 from .group_context import GROUP_CONTEXT_SPECS, GroupContextSlot
-from ..extensions.contracts import ExtensionCallableId, TypeSpec, validate_extension_argument_positions, validate_structured_static_positions
-from ..nf_types import NFType
-from .class_types import ClassType, RuntimeType
+from ..extensions.contracts import (
+    ExtensionCallableId,
+    TypeSpec,
+    validate_extension_argument_positions,
+    validate_structured_static_positions,
+)
+from ..core.nf_types import NFType
+from ..core.class_types import ClassType, RuntimeType
 from .ir import IRFunctionMaterialization, IRExtensionMaterialization
 
 if TYPE_CHECKING:

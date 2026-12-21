@@ -7,14 +7,24 @@ from types import MappingProxyType
 from typing import Mapping
 
 from ..semantic.constants import TYPE_BOOL, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT, TYPE_OBJECT, TYPE_STRING, TYPE_VECTOR
-from ..semantic.class_types import RuntimeType, physical_type
-from ..type_capabilities import REPEAT_ITEM_TYPES
-from ..errors import CompileError, InternalCompilerError
-from ..compiler_identities import BindingId
+from ..core.class_types import RuntimeType, physical_type
+from ..core.type_capabilities import REPEAT_ITEM_TYPES
+from ..core.errors import CompileError, InternalCompilerError
+from ..core.compiler_identities import BindingId
 from ..semantic.group_context import GroupContextSlot
 from ..semantic.inline_arguments import inline_parameter_specs, inline_parameter_is_direct_single_sink
 from ..semantic.value_materialization import named_vector_requires_output, vector_components_are_deferred
-from .nodes import _boolean_math, _combine_xyz_mixed, _compare, _integer_math, _math, _new_node, _separate_xyz, _switch, _vector_math
+from .nodes import (
+    _boolean_math,
+    _combine_xyz_mixed,
+    _compare,
+    _integer_math,
+    _math,
+    _new_node,
+    _separate_xyz,
+    _switch,
+    _vector_math,
+)
 from .geometry import (
     _capture_attribute_geometry,
     _cube_geometry,
@@ -68,7 +78,7 @@ from ..semantic.ir import (
 )
 from .values import AbsentOperand, BackendOperand, ObjectValue, Value, DeferredConstant, make_value
 from .input_delivery import deliver_input, require_output, materialize_if_present, input_intent_key
-from ..semantic.callable_contracts import source_argument_type_matches
+from ..core.class_types import source_argument_type_matches
 from ..semantic.ir import IRFunctionMaterializationMode
 from ..function_instances import (
     FUNCTION_INSTANCE_KEY_PROP,
@@ -710,7 +720,7 @@ def _lower_source_call(context, operation, operands, x, y):
               and operation.materialization.mode is IRFunctionMaterializationMode.INLINE)
     if inline:
         prepared_callable = session.get_inline_prepared(operation.materialization)
-        from ..compiler_identities import inline_expansion_owner_scope
+        from ..core.compiler_identities import inline_expansion_owner_scope
         owner_scope = inline_expansion_owner_scope(operation.materialization.call_site)
     else:
         owner_scope = _source_call_owner_scope(operation)

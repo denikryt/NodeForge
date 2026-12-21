@@ -6,7 +6,7 @@ from types import MappingProxyType
 from typing import Mapping, ClassVar
 
 from .catalog import LibraryEntryRecord, is_public_local_name
-from .errors import CompileError
+from .core.errors import CompileError
 
 
 @dataclass(frozen=True)

@@ -6,16 +6,17 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Callable, Iterator, Mapping
 
-from ..semantic.callable_contracts import canonicalize_group_input_default, source_argument_type_matches
-from ..semantic.compile_time import ConstVector
-from ..errors import CompileError, InternalCompilerError
+from ..core.value_defaults import canonicalize_group_input_default
+from ..core.class_types import source_argument_type_matches
+from ..core.value_defaults import ConstVector
+from ..core.errors import CompileError, InternalCompilerError
 from .contracts import (
     ExtensionTypeId,
     PythonScalarKind,
     TypeSpec,
 )
 from ..extension_semantic_api import RuntimeRef
-from ..nf_types import NFType
+from ..core.nf_types import NFType
 
 
 @dataclass(frozen=True)

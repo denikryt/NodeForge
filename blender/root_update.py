@@ -6,7 +6,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 
-from ..errors import CompileError, CompileRecoveryError
+from ..core.errors import CompileError, CompileRecoveryError
 from ..function_instances import FUNCTION_ROOT_OWNER_ID_PROP
 from .group_authority import is_authority_ineligible_group
 from .group_backend import BlenderGroupBuildTransaction

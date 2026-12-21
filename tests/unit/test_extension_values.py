@@ -7,8 +7,8 @@ import ast
 
 import pytest
 
-from NodeForge.compiler_identities import BindingId
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import BindingId
+from NodeForge.core.errors import CompileError
 from NodeForge.extensions.contracts import PythonScalarKind, TypeSpec
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
 from NodeForge.extension_semantic_api import RuntimeRef
@@ -26,7 +26,7 @@ from NodeForge.extensions.values import (
     type_spec_accepts_nf,
     unpack_value,
 )
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 
 pytestmark = pytest.mark.unit
 
@@ -475,7 +475,7 @@ def test_rotation_static_values_are_selected_from_declared_context():
 
 def test_rotation_static_values_are_detached_canonical_tuples_on_pack_and_unpack():
     """Static Rotation carrier survives round-trip without Blender mathutils objects."""
-    from NodeForge.semantic.numeric_semantics import normalize_float_constant
+    from NodeForge.core.value_defaults import normalize_float_constant
 
     rotation = TypeSpec("NF_SET", frozenset({NFType.ROTATION}))
     packed = pack_value(rotation, [0.1, -2, 2147483648], registry=None, active_runtime_refs={})

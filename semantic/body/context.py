@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping, TYPE_CHECKING
 
-from ...compiler_identities import BindingId, InputDeclarationId, InterfaceInputOrigin
-from ...errors import InternalCompilerError
+from ...core.compiler_identities import BindingId, InputDeclarationId, InterfaceInputOrigin
+from ...core.errors import InternalCompilerError
 from ..call_resolution import CallableEnvironment
 from ..compile_time import CompileTimeSnapshot
 from ..residualization import CompileTimeEffect

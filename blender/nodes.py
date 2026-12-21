@@ -1,11 +1,11 @@
 """Low-level helpers for creating and wiring Blender nodes."""
 
 from ..semantic.constants import *
-from ..type_capabilities import SWITCH_INPUT_TYPES
-from ..semantic.class_types import physical_type
+from ..core.type_capabilities import SWITCH_INPUT_TYPES
+from ..core.class_types import physical_type
 from .socket_types import socket_type_for_nf_type
-from ..errors import CompileError
-from ..semantic.numeric_semantics import normalize_float_constant, normalize_int_constant
+from ..core.errors import CompileError
+from ..core.value_defaults import normalize_float_constant, normalize_int_constant
 from .values import Value, DeferredConstant, AbsentOperand, BackendOperand
 from .input_delivery import deliver_input
 from .socket_types import runtime_socket_nf_type, runtime_socket_owner_tree
@@ -57,7 +57,7 @@ def _bool_value(group, value, x=0, y=0):
 
 def _color_value(group, rgba, x=0, y=0):
     """Create a Blender Color input node preserving all four RGBA components."""
-    from ..semantic.callable_contracts import canonicalize_color_components
+    from ..core.value_defaults import canonicalize_color_components
 
     node = _new_node(group, "FunctionNodeInputColor", x, y)
     node.value = canonicalize_color_components(rgba)
@@ -73,7 +73,7 @@ def _rotation_value(group, angles, x=0, y=0):
 
 def _vector_value(group, components, x=0, y=0):
     """Create a native Vector value with canonical component defaults."""
-    from ..semantic.callable_contracts import canonicalize_group_input_default
+    from ..core.value_defaults import canonicalize_group_input_default
 
     values = canonicalize_group_input_default(TYPE_VECTOR, components)
     return _combine_xyz_mixed(group, list(values), x, y)

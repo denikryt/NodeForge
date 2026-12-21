@@ -9,9 +9,9 @@ from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_N
 from . import builtin_registry
 from .call_resolution import CallableEnvironment
 from .callable_contracts import GroupInterfaceContract
-from ..compiler_identities import GroupCompilationIdentity, ModuleId
+from ..core.compiler_identities import GroupCompilationIdentity, ModuleId
 from .constants import TYPE_TOKEN_NAMES, _ALLOWED_CONSTS
-from ..errors import CompileError, InternalCompilerError
+from ..core.errors import CompileError, InternalCompilerError
 from ..extensions.contracts import ExtensionCallableId
 from .source_bindings import (
     LibraryBinding, PackageNamespaceBinding, LocalDirectoryNamespaceBinding,
@@ -19,7 +19,13 @@ from .source_bindings import (
 )
 from ..extensions.registry import library_owner_key
 from .parsing import _assigned_names, _binding_names, _extract_function_imports, normalized_statements
-from .source_modules import SourceModuleSnapshot, SourceCallGraph, parse_source_module, resolve_source_module, resolve_source_call_graph
+from .source_modules import (
+    SourceModuleSnapshot,
+    SourceCallGraph,
+    parse_source_module,
+    resolve_source_module,
+    resolve_source_call_graph,
+)
 from .runtime_bindings import allows_existing_top_level_shadow, format_reserved_binding_label
 from .body import BodyOwner, BodyEntryState, CompileTimeEffects, BodyServices, BodyMode, lower_basic_body
 from .ir import IRBody

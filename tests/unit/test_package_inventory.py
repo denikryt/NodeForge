@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from NodeForge import packages
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 
 @pytest.fixture(autouse=True)
@@ -91,7 +91,7 @@ class _FakeGroupBackend:
     def compile_group_callback(self, source, name="NodeForge Group", **kwargs):
         """Provide the package-facing callback while keeping source out of physical publication."""
         from NodeForge.blender.group_backend import BlenderGroupBuildRequest
-        from NodeForge.compiler_identities import GroupCompilationIdentity
+        from NodeForge.core.compiler_identities import GroupCompilationIdentity
         existing_group = kwargs.pop("existing_group", None)
         preserve = bool(kwargs.pop("preserve_if_equivalent", False))
         source_callable_session = kwargs.pop("source_callable_session", None)
@@ -991,7 +991,7 @@ def test_uninstall_removes_invalid_record_without_deleting_untrusted_target(pack
 
 def test_local_catalog_adapter_uses_build_local_transaction_cache(monkeypatch, tmp_path):
     """Unified MODULE_DEF materialization reuses a transaction cache and reports dependencies."""
-    from NodeForge.compiler_identities import ModuleId, GroupCompilationIdentity, module_definition_function_id
+    from NodeForge.core.compiler_identities import ModuleId, GroupCompilationIdentity, module_definition_function_id
     from NodeForge.function_instances import function_materialization_owner_scope, FUNCTION_COMPILATION_FINGERPRINT_PROP
     from NodeForge.blender.function_materializer import FunctionMaterializer, FunctionMaterializationContext
     from NodeForge.semantic.source_modules import parse_source_module

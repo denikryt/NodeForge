@@ -8,7 +8,7 @@ import re
 import bpy
 from dataclasses import replace
 
-from ..errors import CompileError, InternalCompilerError
+from ..core.errors import CompileError, InternalCompilerError
 from ..semantic.ir import IRExtensionMaterializationMode
 from .extension_backend import _selected_spec, lower_extension_call, _validate_argument_transport
 from .group_authority import find_unique_authoritative_group
@@ -17,7 +17,7 @@ from .values import AbsentOperand, make_value
 from .input_delivery import deliver_input
 from .interface import set_named_results, reconcile_group_interface
 from ..semantic.callable_contracts import GroupInputContract, GroupOutputContract
-from ..compiler_identities import InputDeclarationId
+from ..core.compiler_identities import InputDeclarationId
 
 
 EXTENSION_AUTHORITY_PROP = 'nodeforge_extension_call_authority_v1'

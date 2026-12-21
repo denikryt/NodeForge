@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from NodeForge.errors import CompileError
-from NodeForge.evaluation_modes import EvaluationMode
+from NodeForge.core.errors import CompileError
+from NodeForge.core.evaluation_modes import EvaluationMode
 from NodeForge.extensions.contracts import ExtensionParameterSpec, TypeSpec
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.extension_input_promotion import (
     PromotedArgument, bind_extension_candidate, prepare_extension_arguments,
 )
@@ -522,7 +522,7 @@ def test_rejected_enclosing_expression_has_no_published_effect(tmp_path):
 
 def test_source_omission_and_extension_promotion_share_root_effects(tmp_path):
     """A nested extension marker and source bulk marker share one root declaration owner."""
-    from NodeForge.compiler_identities import GroupCompilationIdentity, ModuleId
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity, ModuleId
     from NodeForge.resolved_environment import (
         PackageCallableExport, ResolvedCatalog, ResolvedEnvironment, ResolvedPackageNamespace,
     )

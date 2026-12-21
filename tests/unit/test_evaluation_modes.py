@@ -5,10 +5,10 @@ import inspect
 
 import pytest
 
-from NodeForge import evaluation_modes
+from NodeForge.core import evaluation_modes
 from NodeForge.semantic import evaluation_resolution
-from NodeForge.errors import CompileError
-from NodeForge.evaluation_modes import EvaluationMode
+from NodeForge.core.errors import CompileError
+from NodeForge.core.evaluation_modes import EvaluationMode
 from NodeForge.semantic.evaluation_resolution import (
     CompileTimeSelection,
     RuntimeRequired,

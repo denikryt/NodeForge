@@ -9,7 +9,7 @@ import bpy
 from bpy.props import PointerProperty
 
 from .. import packages
-from ..errors import CompileError, InternalCompilerError
+from ..core.errors import CompileError, InternalCompilerError
 from ..blender import generated_resources
 from . import lists
 from .context import _base_gn_tree

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import ast
 
-from ..compiler_identities import BindingId
+from ..core.compiler_identities import BindingId
 from .constants import TYPE_BOOL, TYPE_OBJECT
-from .class_types import RuntimeType
+from ..core.class_types import RuntimeType
 from .call_resolution import (
     CallableKind,
     ContextReadCallResult,
@@ -15,7 +15,7 @@ from .call_resolution import (
     RuntimeCallResult,
     TupleCallResult,
 )
-from ..errors import CompileError, InternalCompilerError
+from ..core.errors import CompileError, InternalCompilerError
 from .analysis import ExpressionAnalysis, SemanticConstant
 from .consteval import _const_eval, is_negative_numeric_literal
 from .values import (

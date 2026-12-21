@@ -16,7 +16,7 @@ from helpers import (
     _socket_identifier_by_name,
 )
 from NodeForge import compiler, packages
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 
 def _interface_socket(group, name, in_out):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from types import MappingProxyType
 
-from ..compiler_identities import (
+from ..core.compiler_identities import (
     BindingId,
     GroupCompilationIdentity,
     local_function_id,
@@ -54,25 +54,17 @@ from .constants import (
 )
 from .consteval import NOT_FOLDABLE, ConstEvalUnavailable, _const_eval, try_runtime_fold
 from .compile_time import CompileTimeSnapshot, detached_compile_time_mapping, _is_const_vector
-from ..errors import CompileError, InternalCompilerError
-from ..nf_types import NFType
-from .class_types import ClassType, RuntimeType, physical_type
+from ..core.errors import CompileError, InternalCompilerError
+from ..core.nf_types import NFType
+from ..core.class_types import ClassType, RuntimeType, physical_type
 from .class_declarations import ClassStoreExpression
-from ..nf_types import NUMERIC_NF_TYPES
-from .numeric_semantics import (
-    INT_MIN,
-    normalize_float_constant,
-    normalize_int_constant,
-    resolve_numeric_binary,
-    resolve_numeric_unary_minus,
-)
+from ..core.nf_types import NUMERIC_NF_TYPES
+from ..core.value_defaults import INT_MIN, normalize_float_constant, normalize_int_constant
+from .numeric_semantics import resolve_numeric_binary, resolve_numeric_unary_minus
 from .runtime_bindings import RuntimeBindingSymbol
 from .group_context import GroupContextSlot
-from .callable_contracts import (
-    bind_imported_source_arguments,
-    SourceCallableParameter,
-    source_argument_type_matches,
-)
+from .callable_contracts import bind_imported_source_arguments, SourceCallableParameter
+from ..core.class_types import source_argument_type_matches
 from .ir import (
     IRFunctionMaterialization, IRFunctionMaterializationMode,
 )
@@ -83,7 +75,7 @@ from .source_callables import (
     serialize_local_signature,
     has_source_value_binding,
 )
-from ..type_capabilities import SWITCH_INPUT_TYPES
+from ..core.type_capabilities import SWITCH_INPUT_TYPES
 from .object_semantics import ObjectSemanticRegistry
 from .expression_facts import (
     ExpressionAnalysis,
@@ -399,7 +391,7 @@ def _resolve_source_materialization(
 def _source_materialization_owner_scope(materialization) -> str:
     """Keep inline semantic identity out of physical instance-key derivation."""
     if materialization.mode is IRFunctionMaterializationMode.INLINE:
-        from ..compiler_identities import inline_expansion_owner_scope
+        from ..core.compiler_identities import inline_expansion_owner_scope
         return inline_expansion_owner_scope(materialization.call_site)
     return function_materialization_owner_scope(materialization)
 

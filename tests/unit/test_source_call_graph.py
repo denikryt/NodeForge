@@ -2,11 +2,11 @@
 
 import pytest
 
-from NodeForge.compiler_identities import ModuleId
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import ModuleId
+from NodeForge.core.errors import CompileError
 from NodeForge.semantic.source_modules import parse_source_module, resolve_source_module, resolve_source_call_graph
 from NodeForge.semantic.source_callable_session import SourceCallableSession
-from NodeForge.compiler_identities import GroupCompilationIdentity
+from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source
 

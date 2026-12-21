@@ -1,7 +1,7 @@
 """Build an executable root directly in its final native working tree."""
 from __future__ import annotations
 
-from ..errors import CompileError
+from ..core.errors import CompileError
 from ..function_instances import COMPOSITION_ROOT_ID_PROP
 from .ir_lowering import RootInputEndpoint
 from .root_update import _interface_signature

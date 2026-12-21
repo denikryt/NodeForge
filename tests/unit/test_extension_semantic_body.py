@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge.compiler_identities import GroupCompilationIdentity, ModuleId
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import GroupCompilationIdentity, ModuleId
+from NodeForge.core.errors import CompileError
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
 from NodeForge.resolved_environment import (
     PackageCallableExport, ResolvedCatalog, ResolvedEnvironment, ResolvedPackageNamespace,

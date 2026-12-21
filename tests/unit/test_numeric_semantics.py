@@ -8,15 +8,14 @@ from types import MappingProxyType
 import pytest
 
 from NodeForge.semantic.call_resolution import CallableEnvironment
-from NodeForge.semantic.compile_time import CompileTimeSnapshot, ConstVector
-from NodeForge.compiler_identities import BindingId
+from NodeForge.semantic.compile_time import CompileTimeSnapshot
+from NodeForge.core.value_defaults import ConstVector
+from NodeForge.core.compiler_identities import BindingId
 from NodeForge.semantic.constants import TYPE_BOOL, TYPE_FLOAT, TYPE_INT, TYPE_VECTOR
 from NodeForge.semantic.consteval import ConstEvalUnavailable, NOT_FOLDABLE, _const_eval, try_runtime_fold
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
+from NodeForge.core.value_defaults import FLOAT_MAX, INT_MAX, INT_MIN, normalize_float_constant, normalize_int_constant
 from NodeForge.semantic.numeric_semantics import (
-    FLOAT_MAX,
-    INT_MAX,
-    INT_MIN,
     evaluate_float_basic,
     evaluate_float_divide,
     evaluate_float_floor_divide,
@@ -24,8 +23,6 @@ from NodeForge.semantic.numeric_semantics import (
     evaluate_float_negate,
     evaluate_int_floor_divide,
     evaluate_int_floored_modulo,
-    normalize_float_constant,
-    normalize_int_constant,
     resolve_numeric_binary,
 )
 from NodeForge.semantic.analysis import (

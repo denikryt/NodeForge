@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from ..errors import CompileError
-from ..nf_types import NFType
-from ..semantic.class_types import RuntimeType, physical_type
+from ..core.errors import CompileError
+from ..core.nf_types import NFType
+from ..core.class_types import RuntimeType, physical_type
 
 
 _SOCKET_IDNAME_BY_NF_TYPE = {

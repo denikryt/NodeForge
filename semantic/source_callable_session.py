@@ -6,8 +6,8 @@ from types import MappingProxyType
 from typing import Mapping
 
 from .callable_contracts import SourceCallableContract, SourceCallableParameter, normalize_callable_keyword
-from ..compiler_identities import FunctionId, GroupCompilationIdentity, ModuleId
-from ..errors import CompileError, InternalCompilerError
+from ..core.compiler_identities import FunctionId, GroupCompilationIdentity, ModuleId
+from ..core.errors import CompileError, InternalCompilerError
 from .source_callables import PreparedSourceCallable, SourceCallablePreparationKey
 
 class SourceCallableSession:
@@ -84,7 +84,7 @@ class SourceCallableSession:
                     raise CompileError('Selected Text/string Reload requires its original module context')
                 snapshot = parse_source_module(explicit_source, module)
             else:
-                from ..compiler_identities import TEXT_MODULE_CONTEXT_PROP
+                from ..core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
                 import bpy
                 matches = [text for text in bpy.data.texts
                            if str(text.get(TEXT_MODULE_CONTEXT_PROP) or '') == module.origin]
@@ -201,7 +201,7 @@ class SourceCallableSession:
 
     def resolve_class_layout(self, typ, *, incoming_field=None):
         """Resolve the finite field graph and memoize transitive layout identities."""
-        from .class_types import ClassType, ClassField, ClassLayout, class_schema_id
+        from ..core.class_types import ClassType, ClassField, ClassLayout, class_schema_id
         from .constants import TYPE_TOKEN_NAMES
         from .source_modules import resolve_source_module
         from .consteval import _const_eval, ConstEvalUnavailable
@@ -275,7 +275,7 @@ class SourceCallableSession:
 
     def interface_class_schemas(self, inputs, outputs):
         """Detach the unique transitive schema IDs needed by the prepared interface."""
-        from .class_types import ClassType
+        from ..core.class_types import ClassType
         types = {item.typ for item in (*inputs, *outputs) if isinstance(item.typ, ClassType)}
         for typ in types:
             self.resolve_class_layout(typ)
@@ -433,7 +433,7 @@ class SourceCallableSession:
         record,
     ) -> PreparedSourceCallable:
         """Prepare one pure source-only catalog entry without importing Python modules."""
-        from ..compiler_identities import library_function_id_for_record
+        from ..core.compiler_identities import library_function_id_for_record
         if function_id != library_function_id_for_record(record):
             raise CompileError("Source preparation FunctionId does not match selected canonical record")
         source_path = getattr(record, "source_path", None)
@@ -453,7 +453,7 @@ class SourceCallableSession:
         The backend consumes the prepared IR; it must never ask a physical
         function-group materializer to create or locate an inline group.
         """
-        from ..compiler_identities import inline_expansion_owner_scope
+        from ..core.compiler_identities import inline_expansion_owner_scope
         from .ir import IRFunctionMaterialization, IRFunctionMaterializationMode
         if (not isinstance(materialization, IRFunctionMaterialization)
                 or materialization.mode is not IRFunctionMaterializationMode.INLINE):

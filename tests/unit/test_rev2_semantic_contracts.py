@@ -6,8 +6,8 @@ marker at the checkpoint which implements the corresponding contract.
 
 import pytest
 
-from NodeForge.compiler_identities import ModuleId
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import ModuleId
+from NodeForge.core.errors import CompileError
 from NodeForge.semantic.source_modules import (
     parse_source_module, resolve_source_module, resolve_source_call_graph,
 )
@@ -217,7 +217,7 @@ def g():
 
 
 def _compiled_defaults(source):
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     from NodeForge.semantic.group import analyze_group_source
@@ -323,7 +323,7 @@ def test_pure_contract_does_not_eagerly_check_runtime_body_operations():
 
 
 def test_unused_invalid_default_fails_before_any_function_preparation():
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
@@ -348,7 +348,7 @@ x = ok()"""
 
 
 def test_valid_unused_definition_does_not_prepare_runtime_or_extensions():
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession

@@ -5,7 +5,7 @@ import pytest
 from NodeForge import catalog, local_sources
 from NodeForge.ui import lists as ui_lists
 from NodeForge.blender.source_workflow import open_file_script
-from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+from NodeForge.core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 from NodeForge.tests.blender.test_text_compile_operator import text_editor
 
 

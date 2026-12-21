@@ -3,12 +3,12 @@
 import ast
 from dataclasses import dataclass
 
-from ..errors import CompileError
-from ..nf_types import NFType
-from ..result_keys import validate_named_result_key
+from ..core.errors import CompileError
+from ..core.nf_types import NFType
+from ..core.result_keys import validate_named_result_key
 from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES
-from .callable_contracts import canonicalize_group_input_default
-from .compile_time import ConstVector
+from ..core.value_defaults import canonicalize_group_input_default
+from ..core.value_defaults import ConstVector
 from .constants import TYPE_TOKEN_NAMES
 from .consteval import ConstEvalUnavailable, _const_eval
 

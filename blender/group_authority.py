@@ -94,7 +94,7 @@ def find_unique_authoritative_group(
     copied ID duplicates custom properties, so neither Blender naming nor the
     selected pointer may decide which duplicate is authoritative.
     """
-    from ..errors import CompileError
+    from ..core.errors import CompileError
 
     matches = []
     for group in bpy.data.node_groups:
@@ -130,7 +130,7 @@ def detach_selected_source_owner(group) -> None:
     Only authoritative lookup attributes are removed; graph contents and
     generated-resource provenance remain untouched.
     """
-    from ..errors import CompileError
+    from ..core.errors import CompileError
     from ..function_instances import (
         FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP,
     )

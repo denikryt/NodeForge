@@ -23,7 +23,7 @@ mkdir -p quality-reports "$work/unit-home" "$work/unit-tmp"
 ## Unit tests and coverage
 
 Run the entire unit suite in ordinary CPython, without an installed `bpy`
-module. Coverage of `NodeForge.semantic` includes branches; it is a report,
+module. Coverage of `NodeForge.semantic` and `NodeForge.core` includes branches; it is a report,
 not a pass/fail threshold.
 
 ```sh
@@ -32,7 +32,7 @@ not a pass/fail threshold.
     export TMPDIR="$work/unit-tmp" TMP="$work/unit-tmp" TEMP="$work/unit-tmp"
     "$python" -m pytest tests/unit --strict-markers -ra \
         --basetemp="$TMPDIR/pytest" --junitxml=quality-reports/unit.xml \
-        --cov=NodeForge.semantic --cov-branch --cov-report=term-missing \
+        --cov=NodeForge.semantic --cov=NodeForge.core --cov-branch --cov-report=term-missing \
         --cov-report=xml:quality-reports/coverage-unit.xml
 )
 ```
@@ -72,10 +72,10 @@ finished.
 
 Run Ruff, Basedpyright and the metrics script from the checkout root.
 Ruff and the metrics script check runtime Python sources: root modules,
-`semantic/`, `blender/`, `extensions/`, `editor/` and `ui/`.
+`core/`, `semantic/`, `blender/`, `extensions/`, `editor/` and `ui/`.
 
 ```sh
-runtime_dirs=(semantic/ blender/ extensions/ editor/ ui/)
+runtime_dirs=(core/ semantic/ blender/ extensions/ editor/ ui/)
 "$work/venv/bin/ruff" check ./*.py "${runtime_dirs[@]}"
 "$python" tools/quality/metrics.py report
 "$python" tools/quality/metrics.py check
@@ -85,8 +85,8 @@ runtime_dirs=(semantic/ blender/ extensions/ editor/ ui/)
 Ruff checks the selected clean rules in `pyproject.toml`. Rules with
 pre-existing findings are excluded until addressed separately.
 
-Basedpyright checks `semantic/`, `errors.py`, `nf_types.py` and
-`compiler_identities.py` in basic mode. Existing diagnostics are tracked in
+Basedpyright checks `semantic/` and the selected shared contracts in `core/`
+configured in `pyproject.toml` in basic mode. Existing diagnostics are tracked in
 `.basedpyright/baseline.json`. Run the checker locally and commit removed
 baseline entries with their fixes. CI rejects new type errors and stale
 baseline entries. Do not add new errors to the baseline.

@@ -20,8 +20,8 @@ from pathlib import Path
 
 from ..semantic.builtin_registry import BUILTIN_NAMES
 from ..semantic.constants import TYPE_TOKEN_NAMES
-from ..result_keys import is_exact_attribute_key, validate_named_result_key
-from ..errors import CompileError, InternalCompilerError
+from ..core.result_keys import is_exact_attribute_key, validate_named_result_key
+from ..core.errors import CompileError, InternalCompilerError
 from ..extensions.contracts import is_structured_parameter_type_spec
 
 _logger = logging.getLogger(__name__)
@@ -336,7 +336,7 @@ def _class_source_snapshot(source, session):
     A broken expression at the caret must not hide earlier class declarations.
     Retain complete assignments because field defaults may use module constants.
     """
-    from ..compiler_identities import ModuleId
+    from ..core.compiler_identities import ModuleId
     from ..semantic.source_modules import parse_source_module
 
     lines = source.splitlines()
@@ -872,7 +872,7 @@ def _bare_signature_lookup(source, names, index):
     if not any(statement.module == 'packages' for statement in imports):
         return lambda name: names[''].get(name, ())
 
-    from ..compiler_identities import ModuleId
+    from ..core.compiler_identities import ModuleId
     from ..semantic.call_resolution import CallableKind, UNRESOLVED, resolve_simple_callable
     from ..semantic.group import resolve_module_callable_environment
     from ..semantic.source_callable_session import SourceCallableSession
@@ -965,7 +965,7 @@ def _straight_line_result(context, names, bare_signatures):
 
 def _resolved_receiver(context, index):
     """Use the existing pure compiler on a complete, straight-line receiver fragment."""
-    from ..compiler_identities import GroupCompilationIdentity, ModuleId, module_definition_function_id
+    from ..core.compiler_identities import GroupCompilationIdentity, ModuleId, module_definition_function_id
     from ..semantic.group import analyze_group_source
     from ..semantic.ir import IRAssign, IRBindLeaves
     from ..semantic.source_callable_session import SourceCallableSession
@@ -1024,7 +1024,7 @@ def _resolved_receiver(context, index):
 
 def _resolved_dynamic_outputs(resolved):
     """Display dynamic result types without treating classes as raw Bundle sockets."""
-    from ..semantic.class_types import ClassType
+    from ..core.class_types import ClassType
     from ..semantic.ir import IRNamedOutputs, IRValue
     if not resolved:
         return ()
@@ -1041,7 +1041,7 @@ def _resolved_dynamic_outputs(resolved):
 
 def _resolved_class_members(resolved):
     """Return fields and private instance methods of a known nominal receiver."""
-    from ..semantic.class_types import ClassType
+    from ..core.class_types import ClassType
     from ..semantic.ir import IRValue
     if not resolved:
         return None

@@ -7,7 +7,7 @@ from helpers import check, compile_group, prepared_create_or_update
 from NodeForge import compiler, local_sources
 from NodeForge.blender import group_assembly as blender_group_assembly
 from NodeForge.blender import ir_lowering as blender_ir_lowering
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 
 def _remove_group(group):

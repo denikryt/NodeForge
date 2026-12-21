@@ -3,9 +3,9 @@
 import json
 from collections import Counter
 
-from .compiler_identities import _canonical_json
-from .errors import CompileError
-from .semantic.class_types import (
+from .core.compiler_identities import _canonical_json
+from .core.errors import CompileError
+from .core.class_types import (
     ClassType, is_class_schema_id, runtime_type_payload, runtime_type_from_payload,
 )
 
@@ -44,7 +44,7 @@ def read_class_socket_contracts(group, *, verify_saved=False):
             definition = group.get("nodeforge_module_definition")
             signature_types = None
             if isinstance(definition, str) and "v2:" in definition:
-                from .compiler_identities import parse_module_definition_function_id
+                from .core.compiler_identities import parse_module_definition_function_id
                 from .semantic.source_callables import deserialize_module_parameter_signature
                 function_id = parse_module_definition_function_id(definition)
                 if function_id.signature.startswith("v2:"):

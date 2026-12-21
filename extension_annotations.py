@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .nf_types import NFType
+from .core.nf_types import NFType
 
 
 class _NFAnnotationMeta(type):

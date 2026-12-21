@@ -1,11 +1,11 @@
 """Canonical module definition identities, lexical imports and frozen preparation."""
 
 import pytest
-from NodeForge.compiler_identities import (
+from NodeForge.core.compiler_identities import (
     ModuleId, SourceDefinitionRef, module_definition_function_id, GroupCompilationIdentity,
 )
 from NodeForge.function_instances import function_materialization_owner_scope
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.semantic.ir import IRCall
 from NodeForge.resolved_environment import ResolvedEnvironment, ResolvedCatalog
 from NodeForge.semantic.group import analyze_group_source

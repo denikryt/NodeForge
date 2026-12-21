@@ -5,10 +5,11 @@ from types import MappingProxyType
 
 import pytest
 
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.analysis import analyze_expression
-from NodeForge.semantic.compile_time import ConstVector, detached_compile_time_mapping
+from NodeForge.core.value_defaults import ConstVector
+from NodeForge.semantic.compile_time import detached_compile_time_mapping
 from NodeForge.semantic.ir import IRCall
 from NodeForge.semantic.lowering import lower_analyzed_expression
 from test_extension_dynamic_results import _owner, _dynamic_semantic_environment

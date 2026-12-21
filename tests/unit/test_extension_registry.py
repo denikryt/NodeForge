@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
 
 pytestmark = pytest.mark.unit

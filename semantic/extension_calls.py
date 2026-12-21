@@ -9,9 +9,9 @@ from dataclasses import replace
 from types import MappingProxyType
 from typing import cast
 
-from ..compiler_identities import BindingId
-from ..errors import CompileError, InternalCompilerError
-from ..evaluation_modes import EvaluationMode
+from ..core.compiler_identities import BindingId
+from ..core.errors import CompileError, InternalCompilerError
+from ..core.evaluation_modes import EvaluationMode
 from ..extension_result_api import ResultRuntimeArg, ResultStaticArg
 from ..extension_semantic_api import RuntimeRef
 from ..extensions.contracts import ExtensionCallableSpec, TypeSpec, is_structured_parameter_type_spec
@@ -30,7 +30,7 @@ from ..extensions.values import (
     static_nf_type,
     type_spec_accepts_nf,
 )
-from ..nf_types import NFType
+from ..core.nf_types import NFType
 from .call_modifiers import reject_unsupported_modifiers
 from .call_resolution import (
     AnalyzedCall,
@@ -42,12 +42,17 @@ from .call_resolution import (
     RuntimeCallResult,
     TupleCallResult,
 )
-from .callable_contracts import canonicalize_group_input_default
-from .class_types import ClassType
+from ..core.value_defaults import canonicalize_group_input_default
+from ..core.class_types import ClassType
 from .consteval import ConstEvalUnavailable, _const_eval
 from .evaluation_resolution import CompileTimeSelection, RuntimeRequired, resolve_argument_evaluation
 from .expression_facts import ExpressionFact, SemanticEnvironment, _require_runtime_type, _semantic_result_shape
-from .extension_input_promotion import ExtensionArguments, PromotedArgument, bind_extension_candidate, prepare_extension_arguments
+from .extension_input_promotion import (
+    ExtensionArguments,
+    PromotedArgument,
+    bind_extension_candidate,
+    prepare_extension_arguments,
+)
 from .ir import IRExtensionMaterialization, IRExtensionMaterializationMode
 from .root_inputs import PromotionRequest
 from .values import ExtensionResultShape, SemanticResultShape
@@ -228,7 +233,7 @@ def _acquire_backend_operands(
             continue
         item_spec = parameter.type_spec.item
         if parameter.type_spec.kind == "DICT_STR":
-            from ..result_keys import validate_named_result_key
+            from ..core.result_keys import validate_named_result_key
             if not isinstance(source_node, ast.Dict) or any(key is None for key in source_node.keys):
                 raise CompileError("Structured dictionary requires a dictionary display without expansion")
             keys = []

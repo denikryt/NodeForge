@@ -13,7 +13,7 @@ from NodeForge.ui import context as ui_context
 from NodeForge.ui import operators_local as ui_operators_local
 from NodeForge.ui import properties as ui_properties
 from NodeForge.blender import library_groups, storage
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.environment_resolution import resolve_environment
 
 

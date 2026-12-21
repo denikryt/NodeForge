@@ -80,7 +80,7 @@ value = value
     root = _compose_module(before, 'NFTest_module_in_place_update')
     group = _module_groups('update_module_leaf')[0]
     pointer = group.as_pointer()
-    from NodeForge.compiler_identities import parse_module_definition_function_id
+    from NodeForge.core.compiler_identities import parse_module_definition_function_id
     origin = parse_module_definition_function_id(group['nodeforge_module_definition']).module.origin
     group = compiler.update_library_catalog_group(group, source=after, module_context=origin)
     updated = _module_groups('update_module_leaf')

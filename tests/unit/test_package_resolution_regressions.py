@@ -9,8 +9,8 @@ import os
 import pytest
 
 from NodeForge import packages
-from NodeForge.compiler_identities import GroupCompilationIdentity
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import GroupCompilationIdentity
+from NodeForge.core.errors import CompileError
 from NodeForge.extensions.contracts import ExtensionCallableId
 from NodeForge.extensions.registry import library_owner_key
 from NodeForge.resolved_environment import (

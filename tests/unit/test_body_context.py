@@ -5,10 +5,10 @@ from dataclasses import FrozenInstanceError, replace
 
 import pytest
 
-from NodeForge.compiler_identities import BindingId, InputDeclarationId
-from NodeForge.errors import InternalCompilerError
+from NodeForge.core.compiler_identities import BindingId, InputDeclarationId
+from NodeForge.core.errors import InternalCompilerError
 from NodeForge.extensions.registry import ExtensionRegistry
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.body import (
     BodyEntryState, BodyMode, BodyOwner, BodyServices, CompileTimeEffects, lower_basic_body,
 )
@@ -189,7 +189,12 @@ def test_body_lowerer_owns_one_attempt_and_borrows_services():
 
 def test_body_forks_copy_active_maps_and_share_nonrewinding_allocator():
     """Fork-local Object and array publications do not replace root mappings."""
-    from NodeForge.semantic.values import ObjectInfoState, ObjectSemanticId, ObjectSemanticSnapshot, StructuralArrayState
+    from NodeForge.semantic.values import (
+        ObjectInfoState,
+        ObjectSemanticId,
+        ObjectSemanticSnapshot,
+        StructuralArrayState,
+    )
 
     binding = BindingId("scope", 4)
     attempt = lowerer.BodyLowerer(
@@ -225,7 +230,7 @@ def test_body_forks_copy_active_maps_and_share_nonrewinding_allocator():
 
 def test_failed_ordinary_loop_restores_runtime_target_without_rewinding_ids():
     """A rejected loop body restores the incoming runtime identity and input origin."""
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     binding = BindingId("scope", 4)
     origin = InputDeclarationId("scope", "target", 0)
@@ -251,7 +256,7 @@ def test_failed_ordinary_loop_restores_runtime_target_without_rewinding_ids():
 
 def test_failed_ordinary_loop_restores_compile_time_alias():
     """Restoring a shadowed compile-time target preserves the exact mutable object."""
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     shared = [1]
     attempt = lowerer.BodyLowerer(
@@ -274,7 +279,7 @@ def test_failed_ordinary_loop_restores_compile_time_alias():
 
 def test_failed_array_append_does_not_publish_planned_object_leaves_or_arrays():
     """Cycle rejection leaves the existing array and Object map intact after leaf planning."""
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     binding = BindingId("scope", 0)
     attempt = lowerer.BodyLowerer(
@@ -299,7 +304,7 @@ def test_failed_array_append_does_not_publish_planned_object_leaves_or_arrays():
 
 def test_failed_builder_extend_keeps_preexisting_pending_contribution():
     """Invalid array leaves cannot append a partial GeometryBuilder contribution."""
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
     from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
 
     attempt = lowerer.BodyLowerer(

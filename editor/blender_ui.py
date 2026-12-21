@@ -16,7 +16,7 @@ import blf
 import gpu
 from gpu_extras.batch import batch_for_shader
 
-from ..errors import CompileError, InternalCompilerError
+from ..core.errors import CompileError, InternalCompilerError
 from .intelligence import Assistance, SymbolIndex, cursor_assistance
 
 

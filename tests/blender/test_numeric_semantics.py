@@ -5,7 +5,7 @@ from helpers import *
 import math
 import struct
 
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 
 def _nodes(group, bl_idname, operation=None):

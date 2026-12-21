@@ -96,7 +96,7 @@ def test_operator_rejects_missing_or_blank_text_without_editing_root(root_editor
 def test_compile_and_update_both_reject_nested_edit_context(root_editor):
     """A nested editor target is never written even when base node_tree is valid."""
     from types import SimpleNamespace
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     area, root, text = root_editor
     nested = bpy.data.node_groups.new('NFR5UI_nested', 'GeometryNodeTree')
@@ -153,7 +153,7 @@ def test_operator_compile_is_append_only_and_updated_root_replaces(root_editor):
 def test_wrong_node_editor_type_is_not_eligible(root_editor):
     """A GeometryNodeTree cached in a Shader editor cannot be compiled as a base."""
     from types import SimpleNamespace
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     _, root, _ = root_editor
     fake = SimpleNamespace(space_data=SimpleNamespace(
@@ -183,7 +183,7 @@ def test_gn_panel_exposes_selected_group_actions_exclusively():
 
 def test_operator_invalid_semantics_does_not_leave_new_text_identity(root_editor):
     """A preflight-only cancellation must undo the Text source-identity stamp."""
-    from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+    from NodeForge.core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 
     area, tree, text = root_editor
     text.write('x = not_defined()')

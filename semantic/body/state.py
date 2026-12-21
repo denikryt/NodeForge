@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ...compiler_identities import BindingId, CallSiteId, ExtensionCallSiteId, FunctionId, InputDeclarationId, InterfaceInputOrigin
+from ...core.compiler_identities import (
+    BindingId,
+    CallSiteId,
+    ExtensionCallSiteId,
+    FunctionId,
+    InputDeclarationId,
+    InterfaceInputOrigin,
+)
 from ...extensions.contracts import ExtensionCallableId
 from ...extensions.semantics import ExtensionSemanticPayload
 from ..geometry_builder import GeometryBuilderState

@@ -9,8 +9,8 @@ from NodeForge.blender.root_outputs import (
     bind_root_outputs, reconcile_root_outputs, verify_root_outputs,
 )
 from NodeForge.blender.values import Value
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.ir import IROutput, IRProgram, IRValue
 
 
@@ -325,7 +325,7 @@ def test_external_consumers_preserve_only_compatible_ids():
 def test_full_disk_module_authorizes_output(kind, tmp_path):
     """Full selected disk modules use the same root-only output contract as Text."""
     from NodeForge import compiler
-    from NodeForge.compiler_identities import ModuleId
+    from NodeForge.core.compiler_identities import ModuleId
 
     root = bpy.data.node_groups.new("Output disk " + kind, "GeometryNodeTree")
     path = tmp_path / "output.nf"

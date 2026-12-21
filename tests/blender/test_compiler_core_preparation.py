@@ -6,8 +6,8 @@ import bpy
 import pytest
 
 from NodeForge import compiler
-from NodeForge.compiler_identities import ModuleId
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import ModuleId
+from NodeForge.core.errors import CompileError
 from NodeForge.function_instances import COMPOSITION_ROOT_ID_PROP, new_root_owner_id
 from NodeForge.blender.group_authority import mark_transaction_private
 

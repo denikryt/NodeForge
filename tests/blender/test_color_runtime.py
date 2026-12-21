@@ -3,10 +3,10 @@
 import pytest
 
 from NodeForge import compiler
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType, deserialize_nf_type, serialize_nf_type
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType, deserialize_nf_type, serialize_nf_type
 from NodeForge.blender.socket_types import socket_type_for_nf_type, runtime_socket_nf_type
-from NodeForge.semantic.callable_contracts import canonicalize_group_input_default
+from NodeForge.core.value_defaults import canonicalize_group_input_default
 from NodeForge.semantic.constants import TYPE_TOKEN_NAMES
 
 pytestmark = pytest.mark.blender

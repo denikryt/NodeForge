@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from NodeForge.compiler_identities import BindingId
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.compiler_identities import BindingId
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.runtime_bindings import (
     RuntimeBindingSymbol,
     allows_existing_top_level_shadow,

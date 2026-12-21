@@ -10,12 +10,12 @@ import pytest
 from helpers import check
 from NodeForge import catalog, compiler, local_sources, packages
 from NodeForge.blender.group_authority import detach_selected_source_owner
-from NodeForge.compiler_identities import parse_module_definition_function_id
+from NodeForge.core.compiler_identities import parse_module_definition_function_id
 from NodeForge.function_instances import (
     FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP,
     module_definition_owner_scope,
 )
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 
 SOURCE = 'def grow(x: Float) -> Float:\n    return x + 1\n'
@@ -135,7 +135,7 @@ def test_package_unique_reload_keeps_key_after_blend_reopen(tmp_path, monkeypatc
 def test_rotation_shared_and_unique_package_reload_keeps_overrides(tmp_path):
     """Selected Rotation Reload preserves edited instance values and sibling owners."""
     from NodeForge.blender import update as blender_update
-    from NodeForge.semantic.numeric_semantics import normalize_float_constant
+    from NodeForge.core.value_defaults import normalize_float_constant
 
     root = tmp_path / 'rotation_reload'
     functions = root / 'functions'

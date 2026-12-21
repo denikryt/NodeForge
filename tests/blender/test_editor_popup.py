@@ -409,7 +409,7 @@ result=shape.scaled("""
 
 def test_internal_assistance_failure_logs_traceback(popup_session, monkeypatch, caplog):
     """Keep the popup error string without discarding the original exception in logs."""
-    from NodeForge.errors import InternalCompilerError
+    from NodeForge.core.errors import InternalCompilerError
     ui, _op, context, _text, _calls, _event = popup_session
     error = InternalCompilerError('injected assistance failure')
 

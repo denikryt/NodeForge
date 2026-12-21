@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping, Never
 
-from .errors import CompileError
+from .core.errors import CompileError
 
 
 _CATALOG_NAMES = frozenset({"functions", "examples", "local"})
@@ -169,7 +169,7 @@ class PackageCallableExport:
             ):
                 raise ValueError("package callable export record does not match owner/member")
         if self.definition is not None or self.source_snapshot is not None:
-            from .compiler_identities import SourceDefinitionRef
+            from .core.compiler_identities import SourceDefinitionRef
             from .semantic.source_modules import SourceModuleSnapshot
             if (not isinstance(self.definition, SourceDefinitionRef)
                     or not isinstance(self.source_snapshot, SourceModuleSnapshot)

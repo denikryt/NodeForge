@@ -7,12 +7,12 @@ from types import MappingProxyType
 
 import pytest
 
-from NodeForge.compiler_identities import BindingId, ExtensionCallSiteId
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import BindingId, ExtensionCallSiteId
+from NodeForge.core.errors import CompileError
 from NodeForge.extensions.registry import (
     ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot,
 )
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
 from NodeForge.semantic.analysis import SemanticEnvironment, analyze_expression
 from NodeForge.semantic.body.state import _BodyIdentityAllocator
@@ -133,7 +133,7 @@ def foo(value: Annotated[Float, EvaluationMode.RUNTIME_ONLY]) -> Part: ...
 
 def test_category_specific_ir_rejects_extension_materialization_on_source_call():
     """A FunctionId call cannot accidentally accept extension occurrence metadata."""
-    from NodeForge.compiler_identities import local_function_id
+    from NodeForge.core.compiler_identities import local_function_id
     fid = local_function_id("scope", "f", "")
     with pytest.raises(ValueError, match="only extension calls"):
         IRCall(

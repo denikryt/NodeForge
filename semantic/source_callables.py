@@ -8,12 +8,12 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from .callable_contracts import SourceCallableContract
-from ..compiler_identities import FunctionId, GroupCompilationIdentity, normalize_library_package_id
-from ..errors import CompileError
-from ..result_keys import validate_named_result_key
-from ..nf_types import serialize_nf_type
-from ..compiler_identities import _canonical_json
-from .class_types import ClassType, RuntimeType, runtime_type_payload, runtime_type_from_payload
+from ..core.compiler_identities import FunctionId, GroupCompilationIdentity, normalize_library_package_id
+from ..core.errors import CompileError
+from ..core.result_keys import validate_named_result_key
+from ..core.nf_types import serialize_nf_type
+from ..core.compiler_identities import _canonical_json
+from ..core.class_types import ClassType, RuntimeType, runtime_type_payload, runtime_type_from_payload
 
 
 @dataclass(frozen=True)
@@ -168,7 +168,7 @@ def serialize_local_signature(signature_names, param_types: Mapping[str, Runtime
 
 def deserialize_module_parameter_signature(signature: str) -> tuple[tuple[str, RuntimeType], ...]:
     """Decode the exact specialization types of one persisted module definition."""
-    from ..nf_types import deserialize_nf_type
+    from ..core.nf_types import deserialize_nf_type
 
     if not isinstance(signature, str):
         raise CompileError('Invalid module specialization signature')

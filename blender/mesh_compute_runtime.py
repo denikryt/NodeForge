@@ -100,7 +100,7 @@ def prefix_from_geometry_socket(group, socket, parameters: Mapping[str, object],
     Their values are baked to private POINT attributes in the *prefix only* and
     must never be published as user attributes.
     """
-    from ..nf_types import NFType
+    from ..core.nf_types import NFType
 
     if socket is None or not getattr(socket, "is_output", False) or socket.type != "GEOMETRY":
         raise ValueError("Mesh Compute prefix requires an output Geometry socket")
@@ -191,7 +191,7 @@ def prefix_from_geometry_socket(group, socket, parameters: Mapping[str, object],
 
 def runtime_parameters_from_evaluated(mesh, declaration: Mapping[str, tuple[str, object]]) -> dict[str, object]:
     """Resolve private POINT-domain uniform scalar fields to typed kernel parameters."""
-    from ..nf_types import NFType
+    from ..core.nf_types import NFType
 
     out = {}
     count = len(mesh.vertices)
@@ -1047,7 +1047,7 @@ def prepare_modifier_input_migration(owner, modifier, old_group, new_group) -> M
     NodeForge's InputDeclarationId is authoritative; display names and the
     Blender Socket_N identifier are physical locators only, not identity.
     """
-    from ..errors import CompileError
+    from ..core.errors import CompileError
     from .interface import _get_group_input_declarations
 
     def declaration_socket_map(group):

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from NodeForge.package_function_index import scan_package_functions
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge import catalog, packages
 
 
@@ -137,7 +137,7 @@ def test_short_ambiguity_reports_all_root_and_nested_candidates(tmp_path):
     from NodeForge.environment_resolution import resolve_environment
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
 
     try:
         _install_namespace_package(tmp_path, {
@@ -201,7 +201,7 @@ def test_same_canonical_source_declaration_rejects_package_atomically(tmp_path):
 def test_nested_dsl_root_alias_and_source_function_calls(tmp_path):
     """Dotted paths resolve into the same frozen module definition as short calls."""
     from NodeForge.environment_resolution import resolve_environment
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     from NodeForge.semantic.call_resolution import CallableEnvironment, resolve_package_callable
@@ -242,7 +242,7 @@ def test_nested_dsl_root_alias_and_source_function_calls(tmp_path):
 def test_ambiguous_short_dsl_call_has_explicit_working_alternatives(tmp_path):
     """Ambiguous aliases never bind to whichever module appears first on disk."""
     from NodeForge.environment_resolution import resolve_environment
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     try:
@@ -267,7 +267,7 @@ def test_ambiguous_short_dsl_call_has_explicit_working_alternatives(tmp_path):
 
 def test_core_builtin_declarations_remain_reserved_in_root_sources(tmp_path):
     """Package-qualified names do not relax root-script DSL binding rules."""
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
     env = ResolvedEnvironment({name: ResolvedCatalog(name, {})
@@ -363,7 +363,7 @@ def test_incompatible_nested_package_replacement_preserves_active_owner(tmp_path
 def test_nested_inline_definitions_keep_exact_module_and_frozen_ct_owners(tmp_path):
     """Identical leaves inline independently and use each defining file's CT constants."""
     from NodeForge.environment_resolution import resolve_environment
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.ir import IRFunctionMaterializationMode
     from NodeForge.semantic.source_callable_session import SourceCallableSession
@@ -460,7 +460,7 @@ def _install_class_alias_package(tmp_path):
 def test_class_and_callable_short_aliases_use_one_selection(tmp_path):
     """Compiler constructors and annotations consume the same frozen alias selection."""
     from NodeForge.environment_resolution import resolve_environment
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
 

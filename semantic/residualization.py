@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 
-from ..errors import CompileError
+from ..core.errors import CompileError
 from .compile_time import CompileTimeSnapshot, CompileTimeState
 from .parsing import _target_binding_names
 from .consteval import (

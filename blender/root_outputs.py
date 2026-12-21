@@ -3,10 +3,10 @@
 from collections import Counter
 from dataclasses import dataclass
 
-from ..errors import CompileError
-from ..nf_types import NFType
+from ..core.errors import CompileError
+from ..core.nf_types import NFType
 from ..semantic.ir import IROutput
-from ..result_keys import validate_named_result_key
+from ..core.result_keys import validate_named_result_key
 from .socket_types import validate_runtime_value_socket
 from .values import Value, AbsentOperand
 from .input_delivery import deliver_input

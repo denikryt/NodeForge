@@ -7,7 +7,7 @@ from NodeForge import compiler
 from NodeForge.blender import group_backend as backend, raw_nodes as raw
 from NodeForge.blender import root_candidate, root_update
 from NodeForge.blender.group_authority import mark_transaction_private
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from test_native_collection_copy import trees, _links
 
 

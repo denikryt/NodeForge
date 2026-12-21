@@ -8,8 +8,8 @@ from NodeForge import compiler
 from NodeForge.blender import compile_workflow as wf
 from NodeForge.blender.root_update import RootUpdateError
 from NodeForge.blender.source_workflow import capture_editor_source
-from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+from NodeForge.core.errors import CompileError
 
 
 @pytest.fixture

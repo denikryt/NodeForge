@@ -6,13 +6,13 @@ import ast
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable, Mapping
 
-from ...compiler_identities import BindingId
-from ...errors import CompileError, InternalCompilerError
+from ...core.compiler_identities import BindingId
+from ...core.errors import CompileError, InternalCompilerError
 from ...extensions.semantics import ExtensionSemanticPayload
-from ...nf_types import NFType
-from ...type_capabilities import REPEAT_ITEM_TYPES
+from ...core.nf_types import NFType
+from ...core.type_capabilities import REPEAT_ITEM_TYPES
 from ..builtin_calls import _check_extra, _kw_dict
-from ..class_types import ClassType, RuntimeType, physical_type
+from ...core.class_types import ClassType, RuntimeType, physical_type
 from ..constants import TYPE_OBJECT
 from ..compile_time import CompileTimeState
 from ..consteval import ConstEvalUnavailable, _const_eval, _is_compile_time_owned_assignment_rhs
@@ -31,7 +31,15 @@ from ..ir import (
 from ..parsing import _literal_string
 from ..runtime_bindings import RuntimeBindingSymbol, validate_runtime_binding_target
 from ..source_callables import LocalReturnShape
-from ..values import ArrayResultShape, NamedOutputsResultShape, RuntimeResultShape, SemanticResultShape, StructuralArrayRef, StructuralArrayState, TupleResultShape
+from ..values import (
+    ArrayResultShape,
+    NamedOutputsResultShape,
+    RuntimeResultShape,
+    SemanticResultShape,
+    StructuralArrayRef,
+    StructuralArrayState,
+    TupleResultShape,
+)
 from . import arrays as array_ops
 from . import bindings as binding_ops
 from . import builders as builder_ops

@@ -1,7 +1,7 @@
 """Native typed Bundle realization for detached source class contracts."""
-from ..errors import CompileError
-from ..nf_types import NFType
-from ..semantic.class_types import physical_type
+from ..core.errors import CompileError
+from ..core.nf_types import NFType
+from ..core.class_types import physical_type
 from .nodes import _new_node
 from .input_delivery import deliver_input
 from .values import make_value, DeferredConstant, Value

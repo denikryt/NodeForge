@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from NodeForge.compiler_identities import (
+from NodeForge.core.compiler_identities import (
     CallSiteId, GroupCompilationIdentity, ModuleId, SourceDefinitionRef,
     inline_expansion_owner_scope, module_definition_function_id,
 )
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.function_instances import (
     function_materialization_owner_scope, instance_key_for_materialization,
 )

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from .errors import CompileError, InternalCompilerError
+from .core.errors import CompileError, InternalCompilerError
 from . import packages
 
 

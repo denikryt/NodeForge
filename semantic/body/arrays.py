@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import ast
 
-from ...compiler_identities import BindingId
-from ...errors import CompileError, InternalCompilerError
-from ..class_types import ClassType
+from ...core.compiler_identities import BindingId
+from ...core.errors import CompileError, InternalCompilerError
+from ...core.class_types import ClassType
 from ..constants import TYPE_OBJECT
 from ..ir import IRArray, IRBindLeaves, IRLeafBinding, IRNamedOutputs, IRTuple, IRValue
 from ..values import (

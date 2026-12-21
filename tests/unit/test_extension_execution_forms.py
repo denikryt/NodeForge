@@ -6,8 +6,8 @@ import inspect
 
 import pytest
 
-from NodeForge.errors import CompileError
-from NodeForge.evaluation_modes import EvaluationMode
+from NodeForge.core.errors import CompileError
+from NodeForge.core.evaluation_modes import EvaluationMode
 from NodeForge.extensions.contracts import (
     ExtensionCallableId,
     ExtensionCallableSpec,
@@ -17,7 +17,7 @@ from NodeForge.extensions.contracts import (
     TypeSpec,
 )
 from NodeForge.extensions.semantics import ExtensionExecutionForm, classify_extension_execution
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 
 pytestmark = pytest.mark.unit
 OWNER = ("system", "vendor.exec", "test")

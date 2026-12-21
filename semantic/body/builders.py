@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import ast
 
-from ...compiler_identities import BindingId
-from ...errors import CompileError, InternalCompilerError
-from ...nf_types import NFType
+from ...core.compiler_identities import BindingId
+from ...core.errors import CompileError, InternalCompilerError
+from ...core.nf_types import NFType
 from ..compile_time import CompileTimeState
 from ..geometry_builder import GeometryBuilderState, join_binding_program as builder_join_binding_program
 from ..ir import IRBindLeaves, IRLeafBinding, IRValue

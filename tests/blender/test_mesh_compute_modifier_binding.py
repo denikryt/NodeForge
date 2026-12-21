@@ -221,7 +221,7 @@ def test_cutover_side_effects_rollback_with_group_savepoint():
 def test_typed_modifier_rejects_unsupported_source_before_blender_mutation(
         configured_local, mesh_object, source, reason):
     """Old interface syntax, wrong typed contracts and hidden runtime stages fail closed."""
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     before_groups = {item.as_pointer() for item in bpy.data.node_groups}
     before_scenes = {item.as_pointer() for item in bpy.data.scenes}

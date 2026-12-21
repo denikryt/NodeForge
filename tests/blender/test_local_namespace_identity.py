@@ -5,7 +5,7 @@ import pytest
 
 from helpers import compile_group
 from NodeForge import compiler, local_sources
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 
 @pytest.fixture

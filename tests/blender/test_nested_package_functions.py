@@ -7,7 +7,7 @@ import bpy
 import pytest
 
 from NodeForge import compiler, packages
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 
 def _install_source_package(root: Path):

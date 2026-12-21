@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from NodeForge import DynamicResults
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
 from NodeForge.extensions.semantics import ExtensionExecutionForm, classify_extension_execution
 
@@ -116,8 +116,8 @@ def _dynamic_semantic_environment(owner: ExtensionOwnerSession):
     """Expose a synthetic dynamic owner with already-typed frontend runtime bindings."""
     import ast
     from types import MappingProxyType
-    from NodeForge.compiler_identities import BindingId
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.compiler_identities import BindingId
+    from NodeForge.core.nf_types import NFType
     from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
     from NodeForge.semantic.call_resolution import CallableEnvironment
     from NodeForge.semantic.source_bindings import PackageNamespaceBinding
@@ -172,7 +172,7 @@ def _result_types_foo(arguments):
 def test_resolver_uses_call_local_actual_types_and_exact_ir(tmp_path):
     """Two invocations share a declaration but own different concrete typed IR tuples."""
     import ast
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.analysis import analyze_expression
     from NodeForge.semantic.ir import IRCall
     from NodeForge.semantic.lowering import lower_analyzed_expression
@@ -205,7 +205,7 @@ def test_resolver_uses_call_local_actual_types_and_exact_ir(tmp_path):
 def test_empty_dynamic_values_still_resolve_a_named_result(tmp_path):
     """A one-element resolver result does not silently become a scalar expression."""
     import ast
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.analysis import analyze_expression
     owner = _owner(tmp_path, _DYNAMIC_INTERFACE, backend="def foo(*args, **kw): pass\n",
                    semantic="from NodeForge.nf_types import NFType\ndef _result_types_foo(args): return {'value': NFType.FLOAT}\n")
@@ -232,7 +232,7 @@ def test_dynamic_result_resolver_rejects_invalid_shapes_during_analysis(tmp_path
 def test_snapshot_owned_resolver_remains_unchanged_when_source_changes(tmp_path):
     """Each captured generation uses its own semantic.py body and fingerprint."""
     import ast
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.analysis import analyze_expression
     semantic = "from NodeForge.nf_types import NFType\ndef _result_types_foo(args): return {\"value\": NFType.FLOAT}\n"
     old = _owner(tmp_path, _DYNAMIC_INTERFACE, backend="def foo(*args, **kw): pass\n", semantic=semantic)
@@ -250,7 +250,7 @@ def test_snapshot_owned_resolver_remains_unchanged_when_source_changes(tmp_path)
 def test_overloads_share_one_resolver_with_selected_actual_type(tmp_path):
     """One derived resolver sees the selected typed alternative, not its union."""
     import ast
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.analysis import analyze_expression
     interface = '''
 from typing import Annotated, overload
@@ -276,7 +276,7 @@ def foo(value): ...
 def test_public_semantic_state_and_private_result_resolver_coexist(tmp_path):
     """A result-only helper neither replaces nor double-executes semantic state."""
     import ast
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.analysis import analyze_expression
     from NodeForge.extensions.semantics import ExtensionExecutionForm
     interface = '''
@@ -362,7 +362,7 @@ def test_optional_backend_dynamic_resolver_sees_omission_separately_from_values(
     import ast
     from NodeForge.semantic.analysis import analyze_expression
     from NodeForge.extension_result_api import ResultRuntimeArg, ResultStaticArg
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
 
     source = _DYNAMIC_INTERFACE.replace(
         'domain: Annotated[String, EvaluationMode.COMPILE_TIME_ONLY] = "POINT"',

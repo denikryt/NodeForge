@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Iterable
 
-from .errors import CompileError
+from .core.errors import CompileError
 from . import catalog
 
 

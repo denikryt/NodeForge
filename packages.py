@@ -24,7 +24,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
 from urllib.parse import urlsplit
 
-from .errors import CompileError
+from .core.errors import CompileError
 
 MANIFEST_NAME = "nodeforge_package.json"
 STATE_SCHEMA_VERSION = 1

@@ -9,10 +9,11 @@ from __future__ import annotations
 import ast
 from typing import Mapping
 
-from ..compiler_identities import GroupCompilationIdentity
-from ..errors import CompileError
+from ..core.compiler_identities import GroupCompilationIdentity
+from ..core.errors import CompileError
 from .call_resolution import CallableEnvironment
-from .callable_contracts import GroupInterfaceContract, GroupOutputContract, source_argument_type_matches
+from .callable_contracts import GroupInterfaceContract, GroupOutputContract
+from ..core.class_types import source_argument_type_matches
 from .compile_time import CompileTimeSnapshot, detached_compile_time_mapping
 from .source_definition_contract import validate_source_definition_contract
 from .ir import IRBody

@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Callable, Mapping, MutableMapping
 
-from ..errors import CompileError, InternalCompilerError
+from ..core.errors import CompileError, InternalCompilerError
 from .group_build_request import BlenderGroupBuildRequest
-from ..compiler_identities import FunctionId
+from ..core.compiler_identities import FunctionId
 from ..semantic.ir import IRFunctionMaterialization, IRFunctionMaterializationMode
 from ..semantic.group import SemanticGroupCompilation
 from ..function_instances import (

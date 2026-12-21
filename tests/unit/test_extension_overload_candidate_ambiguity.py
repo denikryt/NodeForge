@@ -6,9 +6,9 @@ from types import MappingProxyType
 
 import pytest
 
-from NodeForge.errors import CompileError, InternalCompilerError
+from NodeForge.core.errors import CompileError, InternalCompilerError
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
 from NodeForge.semantic.analysis import SemanticEnvironment, analyze_expression
 from NodeForge.semantic.call_resolution import CallableEnvironment

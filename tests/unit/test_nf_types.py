@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 from NodeForge.semantic.constants import OBJECT_PROPERTY_TYPES, TYPE_FLOAT, TYPE_TOKEN_NAMES, TYPE_VECTOR
-from NodeForge.compiler_identities import BindingId, InputDeclarationId
-from NodeForge.nf_types import NFType, deserialize_nf_type, serialize_nf_type
+from NodeForge.core.compiler_identities import BindingId, InputDeclarationId
+from NodeForge.core.nf_types import NFType, deserialize_nf_type, serialize_nf_type
 from NodeForge.semantic.analysis import ResolvedName, RuntimeBindingSymbol, SemanticConstant
 from NodeForge.semantic.values import RuntimeResultShape
 from NodeForge.semantic.ir import IRValue

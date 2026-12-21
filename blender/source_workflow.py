@@ -4,8 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..compiler import ensure_source_text_context, resolve_catalog_script
-from ..compiler_identities import ModuleId, TEXT_MODULE_CONTEXT_PROP
-from ..errors import CompileError
+from ..core.compiler_identities import ModuleId, TEXT_MODULE_CONTEXT_PROP
+from ..core.errors import CompileError
 
 
 @dataclass(frozen=True)

@@ -8,9 +8,9 @@ import pytest
 
 sys.modules.setdefault("bpy", SimpleNamespace())
 
-from NodeForge.compiler_identities import InputDeclarationId
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.compiler_identities import InputDeclarationId
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 from NodeForge.blender import interface
 from NodeForge.blender import update
 from NodeForge.semantic.root_inputs import normalize_independent_input
@@ -145,6 +145,6 @@ def test_nested_input_declarations_do_not_allocate_ids(condition):
     """Both literal and runtime branching reject root input authoring lexically."""
     source = f"flag=input(False)\nif {condition}:\n    x=input(1.0)\nelse:\n    x=input(2.0)"
     from NodeForge.semantic.source_modules import parse_source_module
-    from NodeForge.compiler_identities import ModuleId
+    from NodeForge.core.compiler_identities import ModuleId
     with pytest.raises(CompileError, match="authorized top-level"):
         parse_source_module(source, ModuleId("ROOT_TEXT", "test"))

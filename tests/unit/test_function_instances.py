@@ -2,8 +2,8 @@ import ast
 
 import pytest
 
-from NodeForge.errors import CompileError
-from NodeForge.compiler_identities import CallSiteId, FunctionId, library_function_id, local_function_id
+from NodeForge.core.errors import CompileError
+from NodeForge.core.compiler_identities import CallSiteId, FunctionId, library_function_id, local_function_id
 from NodeForge.semantic.ir import IRFunctionMaterialization, IRFunctionMaterializationMode
 from NodeForge.function_instances import (
     FUNCTION_ROOT_OWNER_ID_PROP,

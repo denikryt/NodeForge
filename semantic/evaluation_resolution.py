@@ -1,6 +1,6 @@
 """Resolve consumer representation requirements using semantic CTFE.
 
-The public mode vocabulary stays at :mod:`NodeForge.evaluation_modes`; this
+The public mode vocabulary stays at :mod:`NodeForge.core.evaluation_modes`; this
 module owns the semantic operation that selects an available representation.
 """
 
@@ -10,7 +10,7 @@ import ast
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from ..evaluation_modes import EvaluationMode
+from ..core.evaluation_modes import EvaluationMode
 from .consteval import ConstEvalUnavailable, _const_eval
 
 

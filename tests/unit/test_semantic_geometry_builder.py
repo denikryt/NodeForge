@@ -8,9 +8,9 @@ import pytest
 from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
-from NodeForge.compiler_identities import BindingId
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.compiler_identities import BindingId
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
 from NodeForge.semantic.geometry_builder import GeometryBuilderState, empty_geometry_program, join_binding_program
 from NodeForge.semantic.ir import IRBindLeaves, IRCall, IRIf, IROutput, IRRepeat

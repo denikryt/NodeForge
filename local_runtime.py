@@ -10,7 +10,7 @@ from __future__ import annotations
 import inspect
 from pathlib import Path
 
-from .errors import CompileError, InternalCompilerError
+from .core.errors import CompileError, InternalCompilerError
 from .extensions.contracts import ExtensionCallableId
 from .extensions.registry import (
     ExtensionOwnerSession, capture_owner_code_snapshot_from_sources,

@@ -8,7 +8,7 @@ import pytest
 
 from NodeForge import packages
 from NodeForge.environment_resolution import resolve_environment
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.semantic.call_resolution import (CallableEnvironment, CallableKind,
     resolve_package_callable)
 from NodeForge.semantic.source_bindings import PackageNamespaceBinding
@@ -163,7 +163,7 @@ def move(x: Float):
 cube(1)
 '''})
     env = resolve_environment()
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     session = SourceCallableSession(resolved_environment=env)
@@ -179,7 +179,7 @@ cube(1)
 
 def test_imported_package_definition_bad_call_rejects_before_materialization(tmp_path):
     _install(tmp_path / 'pkg', {'geometry.nf': 'def move(x: Float):\n    return x\n'})
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     env = resolve_environment()

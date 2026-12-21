@@ -421,7 +421,7 @@ def test_groups_only_failed_transaction_rollback_requires_undo(monkeypatch):
 
     def broken_rollback(self):
         """Expose the existing group transaction's uncertain rollback boundary."""
-        from NodeForge.errors import CompileRecoveryError
+        from NodeForge.core.errors import CompileRecoveryError
         raise CompileRecoveryError(RuntimeError('group restoration failed'), phase='discard')
 
     monkeypatch.setattr(FunctionMaterializer, 'materialize_module', fail_after_update)
@@ -445,7 +445,7 @@ def test_single_compile_operator_preserves_undo_and_selected_text_origin(monkeyp
     from NodeForge.ui import operators_compile as ui_operators_compile
     from NodeForge.ui import registration as ui_registration
     from NodeForge.blender.root_update import RootUpdateError
-    from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+    from NodeForge.core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
     root = _base('PR1_operator')
     text = bpy.data.texts.new('PR1_operator_text')
     text.write('def make() -> Geometry:\n    return cube(1)\n')

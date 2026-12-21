@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pytest
 
 from NodeForge import catalog, environment_resolution, local_sources
-from NodeForge.compiler_identities import GroupCompilationIdentity
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import GroupCompilationIdentity
+from NodeForge.core.errors import CompileError
 from NodeForge.extensions.contracts import ExtensionCallableId
 from NodeForge.local_runtime import local_runtime_owner_key
 from NodeForge.semantic.group import analyze_group_source

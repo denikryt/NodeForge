@@ -3,11 +3,16 @@
 import pytest
 
 from NodeForge import catalog
-from NodeForge.compiler_identities import GroupCompilationIdentity
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import GroupCompilationIdentity
+from NodeForge.core.errors import CompileError
 from NodeForge.local_index import LocalSourceIndex
 from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
-from NodeForge.semantic.call_resolution import CallableEnvironment, CallableKind, resolve_simple_callable, resolve_local_callable
+from NodeForge.semantic.call_resolution import (
+    CallableEnvironment,
+    CallableKind,
+    resolve_simple_callable,
+    resolve_local_callable,
+)
 from NodeForge.semantic.group import _validate_import_bindings, analyze_group_source
 from NodeForge.semantic.source_bindings import SourceModuleNamespaceBinding, SourceDefinitionBinding
 from NodeForge.semantic.source_callable_session import SourceCallableSession

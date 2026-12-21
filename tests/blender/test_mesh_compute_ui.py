@@ -96,7 +96,7 @@ def test_explicit_modifier_install_rejects_occupied_modifier_without_affecting_d
         registered_ui, configured_local, mesh_object):
     """Mesh Compute needs an exclusive private modifier; regular direct composition does not."""
     from NodeForge.compiler import create_mesh_compute_modifier
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     _select(mesh_object)
     modifier = mesh_object.modifiers.new('User Bevel', 'BEVEL')
@@ -179,7 +179,7 @@ def test_reload_operator_recovers_missing_saved_runtime(registered_ui, configure
 def test_catalog_node_group_reports_mesh_compute_modifier_workflow(configured_local, mesh_object):
     """A Local .nf root that imports runtime Python cannot be added as a regular GN group."""
     from NodeForge.compiler import create_local_source_group, create_mesh_compute_modifier
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     source_path = configured_local / "runtime_entry.nf"
     source_path.write_text(SOURCE, encoding="utf-8")
@@ -246,7 +246,7 @@ def test_local_action_rejects_python_row_and_occupied_modifier(
         registered_ui, configured_local, mesh_object):
     """Python callbacks are not roots; existing modifiers reject runtime scripts."""
     from NodeForge.compiler import create_selected_library_group_auto
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     script = configured_local / 'mesh_compute_entry.nf'
     script.write_text(SOURCE, encoding='utf-8')
@@ -381,7 +381,7 @@ def test_unused_runtime_import_stays_detached(registered_ui, configured_local, m
 def test_runtime_without_mesh_fails_before_publication(configured_local):
     """Runtime cannot downgrade into a detached group when no owner exists."""
     from NodeForge.compiler import create_mesh_compute_modifier
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     existing = {group.as_pointer() for group in bpy.data.node_groups}
     with pytest.raises(CompileError, match='selected Mesh Object'):
@@ -442,7 +442,7 @@ def test_local_ordinary_root_without_editor_does_not_publish(
         registered_ui, configured_local, mesh_object):
     """The ordinary library path still requires an editor before resource creation."""
     from NodeForge.compiler import create_selected_library_group_auto
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     script = configured_local / 'no_editor_root.nf'
     script.write_text('def plain() -> Float:\n    return 1.0\n', encoding='utf-8')
@@ -527,7 +527,7 @@ def test_local_existing_nonempty_gn_modifier_is_rejected(
         registered_ui, configured_local, mesh_object):
     """A user-edited GN graph cannot be replaced by Mesh Compute."""
     from NodeForge.compiler import create_selected_library_group_auto
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     script = configured_local / 'guard.nf'
     script.write_text(SOURCE, encoding='utf-8')

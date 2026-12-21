@@ -16,8 +16,8 @@ from typing import Mapping, TYPE_CHECKING
 if TYPE_CHECKING:
     from .ir import IRBody
 
-from ..compiler_identities import ModuleId, SourceDefinitionRef
-from ..errors import CompileError, InternalCompilerError
+from ..core.compiler_identities import ModuleId, SourceDefinitionRef
+from ..core.errors import CompileError, InternalCompilerError
 from .parsing import _parse_source_tree
 from .compile_time import (
     CompileTimeSnapshot, CompileTimeState, detached_compile_time_mapping,

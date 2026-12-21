@@ -4,7 +4,7 @@ import ast
 
 import pytest
 
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.semantic.constants import TYPE_TOKEN_NAMES
 from NodeForge.semantic.function_signatures import compile_function_signature
 from NodeForge.semantic.ir import IRInputDeclaration
@@ -72,7 +72,7 @@ def test_bulk_promotion_respects_explicit_omission():
 
 def test_imported_typed_omission_uses_same_binder(tmp_path):
     """Imported typed definitions use literal omission, not legacy label binding."""
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     from NodeForge.tests.unit.test_local_namespace_resolution import environment
@@ -93,7 +93,7 @@ def test_imported_typed_omission_uses_same_binder(tmp_path):
 
 def test_detached_input_contract_rejects_concrete_geometry_default():
     """Only absent defaults bypass the concrete-type restrictions."""
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.callable_contracts import GroupInputContract
 
     with pytest.raises(ValueError, match="semantic defaults"):

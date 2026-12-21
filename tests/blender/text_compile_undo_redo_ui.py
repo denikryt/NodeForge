@@ -17,7 +17,7 @@ import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from NodeForge import ui
-from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+from NodeForge.core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 
 TEXT_NAME = 'NF_Text_History.nf'
 OWNER_NAME = 'NF_Text_History_Owner'

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from NodeForge import catalog, packages
-from NodeForge.errors import CompileError, InternalCompilerError
+from NodeForge.core.errors import CompileError, InternalCompilerError
 from NodeForge.environment_resolution import resolve_environment
 from NodeForge.editor.intelligence import SymbolIndex, cursor_assistance
 
@@ -330,7 +330,7 @@ def test_tuple_extension_result_is_split_into_ordered_outputs():
     from types import SimpleNamespace
     from NodeForge.editor.intelligence import _extension_signatures
     from NodeForge.extensions.contracts import TypeSpec
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
 
     result = TypeSpec('TUPLE_FIXED', items=(
         TypeSpec('NF_SET', nf_types={NFType.GEOMETRY}),

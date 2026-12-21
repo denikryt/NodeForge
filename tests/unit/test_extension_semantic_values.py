@@ -9,8 +9,8 @@ from types import MappingProxyType
 import pytest
 
 from NodeForge.semantic.call_resolution import CallableEnvironment
-from NodeForge.compiler_identities import BindingId
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import BindingId
+from NodeForge.core.errors import CompileError
 from NodeForge.extensions.contracts import ExtensionTypeId, TypeSpec
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
 from NodeForge.extensions.semantics import (
@@ -22,7 +22,7 @@ from NodeForge.extensions.values import (
     ExtensionDependencySlot,
     ExtensionValue,
 )
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
 from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
 from NodeForge.semantic.source_bindings import PackageNamespaceBinding

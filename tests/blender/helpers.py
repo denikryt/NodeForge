@@ -18,7 +18,7 @@ import pytest
 import NodeForge
 from NodeForge import compiler
 from NodeForge.blender.group_build_request import BlenderGroupBuildRequest
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.blender import generated_resources
 from NodeForge.blender import group_backend as blender_group_backend
 from NodeForge.blender.values import Value
@@ -109,7 +109,7 @@ def prepared_create_or_update(source, name, *, existing_group=None, build_option
     synthesizes legacy input_*/output() declarations.
     """
     from uuid import uuid4
-    from NodeForge.compiler_identities import (
+    from NodeForge.core.compiler_identities import (
         ModuleId, GroupCompilationIdentity, module_definition_function_id,
         parse_module_definition_function_id,
     )

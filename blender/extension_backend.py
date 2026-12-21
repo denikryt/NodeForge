@@ -6,17 +6,17 @@ import inspect
 from collections import OrderedDict
 
 from .socket_types import validate_runtime_value_socket
-from ..errors import CompileError, InternalCompilerError
+from ..core.errors import CompileError, InternalCompilerError
 from ..extension_api import ExtensionBackendContext, ExtensionBackendValue
 from ..extensions.contracts import (ExtensionCallableSpec, TypeSpec,
     is_structured_parameter_type_spec, validate_structured_static_leaf)
-from ..evaluation_modes import EvaluationMode
+from ..core.evaluation_modes import EvaluationMode
 from ..extension_result_api import ResultStaticArg
 from ..extensions.values import type_spec_accepts_nf
 from ..extensions.values import unpack_value
 from ..semantic.ir import IRCallOperandRef
-from ..nf_types import NFType
-from ..semantic.class_types import ClassType
+from ..core.nf_types import NFType
+from ..core.class_types import ClassType
 from .values import Value, AbsentOperand, make_value
 
 def _selected_spec(registry, operation) -> ExtensionCallableSpec:

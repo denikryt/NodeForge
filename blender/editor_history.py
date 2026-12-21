@@ -4,7 +4,7 @@ import bpy
 from bpy.app.handlers import persistent
 
 from ..function_instances import COMPOSITION_ROOT_ID_PROP
-from ..errors import CompileError
+from ..core.errors import CompileError
 
 _compiled_roots = {}
 _pending = ()

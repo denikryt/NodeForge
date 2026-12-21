@@ -3,8 +3,8 @@
 from types import MappingProxyType
 from typing import Mapping
 
-from ..compiler_identities import BindingId
-from ..errors import InternalCompilerError
+from ..core.compiler_identities import BindingId
+from ..core.errors import InternalCompilerError
 from .values import ObjectInfoState, ObjectSemanticId, ObjectSemanticSnapshot
 
 

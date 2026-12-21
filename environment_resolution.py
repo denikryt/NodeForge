@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
 
-from .errors import CompileError, InternalCompilerError
+from .core.errors import CompileError, InternalCompilerError
 from . import packages, catalog, local_sources
 from .resolved_environment import (
     _freeze_package_selection,
@@ -139,7 +139,7 @@ def _resolve_environment_parts(*, capture_local: bool):
 
             # Freeze every package source before discovering or validating any
             # export; members and later semantic preparation use this revision.
-            from .compiler_identities import ModuleId
+            from .core.compiler_identities import ModuleId
             from .semantic.source_modules import parse_source_module
             frozen_sources = {}
             functions_root = manifest.root_for("functions")

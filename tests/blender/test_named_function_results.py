@@ -277,7 +277,7 @@ def entry():
 def test_generated_invalid_collection_schema_is_rejected_before_publication(bundled_nodes, call, pattern):
     """Invalid explicit keys and grammar fail before any native group is published."""
     from helpers import compile_group
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
     before = {g.as_pointer() for g in bpy.data.node_groups}
     with pytest.raises(CompileError, match=pattern):
         compile_group(f'from packages import nodes\n\ndef entry():\n    r = nodes.{call}\n    return r["geometry"]\n', 'InvalidGeneratedSchema')
@@ -528,7 +528,7 @@ def test_generated_wrong_scalar_physical_name(tmp_path, inline):
     import shutil
     from pathlib import Path
     from NodeForge import packages
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
     from helpers import compile_group
     target = tmp_path / 'nodes'
     shutil.copytree(Path(__file__).resolve().parents[2] / 'packages/nodes', target)
@@ -645,7 +645,7 @@ def test_direct_dynamic_typed_forwarding_and_second_call_rollback(tmp_path, sema
     """A failing second occurrence rolls back both calls; retry forwards typed leaves."""
     from test_extension_boundary_matrix import _package
     from helpers import compile_group
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
     interface = f'''from dataclasses import dataclass
 from typing import Annotated
 from NodeForge import {typ}, String, DynamicResults, EvaluationMode
@@ -705,7 +705,7 @@ def test_mixed_dynamic_chain_update_and_failure_retry(tmp_path, semantic_state, 
     from collections import Counter
     import json
     from NodeForge import compiler
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
     from helpers import compile_group
     from test_extension_boundary_matrix import _package
     from test_group_rollback_link_identity import _topology

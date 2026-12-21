@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Literal
 
-from ..evaluation_modes import EvaluationMode
-from ..nf_types import NFType
-from ..result_keys import validate_named_result_key
+from ..core.evaluation_modes import EvaluationMode
+from ..core.nf_types import NFType
+from ..core.result_keys import validate_named_result_key
 
 
 @dataclass(frozen=True)
@@ -215,7 +215,7 @@ def is_structured_parameter_type_spec(spec: TypeSpec) -> bool:
 def validate_structured_static_leaf(leaf, spec: TypeSpec) -> None:
     """Check the selected type and canonical detached value without re-inference."""
     from ..extension_result_api import ResultStaticArg
-    from ..semantic.callable_contracts import canonicalize_group_input_default
+    from ..core.value_defaults import canonicalize_group_input_default
 
     if not isinstance(leaf, ResultStaticArg) or leaf.typ not in spec.nf_types:
         raise ValueError("Structured static leaf requires a declared NFType")

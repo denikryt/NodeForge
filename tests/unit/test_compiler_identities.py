@@ -4,7 +4,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from NodeForge.compiler_identities import (
+from NodeForge.core.compiler_identities import (
     InterfaceInputOrigin,
     InputDeclarationId,
     BindingId,
@@ -14,7 +14,7 @@ from NodeForge.compiler_identities import (
     local_function_id,
 )
 from NodeForge.function_instances import function_group_owner_scope, instance_key_for
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 
 pytestmark = pytest.mark.unit
 
@@ -111,11 +111,11 @@ def test_interface_input_origin_is_exact_binding_or_input_declaration_union():
 
 
 def test_module_definition_metadata_roundtrips_and_rejects_forged_identifiers():
-    from NodeForge.compiler_identities import (
+    from NodeForge.core.compiler_identities import (
         ModuleId, SourceDefinitionRef, module_definition_function_id,
         parse_module_definition_function_id,
     )
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
     import json
     source = ModuleId('PACKAGE', 'functions/shapes.nf', package_id='vendor.shapes')
     function = module_definition_function_id(SourceDefinitionRef(source, 'grow'), 'x:FLOAT')

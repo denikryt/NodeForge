@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from NodeForge import catalog
-from NodeForge.compiler_identities import GroupCompilationIdentity, library_function_id_for_record
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import GroupCompilationIdentity, library_function_id_for_record
+from NodeForge.core.errors import CompileError
 from NodeForge.local_index import ExamplesSourceIndex, LocalDirectoryCandidate
 from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source

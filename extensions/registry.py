@@ -18,10 +18,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Iterable, Mapping
 
-from ..compiler_identities import normalize_library_package_id
-from ..errors import CompileError, InternalCompilerError
-from ..nf_types import NFType
-from ..result_keys import validate_named_result_key
+from ..core.compiler_identities import normalize_library_package_id
+from ..core.errors import CompileError, InternalCompilerError
+from ..core.nf_types import NFType
+from ..core.result_keys import validate_named_result_key
 from .contracts import (
     ExtensionCallableId,
     ExtensionCallableSpec,

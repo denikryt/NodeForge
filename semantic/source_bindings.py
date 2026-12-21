@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
 
-from ..compiler_identities import SourceDefinitionRef
-from ..errors import CompileError
+from ..core.compiler_identities import SourceDefinitionRef
+from ..core.errors import CompileError
 
 from ..extensions.contracts import ExtensionCallableId
 from ..resolved_environment import ResolvedPackageNamespace

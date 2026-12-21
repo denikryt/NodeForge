@@ -11,7 +11,7 @@ import keyword
 from pathlib import Path
 import re
 
-from .errors import CompileError
+from .core.errors import CompileError
 
 
 _PUBLIC = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")

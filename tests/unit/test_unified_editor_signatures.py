@@ -75,9 +75,14 @@ def test_extension_signature_displays_none_as_optional_without_changing_required
     """Editor signatures distinguish omission from required and concrete defaults."""
     import inspect
     from NodeForge.editor.intelligence import _extension_signatures
-    from NodeForge.extensions.contracts import ExtensionCallableId, ExtensionCallableSpec, ExtensionParameterSpec, TypeSpec
-    from NodeForge.evaluation_modes import EvaluationMode
-    from NodeForge.nf_types import NFType
+    from NodeForge.extensions.contracts import (
+        ExtensionCallableId,
+        ExtensionCallableSpec,
+        ExtensionParameterSpec,
+        TypeSpec,
+    )
+    from NodeForge.core.evaluation_modes import EvaluationMode
+    from NodeForge.core.nf_types import NFType
 
     typ = TypeSpec("NF_SET", frozenset({NFType.FLOAT}))
     spec = ExtensionCallableSpec(

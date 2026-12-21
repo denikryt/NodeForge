@@ -6,8 +6,8 @@ from dataclasses import fields, is_dataclass
 import pytest
 
 from NodeForge import catalog
-from NodeForge.compiler_identities import GroupCompilationIdentity
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import GroupCompilationIdentity
+from NodeForge.core.errors import CompileError
 from NodeForge.local_index import LocalSourceIndex
 from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source

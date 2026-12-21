@@ -10,8 +10,8 @@ class DynamicResults:
 
 
 from dataclasses import dataclass
-from .nf_types import NFType
-from .result_keys import validate_named_result_key
+from .core.nf_types import NFType
+from .core.result_keys import validate_named_result_key
 
 
 @dataclass(frozen=True)

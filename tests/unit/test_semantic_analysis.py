@@ -19,9 +19,9 @@ from NodeForge.semantic.constants import (
     TYPE_STRING,
     TYPE_VECTOR,
 )
-from NodeForge.errors import CompileError, InternalCompilerError
+from NodeForge.core.errors import CompileError, InternalCompilerError
 from NodeForge.semantic.consteval import _const_eval
-from NodeForge.compiler_identities import BindingId
+from NodeForge.core.compiler_identities import BindingId
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.values import (
     ObjectInfoState,

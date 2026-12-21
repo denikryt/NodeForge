@@ -7,7 +7,7 @@ import pytest
 
 from NodeForge import catalog
 from NodeForge.compiler import create_examples_source_group, create_expression_group
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 pytestmark = pytest.mark.blender
 

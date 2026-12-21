@@ -5,7 +5,7 @@ from bpy.types import Operator
 from bpy.props import StringProperty
 from bpy_extras.io_utils import ImportHelper, ExportHelper
 
-from ..errors import CompileError
+from ..core.errors import CompileError
 from ..blender.source_workflow import capture_catalog_source
 from ..blender.compile_workflow import compile_to_target, resolve_compile_target
 from .lists import _selected_catalog_item

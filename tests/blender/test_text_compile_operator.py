@@ -5,10 +5,10 @@ import bpy
 import pytest
 
 from NodeForge import compiler, ui
-from NodeForge.errors import CompileError, InternalCompilerError
+from NodeForge.core.errors import CompileError, InternalCompilerError
 from NodeForge.ui import operators_compile
 from NodeForge.ui import properties as ui_properties
-from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+from NodeForge.core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 
 
 @pytest.fixture

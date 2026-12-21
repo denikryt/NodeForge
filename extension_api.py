@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .blender.socket_types import validate_runtime_value_socket
-from .nf_types import NFType
+from .core.nf_types import NFType
 
 if TYPE_CHECKING:
     import bpy

@@ -6,7 +6,7 @@ import ast
 from types import SimpleNamespace
 
 import pytest
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
 
@@ -16,7 +16,7 @@ from NodeForge.semantic.call_resolution import (
     UNRESOLVED,
     resolve_simple_callable,
 )
-from NodeForge.compiler_identities import library_function_id
+from NodeForge.core.compiler_identities import library_function_id
 from NodeForge.semantic.call_modifiers import extract_function_call_modifiers
 from NodeForge.extensions.contracts import ExtensionCallableId
 
@@ -270,7 +270,7 @@ def test_resolver_module_has_no_live_catalog_package_or_system_discovery_imports
 def test_object_info_method_syntax_is_classified_by_semantic_analysis():
     """Object.info is represented as a resolved compiler-owned call, not dynamic dispatch."""
     from types import MappingProxyType
-    from NodeForge.compiler_identities import BindingId
+    from NodeForge.core.compiler_identities import BindingId
     from NodeForge.semantic.constants import TYPE_OBJECT
     from NodeForge.semantic.analysis import (
         RuntimeBindingSymbol,

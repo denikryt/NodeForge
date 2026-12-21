@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 import hashlib
 from typing import Mapping, TypeAlias
 
-from ..compiler_identities import ModuleId, _canonical_json
-from ..nf_types import NFType, deserialize_nf_type, serialize_nf_type
+from .compiler_identities import ModuleId, _canonical_json
+from .nf_types import NFType, deserialize_nf_type, serialize_nf_type
 
 
 @dataclass(frozen=True)
@@ -42,7 +42,7 @@ class ClassField:
 
     def __post_init__(self):
         """Reject impossible field names, types and default shapes."""
-        from ..result_keys import validate_named_result_key
+        from .result_keys import validate_named_result_key
         validate_named_result_key(self.name)
         if not self.name.isidentifier() or self.name == "Type":
             raise ValueError("Invalid class field name")
@@ -53,7 +53,7 @@ class ClassField:
         if self.has_default:
             if self.default is None or isinstance(self.typ, ClassType):
                 raise ValueError("Class field cannot have this default")
-            from .callable_contracts import canonicalize_group_input_default
+            from .value_defaults import canonicalize_group_input_default
             object.__setattr__(self, "default", canonicalize_group_input_default(self.typ, self.default))
         elif self.default is not None:
             raise ValueError("Class field without default must store None")
@@ -138,3 +138,12 @@ def class_schema_id(layout: ClassLayout, nested_ids: Mapping[ClassType, str]) ->
         rows.append(row)
     payload = {"version": 1, "type": runtime_type_payload(layout.typ), "fields": rows}
     return "v1:" + hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
+
+
+def source_argument_type_matches(expected: RuntimeType, actual: RuntimeType) -> bool:
+    """Return whether one source-call argument satisfies an input semantic type."""
+    if expected is NFType.FLOAT:
+        return actual in {NFType.FLOAT, NFType.INT}
+    if expected is NFType.INT:
+        return actual is NFType.INT
+    return expected == actual

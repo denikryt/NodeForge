@@ -7,7 +7,7 @@ import bpy
 import pytest
 
 from NodeForge import compiler, packages
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.blender.extension_group_materializer import EXTENSION_AUTHORITY_PROP
 from NodeForge.blender.group_authority import SESSION_PUBLISHED_GROUPS_KEY
 from test_extension_dynamic_results import _write_package

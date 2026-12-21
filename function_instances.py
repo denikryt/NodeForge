@@ -15,8 +15,8 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-from .errors import CompileError
-from .compiler_identities import (
+from .core.errors import CompileError
+from .core.compiler_identities import (
     CallSiteId,
     ExtensionCallSiteId,
     CORE_PACKAGE_ID,
@@ -192,7 +192,7 @@ def inline_semantic_fingerprint(prepared) -> str:
         "extensions": group.extension_dependencies,
     }
     if group.interface.class_schemas:
-        from .semantic.class_types import runtime_type_payload
+        from .core.class_types import runtime_type_payload
         payload["class_schemas"] = [(runtime_type_payload(typ), schema_id) for typ, schema_id in group.interface.class_schemas]
     return _digest_payload(payload)
 
@@ -227,7 +227,7 @@ def interface_contract(group) -> str:
 
 def interface_contract_payload(group, contracts) -> dict:
     """Build the ordered interface snapshot from already decoded class rows."""
-    from .semantic.class_types import runtime_type_payload
+    from .core.class_types import runtime_type_payload
     sockets = []
     for item in getattr(group.interface, "items_tree", []):
         if getattr(item, "item_type", None) != "SOCKET":
@@ -321,7 +321,7 @@ class FunctionCompilationFrame:
         INLINE owns a semantic call occurrence, never a separate persisted
         NodeTree. Its nested grouped children record in this same frame.
         """
-        from .compiler_identities import inline_expansion_owner_scope
+        from .core.compiler_identities import inline_expansion_owner_scope
 
         if (not isinstance(materialization, IRFunctionMaterialization)
                 or materialization.mode is not IRFunctionMaterializationMode.INLINE):

@@ -13,9 +13,9 @@ from mathutils import Euler
 from NodeForge import compiler, packages
 from NodeForge.blender.interface import _get_group_input_defaults
 from NodeForge.blender.socket_types import runtime_socket_nf_type
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
-from NodeForge.semantic.numeric_semantics import normalize_float_constant
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
+from NodeForge.core.value_defaults import normalize_float_constant
 
 pytestmark = pytest.mark.blender
 

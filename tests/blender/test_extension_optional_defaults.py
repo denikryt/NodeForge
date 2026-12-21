@@ -14,7 +14,7 @@ from NodeForge import compiler, packages
 from NodeForge.blender.extension_group_materializer import (
     EXTENSION_AUTHORITY_PROP, EXTENSION_FINGERPRINT_PROP,
 )
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 pytestmark = pytest.mark.blender
 

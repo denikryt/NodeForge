@@ -6,8 +6,8 @@ import ast
 from dataclasses import dataclass
 from enum import Enum
 
-from ..compiler_identities import BindingId
-from ..errors import CompileError
+from ..core.compiler_identities import BindingId
+from ..core.errors import CompileError
 from .contracts import (
     ExtensionCallableSpec,
     TypeSpec,
@@ -22,7 +22,7 @@ from .values import (
     remap_dependency_slots,
     unpack_value,
 )
-from ..nf_types import NFType
+from ..core.nf_types import NFType
 
 
 

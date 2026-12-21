@@ -189,7 +189,7 @@ def test_incoming_geometry_passthrough_removal_and_recreation():
 @pytest.mark.parametrize("kind", ["LOCAL", "EXAMPLES"])
 def test_disk_root_input_authorization(kind, tmp_path):
     """Exact selected disk modules author the same root interface as Text."""
-    from NodeForge.compiler_identities import ModuleId
+    from NodeForge.core.compiler_identities import ModuleId
     root = bpy.data.node_groups.new("Input disk " + kind, "GeometryNodeTree")
     path = tmp_path / "inputs.nf"
     source = 'def shape(size: Float["Size"]=2.0) -> Geometry:\n    return cube(size)\noutput(shape(**input()))'
@@ -361,7 +361,7 @@ def test_native_partial_input_publication_does_not_reverse_remap(monkeypatch):
 def test_input_schema_cleanup_failure_keeps_both_errors(monkeypatch):
     """Unclean discard after INPUT staging retains both failures and Undo signal."""
     from NodeForge.blender import direct_composition, group_backend
-    from NodeForge.errors import CompileRecoveryError
+    from NodeForge.core.errors import CompileRecoveryError
     root = bpy.data.node_groups.new("Input cleanup fault", "GeometryNodeTree")
     previous = _socket(root, "Old", "NodeSocketInt").identifier
     staged = []

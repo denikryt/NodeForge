@@ -11,7 +11,7 @@ from NodeForge import packages
 from NodeForge.tests.raw_metadata_assertions import validate_raw_node_after_cutover
 from NodeForge.blender import group_backend as backend
 from NodeForge.blender.group_authority import is_authority_ineligible_group
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 
 @pytest.fixture

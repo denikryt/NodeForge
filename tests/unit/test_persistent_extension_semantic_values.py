@@ -10,13 +10,13 @@ import pytest
 from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
-from NodeForge.compiler_identities import BindingId
+from NodeForge.core.compiler_identities import BindingId
 from NodeForge.semantic.residualization import _preprocess_compile_time
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.extensions.contracts import ExtensionTypeId, TypeSpec
 from NodeForge.extensions.semantics import ExtensionDependencySource, ExtensionSemanticPayload
 from NodeForge.extensions.values import ExtensionDependencySlot, ExtensionValue
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
 from NodeForge.semantic.source_bindings import PackageNamespaceBinding

@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
-from ..errors import CompileError
-from ..result_keys import validate_named_result_key
-from .class_types import ClassType
+from ..core.errors import CompileError
+from ..core.result_keys import validate_named_result_key
+from ..core.class_types import ClassType
 from .constants import TYPE_TOKEN_NAMES, _ALLOWED_CONSTS
 from .builtin_registry import BUILTIN_NAMES
 

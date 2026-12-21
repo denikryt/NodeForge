@@ -23,10 +23,10 @@ from ..builtin_calls import (
 )
 from ..constants import TYPE_OBJECT
 from ..compile_time import CompileTimeSnapshot, CompileTimeState
-from ...errors import CompileError, InternalCompilerError
+from ...core.errors import CompileError, InternalCompilerError
 from ...extensions.semantics import ExtensionDependencySource, ExtensionSemanticPayload
-from ...nf_types import NFType
-from ..class_types import RuntimeType
+from ...core.nf_types import NFType
+from ...core.class_types import RuntimeType
 from ..group_context import GroupContextAvailabilityCursor, GroupContextSlot
 from ..analysis import analyze_expression, build_semantic_environment
 from ..ir import (

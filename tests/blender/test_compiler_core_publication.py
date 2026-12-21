@@ -5,7 +5,7 @@ import pytest
 
 from NodeForge.blender import group_backend, group_authority
 from NodeForge.blender.generated_resources import GeneratedResourceTransaction, write_group_manifest
-from NodeForge.errors import CompileError, CompileRecoveryError
+from NodeForge.core.errors import CompileError, CompileRecoveryError
 
 
 def tree(name):
@@ -441,7 +441,7 @@ def entry(size: Float) -> Geometry:
 def test_reconcile_interface_removed_type_and_default():
     """Retained compatible declared inputs keep IDs, obsolete types do not."""
     from NodeForge.blender.interface import reconcile_group_interface
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.callable_contracts import GroupInputContract, GroupOutputContract
     group = tree("Core socket reconciliation")
     (a, b), _ = reconcile_group_interface(
@@ -464,8 +464,8 @@ def test_reconcile_interface_removed_type_and_default():
 def test_required_interface_record_failure_discards_candidate(monkeypatch, failure):
     """A failed record operation must not publish a partially described interface."""
     from NodeForge.blender import interface
-    from NodeForge.compiler_identities import InputDeclarationId
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.compiler_identities import InputDeclarationId
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.callable_contracts import GroupInputContract
 
     original = tree("Core required interface records")
@@ -528,8 +528,8 @@ def test_required_interface_record_failure_discards_candidate(monkeypatch, failu
 def test_typed_interface_reconciliation_retains_renamed_declaration():
     """A typed declaration retains its native socket ID across display-label edits."""
     from NodeForge.blender.interface import reconcile_group_interface, _get_group_input_declarations
-    from NodeForge.compiler_identities import InputDeclarationId
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.compiler_identities import InputDeclarationId
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.callable_contracts import GroupInputContract
 
     group = tree("Core typed declared input")

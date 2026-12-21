@@ -9,8 +9,8 @@ from typing import Callable
 
 import bpy
 
-from ..errors import CompileError, CompileRecoveryError, InternalCompilerError
-from ..compiler_identities import GroupCompilationIdentity
+from ..core.errors import CompileError, CompileRecoveryError, InternalCompilerError
+from ..core.compiler_identities import GroupCompilationIdentity
 from .group_build_request import BlenderGroupBuildRequest
 from .interface import has_named_results
 from . import generated_resources

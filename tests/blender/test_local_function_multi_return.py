@@ -5,7 +5,7 @@ from helpers import compile_root
 import bpy
 import pytest
 
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 from NodeForge import compiler
 

@@ -71,7 +71,7 @@ rgba = color_identity()
 
 def test_inline_rotation_default_links_native_rotation_socket():
     """An omitted Rotation default creates one native Input Rotation in the caller."""
-    from NodeForge.semantic.numeric_semantics import normalize_float_constant
+    from NodeForge.core.value_defaults import normalize_float_constant
 
     tree = _compose('''def apply_rotation(geometry: Geometry,
                    rotation: Rotation = (0.0, 0.0, 1.5707963),
@@ -178,7 +178,7 @@ result = apply_rotation(one, __inline__=False)
 
 def test_inline_rotation_default_invalid_or_vector_runtime_rejected():
     """Inline lowering retains the semantic Rotation default and type contract."""
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     for bad in ('(0, 1)', '(0, True, 1)', '(0, 1e50, 1)'):
         tree = bpy.data.node_groups.new('NFTest_Inline_Bad_Rotation', 'GeometryNodeTree')
@@ -335,7 +335,7 @@ def grouped_parent(obj: Object) -> Vector:
 
 def test_selected_group_reload_tracks_inline_source_default_and_rolls_back():
     """An inline dependency rebuilds its real grouped parent without a helper group."""
-    from NodeForge.compiler_identities import parse_module_definition_function_id
+    from NodeForge.core.compiler_identities import parse_module_definition_function_id
     from NodeForge.function_instances import stored_fingerprint
 
     source = '''def inline_leaf(value: Float, offset: Float = 2.0, __inline__=True) -> Float:
@@ -435,7 +435,7 @@ def test_standalone_and_declaration_only_materialization_ignore_compiler_paramet
 @pytest.mark.parametrize('marker', ('__inline__=True', '__inline__: Bool=True'))
 def test_selected_reload_pref_only_edit_retains_group_and_external_links(marker):
     """Compiler-only policy cannot change persistent signatures or detach group users."""
-    from NodeForge.compiler_identities import parse_module_definition_function_id
+    from NodeForge.core.compiler_identities import parse_module_definition_function_id
     from NodeForge.function_instances import (
         FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP,
     )
@@ -565,7 +565,7 @@ result = wrapper(2.0)
     group, = [node.node_tree for node in _nodes(root, 'GeometryNodeGroup')]
     saved_owner = group['nodeforge_module_definition']
     group_name = group.name
-    from NodeForge.compiler_identities import parse_module_definition_function_id
+    from NodeForge.core.compiler_identities import parse_module_definition_function_id
     origin = parse_module_definition_function_id(saved_owner).module.origin
     bpy.ops.wm.save_as_mainfile(filepath=str(tmp_path / 'inline_reload.blend'))
     bpy.ops.wm.open_mainfile(filepath=str(tmp_path / 'inline_reload.blend'))
@@ -616,7 +616,7 @@ result = rotationpkg.spatial.rotate.apply(cube(1.0))
 
 def test_grouped_parent_reload_updates_inline_rotation_and_rolls_back(monkeypatch):
     """Reload tracks inline Rotation defaults and retains the published group on failure."""
-    from NodeForge.compiler_identities import parse_module_definition_function_id
+    from NodeForge.core.compiler_identities import parse_module_definition_function_id
     from NodeForge.blender import nodes as blender_nodes
 
     source = '''def inner(rotation: Rotation = (0, 0, 0.25), __inline__=True) -> Rotation:
@@ -668,7 +668,7 @@ result = outer(cube(1.0))
 
 def test_selected_group_mid_inline_backend_failure_preserves_published_nodes(monkeypatch):
     """Physical parent Reload rolls back a fault after staging native inline nodes."""
-    from NodeForge.compiler_identities import parse_module_definition_function_id
+    from NodeForge.core.compiler_identities import parse_module_definition_function_id
     from NodeForge.function_instances import stored_fingerprint
     from NodeForge.blender import ir_lowering
 

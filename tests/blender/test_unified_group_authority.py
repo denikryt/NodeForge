@@ -3,7 +3,7 @@
 from helpers import *
 from NodeForge.blender import library_groups
 from NodeForge.catalog import LibraryEntryRecord, _path_key
-from NodeForge.compiler_identities import library_function_id_for_record
+from NodeForge.core.compiler_identities import library_function_id_for_record
 from NodeForge.function_instances import stamp_function_metadata
 
 

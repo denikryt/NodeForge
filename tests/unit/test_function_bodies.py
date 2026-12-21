@@ -4,9 +4,9 @@ import ast
 
 import pytest
 
-from NodeForge.compiler_identities import GroupCompilationIdentity, InputDeclarationId
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.compiler_identities import GroupCompilationIdentity, InputDeclarationId
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES

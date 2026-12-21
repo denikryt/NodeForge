@@ -5,13 +5,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from NodeForge.compiler_identities import (
+from NodeForge.core.compiler_identities import (
     CallSiteId,
     GroupCompilationIdentity,
     library_function_id,
     local_function_id,
 )
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.function_instances import (
     FUNCTION_COMPILATION_FINGERPRINT_PROP,
     direct_library_owner_scope,

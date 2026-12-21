@@ -8,8 +8,8 @@ import bpy
 import pytest
 
 from NodeForge import compiler, packages
-from NodeForge.errors import CompileError
-from NodeForge.semantic.numeric_semantics import normalize_float_constant
+from NodeForge.core.errors import CompileError
+from NodeForge.core.value_defaults import normalize_float_constant
 
 pytestmark = pytest.mark.blender
 

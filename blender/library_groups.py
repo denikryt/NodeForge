@@ -8,9 +8,15 @@ from typing import TYPE_CHECKING
 
 import bpy
 
-from ..errors import CompileError, InternalCompilerError
+from ..core.errors import CompileError, InternalCompilerError
 from .group_authority import is_authority_ineligible_group
-from ..compiler_identities import CORE_PACKAGE_ID, FunctionId, GroupCompilationIdentity, library_function_id_for_record, normalize_library_package_id
+from ..core.compiler_identities import (
+    CORE_PACKAGE_ID,
+    FunctionId,
+    GroupCompilationIdentity,
+    library_function_id_for_record,
+    normalize_library_package_id,
+)
 from ..semantic.ir import IRFunctionMaterialization
 from .function_materializer import (
     FunctionMaterializationContext,

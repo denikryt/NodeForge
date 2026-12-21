@@ -4,9 +4,9 @@ import ast
 
 import pytest
 
-from NodeForge.compiler_identities import GroupCompilationIdentity
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.compiler_identities import GroupCompilationIdentity
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
 from NodeForge.semantic.callable_contracts import SourceCallableParameter, bind_unified_source_arguments
 from NodeForge.semantic.group import analyze_group_source
