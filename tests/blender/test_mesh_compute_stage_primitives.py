@@ -161,7 +161,7 @@ def test_prefix_extracts_uniform_scalar_parameter_without_leaking_to_output():
 
 def test_private_prefix_never_inherits_authoritative_root_identity():
     """Copied prefixes keep inputs but not authoritative group ownership metadata."""
-    from NodeForge.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
+    from NodeForge.semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
     from NodeForge.blender.generated_resources import (
         GROUP_MANIFEST_PROP, build_manifest, write_group_manifest,
     )

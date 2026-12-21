@@ -6,7 +6,7 @@ import pytest
 from NodeForge import compiler
 from NodeForge.environment import local_sources
 from NodeForge.core.errors import CompileError
-from NodeForge.function_instances import FUNCTION_INSTANCE_KEY_PROP
+from NodeForge.semantic.function_instances import FUNCTION_INSTANCE_KEY_PROP
 
 LEAF = 'x=input_float("X")\noutput("Value", x+1.0)\n'
 CURVE = """from local import leaf

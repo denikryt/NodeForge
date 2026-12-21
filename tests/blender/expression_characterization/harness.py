@@ -22,7 +22,7 @@ import bpy
 
 from NodeForge import compiler
 from NodeForge.environment import local_sources, packages
-from NodeForge.function_instances import FUNCTION_INSTANCE_KEY_PROP, FUNCTION_DEFINITION_OWNER_PROP
+from NodeForge.semantic.function_instances import FUNCTION_INSTANCE_KEY_PROP, FUNCTION_DEFINITION_OWNER_PROP
 from NodeForge.core.errors import CompileError
 
 HERE = Path(__file__).resolve().parent
@@ -93,7 +93,7 @@ def _socket_ref(sockets, socket):
 
 def _interface_snapshot(group):
     """Return ordered interface-socket state relevant to compilation behavior."""
-    from NodeForge.class_socket_contracts import read_class_socket_contracts
+    from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
     from NodeForge.core.class_types import runtime_type_payload
     class_contracts = read_class_socket_contracts(group)
     result = []

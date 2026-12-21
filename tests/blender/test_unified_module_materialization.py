@@ -1,7 +1,7 @@
 """Module-defined functions use the established nested Blender backend."""
 
 from helpers import *
-from NodeForge.function_instances import FUNCTION_INSTANCE_KEY_PROP
+from NodeForge.semantic.function_instances import FUNCTION_INSTANCE_KEY_PROP
 
 
 def _module_groups(name):

@@ -75,7 +75,7 @@ def test_public_materialize_group_callback_prepares_before_backend_publication()
 
 def test_trace_context_is_released_when_physical_lowering_raises(monkeypatch):
     """Physical lowering errors leave no active compilation frame or false cycle state."""
-    from NodeForge.function_instances import FunctionCompilationTrace
+    from NodeForge.semantic.function_instances import FunctionCompilationTrace
 
     trace = FunctionCompilationTrace()
     observed = {}

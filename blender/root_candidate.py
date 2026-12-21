@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..core.errors import CompileError
-from ..function_instances import COMPOSITION_ROOT_ID_PROP
+from ..semantic.function_instances import COMPOSITION_ROOT_ID_PROP
 from .ir_lowering import RootInputEndpoint
 from .root_update import _interface_signature
 

@@ -378,8 +378,8 @@ def test_class_invalid_store_preserves_original_graph(statement):
 def test_class_schema_reload_removes_only_incompatible_native_links():
     """Same nominal signature, changed nested schema: reallocate Bundle IDs."""
     from NodeForge import compiler
-    from NodeForge.class_socket_contracts import read_class_socket_contracts
-    from NodeForge.function_instances import interface_contract
+    from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
+    from NodeForge.semantic.function_instances import interface_contract
     source = """class Shape:
     width: Float = 1.0
 class Leaf:
@@ -424,8 +424,9 @@ def test_class_group_metadata_corruption_is_controlled(mode, fault, monkeypatch)
 
     from NodeForge import compiler
     from NodeForge.blender.group_backend import BlenderGroupBuildTransaction
-    from NodeForge.class_socket_contracts import CLASS_SOCKET_CONTRACT_PROP, read_class_socket_contracts
-    from NodeForge.function_instances import FUNCTION_INTERFACE_CONTRACT_PROP
+    from NodeForge.semantic.class_socket_contracts import (
+        CLASS_SOCKET_CONTRACT_PROP, FUNCTION_INTERFACE_CONTRACT_PROP, read_class_socket_contracts,
+    )
     from NodeForge.core.errors import CompileError
 
     source = """class Shape:
@@ -513,7 +514,7 @@ def identity(p: Shape, raw: Bundle, leaf: Leaf):
 def test_mixed_class_raw_schema_update_preserves_compatible_links():
     """Only sockets whose nominal schema changed receive replacement IDs."""
     from NodeForge import compiler
-    from NodeForge.class_socket_contracts import read_class_socket_contracts
+    from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
 
     source = """class Shape:
     width: Float = 1.0
@@ -565,8 +566,8 @@ def test_prepared_class_interface_materializes_without_source_session(monkeypatc
     from NodeForge.semantic.source_modules import parse_source_module
     from NodeForge.semantic.function_bodies import compile_function_definition
     from NodeForge.blender.group_backend import BlenderGroupBuildRequest
-    from NodeForge.class_socket_contracts import read_class_socket_contracts
-    from NodeForge.function_instances import inline_semantic_fingerprint
+    from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
+    from NodeForge.semantic.function_instances import inline_semantic_fingerprint
     backend = compiler._new_group_backend()
     source = f"class Shape:\n    width: Float\nclass Leaf:\n    shape: Shape\ndef identity(value: Leaf) -> Leaf:\n    return {expression}"
     def prepare(text):
@@ -617,7 +618,7 @@ def _remove_method_test_groups(before):
 def test_shared_method_receivers_return_types_and_definition_names():
     from NodeForge import compiler
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
-    from NodeForge.class_socket_contracts import read_class_socket_contracts
+    from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
     before = {group.as_pointer() for group in bpy.data.node_groups}
     root = bpy.data.node_groups.new("NFClassMethodSharing", "GeometryNodeTree")
     try:
@@ -664,7 +665,7 @@ def test_private_method_reload_from_class_only_source_owner(kind, tmp_path, monk
     from NodeForge import compiler
     from NodeForge.environment import local_sources, packages
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
-    from NodeForge.class_socket_contracts import read_class_socket_contracts
+    from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
     import json
     source = "class Shape:\n    width: Float\n    def measure(self) -> Float:\n        return self.width + 1.0\n"
     if kind == "LOCAL":
@@ -718,7 +719,7 @@ def test_private_method_reload_from_class_only_source_owner(kind, tmp_path, monk
 def test_root_text_private_method_reload_after_save_reopen(tmp_path):
     from NodeForge import compiler
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
-    from NodeForge.class_socket_contracts import read_class_socket_contracts
+    from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
     source = """class Shape:
     width: Float
     def measure(self) -> Float:
@@ -1028,7 +1029,7 @@ def test_class_input_independent_entry(mixed, imported, tmp_path, monkeypatch):
     """Compile uncalled class-typed definitions through the ordinary Text path."""
     from NodeForge import compiler
     from NodeForge.environment import local_sources
-    from NodeForge.class_socket_contracts import read_class_socket_contracts
+    from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
 
     declaration = "class Shape:\n    width: Float\n"
     if imported:
@@ -1137,7 +1138,7 @@ def test_imported_method_and_function_call_parity(tmp_path, monkeypatch, modifie
     from NodeForge.environment import local_sources
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
     from NodeForge.semantic.source_callables import deserialize_module_parameter_signature
-    from NodeForge.class_socket_contracts import read_class_socket_contracts
+    from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
 
     local = tmp_path / "local"
     local.mkdir()

@@ -5,7 +5,7 @@ from helpers import *
 from NodeForge.blender.direct_composition import materialize_definition_entries
 from NodeForge.blender.function_materializer import FunctionMaterializationContext, FunctionMaterializer
 from NodeForge.blender.group_backend import BlenderGroupBuildTransaction
-from NodeForge.function_instances import FunctionCompilationTrace
+from NodeForge.semantic.function_instances import FunctionCompilationTrace
 
 
 def _base(name):
@@ -149,7 +149,7 @@ def test_unified_groups_only_places_once_and_reuses_authority():
     assert result.outcome == 'GROUPS_ONLY' and len(root.nodes) == 2
     manual = root.nodes[saved[0]]
     assert root.nodes.active.bl_idname == "GeometryNodeGroup"
-    from NodeForge.function_instances import FUNCTION_DEFINITION_OWNER_PROP
+    from NodeForge.semantic.function_instances import FUNCTION_DEFINITION_OWNER_PROP
     fn_group, = [g for g in bpy.data.node_groups if g.get('nodeforge_module_name') == 'calc'
                  and g.get(FUNCTION_DEFINITION_OWNER_PROP)
                  and 'text:PR1-source' in g.get('nodeforge_module_origin', '')]

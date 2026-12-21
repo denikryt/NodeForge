@@ -39,7 +39,7 @@ def test_reload_updates_python_kernel_preserving_gn_group_and_modifier(configure
     (configured_local / 'shift.py').write_text(_new_kernel_source())
     updated = update_mesh_compute_modifier(SOURCE, mesh_object)
     assert updated.as_pointer() != original_group
-    from NodeForge.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
+    from NodeForge.semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
     assert updated.get(FUNCTION_ROOT_OWNER_ID_PROP)
     assert mesh_object.modifiers[0].as_pointer() == original_modifier
     binding = runtime.get_modifier_binding(mesh_object)

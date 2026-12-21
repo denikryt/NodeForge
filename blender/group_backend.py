@@ -20,7 +20,7 @@ from .group_authority import (
     mark_transaction_private,
     record_session_published_groups,
 )
-from ..function_instances import (
+from ..semantic.function_instances import (
     FUNCTION_ROOT_OWNER_ID_PROP,
     FunctionCompilationTrace,
     function_group_owner_scope as make_function_group_owner_scope,

@@ -12,7 +12,7 @@ from NodeForge.core.compiler_identities import (
     local_function_id,
 )
 from NodeForge.core.errors import CompileError
-from NodeForge.function_instances import (
+from NodeForge.semantic.function_instances import (
     FUNCTION_COMPILATION_FINGERPRINT_PROP,
     direct_library_owner_scope,
     direct_library_owner_scope_for_id,
@@ -387,7 +387,7 @@ def test_imported_cached_child_is_observed_by_each_parent_and_each_access():
 
 def test_imported_cached_child_fingerprint_changes_every_parent_fingerprint():
     """Every parent digest follows the realized fingerprint of a cached child."""
-    from NodeForge.function_instances import FunctionCompilationTrace
+    from NodeForge.semantic.function_instances import FunctionCompilationTrace
 
     function_id = library_function_id("functions", "vendor.pkg", "demo")
     materialization = IRFunctionMaterialization(
@@ -420,7 +420,7 @@ def test_imported_cached_child_fingerprint_changes_every_parent_fingerprint():
 
 def test_imported_cache_hit_without_fingerprint_marks_current_parent_unproven():
     """Missing metadata on an imported cache hit prevents equivalent reuse."""
-    from NodeForge.function_instances import FunctionCompilationTrace
+    from NodeForge.semantic.function_instances import FunctionCompilationTrace
 
     function_id = library_function_id("functions", "vendor.pkg", "demo")
     materialization = IRFunctionMaterialization(
@@ -669,7 +669,7 @@ def test_materializer_source_has_no_compiler_backchannel_and_specs_are_ast_indep
 
 def test_missing_child_fingerprint_preserves_unproven_trace_semantics():
     """A materialized child without a stored fingerprint still makes freshness unproven."""
-    from NodeForge.function_instances import FunctionCompilationTrace
+    from NodeForge.semantic.function_instances import FunctionCompilationTrace
 
     function_id = local_function_id("root", "helper", "x:FLOAT")
     materialization = IRFunctionMaterialization(function_id, IRFunctionMaterializationMode.SHARED)
@@ -711,7 +711,7 @@ def test_selected_unique_owner_scope_retains_instance_key(namespace):
 
 def test_selected_unique_reload_rejects_owner_mismatch_before_backend_mutation():
     """Invalid selected instance metadata cannot be silently reassigned to SHARED."""
-    from NodeForge.function_instances import FUNCTION_INSTANCE_KEY_PROP
+    from NodeForge.semantic.function_instances import FUNCTION_INSTANCE_KEY_PROP
 
     record = library_record()
     function_id = library_function_id('functions', record.package_id, record.name)

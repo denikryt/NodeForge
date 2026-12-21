@@ -6,7 +6,7 @@ from NodeForge.blender.group_authority import detach_selected_source_owner, TRAN
 from NodeForge.blender import library_groups
 from NodeForge.core.source_catalog import LibraryEntryRecord, _path_key
 from NodeForge.core.compiler_identities import library_function_id_for_record
-from NodeForge.function_instances import FUNCTION_DEFINITION_OWNER_PROP, stamp_function_metadata
+from NodeForge.semantic.function_instances import FUNCTION_DEFINITION_OWNER_PROP, stamp_function_metadata
 
 
 def _group(name):
@@ -121,7 +121,7 @@ v = v
 
 def test_legacy_local_helper_copy_cannot_rejoin_shared_lookup_after_detachment():
     from NodeForge.blender.local_functions import _find_local_helper
-    from NodeForge.function_instances import FUNCTION_INSTANCE_KEY_PROP
+    from NodeForge.semantic.function_instances import FUNCTION_INSTANCE_KEY_PROP
     owner = bpy.data.node_groups.new('Local helper original', 'GeometryNodeTree')
     owner['nodeforge_generated_kind'] = 'local_function_helper'
     owner['nodeforge_local_function_namespace'] = 'scope'

@@ -8,7 +8,7 @@ import bpy
 
 from .group_authority import is_authority_ineligible_group
 from ..core.errors import InternalCompilerError
-from ..function_instances import (
+from ..semantic.function_instances import (
     FUNCTION_DEFINITION_OWNER_PROP,
     FUNCTION_INSTANCE_KEY_PROP,
     stamp_function_metadata,

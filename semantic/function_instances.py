@@ -14,18 +14,21 @@ import json
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from typing import cast
 
-from .core.errors import CompileError
-from .core.compiler_identities import (
+from ..core.errors import CompileError
+from ..core.compiler_identities import (
     CallSiteId,
     ExtensionCallSiteId,
     CORE_PACKAGE_ID,
 )
-from .semantic.ir import IRFunctionMaterialization, IRFunctionMaterializationMode
+from .ir import IRFunctionMaterialization, IRFunctionMaterializationMode
+from .class_socket_contracts import (
+    FUNCTION_INTERFACE_CONTRACT_PROP, interface_contract_payload, read_class_socket_contracts,
+)
 
 FUNCTION_INSTANCE_KEY_PROP = "nodeforge_function_instance_key"
 FUNCTION_DEFINITION_OWNER_PROP = "nodeforge_function_definition_owner"
-FUNCTION_INTERFACE_CONTRACT_PROP = "nodeforge_function_interface_contract"
 FUNCTION_COMPILATION_FINGERPRINT_PROP = "nodeforge_function_compilation_fingerprint"
 FUNCTION_ROOT_OWNER_ID_PROP = "nodeforge_function_root_owner_id"
 COMPOSITION_ROOT_ID_PROP = "nodeforge_composition_root_id_v1"
@@ -124,7 +127,8 @@ def instance_key_for_materialization(materialization: IRFunctionMaterialization)
         return ""
     if materialization.mode is IRFunctionMaterializationMode.INLINE:
         raise ValueError("INLINE calls have no persisted physical instance key")
-    return instance_key_for(materialization.call_site)
+    # UNIQUE materialization requires a CallSiteId at IR construction.
+    return instance_key_for(cast(CallSiteId, materialization.call_site))
 
 
 def module_definition_owner_scope(function_id, *, instance_key: str = "") -> str:
@@ -176,7 +180,7 @@ def inline_semantic_fingerprint(prepared) -> str:
     the interface retains physical order and exact type/default contracts. The
     definition source and extension rows carry other effective dependencies.
     """
-    from .semantic.source_callables import PreparedSourceCallable
+    from .source_callables import PreparedSourceCallable
 
     if not isinstance(prepared, PreparedSourceCallable):
         raise TypeError("inline fingerprint requires PreparedSourceCallable")
@@ -192,7 +196,7 @@ def inline_semantic_fingerprint(prepared) -> str:
         "extensions": group.extension_dependencies,
     }
     if group.interface.class_schemas:
-        from .core.class_types import runtime_type_payload
+        from ..core.class_types import runtime_type_payload
         payload["class_schemas"] = [(runtime_type_payload(typ), schema_id) for typ, schema_id in group.interface.class_schemas]
     return _digest_payload(payload)
 
@@ -221,27 +225,7 @@ def validate_root_owner_id(value) -> str:
 def interface_contract(group) -> str:
     """Serialize ordered public sockets of one compiled group."""
 
-    from .class_socket_contracts import read_class_socket_contracts
     return _canonical_json(interface_contract_payload(group, read_class_socket_contracts(group)))
-
-
-def interface_contract_payload(group, contracts) -> dict:
-    """Build the ordered interface snapshot from already decoded class rows."""
-    from .core.class_types import runtime_type_payload
-    sockets = []
-    for item in getattr(group.interface, "items_tree", []):
-        if getattr(item, "item_type", None) != "SOCKET":
-            continue
-        row = {
-            "name": getattr(item, "name", ""),
-            "in_out": getattr(item, "in_out", ""),
-            "socket_type": getattr(item, "socket_type", "") or getattr(item, "bl_socket_idname", ""),
-        }
-        entry = contracts.get((getattr(item, "in_out", ""), getattr(item, "identifier", "")))
-        if entry is not None:
-            row["class_type"], row["class_schema_id"] = runtime_type_payload(entry[0]), entry[1]
-        sockets.append(row)
-    return {"schema": 1, "sockets": sockets}
 
 
 def stored_interface_contract(group) -> str:
@@ -321,13 +305,14 @@ class FunctionCompilationFrame:
         INLINE owns a semantic call occurrence, never a separate persisted
         NodeTree. Its nested grouped children record in this same frame.
         """
-        from .core.compiler_identities import inline_expansion_owner_scope
+        from ..core.compiler_identities import inline_expansion_owner_scope
 
         if (not isinstance(materialization, IRFunctionMaterialization)
                 or materialization.mode is not IRFunctionMaterializationMode.INLINE):
             raise ValueError("inline dependency requires INLINE materialization")
+        # INLINE materialization requires a CallSiteId at IR construction.
         self.record_dependency_identity(
-            inline_expansion_owner_scope(materialization.call_site), fingerprint,
+            inline_expansion_owner_scope(cast(CallSiteId, materialization.call_site)), fingerprint,
         )
 
     def finish(self, contract: str) -> FunctionCompilationResult:
@@ -381,7 +366,6 @@ __all__ = [
     "inline_semantic_fingerprint",
     "FUNCTION_INSTANCE_KEY_PROP",
     "FUNCTION_DEFINITION_OWNER_PROP",
-    "FUNCTION_INTERFACE_CONTRACT_PROP",
     "FUNCTION_COMPILATION_FINGERPRINT_PROP",
     "FUNCTION_ROOT_OWNER_ID_PROP",
     "COMPOSITION_ROOT_ID_PROP",

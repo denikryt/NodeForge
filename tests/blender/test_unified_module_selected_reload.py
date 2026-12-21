@@ -4,7 +4,7 @@ from helpers import *
 
 from NodeForge.blender.group_authority import detach_selected_source_owner
 from NodeForge.core.compiler_identities import parse_module_definition_function_id
-from NodeForge.function_instances import (
+from NodeForge.semantic.function_instances import (
     FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP, module_definition_owner_scope,
 )
 

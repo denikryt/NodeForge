@@ -13,7 +13,7 @@ from NodeForge.core.compiler_identities import library_function_id, library_func
 from NodeForge.environment.environment_resolution import resolve_environment
 from NodeForge.core.errors import CompileError
 from NodeForge.core.local_index import LocalSourceIndex
-from NodeForge.function_instances import direct_library_owner_scope_for_id
+from NodeForge.semantic.function_instances import direct_library_owner_scope_for_id
 from NodeForge.core.source_catalog import _is_public_function_name, _path_key, is_public_local_name
 
 pytestmark = pytest.mark.unit

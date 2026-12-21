@@ -323,7 +323,7 @@ def test_materialization_specs_have_one_prepared_source_authority():
 def test_local_catalog_cache_miss_supplies_real_fingerprint_inputs_and_hit_reuses_group():
     """Local physical reuse is build-local and observes the child's persisted fingerprint."""
     from types import SimpleNamespace
-    from NodeForge.function_instances import (
+    from NodeForge.semantic.function_instances import (
         FUNCTION_COMPILATION_FINGERPRINT_PROP,
         FunctionCompilationTrace,
         function_group_owner_scope,
@@ -361,7 +361,7 @@ def test_local_catalog_cache_miss_supplies_real_fingerprint_inputs_and_hit_reuse
 
     source = 'x = input_float("X")\noutput(x)\n'
     from NodeForge.core.source_catalog import _path_key
-    from NodeForge.function_instances import direct_library_owner_scope_for_id
+    from NodeForge.semantic.function_instances import direct_library_owner_scope_for_id
     record = _Record("local", "demo", Path("demo.nf").resolve(), package_id="", package_version="", source_origin=_path_key("demo.nf"))
     function_id = library_function_id_for_record(record)
     owner = direct_library_owner_scope_for_id(function_id)
@@ -402,7 +402,7 @@ def test_local_catalog_cache_miss_supplies_real_fingerprint_inputs_and_hit_reuse
 def test_selected_library_update_forwards_prepared_semantics_only():
     """Selected-root reload cannot reintroduce a raw-source backend authority."""
     from types import SimpleNamespace
-    from NodeForge.function_instances import function_group_owner_scope
+    from NodeForge.semantic.function_instances import function_group_owner_scope
     from NodeForge.blender.function_materializer import FunctionMaterializer, LibraryFunctionUpdateSpec
 
     class Backend:

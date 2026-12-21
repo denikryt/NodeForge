@@ -8,7 +8,7 @@ import pytest
 
 from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
-from NodeForge.function_instances import (
+from NodeForge.semantic.function_instances import (
     FUNCTION_COMPILER_VERSION,
     FunctionCompilationTrace,
     function_group_owner_scope,

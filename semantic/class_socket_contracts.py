@@ -3,13 +3,32 @@
 import json
 from collections import Counter
 
-from .core.compiler_identities import _canonical_json
-from .core.errors import CompileError
-from .core.class_types import (
+from ..core.compiler_identities import _canonical_json
+from ..core.errors import CompileError
+from ..core.class_types import (
     ClassType, is_class_schema_id, runtime_type_payload, runtime_type_from_payload,
 )
 
+FUNCTION_INTERFACE_CONTRACT_PROP = "nodeforge_function_interface_contract"
 CLASS_SOCKET_CONTRACT_PROP = "nodeforge_class_socket_contract_v1"
+
+
+def interface_contract_payload(group, contracts) -> dict:
+    """Build the ordered interface snapshot from already decoded class rows."""
+    sockets = []
+    for item in getattr(group.interface, "items_tree", []):
+        if getattr(item, "item_type", None) != "SOCKET":
+            continue
+        row = {
+            "name": getattr(item, "name", ""),
+            "in_out": getattr(item, "in_out", ""),
+            "socket_type": getattr(item, "socket_type", "") or getattr(item, "bl_socket_idname", ""),
+        }
+        entry = contracts.get((getattr(item, "in_out", ""), getattr(item, "identifier", "")))
+        if entry is not None:
+            row["class_type"], row["class_schema_id"] = runtime_type_payload(entry[0]), entry[1]
+        sockets.append(row)
+    return {"schema": 1, "sockets": sockets}
 
 
 def read_class_socket_contracts(group, *, verify_saved=False):
@@ -38,14 +57,12 @@ def read_class_socket_contracts(group, *, verify_saved=False):
                 raise ValueError("Inconsistent class schema IDs")
             schema_by_type[typ] = schema
         if verify_saved:
-            from .function_instances import FUNCTION_INTERFACE_CONTRACT_PROP, interface_contract_payload
-
             saved = group.get(FUNCTION_INTERFACE_CONTRACT_PROP)
             definition = group.get("nodeforge_module_definition")
             signature_types = None
             if isinstance(definition, str) and "v2:" in definition:
-                from .core.compiler_identities import parse_module_definition_function_id
-                from .semantic.source_callables import deserialize_module_parameter_signature
+                from ..core.compiler_identities import parse_module_definition_function_id
+                from .source_callables import deserialize_module_parameter_signature
                 function_id = parse_module_definition_function_id(definition)
                 if function_id.signature.startswith("v2:"):
                     signature_types = deserialize_module_parameter_signature(function_id.signature)

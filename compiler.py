@@ -162,7 +162,7 @@ def prepare_direct_source(source: str, target=None, *, module_context: str | Non
                           source_module_id: ModuleId | None = None, resolved_environment=None) -> PreparedDirectSource:
     """Validate the root and required entries before any physical graph construction."""
     from .core.compiler_identities import GroupCompilationIdentity, ModuleId
-    from .function_instances import (COMPOSITION_ROOT_ID_PROP, function_group_owner_scope,
+    from .semantic.function_instances import (COMPOSITION_ROOT_ID_PROP, function_group_owner_scope,
                                      new_root_owner_id, validate_root_owner_id)
     from .semantic.source_modules import parse_source_module
     from .blender.direct_composition import validate_prepared_direct, prepare_definition_entries
@@ -221,7 +221,7 @@ def prepare_direct_source(source: str, target=None, *, module_context: str | Non
 def _validate_composition_root_owner_id(target, root_id: str) -> None:
     """Reject a copied live composition ID before any root-producing publication."""
     import bpy
-    from .function_instances import COMPOSITION_ROOT_ID_PROP, validate_root_owner_id
+    from .semantic.function_instances import COMPOSITION_ROOT_ID_PROP, validate_root_owner_id
     from .blender.group_authority import is_authority_ineligible_group
 
     root_id = validate_root_owner_id(root_id)
@@ -265,7 +265,7 @@ def compile_source_in_tree(source: str, target, *, module_context: str | None = 
 def publish_prepared_source(attempt: PreparedDirectSource, target) -> RootCompileResult:
     """Consume the exact prepared attempt against its admitted base tree."""
     from .blender.root_update import publish_prepared_root, validate_base_target
-    from .function_instances import COMPOSITION_ROOT_ID_PROP, validate_root_owner_id
+    from .semantic.function_instances import COMPOSITION_ROOT_ID_PROP, validate_root_owner_id
 
     if not isinstance(attempt, PreparedDirectSource) or attempt._consumed:
         raise CompileError('Prepared direct source must be used exactly once')
@@ -317,7 +317,7 @@ def _materialize_standalone_module_definition(snapshot, definition, backend):
     composition. Executable top-level source statements are never evaluated.
     """
     from .core.compiler_identities import GroupCompilationIdentity, module_definition_function_id
-    from .function_instances import function_materialization_owner_scope
+    from .semantic.function_instances import function_materialization_owner_scope
     from .semantic.function_signatures import compile_function_signature
     from .semantic.source_callables import serialize_local_signature
     from .semantic.ir import IRFunctionMaterialization, IRFunctionMaterializationMode
@@ -325,7 +325,7 @@ def _materialize_standalone_module_definition(snapshot, definition, backend):
         FunctionMaterializer, FunctionMaterializationContext,
     )
     from .blender.group_backend import BlenderGroupBuildTransaction
-    from .function_instances import FunctionCompilationTrace
+    from .semantic.function_instances import FunctionCompilationTrace
 
     fn = snapshot.definition(definition)
     session = backend.new_source_callable_session()
@@ -580,7 +580,7 @@ def _reload_selected_module_definition(
     from .semantic.source_callables import deserialize_module_parameter_signature
     from .semantic.function_signatures import compile_function_signature
     from .semantic.ir import IRFunctionMaterialization, IRFunctionMaterializationMode
-    from .function_instances import (
+    from .semantic.function_instances import (
         FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP,
         FunctionCompilationTrace, module_definition_owner_scope,
     )

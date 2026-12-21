@@ -14,8 +14,9 @@ from .nodes import _new_node, _socket_type_for
 from .storage import _store_group_source
 from .interface import reconcile_group_interface, _runtime_output_for_interface_item, set_named_results
 from ..semantic.ir import IRInputDeclaration, IRPanelDeclaration
-from ..function_instances import (
-    FUNCTION_ROOT_OWNER_ID_PROP, FUNCTION_INTERFACE_CONTRACT_PROP,
+from ..semantic.class_socket_contracts import FUNCTION_INTERFACE_CONTRACT_PROP
+from ..semantic.function_instances import (
+    FUNCTION_ROOT_OWNER_ID_PROP,
     function_group_owner_scope as make_function_group_owner_scope,
     interface_contract,
     stamp_function_metadata,
@@ -43,7 +44,7 @@ def _assert_prepared_interface_parity(group, prepared: SemanticGroupCompilation)
         raise InternalCompilerError("Internal error: physical input count disagrees with semantic interface")
     if len(physical_outputs) != len(prepared.interface.outputs):
         raise InternalCompilerError("Internal error: physical output count disagrees with semantic interface")
-    from ..class_socket_contracts import read_class_socket_contracts
+    from ..semantic.class_socket_contracts import read_class_socket_contracts
     from ..core.class_types import ClassType
     expected = {(item.in_out, item.identifier): (contract.typ, dict(prepared.interface.class_schemas)[contract.typ])
                 for physical, contracts in ((physical_inputs, prepared.interface.inputs),

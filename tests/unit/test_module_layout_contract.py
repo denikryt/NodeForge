@@ -20,6 +20,8 @@ CANONICAL_OWNER_ANCHORS = (
     "core/local_index.py",
     "core/version.py",
     "semantic/source_environment.py",
+    "semantic/function_instances.py",
+    "semantic/class_socket_contracts.py",
     "extension_api.py",
     "extension_annotations.py",
     "extension_result_api.py",
@@ -49,6 +51,8 @@ RETIRED_OWNER_PATHS = (
     "bundled_packages.py",
     "environment_resolution.py",
     "resolved_environment.py",
+    "function_instances.py",
+    "class_socket_contracts.py",
 )
 
 

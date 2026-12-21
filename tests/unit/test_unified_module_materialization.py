@@ -4,7 +4,7 @@ import pytest
 from NodeForge.core.compiler_identities import (
     ModuleId, SourceDefinitionRef, module_definition_function_id, GroupCompilationIdentity,
 )
-from NodeForge.function_instances import function_materialization_owner_scope
+from NodeForge.semantic.function_instances import function_materialization_owner_scope
 from NodeForge.core.errors import CompileError
 from NodeForge.semantic.ir import IRCall
 from NodeForge.environment.resolved_environment import ResolvedEnvironment

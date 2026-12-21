@@ -2,7 +2,7 @@
 
 from helpers import *
 from NodeForge.environment import local_sources
-from NodeForge.function_instances import FUNCTION_INSTANCE_KEY_PROP
+from NodeForge.semantic.function_instances import FUNCTION_INSTANCE_KEY_PROP
 from test_module_compile_time_fingerprints import _evaluate_float_output
 
 

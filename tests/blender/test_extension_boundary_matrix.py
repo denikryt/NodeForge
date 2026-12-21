@@ -194,7 +194,7 @@ def test_grouped_extension_identity_survives_actual_blend_save_reopen(tmp_path):
         from NodeForge import compiler
         from NodeForge.environment import packages
         from NodeForge.blender.extension_group_materializer import EXTENSION_AUTHORITY_PROP
-        from NodeForge.function_instances import COMPOSITION_ROOT_ID_PROP
+        from NodeForge.semantic.function_instances import COMPOSITION_ROOT_ID_PROP
         # The package may already be registered by the parent Blender process.
         try:
             packages.install_package_directory(Path({str(package_root)!r}))

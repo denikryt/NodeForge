@@ -25,7 +25,7 @@ from .function_materializer import (
     LibraryFunctionMaterializationSpec,
     LibraryFunctionUpdateSpec,
 )
-from ..function_instances import (
+from ..semantic.function_instances import (
     FUNCTION_INSTANCE_KEY_PROP,
     direct_library_owner_scope_for_id,
 )
@@ -348,7 +348,7 @@ def _find_owned_library_entry_group(record: LibraryEntryRecord, *, instance_key:
 def _validate_selected_library_owner(group, record, *, instance_key: str):
     """Reject ambiguous copies or a detached selected group before source mutation."""
     from .group_authority import find_unique_authoritative_group
-    from ..function_instances import FUNCTION_DEFINITION_OWNER_PROP
+    from ..semantic.function_instances import FUNCTION_DEFINITION_OWNER_PROP
     function_id = library_function_id_for_record(record)
     authoritative = group.get(FUNCTION_DEFINITION_OWNER_PROP)
     if authoritative and authoritative != function_id.stable_key():

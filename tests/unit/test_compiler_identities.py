@@ -13,7 +13,7 @@ from NodeForge.core.compiler_identities import (
     library_function_id,
     local_function_id,
 )
-from NodeForge.function_instances import function_group_owner_scope, instance_key_for
+from NodeForge.semantic.function_instances import function_group_owner_scope, instance_key_for
 from NodeForge.core.nf_types import NFType
 
 pytestmark = pytest.mark.unit

@@ -35,7 +35,7 @@ from .builtin_calls import (
     INPUT_DECLARATION_PLACEMENT_ERROR,
     analyze_builtin_call,
 )
-from ..function_instances import function_materialization_owner_scope
+from .function_instances import function_materialization_owner_scope
 from .call_modifiers import FunctionCallModifiers, extract_function_call_modifiers, reject_unsupported_modifiers
 from .constants import (
     OBJECT_PROPERTY_TYPES,
@@ -1561,7 +1561,7 @@ class ExpressionAnalyzer:
             )
         function_id = resolved.library_function_id
         if binding.namespace == "local":
-            from ..function_instances import direct_library_owner_scope_for_id
+            from .function_instances import direct_library_owner_scope_for_id
             # Keep the definition owner canonical so unmarked nested
             # helpers can remain shared across unique occurrences.
             definition_owner = direct_library_owner_scope_for_id(function_id)

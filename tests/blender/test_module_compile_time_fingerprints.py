@@ -1,7 +1,7 @@
 """Source constants contribute to effective function fingerprints and Blender output."""
 
 from helpers import *
-from NodeForge.function_instances import stored_fingerprint
+from NodeForge.semantic.function_instances import stored_fingerprint
 
 
 def _evaluate_float_output(tree, output_socket):

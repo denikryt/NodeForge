@@ -369,3 +369,12 @@ def test_shared_source_models_do_not_import_concrete_environment():
     assert not [(owner, target) for owner in core + semantic for target in graph[owner] & concrete]
     assert not [(owner, target) for owner in core for target in graph[owner]
                 if target.startswith(f"{PACKAGE_NAME}.semantic.")]
+
+
+def test_function_interface_contract_has_one_dependency_direction():
+    """Function metadata consumes the shared socket payload without a reciprocal import."""
+    graph = _build_import_graph(module_scope_only=False)
+    instances = f"{PACKAGE_NAME}.semantic.function_instances"
+    contracts = f"{PACKAGE_NAME}.semantic.class_socket_contracts"
+    assert contracts in graph[instances]
+    assert instances not in graph[contracts]

@@ -80,7 +80,7 @@ from .values import AbsentOperand, BackendOperand, ObjectValue, Value, DeferredC
 from .input_delivery import deliver_input, require_output, materialize_if_present, input_intent_key
 from ..core.class_types import source_argument_type_matches
 from ..semantic.ir import IRFunctionMaterializationMode
-from ..function_instances import (
+from ..semantic.function_instances import (
     FUNCTION_INSTANCE_KEY_PROP,
     direct_library_owner_scope_for_id,
     function_materialization_owner_scope,

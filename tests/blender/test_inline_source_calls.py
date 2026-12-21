@@ -336,7 +336,7 @@ def grouped_parent(obj: Object) -> Vector:
 def test_selected_group_reload_tracks_inline_source_default_and_rolls_back():
     """An inline dependency rebuilds its real grouped parent without a helper group."""
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
-    from NodeForge.function_instances import stored_fingerprint
+    from NodeForge.semantic.function_instances import stored_fingerprint
 
     source = '''def inline_leaf(value: Float, offset: Float = 2.0, __inline__=True) -> Float:
     return value + offset
@@ -413,7 +413,7 @@ result = inline_leaf(index())
 @pytest.mark.parametrize('marker', ('__inline__=True', '__inline__: Bool=True'))
 def test_standalone_and_declaration_only_materialization_ignore_compiler_parameter(marker):
     """Both syntax forms keep one runtime input and one editable real group."""
-    from NodeForge.function_instances import FUNCTION_DEFINITION_OWNER_PROP
+    from NodeForge.semantic.function_instances import FUNCTION_DEFINITION_OWNER_PROP
 
     source = (f'def inline_standalone(value: Float, {marker}) -> Float:\n'
               '    return value + 2.0\n')
@@ -436,7 +436,7 @@ def test_standalone_and_declaration_only_materialization_ignore_compiler_paramet
 def test_selected_reload_pref_only_edit_retains_group_and_external_links(marker):
     """Compiler-only policy cannot change persistent signatures or detach group users."""
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
-    from NodeForge.function_instances import (
+    from NodeForge.semantic.function_instances import (
         FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP,
     )
 
@@ -669,7 +669,7 @@ result = outer(cube(1.0))
 def test_selected_group_mid_inline_backend_failure_preserves_published_nodes(monkeypatch):
     """Physical parent Reload rolls back a fault after staging native inline nodes."""
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
-    from NodeForge.function_instances import stored_fingerprint
+    from NodeForge.semantic.function_instances import stored_fingerprint
     from NodeForge.blender import ir_lowering
 
     source = '''def inner(value: Float, __inline__=True) -> Float:

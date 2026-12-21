@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 
 from ..core.errors import CompileError, CompileRecoveryError
-from ..function_instances import FUNCTION_ROOT_OWNER_ID_PROP
+from ..semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
 from .group_authority import is_authority_ineligible_group
 from .group_backend import BlenderGroupBuildTransaction
 
@@ -209,7 +209,7 @@ def _matching_instance_socket(old_node, old_socket, new_node, *, output):
     if old_node.bl_idname != "GeometryNodeGroup" or not old_node.node_tree or not new_node.node_tree:
         return _resolve_socket(new_node, _socket_ref(old_node, old_socket, output=output), output=output)
     old_group, new_group = old_node.node_tree, new_node.node_tree
-    from ..class_socket_contracts import read_class_socket_contracts
+    from ..semantic.class_socket_contracts import read_class_socket_contracts
     old_contracts = read_class_socket_contracts(old_group, verify_saved=True)
     new_contracts = read_class_socket_contracts(new_group, verify_saved=True)
     old_contract = old_contracts.get((direction, old_socket.identifier))
@@ -407,7 +407,7 @@ def _retained_root_manifest(target, previous, resources):
 def publish_prepared_root(prepared, target, backend, session, *, entries,
                           root_owner_uuid, mode):
     """Build root and all child groups in one attempt, then publish native IDs."""
-    from ..function_instances import FunctionCompilationTrace
+    from ..semantic.function_instances import FunctionCompilationTrace
     from .direct_composition import (
         validate_prepared_direct, materialize_definition_entries, create_definition_entries,
     )

@@ -994,7 +994,7 @@ def test_uninstall_removes_invalid_record_without_deleting_untrusted_target(pack
 def test_local_catalog_adapter_uses_build_local_transaction_cache(monkeypatch, tmp_path):
     """Unified MODULE_DEF materialization reuses a transaction cache and reports dependencies."""
     from NodeForge.core.compiler_identities import ModuleId, GroupCompilationIdentity, module_definition_function_id
-    from NodeForge.function_instances import function_materialization_owner_scope, FUNCTION_COMPILATION_FINGERPRINT_PROP
+    from NodeForge.semantic.function_instances import function_materialization_owner_scope, FUNCTION_COMPILATION_FINGERPRINT_PROP
     from NodeForge.blender.function_materializer import FunctionMaterializer, FunctionMaterializationContext
     from NodeForge.semantic.source_modules import parse_source_module
     from NodeForge.semantic.source_callable_session import SourceCallableSession

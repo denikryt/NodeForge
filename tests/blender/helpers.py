@@ -113,7 +113,7 @@ def prepared_create_or_update(source, name, *, existing_group=None, build_option
         ModuleId, GroupCompilationIdentity, module_definition_function_id,
         parse_module_definition_function_id,
     )
-    from NodeForge.function_instances import module_definition_owner_scope
+    from NodeForge.semantic.function_instances import module_definition_owner_scope
     from NodeForge.semantic.source_modules import parse_source_module, resolve_source_module
     from NodeForge.semantic.function_signatures import compile_function_signature
     from NodeForge.semantic.source_callables import serialize_local_signature

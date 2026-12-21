@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from ..core.errors import CompileError
 from ..semantic.ir import IRFunctionMaterialization
 from ..semantic.source_callables import PreparedSourceCallable
-from ..function_instances import FunctionCompilationTrace
+from ..semantic.function_instances import FunctionCompilationTrace
 from .function_materializer import FunctionMaterializationContext, FunctionMaterializer
 from .ir_lowering import BlenderIRLoweringContext, lower_body
 
@@ -65,7 +65,7 @@ class PreparedDefinitionEntry:
 def prepare_definition_entries(prepared, session, snapshot):
     """Prepare independent module definitions without allocating Blender data."""
     from ..core.compiler_identities import GroupCompilationIdentity, module_definition_function_id
-    from ..function_instances import function_materialization_owner_scope
+    from ..semantic.function_instances import function_materialization_owner_scope
     from ..semantic.function_signatures import compile_function_signature
     from ..semantic.source_callables import serialize_local_signature
     from ..semantic.ir import IRFunctionMaterializationMode

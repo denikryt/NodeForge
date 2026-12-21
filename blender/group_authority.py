@@ -131,7 +131,7 @@ def detach_selected_source_owner(group) -> None:
     generated-resource provenance remain untouched.
     """
     from ..core.errors import CompileError
-    from ..function_instances import (
+    from ..semantic.function_instances import (
         FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP,
     )
 

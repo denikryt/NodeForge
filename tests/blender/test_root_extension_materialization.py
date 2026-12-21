@@ -11,7 +11,7 @@ from NodeForge.environment import packages
 from NodeForge.core.errors import CompileError
 from NodeForge.blender.generated_resources import read_group_manifest
 from NodeForge.blender.extension_group_materializer import EXTENSION_AUTHORITY_PROP
-from NodeForge.function_instances import COMPOSITION_ROOT_ID_PROP
+from NodeForge.semantic.function_instances import COMPOSITION_ROOT_ID_PROP
 from test_extension_dynamic_results import _write_package
 
 

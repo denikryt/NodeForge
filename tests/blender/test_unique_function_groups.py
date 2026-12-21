@@ -6,7 +6,7 @@ from pathlib import Path
 
 from NodeForge.environment import packages
 
-from NodeForge.function_instances import (
+from NodeForge.semantic.function_instances import (
     FUNCTION_INSTANCE_KEY_PROP,
     FUNCTION_ROOT_OWNER_ID_PROP,
 )

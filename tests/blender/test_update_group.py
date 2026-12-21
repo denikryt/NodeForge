@@ -1032,7 +1032,7 @@ def test_named_marker_survives_save_and_reopen(tmp_path):
 def test_equivalent_candidate_cannot_skip_named_shape_change():
     """Physical equivalence and identical fingerprints do not imply carrier equivalence."""
     from NodeForge.blender.interface import NAMED_RESULTS_PROP, set_named_results
-    from NodeForge.function_instances import stamp_function_metadata
+    from NodeForge.semantic.function_instances import stamp_function_metadata
     group = bpy.data.node_groups.new('NFTest_equivalent_named', 'GeometryNodeTree')
     group.interface.new_socket(name='Result', in_out='OUTPUT', socket_type='NodeSocketFloat')
     stamp_function_metadata(group, instance_key=None, definition_owner=None, fingerprint='same')

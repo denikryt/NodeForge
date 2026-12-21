@@ -171,7 +171,7 @@ def test_unreadable_private_marker_cannot_authorize_working_copy(monkeypatch):
 @pytest.mark.parametrize("unreadable", ["original", "duplicate"])
 def test_unreadable_root_owner_id_cannot_resolve_identity(monkeypatch, unreadable):
     """Root identity resolution must not interpret a failed read as missing ownership."""
-    from NodeForge.function_instances import FUNCTION_ROOT_OWNER_ID_PROP, new_root_owner_id
+    from NodeForge.semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP, new_root_owner_id
 
     root = tree("Core unreadable root owner")
     duplicate = tree("Core duplicate root owner")
@@ -370,7 +370,7 @@ def materialize_entries(source, origin, tx):
     from NodeForge import compiler
     from NodeForge.blender.direct_composition import materialize_definition_entries
     from NodeForge.blender.function_materializer import FunctionMaterializer, FunctionMaterializationContext
-    from NodeForge.function_instances import FunctionCompilationTrace
+    from NodeForge.semantic.function_instances import FunctionCompilationTrace
     prepared = compiler.prepare_direct_source(source, module_context=origin)
     context = FunctionMaterializationContext(
         function_group_cache={}, function_group_transaction=tx,

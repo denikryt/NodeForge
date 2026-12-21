@@ -17,7 +17,7 @@ from .group_build_request import BlenderGroupBuildRequest
 from ..core.compiler_identities import FunctionId
 from ..semantic.ir import IRFunctionMaterialization, IRFunctionMaterializationMode
 from ..semantic.group import SemanticGroupCompilation
-from ..function_instances import (
+from ..semantic.function_instances import (
     direct_library_owner_scope_for_id,
     FUNCTION_INSTANCE_KEY_PROP,
     function_materialization_owner_scope,
@@ -162,7 +162,7 @@ class FunctionMaterializer:
         if group is not None and selected_group is None:
             self._record_dependency(context.function_compilation_trace, materialization, group)
             return MaterializedFunctionGroup(group, instance_key, owner_scope)
-        from ..function_instances import FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP
+        from ..semantic.function_instances import FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP
         existing = find_unique_authoritative_group(
             lambda candidate: (
                 candidate.get(FUNCTION_DEFINITION_OWNER_PROP) == function_id.stable_key()

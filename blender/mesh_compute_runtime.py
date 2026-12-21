@@ -125,7 +125,7 @@ def prefix_from_geometry_socket(group, socket, parameters: Mapping[str, object],
     # A private evaluated-prefix NodeTree is never a second authoritative root.
     # Blender copies custom properties with ID.copy(), including root-owner
     # identity and the old group's generated-resource manifest.
-    from ..function_instances import FUNCTION_ROOT_OWNER_ID_PROP
+    from ..semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
     from .group_authority import mark_transaction_private
     from .generated_resources import clear_group_manifest
 
@@ -252,7 +252,7 @@ def _saved_private_result_proxy(owner, modifier):
     authoritative Mesh Compute root and its exact first GN modifier.
     """
     import bpy
-    from ..function_instances import FUNCTION_ROOT_OWNER_ID_PROP
+    from ..semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
     from .generated_resources import manifest_resources, read_group_manifest, read_id_metadata
     from .group_authority import is_authority_ineligible_group
 

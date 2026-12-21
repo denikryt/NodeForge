@@ -243,7 +243,7 @@ x = identity(2.0)
 
 def test_inline_lowering_records_dependency_on_active_physical_frame(monkeypatch):
     """Only the current materialized parent traces its inlined semantic body."""
-    from NodeForge.function_instances import FunctionCompilationTrace
+    from NodeForge.semantic.function_instances import FunctionCompilationTrace
     from NodeForge.core.compiler_identities import inline_expansion_owner_scope
 
     calls, session = _analyze('''def leaf(value: Float, __inline__=True) -> Float:
@@ -269,7 +269,7 @@ result = leaf(2.0)
 
 def test_failed_inline_lowering_does_not_report_completed_dependency(monkeypatch):
     """A failed expansion cannot be fingerprinted as successfully realized."""
-    from NodeForge.function_instances import FunctionCompilationTrace
+    from NodeForge.semantic.function_instances import FunctionCompilationTrace
 
     calls, session = _analyze('''def leaf(value: Float, __inline__=True) -> Float:
     return value
