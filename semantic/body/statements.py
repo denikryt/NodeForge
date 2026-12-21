@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Callable, Mapping
 
 from ...core.compiler_identities import BindingId
 from ...core.errors import CompileError, InternalCompilerError
-from ...extensions.semantics import ExtensionSemanticPayload
+from ..extension_semantics import ExtensionSemanticPayload
 from ...core.nf_types import NFType
 from ...core.type_capabilities import REPEAT_ITEM_TYPES
 from ..builtin_calls import _check_extra, _kw_dict

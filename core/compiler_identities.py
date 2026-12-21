@@ -12,7 +12,7 @@ import json
 from dataclasses import dataclass
 from typing import TypeAlias
 
-from ..extensions.contracts import ExtensionCallableId
+from .extension_contracts import ExtensionCallableId
 
 CORE_PACKAGE_ID = "__nodeforge_core__"
 TEXT_MODULE_CONTEXT_PROP = "nodeforge_source_text_context_v1"
@@ -29,6 +29,28 @@ def _canonical_json(value) -> str:
 def normalize_library_package_id(package_id: str | None) -> str:
     """Return the durable package identifier used by imported function identity."""
     return str(package_id or CORE_PACKAGE_ID)
+
+
+def system_owner_key(record) -> tuple[str, ...]:
+    """Return the canonical semantic owner key for one package system record."""
+    return ("system", str(record.package_id), str(record.system_id))
+
+
+def library_owner_key(record) -> tuple[str, ...]:
+    """Identify a native owner by its package and physical Functions directory.
+
+    An existing root Functions/Examples owner keeps its original four-part key.
+    Nested Functions owners append their relative parent directory, so equal
+    owner leaf names in distinct namespaces never share a Python snapshot.
+    """
+    base = (
+        "library",
+        str(record.namespace),
+        normalize_library_package_id(getattr(record, "package_id", "")),
+        str(record.name),
+    )
+    parent = str(getattr(record, "folder_path", "") or "").replace("\\", "/")
+    return base + (parent,) if record.namespace == "functions" and parent else base
 
 
 @dataclass(frozen=True)

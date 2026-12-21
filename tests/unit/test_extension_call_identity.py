@@ -5,7 +5,7 @@ import pytest
 from NodeForge.core.compiler_identities import (
     CallSiteId, ExtensionCallSiteId, GroupCompilationIdentity, local_function_id,
 )
-from NodeForge.extensions.contracts import ExtensionCallableId
+from NodeForge.core.extension_contracts import ExtensionCallableId
 from NodeForge.function_instances import (
     extension_instance_key_for, function_group_owner_scope, instance_key_for,
 )

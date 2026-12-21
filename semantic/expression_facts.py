@@ -9,14 +9,15 @@ from typing import Mapping
 
 from ..core.compiler_identities import BindingId
 from ..core.errors import CompileError, InternalCompilerError
-from ..extensions.contracts import TypeSpec
-from ..extensions.semantics import ExtensionSemanticPayload
-from ..extensions.values import ExtensionValue
+from ..core.extension_contracts import TypeSpec
+from .extension_semantics import ExtensionSemanticPayload
+from ..core.extension_values import ExtensionValue
 from ..core.nf_types import NFType
 from .call_resolution import AnalyzedCall, CallableEnvironment
 from ..core.class_types import ClassLayout, RuntimeType
 from .group_context import GroupContextSlot
 from .runtime_bindings import RuntimeBindingSymbol
+from .services import ExtensionRegistryView
 from .values import (
     ArrayResultShape,
     ExtensionResultShape,
@@ -69,7 +70,7 @@ class SemanticEnvironment:
     extension_call_site_allocator: object | None = None
     physical_owner_scope: str | None = None
     helper_namespace: str = "Group"
-    extension_registry: object | None = None
+    extension_registry: ExtensionRegistryView | None = None
     runtime_role: object = None
     lexical_owned_names: frozenset[str] = frozenset()
     lexical_callable_aliases: frozenset[str] = frozenset()
@@ -134,7 +135,7 @@ class ExpressionAnalysis:
     helper_namespace: str = "Group"
     structural_arrays: StructuralArraySnapshot = field(default_factory=lambda: StructuralArraySnapshot({}, {}))
     used_extension_owners: frozenset[tuple[str, ...]] = frozenset()
-    extension_registry: object | None = None
+    extension_registry: ExtensionRegistryView | None = None
 
 
 def _require_runtime_shape(fact: ExpressionFact, context: str) -> RuntimeResultShape:

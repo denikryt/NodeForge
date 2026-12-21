@@ -10,7 +10,7 @@ import pytest
 from NodeForge import catalog, environment_resolution, local_sources
 from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.core.errors import CompileError
-from NodeForge.extensions.contracts import ExtensionCallableId
+from NodeForge.core.extension_contracts import ExtensionCallableId
 from NodeForge.local_runtime import local_runtime_owner_key
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRCall, IRCallableKind

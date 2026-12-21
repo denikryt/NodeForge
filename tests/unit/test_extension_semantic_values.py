@@ -11,14 +11,14 @@ import pytest
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.core.compiler_identities import BindingId
 from NodeForge.core.errors import CompileError
-from NodeForge.extensions.contracts import ExtensionTypeId, TypeSpec
+from NodeForge.core.extension_contracts import ExtensionTypeId, TypeSpec
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
-from NodeForge.extensions.semantics import (
+from NodeForge.semantic.extension_semantics import (
     ExtensionDependencySource,
     ExtensionSemanticPayload,
     compact_extension_semantic_payload,
 )
-from NodeForge.extensions.values import (
+from NodeForge.core.extension_values import (
     ExtensionDependencySlot,
     ExtensionValue,
 )
@@ -459,7 +459,7 @@ def test_semantic_static_parameter_arrives_detached_without_runtime_dependency(t
 
 def test_semantic_state_ir_validator_rejects_in_range_incompatible_operand_type():
     """Tagged operand refs are validated against their paired NF_SET rather than range alone."""
-    from NodeForge.extensions.contracts import ExtensionTypeId, TypeSpec
+    from NodeForge.core.extension_contracts import ExtensionTypeId, TypeSpec
     from NodeForge.semantic.ir import IRCallArgument, IRCallOperandRef, IRValue, validate_extension_ir_state
 
     spec = TypeSpec("NF_SET", frozenset({NFType.FLOAT}))

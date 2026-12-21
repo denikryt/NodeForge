@@ -18,11 +18,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Iterable, Mapping
 
-from ..core.compiler_identities import normalize_library_package_id
 from ..core.errors import CompileError, InternalCompilerError
 from ..core.nf_types import NFType
 from ..core.result_keys import validate_named_result_key
-from .contracts import (
+from ..core.extension_contracts import (
     ExtensionCallableId,
     ExtensionCallableSpec,
     ExtensionImplementationRef,
@@ -42,28 +41,6 @@ _SYNTHETIC_ROOT = "_nodeforge_ext"
 _PHASES = frozenset({"INTERFACE", "SEMANTIC", "IMPLEMENTATION"})
 _PHASE_MODULE_PHASES = ("SEMANTIC", "IMPLEMENTATION")
 _ABSENT = object()
-
-
-def system_owner_key(record) -> tuple[str, ...]:
-    """Return the canonical semantic owner key for one package system record."""
-    return ("system", str(record.package_id), str(record.system_id))
-
-
-def library_owner_key(record) -> tuple[str, ...]:
-    """Identify a native owner by its package and physical Functions directory.
-
-    An existing root Functions/Examples owner keeps its original four-part key.
-    Nested Functions owners append their relative parent directory, so equal
-    owner leaf names in distinct namespaces never share a Python snapshot.
-    """
-    base = (
-        "library",
-        str(record.namespace),
-        normalize_library_package_id(getattr(record, "package_id", "")),
-        str(record.name),
-    )
-    parent = str(getattr(record, "folder_path", "") or "").replace("\\", "/")
-    return base + (parent,) if record.namespace == "functions" and parent else base
 
 
 def _framed_hash_parts(parts: Iterable[bytes]) -> bytes:
@@ -869,7 +846,5 @@ __all__ = [
     "OwnerCodeSnapshot",
     "capture_owner_code_snapshot",
     "capture_owner_code_snapshot_from_sources",
-    "library_owner_key",
     "synthetic_owner_module_base",
-    "system_owner_key",
 ]

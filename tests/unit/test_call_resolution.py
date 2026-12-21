@@ -18,7 +18,7 @@ from NodeForge.semantic.call_resolution import (
 )
 from NodeForge.core.compiler_identities import library_function_id
 from NodeForge.semantic.call_modifiers import extract_function_call_modifiers
-from NodeForge.extensions.contracts import ExtensionCallableId
+from NodeForge.core.extension_contracts import ExtensionCallableId
 
 
 pytestmark = pytest.mark.unit

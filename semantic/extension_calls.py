@@ -12,10 +12,13 @@ from typing import cast
 from ..core.compiler_identities import BindingId
 from ..core.errors import CompileError, InternalCompilerError
 from ..core.evaluation_modes import EvaluationMode
-from ..extension_result_api import ResultRuntimeArg, ResultStaticArg
-from ..extension_semantic_api import RuntimeRef
-from ..extensions.contracts import ExtensionCallableSpec, TypeSpec, is_structured_parameter_type_spec
-from ..extensions.semantics import (
+from ..core.extension_result_api import ResultRuntimeArg, ResultStaticArg
+from ..core.extension_semantic_api import RuntimeRef
+from ..core.extension_contracts import (
+    ExtensionCallableId, ExtensionCallableSpec, ExtensionTypeId, TypeSpec, is_structured_parameter_type_spec,
+)
+from .services import ExtensionRegistryView
+from .extension_semantics import (
     ExtensionDependencySource,
     ExtensionExecutionForm,
     ExtensionSemanticPayload,
@@ -24,7 +27,7 @@ from ..extensions.semantics import (
     classify_extension_execution,
     semantic_type_compatible,
 )
-from ..extensions.values import (
+from ..core.extension_values import (
     AmbiguousStaticNFType,
     select_declared_nf_type,
     static_nf_type,
@@ -130,7 +133,9 @@ def _analyze_extension_backend_call(
     registry = environment.extension_registry
     if registry is None:
         raise InternalCompilerError("Internal error: extension call has no immutable extension registry")
-    family = registry.callable_specs(resolved.target)
+    # ResolvedCallable validates EXTENSION targets at construction.
+    callable_id = cast(ExtensionCallableId, resolved.target)
+    family = registry.callable_specs(callable_id)
     candidates, promotion_errors = _bind_backend_candidates(family, arguments, name)
     acquired, structured = _acquire_backend_operands(
         candidates, len(family), arguments, environment, name, analyze,
@@ -358,7 +363,7 @@ def _select_backend_candidate(
 
 def _backend_call_fact(
     node: ast.Call, resolved: ResolvedCallable, environment: SemanticEnvironment,
-    arguments: ExtensionArguments, registry: object, family_size: int,
+    arguments: ExtensionArguments, registry: ExtensionRegistryView, family_size: int,
     selected: _BackendCandidate, acquired: _AcquiredOperands, structured: _StructuredOperands,
     call_result_shape: Callable[[CallResultSpec], SemanticResultShape], extension_materialization,
 ) -> ExpressionFact:
@@ -459,22 +464,23 @@ def _backend_call_fact(
 
 def _common_semantic_list_item_type_spec(
     type_specs: tuple[TypeSpec, ...],
-    registry,
+    registry: ExtensionRegistryView,
 ) -> TypeSpec:
     """Infer the common nominal RECORD TypeSpec for one non-empty semantic list literal."""
     if not type_specs:
         raise ValueError("semantic list type inference requires at least one TypeSpec")
     if any(type_spec.kind != "RECORD" for type_spec in type_specs):
         raise CompileError("Package semantic list literal elements must be package-defined semantic records")
+    # RECORD TypeSpec requires a nominal type ID.
     record_type = registry.most_specific_common_nominal_base(
-        type_spec.record_type for type_spec in type_specs
+        cast(ExtensionTypeId, type_spec.record_type) for type_spec in type_specs
     )
     return TypeSpec("RECORD", record_type=record_type)
 
 
 def _infer_semantic_list_literal_payload(
     payloads: tuple[ExtensionSemanticPayload, ...],
-    registry,
+    registry: ExtensionRegistryView,
 ) -> ExtensionSemanticPayload:
     """Combine semantic list-literal elements through existing payload import and compaction rules."""
     item_type = _common_semantic_list_item_type_spec(
@@ -497,7 +503,7 @@ def _contextual_semantic_list_payload(
     analyze: Callable[[ast.AST], ExpressionFact],
     facts: dict[ast.AST, ExpressionFact],
     invocation: SemanticInvocation,
-    registry,
+    registry: ExtensionRegistryView,
     call_name: str,
 ) -> ExtensionSemanticPayload:
     """Acquire one semantic LIST, preserving its declared TypeSpec even for empty literals."""
@@ -623,7 +629,7 @@ def _bind_semantic_arguments(
 
 def _bind_semantic_invocation(
     bound: inspect.BoundArguments, spec: ExtensionCallableSpec, environment: SemanticEnvironment,
-    name: str, registry: object, invocation: SemanticInvocation,
+    name: str, registry: ExtensionRegistryView, invocation: SemanticInvocation,
     analyze: Callable[[ast.AST], ExpressionFact], facts: dict[ast.AST, ExpressionFact],
 ) -> None:
     """Acquire bound values in declaration order and populate the invocation."""
@@ -693,7 +699,7 @@ def _bind_semantic_invocation(
                 payload = fact.semantic_payload
                 if payload is None or not isinstance(fact.result_shape, ExtensionResultShape):
                     raise CompileError(f"{name}() expects a package-defined semantic record")
-                if not registry.is_nominal_subtype(fact.result_shape.type_id, type_spec.record_type):
+                if not registry.is_nominal_subtype(fact.result_shape.type_id, cast(ExtensionTypeId, type_spec.record_type)):
                     raise CompileError(f"{name}() semantic record argument has incompatible nominal type")
                 acquired_items.append(invocation.reconstruct_payload(payload))
             elif type_spec.kind == "LIST":
@@ -717,7 +723,7 @@ def _bind_semantic_invocation(
 
 
 def _invoke_and_pack_semantic(
-    spec: ExtensionCallableSpec, bound: inspect.BoundArguments, registry: object,
+    spec: ExtensionCallableSpec, bound: inspect.BoundArguments, registry: ExtensionRegistryView,
     invocation: SemanticInvocation, semantic_return: TypeSpec,
 ) -> tuple[NFType | tuple[tuple[str, NFType], ...] | None, ExtensionSemanticPayload]:
     """Resolve dynamic results, invoke semantic code once and compact the packed payload."""
@@ -808,8 +814,10 @@ def _analyze_extension_call(
     registry = environment.extension_registry
     if registry is None:
         raise InternalCompilerError("Internal error: extension call has no immutable extension registry")
-    family = registry.callable_specs(resolved.target)
-    semantic_return = registry.semantic_return_type(resolved.target)
+    # ResolvedCallable validates EXTENSION targets at construction.
+    callable_id = cast(ExtensionCallableId, resolved.target)
+    family = registry.callable_specs(callable_id)
+    semantic_return = registry.semantic_return_type(callable_id)
     if modifiers.unique_was_explicit:
         from .call_modifiers import unsupported_unique
         raise unsupported_unique(resolved.source_name)
@@ -826,6 +834,8 @@ def _analyze_extension_call(
             _extension_materialization(modifiers, environment, resolved),
         )
 
+    # The normalized registry publishes only nonempty callable families.
+    assert family
     spec = family[0]
     execution_form = classify_extension_execution(
         spec,

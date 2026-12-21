@@ -38,13 +38,8 @@ def _resolved_failure_from_exception(exc: Exception) -> ResolvedCatalogFailure:
 
 def _resolve_environment_parts(*, capture_local: bool):
     """Resolve shared package/extension selections with optional eager Local capture."""
-    from .extensions.registry import (
-        ExtensionOwnerSession,
-        ExtensionRegistry,
-        capture_owner_code_snapshot,
-        library_owner_key,
-        system_owner_key,
-    )
+    from .extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
+    from .core.compiler_identities import library_owner_key, system_owner_key
 
     manifests = tuple(packages.active_package_manifest_snapshot())
     manifests_by_id = {manifest.package_id: manifest for manifest in manifests}
@@ -382,7 +377,7 @@ class _LocalRuntimeRegistrySlot:
     def admit(self, record):
         """Capture one selected owner without changing any prior frozen registry."""
         from .local_runtime import capture_local_runtime_session, local_runtime_owner_key
-        from .extensions.contracts import ExtensionCallableId
+        from .core.extension_contracts import ExtensionCallableId
 
         owner = local_runtime_owner_key(record)
         if owner not in self._sessions:

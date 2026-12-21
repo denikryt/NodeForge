@@ -11,8 +11,8 @@ import pytest
 from NodeForge import packages
 from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.core.errors import CompileError
-from NodeForge.extensions.contracts import ExtensionCallableId
-from NodeForge.extensions.registry import library_owner_key
+from NodeForge.core.extension_contracts import ExtensionCallableId
+from NodeForge.core.compiler_identities import library_owner_key
 from NodeForge.resolved_environment import (
     PackageCallableExport, ResolvedCatalog, ResolvedEnvironment,
     ResolvedPackageNamespace,

@@ -75,7 +75,7 @@ def test_extension_signature_displays_none_as_optional_without_changing_required
     """Editor signatures distinguish omission from required and concrete defaults."""
     import inspect
     from NodeForge.editor.intelligence import _extension_signatures
-    from NodeForge.extensions.contracts import (
+    from NodeForge.core.extension_contracts import (
         ExtensionCallableId,
         ExtensionCallableSpec,
         ExtensionParameterSpec,

@@ -4,19 +4,40 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Callable, Iterator, Mapping
+from typing import Callable, Iterator, Mapping, Protocol
 
-from ..core.value_defaults import canonicalize_group_input_default
-from ..core.class_types import source_argument_type_matches
-from ..core.value_defaults import ConstVector
-from ..core.errors import CompileError, InternalCompilerError
-from .contracts import (
+from .value_defaults import canonicalize_group_input_default
+from .class_types import source_argument_type_matches
+from .value_defaults import ConstVector
+from .errors import CompileError, InternalCompilerError
+from .extension_contracts import (
     ExtensionTypeId,
+    ExtensionTypeSpec,
     PythonScalarKind,
     TypeSpec,
 )
-from ..extension_semantic_api import RuntimeRef
-from ..core.nf_types import NFType
+from .extension_semantic_api import RuntimeRef
+from .nf_types import NFType
+
+
+class NominalTypeRegistry(Protocol):
+    """Resolve owner-scoped nominal record schemas and current-session classes."""
+
+    def type_spec(self, type_id: ExtensionTypeId) -> ExtensionTypeSpec:
+        """Return the canonical schema for a registered record."""
+        ...
+
+    def type_spec_for_instance(self, value: object, *, owner: tuple[str, ...]) -> ExtensionTypeSpec:
+        """Resolve the exact-session record schema within the expected owner."""
+        ...
+
+    def python_class_for(self, type_id: ExtensionTypeId) -> type:
+        """Return the package class for a registered nominal record."""
+        ...
+
+    def is_nominal_subtype(self, concrete: ExtensionTypeId, expected: ExtensionTypeId) -> bool:
+        """Check same-owner nominal compatibility."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -153,7 +174,7 @@ def pack_value(
     spec: TypeSpec,
     value: object,
     *,
-    registry,
+    registry: NominalTypeRegistry | None,
     active_runtime_refs: Mapping[object, tuple[int, NFType]],
     active_ids: set[int] | None = None,
 ) -> object:
@@ -239,7 +260,7 @@ def unpack_value(
     spec: TypeSpec,
     stored: object,
     *,
-    registry,
+    registry: NominalTypeRegistry | None,
     runtime_leaf_resolver: Callable[[object], tuple[NFType, object] | None],
 ) -> object:
     """Reconstruct one fresh package-facing value from detached semantic storage.

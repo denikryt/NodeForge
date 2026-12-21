@@ -5,19 +5,22 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from enum import Enum
+from typing import cast
 
 from ..core.compiler_identities import BindingId
 from ..core.errors import CompileError
-from .contracts import (
+from ..core.extension_contracts import (
     ExtensionCallableSpec,
+    ExtensionTypeId,
     TypeSpec,
     is_executable_result_type_spec,
     is_frontend_semantic_type_spec,
     is_structured_parameter_type_spec,
 )
-from ..extension_semantic_api import RuntimeRef
-from .values import (
+from ..core.extension_semantic_api import RuntimeRef
+from ..core.extension_values import (
     ExtensionDependencySlot,
+    NominalTypeRegistry,
     pack_value,
     remap_dependency_slots,
     unpack_value,
@@ -108,7 +111,7 @@ def _dependency_slot_indices(value: object):
     if isinstance(value, ExtensionDependencySlot):
         yield value.dependency_index, value.typ
         return
-    from .values import ExtensionValue
+    from ..core.extension_values import ExtensionValue
     if isinstance(value, ExtensionValue):
         yield from _dependency_slot_indices(value.storage)
         return
@@ -179,7 +182,7 @@ def compact_extension_semantic_payload(
 class SemanticInvocation:
     """Own one semantic call's runtime dependencies, RuntimeRefs, and reconstruction."""
 
-    def __init__(self, registry):
+    def __init__(self, registry: NominalTypeRegistry):
         """Create an empty invocation-local dependency table."""
         self.registry = registry
         self._sources: list[ExtensionDependencySource] = []
@@ -268,14 +271,17 @@ class SemanticInvocation:
         return tuple(self._sources)
 
 
-def semantic_type_compatible(actual: TypeSpec, expected: TypeSpec, registry) -> bool:
+def semantic_type_compatible(actual: TypeSpec, expected: TypeSpec, registry: NominalTypeRegistry) -> bool:
     """Return structural/nominal compatibility for frontend semantic RECORD/LIST contracts."""
     if actual.kind != expected.kind:
         return False
+    # TypeSpec construction guarantees the corresponding payload for each kind.
     if actual.kind == "RECORD":
-        return registry.is_nominal_subtype(actual.record_type, expected.record_type)
+        return registry.is_nominal_subtype(
+            cast(ExtensionTypeId, actual.record_type), cast(ExtensionTypeId, expected.record_type),
+        )
     if actual.kind == "LIST":
-        return semantic_type_compatible(actual.item, expected.item, registry)
+        return semantic_type_compatible(cast(TypeSpec, actual.item), cast(TypeSpec, expected.item), registry)
     return actual == expected
 
 

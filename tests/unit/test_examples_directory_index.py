@@ -218,8 +218,8 @@ def test_real_installer_rejects_duplicate_top_level_examples_directories(tmp_pat
 def test_authorized_native_example_owner_and_nested_script_are_both_selected(tmp_path, isolated_packages):
     """Trusted Example extension owners coexist with nested source file index entries."""
     from NodeForge.environment_resolution import _make_compilation_environment
-    from NodeForge.extensions.registry import library_owner_key
-    from NodeForge.extensions.contracts import ExtensionCallableId
+    from NodeForge.core.compiler_identities import library_owner_key
+    from NodeForge.core.extension_contracts import ExtensionCallableId
     native = 'review_native'
     source = 'def child(x: Float) -> Float:\n    return x\n'
     interface = (

@@ -12,8 +12,8 @@ from ...core.compiler_identities import (
     InputDeclarationId,
     InterfaceInputOrigin,
 )
-from ...extensions.contracts import ExtensionCallableId
-from ...extensions.semantics import ExtensionSemanticPayload
+from ...core.extension_contracts import ExtensionCallableId
+from ..extension_semantics import ExtensionSemanticPayload
 from ..geometry_builder import GeometryBuilderState
 from ..ir import IRProgram
 from ..runtime_bindings import RuntimeBindingSymbol

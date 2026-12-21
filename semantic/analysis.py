@@ -68,7 +68,8 @@ from ..core.class_types import source_argument_type_matches
 from .ir import (
     IRFunctionMaterialization, IRFunctionMaterializationMode,
 )
-from ..extensions.semantics import (
+from .services import ExtensionRegistryView
+from .extension_semantics import (
     ExtensionSemanticPayload,
 )
 from .source_callables import (
@@ -295,7 +296,7 @@ def build_semantic_environment(
     extension_call_site_allocator=None,
     physical_owner_scope=None,
     helper_namespace="Group",
-    extension_registry=None,
+    extension_registry: ExtensionRegistryView | None = None,
     runtime_role=None,
     lexical_owned_names=frozenset(),
     lexical_callable_aliases=frozenset(),

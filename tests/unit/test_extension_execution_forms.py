@@ -8,7 +8,7 @@ import pytest
 
 from NodeForge.core.errors import CompileError
 from NodeForge.core.evaluation_modes import EvaluationMode
-from NodeForge.extensions.contracts import (
+from NodeForge.core.extension_contracts import (
     ExtensionCallableId,
     ExtensionCallableSpec,
     ExtensionParameterSpec,
@@ -16,7 +16,7 @@ from NodeForge.extensions.contracts import (
     PythonScalarKind,
     TypeSpec,
 )
-from NodeForge.extensions.semantics import ExtensionExecutionForm, classify_extension_execution
+from NodeForge.semantic.extension_semantics import ExtensionExecutionForm, classify_extension_execution
 from NodeForge.core.nf_types import NFType
 
 pytestmark = pytest.mark.unit

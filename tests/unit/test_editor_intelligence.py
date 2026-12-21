@@ -329,7 +329,7 @@ def test_tuple_extension_result_is_split_into_ordered_outputs():
     """Extension tuple results must show individual types, not one long type string."""
     from types import SimpleNamespace
     from NodeForge.editor.intelligence import _extension_signatures
-    from NodeForge.extensions.contracts import TypeSpec
+    from NodeForge.core.extension_contracts import TypeSpec
     from NodeForge.core.nf_types import NFType
 
     result = TypeSpec('TUPLE_FIXED', items=(

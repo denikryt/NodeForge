@@ -65,3 +65,50 @@ def test_shared_default_normalization_rejects_invalid_inputs(typ, value, message
     """Relocated definitions retain the exact failure boundary."""
     with pytest.raises(CompileError, match=message):
         canonicalize_group_input_default(typ, value)
+
+
+def test_public_extension_carriers_share_canonical_definitions():
+    """Package annotations and resolver values use the same objects as the compiler."""
+    from NodeForge import DynamicResults, Float, RuntimeRef
+    from NodeForge import extension_result_api, extension_semantic_api
+    from NodeForge.core import extension_contracts, extension_result_api as core_results
+    from NodeForge.core import extension_semantic_api as core_semantic
+    from NodeForge.semantic import call_resolution
+
+    assert DynamicResults is extension_result_api.DynamicResults is core_results.DynamicResults
+    assert RuntimeRef is extension_semantic_api.RuntimeRef is core_semantic.RuntimeRef
+    assert extension_result_api.ResultStaticArg is core_results.ResultStaticArg
+    assert extension_result_api.ResultRuntimeArg is core_results.ResultRuntimeArg
+    assert Float.__nodeforge_nf_type__ is NFType.FLOAT
+    assert call_resolution.ExtensionCallableId is extension_contracts.ExtensionCallableId
+
+
+def test_public_extension_carriers_preserve_rejections():
+    """The public re-exports preserve declaration and detached-value validation."""
+    from NodeForge import DynamicResults, Float, RuntimeRef
+    from NodeForge.extension_result_api import ResultStaticArg
+
+    with pytest.raises(TypeError, match="annotation-only"):
+        DynamicResults()
+    with pytest.raises(TypeError, match="annotation markers"):
+        Float()
+    with pytest.raises(TypeError, match="RuntimeRef typ must be an NFType"):
+        RuntimeRef(object(), "FLOAT")
+    with pytest.raises(TypeError, match="detached immutable literal"):
+        ResultStaticArg(NFType.VECTOR, [1.0, 2.0, 3.0])
+
+
+def test_shared_extension_contracts_import_without_concrete_registry():
+    """The shared contracts and semantic view need no physical or owner-session code."""
+    root = Path(__file__).resolve().parents[2]
+    code = """
+import sys
+from NodeForge.core import extension_contracts, extension_values
+from NodeForge.semantic import extension_semantics, services
+assert 'NodeForge.extensions.registry' not in sys.modules
+assert 'bpy' not in sys.modules
+assert services.ExtensionRegistryView.__bases__[0] is extension_values.NominalTypeRegistry
+assert not hasattr(services.ExtensionRegistryView, 'invoke_implementation')
+"""
+    env = dict(os.environ, PYTHONPATH=str(root.parent))
+    subprocess.run([sys.executable, "-c", code], cwd=root, env=env, check=True)

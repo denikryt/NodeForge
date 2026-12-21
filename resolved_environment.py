@@ -147,7 +147,7 @@ class PackageCallableExport:
 
     def __post_init__(self) -> None:
         """Validate owner/name provenance without retaining implementation objects."""
-        from .extensions.contracts import ExtensionCallableId
+        from .core.extension_contracts import ExtensionCallableId
 
         if not isinstance(self.package_id, str) or not self.package_id:
             raise ValueError("package callable export requires package_id")

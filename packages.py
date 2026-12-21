@@ -918,12 +918,8 @@ def _normalize_package_callable_inventory(
     normalize_native_libraries: bool,
 ) -> _PackageCallableInventory:
     """Validate every physical Functions owner and collect Examples collisions."""
-    from .extensions.registry import (
-        ExtensionOwnerSession,
-        capture_owner_code_snapshot,
-        library_owner_key,
-        system_owner_key,
-    )
+    from .extensions.registry import ExtensionOwnerSession, capture_owner_code_snapshot
+    from .core.compiler_identities import library_owner_key, system_owner_key
     from .package_function_index import scan_package_functions
 
     system_names: dict[str, str] = {}

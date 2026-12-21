@@ -7,7 +7,7 @@ import pytest
 
 from NodeForge import catalog, environment_resolution, local_sources, packages
 from NodeForge.core.errors import CompileError
-from NodeForge.extensions.contracts import ExtensionCallableId
+from NodeForge.core.extension_contracts import ExtensionCallableId
 from NodeForge.local_runtime import local_runtime_owner_key
 from NodeForge.tests.unit.test_local_mesh_compute_registry import _prepare
 

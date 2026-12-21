@@ -9,15 +9,14 @@ from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_N
 from . import builtin_registry
 from .call_resolution import CallableEnvironment
 from .callable_contracts import GroupInterfaceContract
-from ..core.compiler_identities import GroupCompilationIdentity, ModuleId
+from ..core.compiler_identities import GroupCompilationIdentity, ModuleId, library_owner_key
 from .constants import TYPE_TOKEN_NAMES, _ALLOWED_CONSTS
 from ..core.errors import CompileError, InternalCompilerError
-from ..extensions.contracts import ExtensionCallableId
+from ..core.extension_contracts import ExtensionCallableId
 from .source_bindings import (
     LibraryBinding, PackageNamespaceBinding, LocalDirectoryNamespaceBinding,
     SourceModuleNamespaceBinding, SourceDefinitionBinding,
 )
-from ..extensions.registry import library_owner_key
 from .parsing import _assigned_names, _binding_names, _extract_function_imports, normalized_statements
 from .source_modules import (
     SourceModuleSnapshot,

@@ -11,7 +11,7 @@ import inspect
 from pathlib import Path
 
 from .core.errors import CompileError, InternalCompilerError
-from .extensions.contracts import ExtensionCallableId
+from .core.extension_contracts import ExtensionCallableId
 from .extensions.registry import (
     ExtensionOwnerSession, capture_owner_code_snapshot_from_sources,
 )

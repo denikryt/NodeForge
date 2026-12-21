@@ -12,8 +12,8 @@ from ..core.value_defaults import canonicalize_group_input_default
 from ..core.errors import CompileError, InternalCompilerError
 from ..core.evaluation_modes import EvaluationMode
 from ..extension_annotations import MARKER_TO_NF_TYPE
-from .values import select_declared_nf_type, static_nf_type
-from .contracts import (
+from ..core.extension_values import select_declared_nf_type, static_nf_type
+from ..core.extension_contracts import (
     ExtensionCallableId,
     ExtensionCallableSpec,
     ExtensionImplementationRef,
@@ -27,7 +27,7 @@ from .contracts import (
     is_structured_parameter_type_spec,
 )
 from ..core.nf_types import NFType
-from ..extension_result_api import DynamicResults, ResultStaticArg
+from ..core.extension_result_api import DynamicResults, ResultStaticArg
 from ..core.result_keys import validate_named_result_key
 
 

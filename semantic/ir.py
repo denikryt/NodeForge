@@ -18,7 +18,7 @@ from ..core.nf_types import NFType
 from ..core.class_types import ClassLayout, ClassType, RuntimeType, physical_type
 from ..core.type_capabilities import REPEAT_ITEM_TYPES, SWITCH_INPUT_TYPES
 from .group_context import GROUP_CONTEXT_SPECS, GroupContextSlot
-from ..extensions.contracts import (
+from ..core.extension_contracts import (
     ExtensionCallableId,
     PythonScalarKind,
     TypeSpec,
@@ -269,7 +269,7 @@ def _detached_nf_type(value):
 def validate_extension_ir_state(type_spec: TypeSpec, state, arguments, registry) -> None:
     """Validate detached extension semantic state against TypeSpec and referenced IRValue types."""
     from ..core.class_types import source_argument_type_matches
-    from ..extensions.values import ExtensionValue
+    from ..core.extension_values import ExtensionValue
 
     def validate(spec, value):
         if spec.kind == "OPTIONAL":

@@ -9,15 +9,15 @@ import pytest
 
 from NodeForge.core.compiler_identities import BindingId
 from NodeForge.core.errors import CompileError
-from NodeForge.extensions.contracts import PythonScalarKind, TypeSpec
+from NodeForge.core.extension_contracts import PythonScalarKind, TypeSpec
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
 from NodeForge.extension_semantic_api import RuntimeRef
-from NodeForge.extensions.semantics import (
+from NodeForge.semantic.extension_semantics import (
     ExtensionDependencySource,
     ExtensionSemanticPayload,
     compact_extension_semantic_payload,
 )
-from NodeForge.extensions.values import (
+from NodeForge.core.extension_values import (
     ExtensionDependencySlot,
     ExtensionValue,
     pack_value,

@@ -8,12 +8,12 @@ from collections import OrderedDict
 from .socket_types import validate_runtime_value_socket
 from ..core.errors import CompileError, InternalCompilerError
 from ..extension_api import ExtensionBackendContext, ExtensionBackendValue
-from ..extensions.contracts import (ExtensionCallableSpec, TypeSpec,
+from ..core.extension_contracts import (ExtensionCallableSpec, TypeSpec,
     is_structured_parameter_type_spec, validate_structured_static_leaf)
 from ..core.evaluation_modes import EvaluationMode
-from ..extension_result_api import ResultStaticArg
-from ..extensions.values import type_spec_accepts_nf
-from ..extensions.values import unpack_value
+from ..core.extension_result_api import ResultStaticArg
+from ..core.extension_values import type_spec_accepts_nf
+from ..core.extension_values import unpack_value
 from ..semantic.ir import IRCallOperandRef
 from ..core.nf_types import NFType
 from ..core.class_types import ClassType

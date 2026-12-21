@@ -24,7 +24,7 @@ from ..builtin_calls import (
 from ..constants import TYPE_OBJECT
 from ..compile_time import CompileTimeSnapshot, CompileTimeState
 from ...core.errors import CompileError, InternalCompilerError
-from ...extensions.semantics import ExtensionDependencySource, ExtensionSemanticPayload
+from ..extension_semantics import ExtensionDependencySource, ExtensionSemanticPayload
 from ...core.nf_types import NFType
 from ...core.class_types import RuntimeType
 from ..group_context import GroupContextAvailabilityCursor, GroupContextSlot

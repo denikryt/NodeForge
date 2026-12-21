@@ -15,7 +15,7 @@ from ..core.compiler_identities import (
 )
 from ..core.errors import CompileError
 from .group_context import GROUP_CONTEXT_SPECS, GroupContextSlot
-from ..extensions.contracts import (
+from ..core.extension_contracts import (
     ExtensionCallableId,
     TypeSpec,
     validate_extension_argument_positions,

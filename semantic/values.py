@@ -9,7 +9,7 @@ from typing import Mapping, TypeAlias
 
 from ..core.compiler_identities import BindingId
 from ..core.errors import CompileError, InternalCompilerError
-from ..extensions.contracts import ExtensionTypeId
+from ..core.extension_contracts import ExtensionTypeId
 from ..core.nf_types import NFType
 from ..core.class_types import ClassType, RuntimeType
 

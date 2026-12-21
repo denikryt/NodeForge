@@ -10,7 +10,7 @@ import pytest
 from NodeForge import packages, local_sources
 from NodeForge.core.errors import CompileError
 from NodeForge.environment_resolution import resolve_environment
-from NodeForge.extensions.registry import library_owner_key
+from NodeForge.core.compiler_identities import library_owner_key
 
 
 @pytest.fixture(autouse=True)

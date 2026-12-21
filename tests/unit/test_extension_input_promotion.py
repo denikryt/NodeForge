@@ -8,7 +8,7 @@ import pytest
 
 from NodeForge.core.errors import CompileError
 from NodeForge.core.evaluation_modes import EvaluationMode
-from NodeForge.extensions.contracts import ExtensionParameterSpec, TypeSpec
+from NodeForge.core.extension_contracts import ExtensionParameterSpec, TypeSpec
 from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.extension_input_promotion import (
     PromotedArgument, bind_extension_candidate, prepare_extension_arguments,

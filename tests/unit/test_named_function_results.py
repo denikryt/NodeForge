@@ -174,7 +174,7 @@ def test_invalid_static_extension_named_annotation(tmp_path, annotation):
 def test_named_type_spec_cannot_be_nested_or_parameter(tmp_path):
     """Named executable schemas do not participate in semantic-state or parameter types."""
     import inspect
-    from NodeForge.extensions.contracts import TypeSpec, ExtensionParameterSpec
+    from NodeForge.core.extension_contracts import TypeSpec, ExtensionParameterSpec
     spec = TypeSpec('NAMED_RESULTS', named_items=(('x', NFType.FLOAT),))
     with pytest.raises(ValueError):
         TypeSpec('LIST', item=spec)

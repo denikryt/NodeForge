@@ -346,3 +346,13 @@ def test_expression_facts_and_extension_calls_do_not_import_analyzer():
     assert not graph[f"{semantic}.expression_facts"] & {
         f"{semantic}.analysis", f"{semantic}.extension_calls",
     }
+
+
+def test_shared_contracts_and_semantic_do_not_import_extension_implementation():
+    """Extension consumers depend directly on core contracts and semantic services."""
+    graph = _build_import_graph(module_scope_only=False)
+    consumers = _modules_with_prefix(graph, f"{PACKAGE_NAME}.core") + _modules_with_prefix(
+        graph, f"{PACKAGE_NAME}.semantic",
+    )
+    forbidden = set(_modules_with_prefix(graph, f"{PACKAGE_NAME}.extensions"))
+    assert not [(module, target) for module in consumers for target in graph[module] & forbidden]

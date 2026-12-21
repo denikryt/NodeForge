@@ -201,7 +201,7 @@ def test_selected_declaration_rejects_forged_structured_transport():
     from NodeForge.blender.extension_backend import _bound_arguments
     from NodeForge.blender.values import make_value
     from NodeForge.core.evaluation_modes import EvaluationMode
-    from NodeForge.extensions.contracts import (
+    from NodeForge.core.extension_contracts import (
         ExtensionCallableId,
         ExtensionCallableSpec,
         ExtensionParameterSpec,

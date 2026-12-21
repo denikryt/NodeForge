@@ -22,7 +22,7 @@ from ..semantic.builtin_registry import BUILTIN_NAMES
 from ..semantic.constants import TYPE_TOKEN_NAMES
 from ..core.result_keys import is_exact_attribute_key, validate_named_result_key
 from ..core.errors import CompileError, InternalCompilerError
-from ..extensions.contracts import is_structured_parameter_type_spec
+from ..core.extension_contracts import is_structured_parameter_type_spec
 
 _logger = logging.getLogger(__name__)
 

@@ -9,7 +9,7 @@ import pytest
 from NodeForge import DynamicResults
 from NodeForge.core.errors import CompileError
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
-from NodeForge.extensions.semantics import ExtensionExecutionForm, classify_extension_execution
+from NodeForge.semantic.extension_semantics import ExtensionExecutionForm, classify_extension_execution
 
 pytestmark = pytest.mark.unit
 
@@ -278,7 +278,7 @@ def test_public_semantic_state_and_private_result_resolver_coexist(tmp_path):
     import ast
     from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.analysis import analyze_expression
-    from NodeForge.extensions.semantics import ExtensionExecutionForm
+    from NodeForge.semantic.extension_semantics import ExtensionExecutionForm
     interface = '''
 from dataclasses import dataclass
 from typing import Annotated

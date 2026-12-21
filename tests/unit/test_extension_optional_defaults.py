@@ -200,7 +200,7 @@ def sample(base, *, optional=None) -> Part:
 def test_semantic_only_omission_has_no_dependency_and_explicit_value_does(tmp_path):
     """Semantic records retain the one required runtime value and any supplied optional."""
     from NodeForge.core.nf_types import NFType
-    from NodeForge.extensions.values import ExtensionDependencySlot
+    from NodeForge.core.extension_values import ExtensionDependencySlot
     owner = _owner(tmp_path, _SEMANTIC_ONLY_INTERFACE, semantic=_SEMANTIC_ONLY)
     from NodeForge.tests.unit.test_extension_dynamic_results import _dynamic_semantic_environment
     from NodeForge.semantic.analysis import analyze_expression

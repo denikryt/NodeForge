@@ -17,9 +17,13 @@ CANONICAL_OWNER_ANCHORS = (
     "core/evaluation_modes.py",
     "extension_api.py",
     "extension_annotations.py",
+    "extension_result_api.py",
     "extension_semantic_api.py",
     "semantic/__init__.py",
     "extensions/__init__.py",
+    "core/extension_contracts.py",
+    "core/extension_values.py",
+    "semantic/extension_semantics.py",
     "blender/__init__.py",
 )
 
@@ -28,6 +32,9 @@ CANONICAL_OWNER_ANCHORS = (
 RETIRED_OWNER_PATHS = (
     "builtins",
     "systems",
+    "extensions/contracts.py",
+    "extensions/values.py",
+    "extensions/semantics.py",
 )
 
 

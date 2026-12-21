@@ -53,7 +53,7 @@ from .ir import (
     IRVectorLiteral,
     validate_extension_ir_state,
 )
-from ..extensions.values import ExtensionDependencySlot, ExtensionValue
+from ..core.extension_values import ExtensionDependencySlot, ExtensionValue
 
 
 def _detach_extension_state(value, runtime_operands):

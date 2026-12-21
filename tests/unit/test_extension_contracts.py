@@ -6,7 +6,7 @@ import pytest
 
 from NodeForge.blender.socket_types import socket_type_for_nf_type
 from NodeForge.core.evaluation_modes import EvaluationMode
-from NodeForge.extensions.contracts import (
+from NodeForge.core.extension_contracts import (
     ExtensionCallableId,
     ExtensionCallableSpec,
     ExtensionImplementationRef,
