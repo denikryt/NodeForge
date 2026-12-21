@@ -9,7 +9,7 @@ from .callable_contracts import SourceCallableContract, SourceCallableParameter,
 from ..core.compiler_identities import FunctionId, GroupCompilationIdentity, ModuleId
 from ..core.errors import CompileError, InternalCompilerError
 from .source_callables import PreparedSourceCallable, SourceCallablePreparationKey
-from .services import SourceEnvironment
+from .services import SelectedTextSource, SourceEnvironment
 
 class SourceCallableSession:
     """Own one root-attempt source snapshot and owner-specific preparation cache."""
@@ -49,6 +49,7 @@ class SourceCallableSession:
 
     def snapshot_for_selected_definition(
         self, function_id: FunctionId, *, explicit_source=None, module_context=None,
+        reader: SelectedTextSource | None = None,
     ):
         """Resolve the selected definition's current exact module revision once.
 
@@ -86,16 +87,13 @@ class SourceCallableSession:
                     raise CompileError('Selected Text/string Reload requires its original module context')
                 snapshot = parse_source_module(explicit_source, module)
             else:
-                from ..core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
-                import bpy
-                matches = [text for text in bpy.data.texts
-                           if str(text.get(TEXT_MODULE_CONTEXT_PROP) or '') == module.origin]
-                if not module.origin.startswith('text:') or len(matches) != 1:
+                source = reader(module) if reader is not None else None
+                if source is None:
                     raise CompileError(
                         'Selected source has no unique live Text binding; '
                         'supply new source with its original module context'
                     )
-                snapshot = parse_source_module(matches[0].as_string(), module)
+                snapshot = parse_source_module(source, module)
         try:
             snapshot.definition_ref(function_id.name)
         except CompileError as exc:

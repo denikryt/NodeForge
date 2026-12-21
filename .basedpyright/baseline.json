@@ -2496,14 +2496,6 @@
         ],
         "./semantic/source_callable_session.py": [
             {
-                "code": "reportMissingImports",
-                "range": {
-                    "startColumn": 23,
-                    "endColumn": 26,
-                    "lineCount": 1
-                }
-            },
-            {
                 "code": "reportAttributeAccessIssue",
                 "range": {
                     "startColumn": 91,

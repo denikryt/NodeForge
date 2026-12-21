@@ -162,9 +162,9 @@ def _group_catalog_provenance(group) -> tuple[str, str]:
 
 def resolve_reloadable_library_entry(
     group, namespace: str | None = None, name: str | None = None,
-    *, resolved_environment: ResolvedEnvironment | None = None,
+    *, resolved_environment: ResolvedEnvironment,
 ) -> LibraryEntryRecord:
-    """Resolve persisted ownership from the supplied compilation snapshot or UI discovery."""
+    """Resolve persisted ownership from the supplied compilation snapshot."""
     stored_namespace, stored_name = _group_catalog_provenance(group)
     namespace = stored_namespace if namespace is None else namespace
     name = stored_name if name is None else name
@@ -180,9 +180,6 @@ def resolve_reloadable_library_entry(
             raise CompileError("Selected package function has no readable package provenance") from exc
         if not package_id or package_id == CORE_PACKAGE_ID:
             raise CompileError("Selected package function has no canonical package owner")
-    if resolved_environment is None:
-        from ..environment.environment_resolution import resolve_environment
-        resolved_environment = resolve_environment()
     if namespace == "local":
         origin = str(group.get("nodeforge_library_source_origin") or "")
         if not origin:

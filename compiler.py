@@ -558,6 +558,18 @@ def ensure_source_text_context(text, *, persist=True) -> str:
     return identity
 
 
+def _read_selected_text_source(module: ModuleId) -> str | None:
+    """Capture a unique live Text revision by its saved source identity."""
+    import bpy
+    from .core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+
+    matches = [text for text in bpy.data.texts
+               if str(text.get(TEXT_MODULE_CONTEXT_PROP) or '') == module.origin]
+    if not module.origin.startswith('text:') or len(matches) != 1:
+        return None
+    return matches[0].as_string()
+
+
 def _reload_selected_module_definition(
     group, backend, *, explicit_source=None, module_context=None,
 ):
@@ -602,6 +614,7 @@ def _reload_selected_module_definition(
     session = backend.new_source_callable_session()
     snapshot = session.snapshot_for_selected_definition(
         function_id, explicit_source=explicit_source, module_context=module_context,
+        reader=_read_selected_text_source,
     )
     fn = snapshot.definition(snapshot.definition_ref(function_id.name))
     signature_items = deserialize_module_parameter_signature(function_id.signature)

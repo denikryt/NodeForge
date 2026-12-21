@@ -164,3 +164,50 @@ def test_reload_does_not_recover_missing_annotation_from_saved_identity():
         )
     assert _identity(selected) == before
     assert str(selected['nodeforge_library_source']) == old_source
+
+
+@pytest.mark.parametrize('binding', ['unique', 'duplicate', 'missing', 'non-text'])
+def test_selected_module_reload_reads_only_unique_live_text(binding):
+    """Live bindings select by stored Text identity, never by display name."""
+    from NodeForge.core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+
+    text = bpy.data.texts.new('NFTest-selected-text')
+    duplicate = None
+    try:
+        text.write(_SOURCE)
+        context = compiler.ensure_source_text_context(text)
+        if binding == 'non-text':
+            context = 'not-a-text-origin'
+            text[TEXT_MODULE_CONTEXT_PROP] = context
+        target = bpy.data.node_groups.new('NFTest-selected-text-root', 'GeometryNodeTree')
+        target = compile_root(_SOURCE, target, module_context=context).published_tree
+        selected = next(node.node_tree for node in target.nodes if node.bl_idname == 'GeometryNodeGroup')
+        before = _identity(selected)
+        previous_source = str(selected['nodeforge_library_source'])
+        updated = _SOURCE.replace('x + 1', 'x + 7')
+        text.clear()
+        text.write(updated)
+        if binding == 'unique':
+            text.name = 'NFTest-renamed-live-text'
+            selected = compiler.update_library_catalog_group(selected)
+            assert 'x + 7' in str(selected['nodeforge_library_source'])
+            assert _identity(selected)[:-1] == before[:-1]
+            return
+        if binding == 'duplicate':
+            duplicate = bpy.data.texts.new('NFTest-duplicate-text')
+            duplicate[TEXT_MODULE_CONTEXT_PROP] = context
+            duplicate.write(updated)
+        elif binding == 'missing':
+            bpy.data.texts.remove(text)
+            text = None
+        with pytest.raises(CompileError) as error:
+            compiler.update_library_catalog_group(selected)
+        assert str(error.value) == ('Selected source has no unique live Text binding; '
+                                    'supply new source with its original module context')
+        assert _identity(selected) == before
+        assert str(selected['nodeforge_library_source']) == previous_source
+    finally:
+        if duplicate is not None:
+            bpy.data.texts.remove(duplicate)
+        if text is not None:
+            bpy.data.texts.remove(text)

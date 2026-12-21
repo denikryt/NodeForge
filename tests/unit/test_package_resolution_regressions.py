@@ -265,10 +265,18 @@ def test_reload_rejects_wrong_provenance_before_backend_creation(tmp_path, monke
 def test_library_reload_adapter_uses_backend_session_snapshot(tmp_path, monkeypatch, owner_present):
     from NodeForge.blender import library_groups
     from NodeForge.semantic.source_callable_session import SourceCallableSession
+    from NodeForge.environment import environment_resolution
     environment, record = reload_environment(tmp_path, 'functions', owner_present=owner_present)
+
+    def unexpected_discovery():
+        pytest.fail('Reload with a ready snapshot must not discover again')
+
+    monkeypatch.setattr(environment_resolution, 'resolve_environment', unexpected_discovery)
     session = SourceCallableSession(resolved_environment=environment)
     group = {'nodeforge_library_namespace': 'functions', 'nodeforge_library_name': 'foo',
              'nodeforge_package_id': 'vendor.old'}
+    with pytest.raises(TypeError, match='resolved_environment'):
+        library_groups.resolve_reloadable_library_entry(group)
     sessions = []
     def new_session():
         sessions.append(session)

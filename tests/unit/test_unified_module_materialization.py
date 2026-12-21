@@ -111,3 +111,111 @@ def test_inline_preference_preflight_checks_unused_definitions(source):
             _analyze(source)
     else:
         _analyze(source)
+
+
+_RELOAD_SOURCE = 'def move(x: Float) -> Float:\n    return x\n'
+_NO_TEXT_BINDING = ('Selected source has no unique live Text binding; '
+                    'supply new source with its original module context')
+
+
+def _selected_function_id(module):
+    """Identify an exact selected definition independently of its revision."""
+    return module_definition_function_id(SourceDefinitionRef(module, 'move'), '["FLOAT"]')
+
+
+def test_selected_text_reader_captures_exact_module_and_rejects_conflicting_revision():
+    """One reader invocation captures the selected definition for each attempt."""
+    module = ModuleId('ROOT_TEXT', 'text:exact')
+    session = SourceCallableSession(resolved_environment=_env())
+    reads = []
+
+    def read(selected):
+        reads.append(selected)
+        return _RELOAD_SOURCE
+
+    selected = _selected_function_id(module)
+    snapshot = session.snapshot_for_selected_definition(selected, reader=read)
+    assert reads == [module]
+    assert snapshot.module_id is module
+    assert snapshot.source == _RELOAD_SOURCE
+    assert session.module_snapshots[module] is snapshot
+    with pytest.raises(CompileError, match='Source revision changed during selected Reload'):
+        session.snapshot_for_selected_definition(selected, reader=read)
+    assert session.module_snapshots[module] is snapshot
+
+
+@pytest.mark.parametrize('reader', [None, lambda module: None])
+def test_selected_text_missing_reader_and_binding_have_same_error(reader):
+    """Absence of an injected reader is equivalent to a missing live binding."""
+    selected = _selected_function_id(ModuleId('ROOT_TEXT', 'text:missing'))
+    session = SourceCallableSession(resolved_environment=_env())
+    with pytest.raises(CompileError) as error:
+        session.snapshot_for_selected_definition(selected, reader=reader)
+    assert str(error.value) == _NO_TEXT_BINDING
+    assert not session.module_snapshots
+
+
+def test_selected_text_empty_revision_is_parsed_not_treated_as_missing():
+    """An empty bound Text reaches source validation instead of binding validation."""
+    selected = _selected_function_id(ModuleId('ROOT_TEXT', 'text:empty'))
+    session = SourceCallableSession(resolved_environment=_env())
+    with pytest.raises(CompileError, match="^Script is empty$"):
+        session.snapshot_for_selected_definition(selected, reader=lambda module: '')
+
+
+def test_selected_text_explicit_revision_never_calls_reader():
+    """Explicit source must match its original context and takes priority."""
+    module = ModuleId('ROOT_TEXT', 'explicit-context')
+    selected = _selected_function_id(module)
+    session = SourceCallableSession(resolved_environment=_env())
+
+    def unexpected_reader(_module):
+        pytest.fail('Explicit source must not consult the live Text reader')
+
+    with pytest.raises(CompileError, match='original module context'):
+        session.snapshot_for_selected_definition(
+            selected, explicit_source=_RELOAD_SOURCE, module_context='wrong', reader=unexpected_reader,
+        )
+    snapshot = session.snapshot_for_selected_definition(
+        selected, explicit_source=_RELOAD_SOURCE, module_context=module.origin, reader=unexpected_reader,
+    )
+    assert snapshot.source == _RELOAD_SOURCE
+
+
+@pytest.mark.parametrize('kind', ['PACKAGE', 'LOCAL', 'EXAMPLES'])
+def test_selected_file_module_never_calls_text_reader(kind, tmp_path):
+    """Exact source selection for each file owner is independent of live Text."""
+    from NodeForge.core.local_index import LocalSourceIndex, ExamplesSourceIndex
+    from NodeForge.core.source_catalog import LibraryEntryRecord, _path_key
+    from NodeForge.semantic.source_environment import ResolvedPackageNamespace
+    from NodeForge.semantic.source_modules import parse_source_module
+
+    catalogs = {name: ResolvedCatalog(name, {}) for name in ('functions', 'examples', 'local')}
+    owners = {}
+    if kind == 'PACKAGE':
+        module = ModuleId(kind, 'functions/shape.nf', 'vendor.demo')
+        captured = parse_source_module(_RELOAD_SOURCE, module)
+        owners['vendor.demo'] = ResolvedPackageNamespace(
+            'vendor.demo', 'demo', 'Demo', '1.0', {}, source_modules={module: captured},
+        )
+    else:
+        path = tmp_path / 'shape.nf'
+        path.write_text(_RELOAD_SOURCE, encoding='utf-8')
+        module = ModuleId(kind, _path_key(path))
+        namespace = kind.lower()
+        record = LibraryEntryRecord(namespace, 'shape', 'source', path, source_path=path,
+                                    source_origin=module.origin)
+        if kind == 'LOCAL':
+            catalogs[namespace] = ResolvedCatalog(namespace, {}, local_index=LocalSourceIndex.from_discovery([record]))
+        else:
+            catalogs[namespace] = ResolvedCatalog(namespace, {}, examples_index=ExamplesSourceIndex.from_discovery([record]))
+
+    def unexpected_reader(_module):
+        pytest.fail('A file module must not consult the live Text reader')
+
+    session = SourceCallableSession(resolved_environment=ResolvedEnvironment(catalogs, package_namespaces=owners))
+    snapshot = session.snapshot_for_selected_definition(_selected_function_id(module), reader=unexpected_reader)
+    assert snapshot.module_id == module
+    assert snapshot.source == _RELOAD_SOURCE
+    if kind == 'PACKAGE':
+        assert snapshot is captured

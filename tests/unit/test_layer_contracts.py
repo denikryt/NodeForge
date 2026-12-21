@@ -127,3 +127,29 @@ def test_canonical_version_matches_public_export_and_manifest():
     assert bl_info["version"] is canonical_version
     assert _current_nodeforge_version() == canonical_version
     assert manifest["version"] == ".".join(map(str, canonical_version))
+
+
+def test_selected_text_snapshot_needs_no_blender_import():
+    """The semantic selected-source flow works in a clean CPython process."""
+    root = Path(__file__).resolve().parents[2]
+    code = """
+import sys
+from NodeForge.core.compiler_identities import ModuleId, SourceDefinitionRef, module_definition_function_id
+from NodeForge.core.errors import CompileError
+from NodeForge.semantic.source_callable_session import SourceCallableSession
+module = ModuleId('ROOT_TEXT', 'text:example')
+selected = module_definition_function_id(SourceDefinitionRef(module, 'move'), '["FLOAT"]')
+session = SourceCallableSession(resolved_environment=None)
+try:
+    session.snapshot_for_selected_definition(selected)
+except CompileError as error:
+    assert str(error) == ('Selected source has no unique live Text binding; '
+                          'supply new source with its original module context')
+else:
+    raise AssertionError('Missing reader was accepted')
+snapshot = session.snapshot_for_selected_definition(selected, reader=lambda module: 'def move():\\n    return 1\\n')
+assert snapshot.module_id == module
+assert 'bpy' not in sys.modules
+"""
+    env = dict(os.environ, PYTHONPATH=str(root.parent))
+    subprocess.run([sys.executable, "-c", code], cwd=root, env=env, check=True)

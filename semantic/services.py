@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Iterable, Mapping, Protocol
 
+from ..core.compiler_identities import ModuleId
 from ..core.extension_contracts import ExtensionCallableId, ExtensionCallableSpec, ExtensionTypeId, TypeSpec
 from ..core.extension_values import NominalTypeRegistry
 from ..core.nf_types import NFType
@@ -67,6 +68,14 @@ class SourceEnvironment(Protocol):
 
     def package_by_id(self, package_id: str) -> ResolvedPackageNamespace | None:
         """Return the selected package for its canonical owner ID."""
+        ...
+
+
+class SelectedTextSource(Protocol):
+    """Read one exact live Text revision at the workflow boundary."""
+
+    def __call__(self, module: ModuleId) -> str | None:
+        """Return the bound source or None when no unique live binding exists."""
         ...
 
 
