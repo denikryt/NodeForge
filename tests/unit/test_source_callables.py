@@ -595,7 +595,7 @@ def test_read_selected_nf_script_keeps_read_error_context_for_invalid_utf8(tmp_p
         source_origin=catalog._path_key(path), package_id="vendor.example"
     )
 
-    with pytest.raises(CompileError, match=r"Could not read script") as exc:
+    with pytest.raises(CompileError, match=r"Could not decode") as exc:
         catalog.read_selected_nf_script(record)
 
     assert str(path) in str(exc.value)
