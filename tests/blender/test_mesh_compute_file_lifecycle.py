@@ -5,6 +5,7 @@ from __future__ import annotations
 import bpy
 import pytest
 
+from NodeForge.workflow import compiler
 from NodeForge.workflow.compiler import create_mesh_compute_modifier
 from NodeForge.blender.mesh_compute import runtime
 from NodeForge.tests.blender.test_mesh_compute_modifier_binding import (
@@ -154,7 +155,7 @@ def test_failed_saved_root_rebind_restores_empty_result_and_missing_status(confi
         """Fail exactly after migration has swapped the modifier group."""
         raise RuntimeError('injected saved-root binding failure')
 
-    monkeypatch.setattr(runtime, 'prepare_modifier_binding', reject)
+    monkeypatch.setattr(compiler, 'prepare_modifier_binding', reject)
     try:
         with pytest.raises(RuntimeError, match='injected saved-root binding failure'):
             update_mesh_compute_modifier(SOURCE, mesh_object)

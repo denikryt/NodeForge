@@ -36,7 +36,7 @@ def test_managed_file_reuses_dirty_text_and_native_save(editor, tmp_path, monkey
     path = tmp_path / 'managed.nf'
     path.write_text('x = cube(1)', encoding='utf-8')
     monkeypatch.setattr(local_sources, '_catalog_input_paths', lambda: ((tmp_path,), ()))
-    monkeypatch.setattr(local_sources, 'ensure_local_catalog_dir', lambda: tmp_path)
+    monkeypatch.setattr(wf, 'ensure_local_catalog_dir', lambda: tmp_path)
     with bpy.context.temp_override(area=area):
         text = wf.open_catalog_script(bpy.context, 'local', str(path))
         assert text.filepath == str(path) and not text.is_in_memory

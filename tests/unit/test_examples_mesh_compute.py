@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge.environment import catalog, environment_resolution, local_sources, packages
+from NodeForge.environment import catalog, environment_resolution, local_runtime, local_sources, packages
 from NodeForge.core.errors import CompileError
 from NodeForge.core.extension_contracts import ExtensionCallableId
 from NodeForge.environment.local_runtime import local_runtime_owner_key
@@ -22,6 +22,7 @@ def example_root(tmp_path, monkeypatch):
     root.mkdir(parents=True)
     original = catalog.catalog_dir
     monkeypatch.setattr(catalog, 'catalog_dir', lambda ns: root if ns == 'examples' else original(ns))
+    monkeypatch.setattr(local_runtime, 'catalog_dir', catalog.catalog_dir)
     monkeypatch.setattr(local_sources, '_local_sources_registry_path', lambda: tmp_path / 'trust.json')
     monkeypatch.setattr(local_sources, '_default_local_catalog_dir', lambda: tmp_path / 'Local')
     return root

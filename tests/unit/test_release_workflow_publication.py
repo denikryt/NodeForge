@@ -94,7 +94,7 @@ def test_library_release_assets_are_downloaded_from_latest_releases():
 def test_extension_staging_includes_editor_and_ui_modules():
     """The release ZIP includes the editor and package-based UI, not the old module."""
     stage = _step(_job("build"), "name: Stage extension contents")
-    assert "cp -R core environment blender semantic extensions examples editor ui staging/" in stage
+    assert "cp -R core environment mesh_compute workflow blender semantic extensions examples editor ui staging/" in stage
     assert "test -d staging/editor" in stage
     assert "test -f staging/ui/__init__.py" in stage
     assert "test ! -e staging/ui.py" in stage

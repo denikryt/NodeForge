@@ -191,7 +191,7 @@ def test_reload_migrates_animated_parameters_and_restores_paths_after_precommit_
     (configured_local / 'shift.py').write_text(_new_kernel_source())
     def fail(*args, **kwargs):
         raise RuntimeError('injected failure after animated migration')
-    monkeypatch.setattr(runtime, 'prepare_modifier_binding', fail)
+    monkeypatch.setattr(compiler, 'prepare_modifier_binding', fail)
     with pytest.raises(RuntimeError, match='after animated migration'):
         update_mesh_compute_modifier(SOURCE, mesh_object)
     assert runtime.get_modifier_binding(mesh_object) is original

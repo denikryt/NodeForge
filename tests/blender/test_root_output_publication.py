@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import bpy
 import pytest
 
+from NodeForge.blender import root_candidate
+from NodeForge.workflow import root_update
 from NodeForge.blender.root_outputs import (
     bind_root_outputs, reconcile_root_outputs, verify_root_outputs,
 )
@@ -226,6 +228,7 @@ def test_late_output_failure_preserves_original_and_muted_link(monkeypatch, tree
             raise RuntimeError("late output fault")
 
     monkeypatch.setattr(root_outputs, "verify_root_outputs", fail)
+    monkeypatch.setattr(root_update, "verify_root_outputs", fail)
     with pytest.raises(RootUpdateError, match="late output fault") as caught:
         _compile(tree, 'output(cube(1))')
     assert not caught.value.may_have_mutated
@@ -427,6 +430,7 @@ def test_late_mixed_output_failure_preserves_child_consumers_and_resources(tmp_p
             raise RuntimeError("late mixed fault")
 
     monkeypatch.setattr(root_outputs, "verify_root_outputs", fail)
+    monkeypatch.setattr(root_update, "verify_root_outputs", fail)
     with pytest.raises(RootUpdateError, match="late mixed fault") as error:
         _compile(root, source.replace("cube(1)", "cube(4)").replace("output(shape())", 'output({"Other":shape()})'))
     assert not error.value.may_have_mutated
@@ -507,7 +511,7 @@ def test_partial_interface_allocation_discards_private_tree(tree, monkeypatch):
                                 nodes=working.nodes, links=working.links)
         return original(proxy, body)
 
-    monkeypatch.setattr(root_outputs, "reconcile_root_outputs", fail)
+    monkeypatch.setattr(root_candidate, "reconcile_root_outputs", fail)
     with pytest.raises(RootUpdateError, match="partial output socket allocation") as caught:
         _compile(tree, 'output({"Replacement":cube(1)})')
     assert created and not caught.value.may_have_mutated

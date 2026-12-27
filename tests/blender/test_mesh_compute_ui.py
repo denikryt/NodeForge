@@ -510,7 +510,7 @@ def test_local_empty_modifier_binding_failure_restores_original(
         """Exercise the transactional candidate-to-live boundary."""
         raise ValueError('simulated binding failure')
 
-    monkeypatch.setattr(runtime, 'prepare_modifier_binding', fail)
+    monkeypatch.setattr(compiler, 'prepare_modifier_binding', fail)
     try:
         with pytest.raises(RuntimeError, match='simulated binding failure'):
             bpy.ops.nf.install_catalog_mesh_compute(namespace='local')

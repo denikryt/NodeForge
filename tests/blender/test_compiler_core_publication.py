@@ -3,6 +3,7 @@
 import bpy
 import pytest
 
+from NodeForge.workflow import root_update
 from NodeForge.blender import group_backend, group_authority
 from NodeForge.blender.generated_resources import GeneratedResourceTransaction, write_group_manifest
 from NodeForge.core.errors import CompileError, CompileRecoveryError
@@ -593,7 +594,7 @@ def test_native_root_failure_after_working_children_preserves_originals(monkeypa
         assert tuple(n.as_pointer() for n in root.nodes) == old_nodes
         old(*args, **kwargs)
         raise RuntimeError("late placement failure")
-    monkeypatch.setattr(direct_composition, "create_definition_entries", fail)
+    monkeypatch.setattr(root_update, "create_definition_entries", fail)
     with pytest.raises(RootUpdateError, match="late placement failure") as caught:
         compiler.compile_source_in_tree(source.replace("cube(size)", "cube(size * 2.0)"), root, module_context=origin)
     assert not caught.value.may_have_mutated
@@ -665,7 +666,7 @@ a = r.double
     def fail(*args, **kwargs):
         old_place(*args, **kwargs)
         raise RuntimeError("failure after physical extension builds")
-    monkeypatch.setattr(direct_composition, "create_definition_entries", fail)
+    monkeypatch.setattr(root_update, "create_definition_entries", fail)
     with pytest.raises(RootUpdateError, match="failure after physical extension builds") as caught:
         compiler.compile_source_in_tree(source.replace("foo(v)", "foo(v * 2.0)"), root, module_context=origin)
     assert not caught.value.may_have_mutated

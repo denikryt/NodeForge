@@ -3,6 +3,8 @@
 import bpy
 import pytest
 
+from NodeForge.workflow import root_update
+from NodeForge.blender import root_candidate
 from NodeForge.workflow import compiler
 from NodeForge.workflow.root_update import RootUpdateError
 from NodeForge.tests.blender.test_root_input_schema import _inputs
@@ -280,6 +282,7 @@ def test_late_mixed_input_output_failure(tmp_path, monkeypatch):
         return native(*args)
 
     monkeypatch.setattr(root_outputs, "verify_root_outputs", fail)
+    monkeypatch.setattr(root_update, "verify_root_outputs", fail)
     monkeypatch.setattr(group_backend.BlenderGroupBuildTransaction, "_remap_native", remap)
     with pytest.raises(RootUpdateError, match="late input/output fault") as error:
         _compile(root, source.replace("input(2.0)", 'input(4.0,name="Other")').replace("cube(size)", "cube(size*2)"))
@@ -316,7 +319,7 @@ def test_schema_failure_before_body_preserves_original(with_output, monkeypatch)
         assert kwargs["prebound_inputs"]
         raise RuntimeError("before body fault")
 
-    monkeypatch.setattr(direct_composition, "lower_prepared_root_body", fail)
+    monkeypatch.setattr(root_candidate, "lower_prepared_root_body", fail)
     monkeypatch.setattr(group_backend.BlenderGroupBuildTransaction, "_remap_native",
                         lambda *args: pytest.fail("unexpected native remap"))
     source = 'other=input(3,name="Other")' + ('\noutput(cube(other))' if with_output else '')
@@ -380,7 +383,7 @@ def test_input_schema_cleanup_failure_keeps_both_errors(monkeypatch):
         return False
 
     with monkeypatch.context() as patch:
-        patch.setattr(direct_composition, "lower_prepared_root_body", fail)
+        patch.setattr(root_candidate, "lower_prepared_root_body", fail)
         patch.setattr(group_backend, "_remove_node_group_if_live", discard)
         with pytest.raises(RootUpdateError) as error:
             _compile(root, "size=input(2.0)")
@@ -552,7 +555,7 @@ def test_structural_input_publication_unions_native_resource_generations(monkeyp
         return result, context
 
     with monkeypatch.context() as patch:
-        patch.setattr(direct_composition, "lower_prepared_root_body", lower_with_old_registration)
+        patch.setattr(root_candidate, "lower_prepared_root_body", lower_with_old_registration)
         root = _compile(root, "size=input(2.0)\noutput(cube(size))").published_tree
     previous = read_group_manifest(root)
     assert previous["resources"] == [ref.to_dict() for ref, _ in registered]
@@ -570,7 +573,7 @@ def test_structural_input_publication_unions_native_resource_generations(monkeyp
         return result, context
 
     with monkeypatch.context() as patch:
-        patch.setattr(direct_composition, "lower_prepared_root_body", lower_with_new_registration)
+        patch.setattr(root_candidate, "lower_prepared_root_body", lower_with_new_registration)
         result = _compile(root, "size=input(4.0)\noutput(input(Geometry))")
     root = result.published_tree
     assert result.outcome == "GROUPS_ONLY"

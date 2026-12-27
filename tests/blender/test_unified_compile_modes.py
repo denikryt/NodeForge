@@ -2,6 +2,7 @@
 
 from helpers import *
 
+from NodeForge.workflow import root_update
 from NodeForge.blender.direct_composition import materialize_definition_entries
 from NodeForge.blender.function_materializer import FunctionMaterializationContext, FunctionMaterializer
 from NodeForge.blender.group_backend import BlenderGroupBuildTransaction
@@ -265,7 +266,7 @@ def test_unified_groups_only_rolls_back_partial_placement(monkeypatch):
         place(target, groups[:1], created_nodes)
         raise RuntimeError('injected placement failure')
 
-    monkeypatch.setattr(direct_composition, 'create_definition_entries', fail_after_first)
+    monkeypatch.setattr(root_update, 'create_definition_entries', fail_after_first)
     with pytest.raises(CompileError, match='injected placement failure'):
         root = compiler.compile_source_in_tree(
             'def first() -> Geometry:\n    return cube(1)\n'

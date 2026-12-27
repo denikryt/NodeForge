@@ -117,7 +117,7 @@ def test_modifier_binding_failure_rolls_back_before_commit(configured_local, mes
     def reject(*args, **kwargs):
         raise RuntimeError("injected binding failure")
 
-    monkeypatch.setattr(runtime, "prepare_modifier_binding", reject)
+    monkeypatch.setattr(compiler, "prepare_modifier_binding", reject)
     with pytest.raises(RuntimeError, match="injected binding failure"):
         compiler.create_mesh_compute_modifier(SOURCE, mesh_object)
     assert not mesh_object.modifiers

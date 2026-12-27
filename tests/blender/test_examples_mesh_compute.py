@@ -5,6 +5,7 @@ from __future__ import annotations
 import bpy
 import pytest
 
+from NodeForge.environment import local_runtime
 from NodeForge.environment import catalog, local_sources
 from NodeForge import ui
 from NodeForge.ui import context as ui_context
@@ -26,6 +27,7 @@ def selected_examples(tmp_path, monkeypatch):
     folder.mkdir(parents=True)
     existing = catalog.catalog_dir
     monkeypatch.setattr(catalog, 'catalog_dir', lambda ns: bundled if ns == 'examples' else existing(ns))
+    monkeypatch.setattr(local_runtime, 'catalog_dir', catalog.catalog_dir)
     monkeypatch.setattr(local_sources, '_local_sources_registry_path', lambda: tmp_path / 'consent.json')
     (folder / 'shift.py').write_text('from NodeForge import mesh_compute\n'
         '@mesh_compute(writes=("height",))\n'

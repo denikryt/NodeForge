@@ -2,6 +2,7 @@
 
 from helpers import *
 
+from NodeForge.blender import root_candidate
 from NodeForge.workflow import root_update
 from NodeForge.blender.interface import _interface_signature
 
@@ -377,7 +378,7 @@ def test_private_root_staging_preserves_manual_group_chain(monkeypatch):
         assert sum(node.bl_idname == 'GeometryNodeMeshCube' for node in stage.nodes) == 1
         return result
 
-    monkeypatch.setattr(direct_composition, 'lower_prepared_root_body', observe)
+    monkeypatch.setattr(root_candidate, 'lower_prepared_root_body', observe)
     tree = compile_root('a = cube(9)\n', tree).published_tree
     assert seen
     assert not old_ptrs.intersection(node.as_pointer() for node in tree.nodes)

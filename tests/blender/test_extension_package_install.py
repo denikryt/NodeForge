@@ -32,7 +32,7 @@ def test_real_extension_provides_installed_packages_and_compiles_examples():
 
     packages = import_module(extension.__name__ + ".environment.packages")
     bundled = import_module(extension.__name__ + ".environment.bundled_packages")
-    compiler = import_module(extension.__name__ + ".compiler")
+    compiler = import_module(extension.__name__ + ".workflow.compiler")
     assert extension.__name__.startswith("bl_ext.")
     properties = import_module(extension.__name__ + ".ui.properties")
     assert properties.NF_AddonPreferences.bl_idname == extension.__name__
@@ -149,7 +149,7 @@ def test_included_nodes_package_exposes_generated_blender_wrappers():
     """Release bootstrap installs the generated Nodes package as a normal library."""
     extension = _installed_extension()
     packages = importlib.import_module(extension.__name__ + '.environment.packages')
-    compiler = importlib.import_module(extension.__name__ + '.compiler')
+    compiler = importlib.import_module(extension.__name__ + '.workflow.compiler')
     records = {record.manifest.package_id: record for record in packages.active_package_records()}
     assert 'nodeforge.nodes' in records
     assert records['nodeforge.nodes'].manifest.import_name == 'nodes'
@@ -172,7 +172,7 @@ def test_included_modeling_package_exposes_modeling_operations():
     """Compile a Modeling operation from the source package installed by the extension."""
     extension = _installed_extension()
     packages = importlib.import_module(extension.__name__ + '.environment.packages')
-    compiler = importlib.import_module(extension.__name__ + '.compiler')
+    compiler = importlib.import_module(extension.__name__ + '.workflow.compiler')
     records = {record.manifest.package_id: record for record in packages.active_package_records()}
     manifest = records['nodeforge.modeling'].manifest
     assert manifest.import_name == 'modeling'
@@ -273,3 +273,58 @@ def test_generated_local_interface_uses_installed_addon_namespace():
     assert namespace["Float"] is extension.Float
     assert namespace["EXTENSIONS"] == {"erosion": ".backend:erosion"}
     assert catalog._package_root() == Path(extension.__file__).resolve().parent
+
+
+def test_installed_mesh_compute_executes_external_owner(tmp_path):
+    """Compile and execute a Local Python owner through the installed runtime."""
+    extension = _installed_extension()
+    root = extension.__name__
+    compiler = importlib.import_module(root + ".workflow.compiler")
+    local_sources = importlib.import_module(root + ".environment.local_sources")
+    runtime = importlib.import_module(root + ".blender.mesh_compute.runtime")
+    public_api = importlib.import_module(root + ".extension_api")
+    context = importlib.import_module(root + ".blender.extension_context")
+    assert public_api.ExtensionBackendContext is context.ExtensionBackendContext
+    folder = tmp_path / "installed_mesh_compute"
+    folder.mkdir()
+    (folder / "shift.py").write_text(
+        f"from {root} import mesh_compute\n"
+        '@mesh_compute(writes=("height",))\n'
+        'def shift(mesh, amount: float = 2.0):\n'
+        '    positions = list(mesh.positions)\n'
+        '    for index in range(2, len(positions), 3):\n'
+        '        positions[index] += amount\n'
+        '    return {"positions": positions, "point_attributes": '
+        '{"height": [amount] * mesh.vertex_count}}\n', encoding="utf-8",
+    )
+    collections = (bpy.data.objects, bpy.data.node_groups, bpy.data.meshes, bpy.data.scenes)
+    before = [{item.as_pointer() for item in collection} for collection in collections]
+    local_sources.link_local_source_folder(str(folder))
+    obj = None
+    try:
+        mesh = bpy.data.meshes.new("Installed Mesh Compute Input")
+        mesh.from_pydata([(0, 0, 0), (1, 0, 1), (0, 1, 2)], [], [(0, 1, 2)])
+        mesh.update()
+        obj = bpy.data.objects.new("Installed Mesh Compute Owner", mesh)
+        bpy.context.scene.collection.objects.link(obj)
+        source = ('from local import shift\n'
+                  'def modifier(geometry: Geometry, amount: Float = 2.0) -> Geometry:\n'
+                  '    return shift(geometry, amount=amount)\n')
+        group = compiler.create_mesh_compute_modifier(source, obj)
+        binding = runtime.get_modifier_binding(obj)
+        assert binding.group is group
+        output = runtime.evaluate_modifier_binding(obj)
+        assert binding.status == "READY"
+        assert tuple(vertex.co.z for vertex in output.vertices) == (2.0, 3.0, 4.0)
+        assert tuple(vertex.co.z for vertex in mesh.vertices) == (0.0, 1.0, 2.0)
+        assert tuple(item.value for item in output.attributes["height"].data) == (2.0,) * 3
+    finally:
+        local_sources.unlink_local_source_folder(str(folder))
+        for key, binding in list(runtime._ACTIVE_BINDINGS.items()):
+            if binding.owner is obj:
+                runtime._ACTIVE_BINDINGS.pop(key)
+                runtime.release_modifier_binding(binding)
+        for collection, existing in zip(collections, before):
+            for item in list(collection):
+                if item.as_pointer() not in existing:
+                    collection.remove(item, do_unlink=True)

@@ -4,6 +4,7 @@ import bpy
 import pytest
 
 from helpers import compile_root
+from NodeForge.workflow import root_update
 from NodeForge.blender.interface import _get_group_input_declarations
 from NodeForge.semantic.constants import TYPE_TOKEN_NAMES
 from NodeForge.blender.nodes import _socket_type_for
@@ -412,7 +413,7 @@ def test_failed_root_output_after_child_preparation_keeps_published_state(monkey
     def fail(*args):
         original(*args)
         raise CompileError("injected failure after prepared optional child")
-    monkeypatch.setattr(root_outputs, "bind_root_outputs", fail)
+    monkeypatch.setattr(root_update, "bind_root_outputs", fail)
     with pytest.raises(CompileError, match="injected failure"):
         _compile(prefix.format("transform(x)") + "output(f())", tree)
     assert (snapshot(tree), snapshot(child)) == before

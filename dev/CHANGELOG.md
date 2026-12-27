@@ -1114,3 +1114,8 @@ lifecycle.
 
 - Decompose semantic expression analysis, callable resolution, and body lowering into focused handlers with explicit compilation state, preserving DSL behavior and generated IR.
 - Add baseline-based semantic type checking and lower the function-length debt limits.
+
+## 0.113.2
+
+- Separate shared contracts, source environments, compilation workflows and Blender runtime ownership while preserving public authoring APIs and generated data.
+- Enforce dependency layers and public import boundaries in CI.
