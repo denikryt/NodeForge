@@ -54,6 +54,8 @@ jobs:
           runtime_dirs=(core/ environment/ mesh_compute/ semantic/ workflow/ blender/ extensions/ editor/ ui/)
           "$venv/bin/ruff" check ./*.py "${runtime_dirs[@]}"
           "$venv/bin/basedpyright"
+          export PYTHONPATH="$(dirname "$PWD")"
+          "$venv/bin/lint-imports" --no-cache
       - name: Upload unit test and coverage reports
         if: always()
         uses: actions/upload-artifact@v4

@@ -11,7 +11,10 @@ import pytest
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 PACKAGE_NAME = "NodeForge"
-_IGNORED_TOP_LEVEL = {"tests", "dev", "plans", "examples", "erosion_study", "local"}
+_RUNTIME_OWNERS = (
+    "core", "environment", "mesh_compute", "semantic", "workflow",
+    "blender", "extensions", "editor", "ui",
+)
 
 # These are ownership boundaries, not an inventory of implementation files. Internal
 # modules may be merged, split, or removed as long as these dependency directions hold.
@@ -34,14 +37,12 @@ _FORBIDDEN_REACHABILITY = (
 
 def _production_python_files(root: Path = PACKAGE_ROOT) -> list[Path]:
     """Return production Python sources that participate in internal dependencies."""
-    files: list[Path] = []
-    for path in root.rglob("*.py"):
-        relative = path.relative_to(root)
-        if any(part in {".git", "__pycache__", ".pytest_cache"} for part in relative.parts):
-            continue
-        if relative.parts and relative.parts[0] in _IGNORED_TOP_LEVEL:
-            continue
-        files.append(path)
+    files = list(root.glob("*.py"))
+    for owner in _RUNTIME_OWNERS:
+        files.extend(
+            path for path in (root / owner).rglob("*.py")
+            if "__pycache__" not in path.parts
+        )
     return sorted(files)
 
 
@@ -380,3 +381,73 @@ def test_function_interface_contract_has_one_dependency_direction():
     contracts = f"{PACKAGE_NAME}.semantic.class_socket_contracts"
     assert contracts in graph[instances]
     assert instances not in graph[contracts]
+
+
+def _imports_root_alias(
+    node: ast.Import | ast.ImportFrom,
+    *,
+    current_module: str,
+    is_package: bool,
+    known_modules: set[str],
+) -> bool:
+    """Identify root imports that bypass canonical module ownership."""
+    if isinstance(node, ast.Import):
+        return any(alias.name == PACKAGE_NAME for alias in node.names)
+    base = (
+        _relative_import_base(
+            current_module=current_module, is_package=is_package,
+            level=node.level, module=node.module,
+        )
+        if node.level else node.module
+    )
+    return base == PACKAGE_NAME and any(
+        f"{base}.{alias.name}" not in known_modules for alias in node.names
+    )
+
+
+def test_production_inventory_matches_runtime_quality_scope():
+    """Keep boundary checks aligned with the runtime metrics inventory."""
+    from NodeForge.tools.quality.metrics import runtime_files
+
+    assert set(_production_python_files()) == set(runtime_files(PACKAGE_ROOT))
+    assert {
+        path.relative_to(PACKAGE_ROOT).parts[0]
+        for path in _production_python_files() if path.parent != PACKAGE_ROOT
+    } == set(_RUNTIME_OWNERS)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("from NodeForge import NFType", True),
+        ("from .. import NODEFORGE_VERSION", True),
+        ("import NodeForge", True),
+        ("from . import sibling", False),
+        ("from NodeForge import core", False),
+        ("from .. import core", False),
+    ],
+)
+def test_root_alias_guard_distinguishes_real_submodules(source, expected):
+    """Allow sibling modules while rejecting root public symbol aliases."""
+    node = ast.parse(source).body[0]
+    assert _imports_root_alias(
+        node, current_module="NodeForge.semantic.probe", is_package=False,
+        known_modules={"NodeForge.core", "NodeForge.semantic.sibling"},
+    ) is expected
+
+
+def test_internal_modules_import_canonical_modules_instead_of_root_aliases():
+    """Reject root alias imports in every internal runtime owner."""
+    paths = _production_python_files()
+    known_modules = {_module_name(path) for path in paths}
+    violations = []
+    for path in paths:
+        if path.parent == PACKAGE_ROOT:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, (ast.Import, ast.ImportFrom)) and _imports_root_alias(
+                node, current_module=_module_name(path),
+                is_package=path.name == "__init__.py", known_modules=known_modules,
+            ):
+                violations.append(f"{path.relative_to(PACKAGE_ROOT)}:{node.lineno}")
+    assert not violations, "Root API alias imports: " + ", ".join(violations)

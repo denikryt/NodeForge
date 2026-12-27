@@ -81,7 +81,7 @@ AST path helpers through `semantic/parsing.py`. Native scalar producers live in
 `blender/constant_nodes.py`; `blender/input_delivery.py` owns input realization
 and vector construction.
 
-Run Ruff, Basedpyright and the metrics script from the checkout root.
+Run Import-linter, Ruff, Basedpyright and the metrics script from the checkout root.
 Ruff and the metrics script check runtime Python sources: root modules,
 `core/`, `environment/`, `mesh_compute/`, `semantic/`, `workflow/`, `blender/`, `extensions/`, `editor/` and `ui/`.
 
@@ -91,7 +91,23 @@ runtime_dirs=(core/ environment/ mesh_compute/ semantic/ workflow/ blender/ exte
 "$python" tools/quality/metrics.py report
 "$python" tools/quality/metrics.py check
 "$work/venv/bin/basedpyright"
+export PYTHONPATH="$(dirname "$PWD")"
+"$work/venv/bin/lint-imports" --no-cache
 ```
+
+Import-linter checks the ordered owners in `pyproject.toml`: UI, editor,
+workflow, Blender, environment, extension registry, extension interface,
+semantic analysis, Mesh Compute declarations and core. Imports point toward
+lower owners. Forbidden contracts also check indirect paths, function-local
+imports and `TYPE_CHECKING` imports, including dependencies on `bpy` and public
+API facades. Run the command with the checkout parent on `PYTHONPATH` so that
+`NodeForge` resolves to this checkout. Its `.import_linter_cache/` directory is
+excluded from Git and extension builds; CI uses `--no-cache`.
+
+The boundary tests retain module-initialization cycle detection, relative
+import validation and checks against importing root public aliases from
+internal modules. Their production inventory matches Ruff and metrics;
+authoring examples, bundled packages, tests and tools have separate checks.
 
 Ruff checks the selected clean rules in `pyproject.toml`. Rules with
 pre-existing findings are excluded until addressed separately.
