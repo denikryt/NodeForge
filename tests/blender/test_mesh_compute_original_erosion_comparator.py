@@ -73,7 +73,7 @@ def test_parameter_editing_supports_typed_example_and_legacy_reference():
 
 
 def test_legacy_reference_migration_builds_a_node_group():
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
 
     source = ("n = input_int('Resolution', default=96)\n"
               "steps = input_int('Steps', default=500)\n"

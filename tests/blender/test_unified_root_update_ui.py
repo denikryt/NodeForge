@@ -7,7 +7,8 @@ from NodeForge import ui
 from NodeForge.ui import operators_compile as ui_operators_compile
 from NodeForge.ui import panels as ui_panels
 from NodeForge.ui import registration as ui_registration
-from NodeForge.blender import group_backend, root_update
+from NodeForge.blender import group_backend
+from NodeForge.workflow import root_update
 
 
 @pytest.fixture

@@ -933,7 +933,7 @@ def test_numeric_semantics_does_not_reintroduce_legacy_numeric_parity_or_residua
     import NodeForge
 
     root = Path(NodeForge.__file__).resolve().parent
-    compiler_source = (root / "compiler.py").read_text()
+    compiler_source = (root / "workflow/compiler.py").read_text()
     consteval_source = (root / "semantic" / "consteval.py").read_text()
     residualization_source = (root / "semantic" / "residualization.py").read_text()
     staging_source = consteval_source + "\n" + residualization_source

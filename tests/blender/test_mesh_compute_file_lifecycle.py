@@ -5,7 +5,7 @@ from __future__ import annotations
 import bpy
 import pytest
 
-from NodeForge.compiler import create_mesh_compute_modifier
+from NodeForge.workflow.compiler import create_mesh_compute_modifier
 from NodeForge.blender import mesh_compute_runtime as runtime
 from NodeForge.tests.blender.test_mesh_compute_modifier_binding import (
     SOURCE, configured_local, mesh_object, _evaluated_positions,
@@ -109,7 +109,7 @@ def test_registration_does_not_invalidate_active_binding(configured_local, mesh_
 
 def test_saved_root_rebind_restores_output_without_recreating_modifier(configured_local, mesh_object):
     """After reopening, trusted Reload binds a new private root and recomputes."""
-    from NodeForge.compiler import update_mesh_compute_modifier
+    from NodeForge.workflow.compiler import update_mesh_compute_modifier
 
     create_mesh_compute_modifier(SOURCE, mesh_object)
     binding = runtime.get_modifier_binding(mesh_object)
@@ -139,7 +139,7 @@ def test_saved_root_rebind_restores_output_without_recreating_modifier(configure
 
 def test_failed_saved_root_rebind_restores_empty_result_and_missing_status(configured_local, mesh_object, monkeypatch):
     """A failed trusted Reload cannot expose an untrusted persisted result."""
-    from NodeForge.compiler import update_mesh_compute_modifier
+    from NodeForge.workflow.compiler import update_mesh_compute_modifier
 
     create_mesh_compute_modifier(SOURCE, mesh_object)
     binding = runtime.get_modifier_binding(mesh_object)

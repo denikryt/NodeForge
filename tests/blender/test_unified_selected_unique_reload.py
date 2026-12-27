@@ -9,7 +9,7 @@ import pytest
 
 from helpers import check
 from NodeForge.environment import catalog, local_sources, packages
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.blender.group_authority import detach_selected_source_owner
 from NodeForge.core.compiler_identities import parse_module_definition_function_id
 from NodeForge.semantic.function_instances import (

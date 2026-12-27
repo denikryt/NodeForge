@@ -3,8 +3,8 @@
 import bpy
 import pytest
 
-from NodeForge import compiler
-from NodeForge.blender.root_update import RootUpdateError
+from NodeForge.workflow import compiler
+from NodeForge.workflow.root_update import RootUpdateError
 from NodeForge.tests.blender.test_root_input_schema import _inputs
 
 

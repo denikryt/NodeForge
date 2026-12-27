@@ -77,7 +77,7 @@ def _production_python_sources():
 # I1 — one supported production compilation route.
 def test_i1_positive_compiler_facade_routes_through_semantic_preparation():
     """The public group-build facade prepares typed semantic compilation before backend publication."""
-    source = (ROOT / "compiler.py").read_text(encoding="utf-8")
+    source = (ROOT / "workflow/compiler.py").read_text(encoding="utf-8")
     assert "analyze_group_source(" in source
     assert "BlenderGroupBackend" in source
     assert "prepared_compilation" in source

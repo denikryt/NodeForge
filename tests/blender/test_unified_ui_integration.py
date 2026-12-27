@@ -7,7 +7,7 @@ import pytest
 
 from NodeForge import ui
 from NodeForge.ui import lists as ui_lists
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 
 pytestmark = pytest.mark.blender
 

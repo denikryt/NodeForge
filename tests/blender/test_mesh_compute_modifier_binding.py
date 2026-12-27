@@ -8,7 +8,7 @@ import bpy
 import pytest
 
 from NodeForge.environment import local_sources
-from NodeForge.compiler import create_mesh_compute_modifier
+from NodeForge.workflow.compiler import create_mesh_compute_modifier
 from NodeForge.blender import mesh_compute_runtime as runtime
 
 pytestmark = pytest.mark.blender
@@ -110,7 +110,7 @@ def test_private_modifier_compile_and_explicit_evaluation(configured_local, mesh
 
 def test_modifier_binding_failure_rolls_back_before_commit(configured_local, mesh_object, monkeypatch):
     """A failing isolated source preparation leaves no published group/modifier."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     before_groups = {g.as_pointer() for g in bpy.data.node_groups}
     before_scenes = {s.as_pointer() for s in bpy.data.scenes}
 

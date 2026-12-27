@@ -5,7 +5,7 @@ from helpers import compile_root
 import bpy
 import pytest
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.core.errors import CompileError
 
 pytestmark = pytest.mark.blender

@@ -247,7 +247,7 @@ def bad() -> Color:
 
 def test_package_source_color_roundtrips_through_python_and_raw_nodes(tmp_path):
     """Installed .nf callables bridge Extension API Color in both directions and multi-returns."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.environment.environment_resolution import resolve_environment
     packages.set_packages_dir_for_tests(tmp_path / 'installed')
     try:

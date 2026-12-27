@@ -12,7 +12,7 @@ import bpy
 import pytest
 
 from NodeForge.blender import mesh_compute_runtime as runtime
-from NodeForge.compiler import create_mesh_compute_modifier
+from NodeForge.workflow.compiler import create_mesh_compute_modifier
 from NodeForge.tests.blender.test_mesh_compute_modifier_binding import (
     SOURCE,
     configured_local,

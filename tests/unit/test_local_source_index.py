@@ -353,7 +353,7 @@ def test_local_browser_and_selected_source_ui_keep_duplicate_paths(storage, monk
     rows = local_sources.local_browser_records('')
     assert {row['path'] for row in rows if row['name'] == 'noise'} == {str(a), str(b)}
     root = Path(__file__).resolve().parents[2]
-    tree = ast.parse((root / 'compiler.py').read_text())
+    tree = ast.parse((root / 'workflow/compiler.py').read_text())
     method = next(x for x in tree.body if isinstance(x, ast.FunctionDef) and x.name == 'create_local_source_group')
     env = resolve_environment()
     calls = []

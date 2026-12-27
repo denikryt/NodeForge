@@ -367,7 +367,7 @@ def test_clean_discard_removes_registered_resources():
 
 def materialize_entries(source, origin, tx):
     """Drive prepared definition materialization without root publication."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.blender.direct_composition import materialize_definition_entries
     from NodeForge.blender.function_materializer import FunctionMaterializer, FunctionMaterializationContext
     from NodeForge.semantic.function_instances import FunctionCompilationTrace
@@ -548,7 +548,7 @@ def test_typed_interface_reconciliation_retains_renamed_declaration():
 
 def test_native_root_modes_shared_users_and_recompile():
     """Group-only retains the manual graph, replacement rebuilds ordinary nodes."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     original = tree("Core shared native root")
     manual = original.nodes.new("GeometryNodeMeshCube")
     manual.location = (500, 70)
@@ -575,9 +575,9 @@ def test_native_root_modes_shared_users_and_recompile():
 
 def test_native_root_failure_after_working_children_preserves_originals(monkeypatch):
     """No remap can occur on a late physical construction exception."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.blender import direct_composition
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow.root_update import RootUpdateError
     root = tree("Core root clean physical failure")
     root.nodes.new("GeometryNodeMeshCube")
     origin = "text:core-root-clean-failure"
@@ -603,7 +603,7 @@ def test_native_root_failure_after_working_children_preserves_originals(monkeypa
 
 def test_native_root_preserves_direct_passthrough_interface():
     """Native root copy preserves structural-only links and interface IDs."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     root = tree("Core native direct pass through")
     ins = root.interface.new_socket(name="Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
     outs = root.interface.new_socket(name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
@@ -618,8 +618,8 @@ def test_native_root_preserves_direct_passthrough_interface():
 
 def test_integrated_equivalent_native_group_cycle(monkeypatch):
     """Prepared acyclicity alone does not prove a reused manually edited graph safe."""
-    from NodeForge import compiler
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow import compiler
+    from NodeForge.workflow.root_update import RootUpdateError
     root = tree("Core integrated cycle root")
     origin = "text:core-integrated-cycle"
     source = "def entry(size: Float) -> Geometry:\n    return cube(size)\n"
@@ -639,11 +639,11 @@ def test_integrated_equivalent_native_group_cycle(monkeypatch):
 
 def test_native_root_and_child_registered_resources(tmp_path, monkeypatch):
     """Generated extension resources belong to the same root-and-child attempt."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.environment import packages
     from NodeForge.blender import direct_composition
     from NodeForge.blender.generated_resources import read_group_manifest
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow.root_update import RootUpdateError
     from test_extension_dynamic_results import _write_package
     _write_package(tmp_path / "package")
     packages.install_package_directory(tmp_path / "package")
@@ -674,8 +674,8 @@ a = r.double
 
 def test_all_remapped_roots_are_authoritative_even_if_first_retirement_fails(monkeypatch):
     """Real remaps finish; a retirement failure cannot make active roots private."""
-    from NodeForge import compiler
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow import compiler
+    from NodeForge.workflow.root_update import RootUpdateError
     from NodeForge.blender.group_authority import validate_base_target
 
     root = tree("Core retirement actual root")

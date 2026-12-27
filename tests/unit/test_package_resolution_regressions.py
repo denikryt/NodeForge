@@ -173,7 +173,7 @@ def reload_environment(tmp_path, namespace, *, owner_present=True):
 @pytest.mark.parametrize('namespace', ['functions', 'examples', 'local'])
 @pytest.mark.parametrize('owner_present', [True, False])
 def test_reload_record_and_backend_share_one_snapshot(tmp_path, monkeypatch, namespace, owner_present):
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     environment, record = reload_environment(tmp_path, namespace, owner_present=owner_present)
     group = {'nodeforge_library_namespace': namespace, 'nodeforge_library_name': 'foo',
              'nodeforge_package_id': 'vendor.old'}
@@ -249,7 +249,7 @@ def test_examples_are_not_exposed_as_package_members(tmp_path):
 
 @pytest.mark.parametrize('namespace', ['functions', 'examples', 'local'])
 def test_reload_rejects_wrong_provenance_before_backend_creation(tmp_path, monkeypatch, namespace):
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     environment, _ = reload_environment(tmp_path, namespace)
     group = {'nodeforge_library_namespace': namespace, 'nodeforge_library_name': 'other',
              'nodeforge_package_id': 'vendor.old'}

@@ -125,7 +125,7 @@ def test_dynamic_backend_rejects_malformed_result_and_rolls_back(bad, pattern):
 
 def test_dynamic_extension_compiles_typed_mapping_in_root():
     """Root Compile publishes a physical DynamicResults mapping with valid sockets."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / "package"
         _write_package(source)

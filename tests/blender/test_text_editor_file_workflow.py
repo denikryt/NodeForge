@@ -6,7 +6,7 @@ import pytest
 
 from NodeForge.environment import catalog, local_sources
 from NodeForge import ui
-from NodeForge.blender import source_workflow as wf
+from NodeForge.workflow import source_workflow as wf
 from NodeForge.core.errors import CompileError
 
 
@@ -169,7 +169,7 @@ def test_reveal_failure_removes_only_new_text(editor, monkeypatch):
 def test_selected_group_source_recovery_opens_new_text_without_rebinding(editor, legacy_scratch):
     """Load Script creates an independent Text and leaves the original source identity intact."""
     from NodeForge.blender.storage import _store_group_source
-    from NodeForge.compiler import ensure_source_text_context
+    from NodeForge.workflow.compiler import ensure_source_text_context
     from NodeForge.core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
     area, previous = editor
     assert bpy.data.texts.get('NodeForge_Current') is None

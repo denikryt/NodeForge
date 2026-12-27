@@ -6,7 +6,7 @@ import ast
 from types import MappingProxyType, SimpleNamespace
 
 from NodeForge.semantic.body import lowerer as semantic_body
-from NodeForge import compiler as compiler_module
+from NodeForge.workflow import compiler as compiler_module
 from NodeForge.blender import group_assembly as blender_group_assembly
 from NodeForge.blender import ir_lowering as blender_ir_lowering
 from NodeForge.blender.ir_lowering import BlenderIRLoweringContext, lower_expression as lower_ir_program

@@ -24,7 +24,7 @@ def raise_error(error):
 def runtime_files(root):
     """Yield only runtime Python sources, not tools, tests or caches."""
     yield from sorted(p for p in root.iterdir() if p.suffix == ".py" and not p.is_dir())
-    for name in ("core", "environment", "semantic", "blender", "extensions", "editor", "ui"):
+    for name in ("core", "environment", "semantic", "workflow", "blender", "extensions", "editor", "ui"):
         directory = root / name
         if directory.exists():
             for folder, dirs, files in directory.walk(on_error=raise_error):

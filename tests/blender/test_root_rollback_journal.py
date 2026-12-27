@@ -3,9 +3,10 @@
 import bpy
 import pytest
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.blender import group_backend as backend, raw_nodes as raw
-from NodeForge.blender import root_candidate, root_update
+from NodeForge.blender import root_candidate
+from NodeForge.workflow import root_update
 from NodeForge.blender.interface import _interface_signature
 from NodeForge.blender.group_authority import mark_transaction_private
 from NodeForge.core.errors import CompileError

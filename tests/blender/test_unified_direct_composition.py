@@ -93,7 +93,7 @@ def test_explicit_int_runtime_range_count_standalone_add():
     """Standalone Add uses declared Int without inferring types from the loop."""
     from NodeForge.core.compiler_identities import ModuleId
     from NodeForge.semantic.source_modules import parse_source_module
-    from NodeForge.compiler import _materialize_standalone_module_definition
+    from NodeForge.workflow.compiler import _materialize_standalone_module_definition
     source = '''def count_and_add(count: Int):
     x = 1.0
     for i in range(count):

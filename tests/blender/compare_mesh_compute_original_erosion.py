@@ -28,7 +28,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.environment import local_sources, packages
 from NodeForge.blender import mesh_compute_runtime as runtime
 

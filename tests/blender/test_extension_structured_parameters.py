@@ -2,7 +2,7 @@
 import bpy
 import pytest
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.blender.interface import _get_group_input_declarations
 from NodeForge.core.errors import CompileError
 from helpers import compile_group

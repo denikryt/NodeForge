@@ -16,6 +16,7 @@ _IGNORED_TOP_LEVEL = {"tests", "dev", "plans", "examples", "erosion_study", "loc
 # These are ownership boundaries, not an inventory of implementation files. Internal
 # modules may be merged, split, or removed as long as these dependency directions hold.
 _FORBIDDEN_REACHABILITY = (
+    (f"{PACKAGE_NAME}.blender", f"{PACKAGE_NAME}.workflow"),
     (f"{PACKAGE_NAME}.semantic", f"{PACKAGE_NAME}.blender"),
     (f"{PACKAGE_NAME}.extensions", f"{PACKAGE_NAME}.blender"),
     (f"{PACKAGE_NAME}.environment.catalog", f"{PACKAGE_NAME}.environment.local_sources"),
@@ -24,7 +25,7 @@ _FORBIDDEN_REACHABILITY = (
     (f"{PACKAGE_NAME}.blender", f"{PACKAGE_NAME}.ui"),
     (f"{PACKAGE_NAME}.extensions", f"{PACKAGE_NAME}.ui"),
     (f"{PACKAGE_NAME}.editor", f"{PACKAGE_NAME}.ui"),
-    (f"{PACKAGE_NAME}.compiler", f"{PACKAGE_NAME}.ui"),
+    (f"{PACKAGE_NAME}.workflow", f"{PACKAGE_NAME}.ui"),
     (f"{PACKAGE_NAME}.environment.environment_resolution", f"{PACKAGE_NAME}.ui"),
     (f"{PACKAGE_NAME}.environment.resolved_environment", f"{PACKAGE_NAME}.ui"),
 )

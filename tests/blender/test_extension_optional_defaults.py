@@ -10,7 +10,7 @@ import bpy
 import pytest
 
 from helpers import compile_group
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.environment import packages
 from NodeForge.blender.extension_group_materializer import (
     EXTENSION_AUTHORITY_PROP, EXTENSION_FINGERPRINT_PROP,

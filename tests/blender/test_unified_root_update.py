@@ -2,7 +2,7 @@
 
 from helpers import *
 
-from NodeForge.blender import root_update
+from NodeForge.workflow import root_update
 from NodeForge.blender.interface import _interface_signature
 
 

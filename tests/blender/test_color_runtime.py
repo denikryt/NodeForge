@@ -2,7 +2,7 @@
 
 import pytest
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.core.errors import CompileError
 from NodeForge.core.nf_types import NFType, deserialize_nf_type, serialize_nf_type
 from NodeForge.blender.socket_types import socket_type_for_nf_type, runtime_socket_nf_type
@@ -270,7 +270,7 @@ def test_color_capture_override_errors_do_not_reject_valid_conversions():
 def test_color_compile_update_lifecycle_and_failure_restore_capture_and_external_links():
     """Color defaults and linked/unlinked Capture items survive update, rollback, and raw metadata."""
     import bpy
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.blender import group_backend
     from NodeForge.blender.raw_nodes import raw_node_spec
 

@@ -4,7 +4,7 @@ import bpy
 import pytest
 
 from helpers import compile_group
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.environment import local_sources
 from NodeForge.core.errors import CompileError
 

@@ -7,7 +7,7 @@ import pytest
 
 from NodeForge.core.errors import CompileError
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 
 
 pytestmark = pytest.mark.blender

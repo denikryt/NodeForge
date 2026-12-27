@@ -11,7 +11,7 @@ import bpy
 sys.path.insert(0, os.environ.get("NODEFORGE_PARENT", str(Path(__file__).resolve().parents[3])))
 from NodeForge.blender import mesh_compute_runtime as rt
 from NodeForge.environment import local_sources
-from NodeForge.compiler import create_mesh_compute_modifier
+from NodeForge.workflow.compiler import create_mesh_compute_modifier
 
 SIZES = (96, 256, 512)
 REPEATS = 7

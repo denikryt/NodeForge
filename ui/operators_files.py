@@ -6,8 +6,8 @@ from bpy.props import StringProperty
 from bpy_extras.io_utils import ImportHelper, ExportHelper
 
 from ..core.errors import CompileError
-from ..blender.source_workflow import capture_catalog_source
-from ..blender.compile_workflow import compile_to_target, resolve_compile_target
+from ..workflow.source_workflow import capture_catalog_source
+from ..workflow.compile_workflow import compile_to_target, resolve_compile_target
 from .lists import _selected_catalog_item
 from .operators_compile import _log_compile_exception, _report_compile_outcome, _report_mesh_compute_evaluation
 
@@ -22,7 +22,7 @@ class NF_OT_open_catalog_script(Operator):
 
     def execute(self, context):
         """Read the exact current catalog selection and reveal its Text."""
-        from ..blender.source_workflow import open_catalog_script
+        from ..workflow.source_workflow import open_catalog_script
         try:
             item = _selected_script_item(context, self.namespace)
             open_catalog_script(context, self.namespace, item.path, item.package_id)
@@ -48,7 +48,7 @@ class NF_OT_open_nf_file(Operator, ImportHelper):
 
     def execute(self, context):
         """Validate and open the selected file without executing it."""
-        from ..blender.source_workflow import open_file_script
+        from ..workflow.source_workflow import open_file_script
         try:
             open_file_script(context, self.filepath)
         except Exception as exc:
@@ -145,7 +145,7 @@ class NF_OT_install_catalog_mesh_compute(Operator):
 
     def execute(self, context):
         """Resolve only the selected script, then use the existing runtime installation."""
-        from ..compiler import resolve_catalog_script, create_mesh_compute_modifier
+        from ..workflow.compiler import resolve_catalog_script, create_mesh_compute_modifier
         try:
             item = _selected_script_item(context, self.namespace)
             record, source, environment = resolve_catalog_script(self.namespace, item.path, item.package_id)

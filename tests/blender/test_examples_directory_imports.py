@@ -6,7 +6,7 @@ import bpy
 import pytest
 
 from NodeForge.environment import catalog
-from NodeForge.compiler import create_examples_source_group, create_expression_group
+from NodeForge.workflow.compiler import create_examples_source_group, create_expression_group
 from NodeForge.core.errors import CompileError
 
 pytestmark = pytest.mark.blender

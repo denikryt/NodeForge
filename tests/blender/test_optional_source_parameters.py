@@ -462,7 +462,7 @@ def test_delivery_intent_map_is_tree_local_and_absence_never_removes_links():
 
 def test_sibling_inline_calls_share_actual_and_absent_intent(monkeypatch):
     """Map ownership is shared through the exact working tree, not by call occurrence."""
-    from NodeForge.blender import root_update
+    from NodeForge.workflow import root_update
     from NodeForge.blender.input_delivery import input_intent_key
     original = root_update.reconcile_working_root
     inspected = []
@@ -494,7 +494,7 @@ def test_optional_native_defaults_and_socket_identity_survive_save_reopen(tmp_pa
         import sys
         sys.path.insert(0, {parent!r})
         import bpy
-        from NodeForge import compiler
+        from NodeForge.workflow import compiler
         from NodeForge.blender.interface import _get_group_input_declarations
         prefix = "def f(x: Float=None):\\n    return cube(x)\\noutput(f())"
         tree = bpy.data.node_groups.new("NF_optional_reopen", "GeometryNodeTree")

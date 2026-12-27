@@ -270,7 +270,7 @@ def _import_compiler_with_fake_bpy(monkeypatch):
     fake_bpy.app = types.SimpleNamespace(driver_namespace={})
     fake_bpy.data = types.SimpleNamespace(node_groups=[])
     monkeypatch.setitem(sys.modules, "bpy", fake_bpy)
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
 
     return compiler
 
@@ -428,7 +428,7 @@ def test_compilation_modules_do_not_call_live_resolution_apis():
     sources = {
         name: (root / name).read_text(encoding="utf-8")
         for name in (
-            "compiler.py",
+            "workflow/compiler.py",
             "semantic/analysis.py",
             "semantic/expression_facts.py",
             "semantic/extension_calls.py",

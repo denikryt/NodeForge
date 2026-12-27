@@ -146,7 +146,7 @@ def main():
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
     args.output.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(args.nodeforge.resolve().parent))
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.environment import packages
     records = []
     with tempfile.TemporaryDirectory() as directory:

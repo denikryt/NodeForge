@@ -6,8 +6,8 @@ import bpy
 import pytest
 
 from NodeForge.environment import catalog, local_sources
-from NodeForge import compiler
-from NodeForge.blender.source_workflow import (
+from NodeForge.workflow import compiler
+from NodeForge.workflow.source_workflow import (
     capture_catalog_source,
     capture_editor_source,
     resolve_editor_text,

@@ -5,7 +5,7 @@ import pytest
 
 from helpers import compile_root
 from NodeForge.blender import raw_nodes
-from NodeForge.blender.root_update import RootUpdateError
+from NodeForge.workflow.root_update import RootUpdateError
 
 pytestmark = pytest.mark.blender
 

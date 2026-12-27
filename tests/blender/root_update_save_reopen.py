@@ -14,7 +14,7 @@ import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from NodeForge.compiler import compile_source_in_tree
+from NodeForge.workflow.compiler import compile_source_in_tree
 
 
 FILE = Path(os.environ['NODEFORGE_ROOT_ROUNDTRIP_FILE'])

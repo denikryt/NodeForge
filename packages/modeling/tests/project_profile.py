@@ -95,7 +95,7 @@ def main():
         parser.add_argument('--' + name, type=Path, required=True)
     args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:])
     sys.path.insert(0, str(args.nodeforge.resolve().parent))
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.environment import packages
 
     circle_area = 16 * math.sin(math.tau / 32)

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.environment import packages
 from NodeForge.core.source_catalog import _path_key
 

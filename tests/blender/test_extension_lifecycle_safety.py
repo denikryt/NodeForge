@@ -6,7 +6,7 @@ from pathlib import Path
 import bpy
 import pytest
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.environment import packages
 from NodeForge.core.errors import CompileError
 from NodeForge.blender.extension_group_materializer import EXTENSION_AUTHORITY_PROP

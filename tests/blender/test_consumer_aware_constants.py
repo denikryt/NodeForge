@@ -304,7 +304,7 @@ def test_consumer_delivery_respects_contextual_group_and_typed_color_rotation():
 
 def test_raw_consumer_link_semantics_and_named_vector_identity():
     """Raw named Vector links one producer; contextual explicit zero is linked."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.blender import raw_nodes
 
     source = '''
@@ -339,7 +339,7 @@ def shape():
 
 def test_raw_value_defaults_do_not_add_producers_and_unsupported_types_fail():
     """Regular inputs stay as defaults; wrong typed runtime/virtual sockets reject."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.core.errors import CompileError
 
     group = compiler.create_expression_group('''

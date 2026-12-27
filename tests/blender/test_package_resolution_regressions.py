@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.environment import catalog, local_sources, packages
 from NodeForge.ui import context as ui_context
 from NodeForge.ui import operators_local as ui_operators_local

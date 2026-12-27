@@ -96,7 +96,7 @@ def test_local_python_source_uses_registered_owner_not_permission(registered_ui,
 def test_explicit_modifier_install_rejects_occupied_modifier_without_affecting_direct_composition(
         registered_ui, configured_local, mesh_object):
     """Mesh Compute needs an exclusive private modifier; regular direct composition does not."""
-    from NodeForge.compiler import create_mesh_compute_modifier
+    from NodeForge.workflow.compiler import create_mesh_compute_modifier
     from NodeForge.core.errors import CompileError
 
     _select(mesh_object)
@@ -179,7 +179,7 @@ def test_reload_operator_recovers_missing_saved_runtime(registered_ui, configure
 
 def test_catalog_node_group_reports_mesh_compute_modifier_workflow(configured_local, mesh_object):
     """A Local .nf root that imports runtime Python cannot be added as a regular GN group."""
-    from NodeForge.compiler import create_local_source_group, create_mesh_compute_modifier
+    from NodeForge.workflow.compiler import create_local_source_group, create_mesh_compute_modifier
     from NodeForge.core.errors import CompileError
 
     source_path = configured_local / "runtime_entry.nf"
@@ -246,7 +246,7 @@ def test_local_mesh_compute_rejects_missing_selected_source(registered_ui, confi
 def test_local_action_rejects_python_row_and_occupied_modifier(
         registered_ui, configured_local, mesh_object):
     """Python callbacks are not roots; existing modifiers reject runtime scripts."""
-    from NodeForge.compiler import create_selected_library_group_auto
+    from NodeForge.workflow.compiler import create_selected_library_group_auto
     from NodeForge.core.errors import CompileError
 
     script = configured_local / 'mesh_compute_entry.nf'
@@ -267,7 +267,7 @@ def test_local_action_rejects_python_row_and_occupied_modifier(
 
 def test_local_normal_nf_keeps_group_route(registered_ui, configured_local, mesh_object):
     """Selected ordinary .nf materializes as a group, not a GN modifier."""
-    from NodeForge.compiler import create_selected_library_group_auto
+    from NodeForge.workflow.compiler import create_selected_library_group_auto
 
     script = configured_local / 'normal_group.nf'
     script.write_text('def plain() -> Float:\n    return 1.0\n', encoding='utf-8')
@@ -365,9 +365,9 @@ def test_local_mesh_compute_compiles_adjacent_python_from_nested_folder(
 
 def test_unused_runtime_import_stays_detached(registered_ui, configured_local, mesh_object):
     """Only used runtime callable identities select the modifier route."""
-    from NodeForge.compiler import compile_script_auto
+    from NodeForge.workflow.compiler import compile_script_auto
 
-    from NodeForge.compiler import create_expression_group
+    from NodeForge.workflow.compiler import create_expression_group
     group = create_expression_group(
         'from local import shift\ndef passthrough(geometry: Geometry) -> Geometry:\n'
         '    return geometry\n',
@@ -381,7 +381,7 @@ def test_unused_runtime_import_stays_detached(registered_ui, configured_local, m
 
 def test_runtime_without_mesh_fails_before_publication(configured_local):
     """Runtime cannot downgrade into a detached group when no owner exists."""
-    from NodeForge.compiler import create_mesh_compute_modifier
+    from NodeForge.workflow.compiler import create_mesh_compute_modifier
     from NodeForge.core.errors import CompileError
 
     existing = {group.as_pointer() for group in bpy.data.node_groups}
@@ -408,7 +408,7 @@ def test_ordinary_text_compile_composes_base_nodes_without_modifier(registered_u
         text.from_string('geometry = cube(1)\n')
         bpy.context.space_data.text = text
         _select(mesh_object)
-        from NodeForge.blender.compile_workflow import TargetPlan
+        from NodeForge.workflow.compile_workflow import TargetPlan
         monkeypatch.setattr(ui_operators_compile, 'resolve_compile_target', lambda context: TargetPlan(tree=editor))
         assert bpy.ops.nf.compile_expression() == {'FINISHED'}
         editor = bpy.data.node_groups['OrdinaryCompileEditor']
@@ -442,7 +442,7 @@ def test_runtime_text_compile_does_not_insert_editor_node(
 def test_local_ordinary_root_without_editor_does_not_publish(
         registered_ui, configured_local, mesh_object):
     """The ordinary library path still requires an editor before resource creation."""
-    from NodeForge.compiler import create_selected_library_group_auto
+    from NodeForge.workflow.compiler import create_selected_library_group_auto
     from NodeForge.core.errors import CompileError
 
     script = configured_local / 'no_editor_root.nf'
@@ -495,7 +495,7 @@ def test_local_add_node_group_reuses_empty_gn_modifier(
 def test_local_empty_modifier_binding_failure_restores_original(
         registered_ui, configured_local, mesh_object, monkeypatch):
     """A failing runtime binding restores exactly the user's placeholder group."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
 
     script = configured_local / 'failed.nf'
     script.write_text(SOURCE, encoding='utf-8')
@@ -527,7 +527,7 @@ def test_local_empty_modifier_binding_failure_restores_original(
 def test_local_existing_nonempty_gn_modifier_is_rejected(
         registered_ui, configured_local, mesh_object):
     """A user-edited GN graph cannot be replaced by Mesh Compute."""
-    from NodeForge.compiler import create_selected_library_group_auto
+    from NodeForge.workflow.compiler import create_selected_library_group_auto
     from NodeForge.core.errors import CompileError
 
     script = configured_local / 'guard.nf'

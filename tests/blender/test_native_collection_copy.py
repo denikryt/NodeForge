@@ -280,7 +280,7 @@ def test_raw_capture_dynamic_output_and_manual_edges(trees):
 
 def test_native_previously_evaluated_simulation_preserved_then_replaced(trees):
     """A live evaluated Simulation zone survives GROUPS_ONLY, not root replacement."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     root = trees('NF_native_simulation')
     root.interface.new_socket(name='Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
     outlet = root.nodes.new('NodeGroupOutput')

@@ -182,7 +182,7 @@ def test_unified_groups_only_places_once_and_reuses_authority():
 
 def test_required_id_default_capture_failure_preserves_original_group(monkeypatch):
     """A failed Object input read must not become a published empty user override."""
-    from NodeForge.blender import root_update
+    from NodeForge.workflow import root_update
 
     source = ("def build(target: Object = None, size: Float = 1.0) -> Geometry:\n"
               "    return cube(size)\n")
@@ -404,7 +404,7 @@ def test_unapproved_group_output_is_rejected_and_rolled_back(monkeypatch):
 
 def test_groups_only_failed_transaction_rollback_requires_undo(monkeypatch):
     """An incomplete group rollback is surfaced through the root UI error type."""
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow.root_update import RootUpdateError
     root = _base('PR1_group_rollback_failure')
     origin = 'text:PR1-rollback'
     root = compiler.compile_source_in_tree('def a(x: Float) -> Float:\n    return x + 1\n',
@@ -444,7 +444,7 @@ def test_single_compile_operator_preserves_undo_and_selected_text_origin(monkeyp
     from types import SimpleNamespace
     from NodeForge.ui import operators_compile as ui_operators_compile
     from NodeForge.ui import registration as ui_registration
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow.root_update import RootUpdateError
     from NodeForge.core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
     root = _base('PR1_operator')
     text = bpy.data.texts.new('PR1_operator_text')
@@ -452,7 +452,7 @@ def test_single_compile_operator_preserves_undo_and_selected_text_origin(monkeyp
     reports = []
     operator = SimpleNamespace(expression='', report=lambda kind, msg: reports.append((kind, msg)))
     ctx = SimpleNamespace(space_data=SimpleNamespace(type='TEXT_EDITOR', text=text))
-    from NodeForge.blender.compile_workflow import TargetPlan
+    from NodeForge.workflow.compile_workflow import TargetPlan
     monkeypatch.setattr(ui_operators_compile, 'resolve_compile_target', lambda context: TargetPlan(tree=bpy.data.node_groups['PR1_operator']))
     assert ui_operators_compile.NF_OT_compile_expression.execute(operator, ctx) == {'FINISHED'}
     origin = text.get(TEXT_MODULE_CONTEXT_PROP)
@@ -527,7 +527,7 @@ def test_compile_operator_retains_undo_on_real_postcommit_cleanup_exception(monk
     reports = []
     operator = SimpleNamespace(expression='', report=lambda kind, msg: reports.append((kind, msg)))
     context = SimpleNamespace(space_data=SimpleNamespace(type='TEXT_EDITOR', text=text))
-    from NodeForge.blender.compile_workflow import TargetPlan
+    from NodeForge.workflow.compile_workflow import TargetPlan
     monkeypatch.setattr(ui_operators_compile, 'resolve_compile_target', lambda _context: TargetPlan(tree=bpy.data.node_groups[name]))
     assert ui_operators_compile.NF_OT_compile_expression.execute(operator, context) == {'FINISHED'}
     text.clear()

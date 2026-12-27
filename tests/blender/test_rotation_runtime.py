@@ -10,7 +10,7 @@ import bpy
 import pytest
 from mathutils import Euler
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.environment import packages
 from NodeForge.blender.interface import _get_group_input_defaults
 from NodeForge.blender.socket_types import runtime_socket_nf_type

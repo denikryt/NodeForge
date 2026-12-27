@@ -5,11 +5,11 @@ from dataclasses import dataclass
 
 import bpy
 
-from .. import compiler
+from . import compiler
 from ..core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 from ..core.errors import CompileError
 from .root_update import RootUpdateError
-from .group_authority import validate_base_target
+from ..blender.group_authority import validate_base_target
 
 
 _MODIFIER_OBJECT_TYPES = frozenset({

@@ -133,7 +133,8 @@ def _input_socket(node, name, index):
 @pytest.mark.parametrize("expression", ["points(3)", "empty_geometry()"])
 def test_point_source_offset_failure_never_publishes_partial_geometry(monkeypatch, expression):
     """An exhausted required offset write must abort the existing root publication."""
-    from NodeForge.blender import geometry, root_update
+    from NodeForge.blender import geometry
+    from NodeForge.workflow import root_update
 
     root = bpy.data.node_groups.new("NFTest_point_source_write_failure", "GeometryNodeTree")
     original = root.nodes.new("GeometryNodeMeshCube")

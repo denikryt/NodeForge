@@ -264,7 +264,8 @@ def test_mixed_imported_definitions_are_demand_driven(tmp_path, monkeypatch):
 @pytest.mark.parametrize('failure', ['second-entry', 'placement', 'invalid-body', 'transfer'])
 def test_mixed_entry_precommit_failure_preserves_original(failure, monkeypatch):
     """Materialization and partial placement use one transaction, before root cutover."""
-    from NodeForge.blender import direct_composition, root_update
+    from NodeForge.blender import direct_composition
+    from NodeForge.workflow import root_update
     from NodeForge.blender.function_materializer import FunctionMaterializer
     from test_root_rollback_journal import _snapshot, _inventory
     tree = bpy.data.node_groups.new('NFTest_mixed_entry_failure', 'GeometryNodeTree')

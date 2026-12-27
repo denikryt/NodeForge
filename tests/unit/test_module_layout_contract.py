@@ -10,7 +10,11 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 # Keep this list intentionally small. These are public/cross-phase anchors and package
 # boundaries; internal implementation filenames are free to evolve inside each owner.
 CANONICAL_OWNER_ANCHORS = (
-    "compiler.py",
+    "workflow/__init__.py",
+    "workflow/compiler.py",
+    "workflow/compile_workflow.py",
+    "workflow/source_workflow.py",
+    "workflow/root_update.py",
     "environment/__init__.py",
     "environment/catalog.py",
     "environment/local_sources.py",
@@ -37,6 +41,10 @@ CANONICAL_OWNER_ANCHORS = (
 # These namespaces were retired as ownership surfaces. Their return would reintroduce the
 # ambiguous routing/layout removed by the ownership split, rather than merely rename an internal file.
 RETIRED_OWNER_PATHS = (
+    "compiler.py",
+    "blender/compile_workflow.py",
+    "blender/source_workflow.py",
+    "blender/root_update.py",
     "builtins",
     "systems",
     "extensions/contracts.py",

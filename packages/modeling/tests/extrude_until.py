@@ -63,7 +63,7 @@ def main():
         parser.add_argument('--'+name, type=Path, required=True)
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
     sys.path.insert(0, str(args.nodeforge.resolve().parent))
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.environment import packages
     header = 'from packages import modeling as m\nfrom packages import nodes\n\ndef main(z: Float = 2.0, angle: Float = 0.0, travel: Vector = (0,0,1), capped: Bool = True) -> Geometry:\n'
     rectangle = 'm.rectangle(width=2.0,height=2.0)'

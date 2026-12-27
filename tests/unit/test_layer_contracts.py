@@ -165,7 +165,7 @@ def test_root_physical_helpers_do_not_import_orchestration(module):
 
     graph = _build_import_graph(module_scope_only=False)
     dependencies = graph[f"NodeForge.blender.{module}"]
-    assert dependencies.isdisjoint({"NodeForge.compiler", "NodeForge.blender.root_update"})
+    assert dependencies.isdisjoint({"NodeForge.workflow.compiler", "NodeForge.workflow.root_update"})
 
 
 def test_root_publication_does_not_import_compiler():
@@ -173,4 +173,31 @@ def test_root_publication_does_not_import_compiler():
     from test_module_boundaries import _build_import_graph
 
     graph = _build_import_graph(module_scope_only=False)
-    assert "NodeForge.compiler" not in graph["NodeForge.blender.root_update"]
+    assert "NodeForge.workflow.compiler" not in graph["NodeForge.workflow.root_update"]
+
+
+def test_workflow_imports_keep_package_initialization_and_minimal_bpy_contract():
+    """Workflow loading keeps an inert package and needs only the existing bpy stand-in."""
+    root = Path(__file__).resolve().parents[2]
+    code = """
+import importlib
+import sys
+from types import ModuleType, SimpleNamespace
+import NodeForge.workflow
+assert 'bpy' not in sys.modules
+assert not any(name.startswith('NodeForge.workflow.') for name in sys.modules)
+bpy = ModuleType('bpy')
+bpy.app = SimpleNamespace(driver_namespace={})
+bpy.data = SimpleNamespace(node_groups=[])
+sys.modules['bpy'] = bpy
+from NodeForge.workflow import compiler, compile_workflow, source_workflow, root_update
+assert compiler.publish_prepared_root is root_update.publish_prepared_root
+assert compile_workflow.compiler is compiler
+assert source_workflow.ensure_source_text_context is compiler.ensure_source_text_context
+assert compile_workflow.RootUpdateError is root_update.RootUpdateError
+for name in ('NodeForge.compiler', 'NodeForge.blender.compile_workflow',
+             'NodeForge.blender.source_workflow', 'NodeForge.blender.root_update'):
+    assert importlib.util.find_spec(name) is None, name
+"""
+    env = dict(os.environ, PYTHONPATH=str(root.parent))
+    subprocess.run([sys.executable, "-c", code], cwd=root, env=env, check=True)

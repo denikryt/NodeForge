@@ -71,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           cp ./*.py blender_manifest.toml LICENCE README.md staging/
-          cp -R core environment blender semantic extensions examples editor ui staging/
+          cp -R core environment workflow blender semantic extensions examples editor ui staging/
           # Nodes and Modeling are shipped as source, not nested ZIPs.
           mkdir -p staging/packages
           cp -R packages/nodes staging/packages/
@@ -87,6 +87,8 @@ jobs:
           test ! -e staging/tools
           # Only these code directories are part of the extension (no tests or .git).
           test -d staging/blender && test -d staging/extensions && test -d staging/semantic && test -d staging/editor && test -d staging/ui
+          test -d staging/workflow && test ! -e staging/compiler.py
+          test ! -e staging/blender/compile_workflow.py && test ! -e staging/blender/source_workflow.py && test ! -e staging/blender/root_update.py
           test -f staging/ui/__init__.py && test ! -e staging/ui.py
           find staging -name __pycache__ -type d -prune -exec rm -rf {} +
           python3 - <<'PY'
@@ -158,6 +160,9 @@ jobs:
               assert expected_core and expected_core <= files, expected_core - files
               expected_environment = {p.relative_to("staging").as_posix() for p in pathlib.Path("staging/environment").rglob("*.py")}
               assert expected_environment and expected_environment <= files, expected_environment - files
+              expected_workflow = {p.relative_to('staging').as_posix() for p in pathlib.Path('staging/workflow').rglob('*.py')}
+              assert expected_workflow and expected_workflow <= files, expected_workflow - files
+              assert {'compiler.py', 'blender/compile_workflow.py', 'blender/source_workflow.py', 'blender/root_update.py'}.isdisjoint(files)
               expected_ui = {p.relative_to('staging').as_posix() for p in pathlib.Path('staging/ui').rglob('*.py')}
               assert expected_ui and expected_ui <= files, expected_ui - files
               assert 'ui.py' not in files

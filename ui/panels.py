@@ -5,7 +5,7 @@ from pathlib import Path
 from bpy.types import Panel
 
 from ..blender.storage import _extract_group_source
-from ..blender.source_workflow import current_text_or_none
+from ..workflow.source_workflow import current_text_or_none
 from .context import _selected_group_node
 from . import lists
 from .lists import NF_UL_function_library, NF_UL_packages, _selected_catalog_item, _selected_package_item

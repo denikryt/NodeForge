@@ -3,7 +3,7 @@
 import bpy
 import pytest
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.environment import local_sources
 from NodeForge.core.errors import CompileError
 from NodeForge.semantic.function_instances import FUNCTION_INSTANCE_KEY_PROP

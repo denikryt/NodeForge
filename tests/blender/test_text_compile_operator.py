@@ -4,7 +4,8 @@ from types import SimpleNamespace
 import bpy
 import pytest
 
-from NodeForge import compiler, ui
+from NodeForge.workflow import compiler
+from NodeForge import ui
 from NodeForge.core.errors import CompileError, InternalCompilerError
 from NodeForge.ui import operators_compile
 from NodeForge.ui import properties as ui_properties

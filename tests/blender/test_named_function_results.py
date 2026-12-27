@@ -119,7 +119,7 @@ def main(value: Float):
 def test_grouped_extension_named_rename_drops_external_link(tmp_path):
     """A rebuilt extension occurrence retains authority but not a renamed output link."""
     from NodeForge.environment import packages
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.blender.interface import NAMED_RESULTS_PROP
     from NodeForge.blender.extension_group_materializer import EXTENSION_FINGERPRINT_PROP
     from test_extension_dynamic_results import _write_package
@@ -170,7 +170,7 @@ def _result_types_foo(arguments):
 def test_grouped_extension_named_output_update(tmp_path, before, after, expected):
     """A rebuilt extension occurrence matches exact physical output identity across shapes."""
     from NodeForge.environment import packages
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.blender.interface import NAMED_RESULTS_PROP
     from test_extension_dynamic_results import _write_package
     from helpers import compile_group
@@ -428,7 +428,7 @@ def test_dynamic_result_shape_update(tmp_path, before, after, expected):
     """Invocation-dependent carrier changes retain authority and exact named link identity."""
     from test_extension_boundary_matrix import _package
     from helpers import compile_group
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.blender.interface import NAMED_RESULTS_PROP
     from NodeForge.blender.extension_group_materializer import EXTENSION_FINGERPRINT_PROP
     _package(tmp_path, name='shape_update', interface='''from typing import Annotated
@@ -706,7 +706,7 @@ def test_mixed_dynamic_chain_update_and_failure_retry(tmp_path, semantic_state, 
     """Preserve dependent direct/named links and evaluated geometry on update and retry."""
     from collections import Counter
     import json
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.core.errors import CompileError
     from helpers import compile_group
     from test_extension_boundary_matrix import _package
@@ -928,7 +928,7 @@ def main({decl}):
 def test_structured_menu_float_default_native_conversion(bundled_nodes, inline, value):
     """Static numeric operands must match the native Float socket representation."""
     from helpers import compile_group
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
 
     reference = bpy.data.node_groups.new('MenuFloatReference', 'GeometryNodeTree')
     try:

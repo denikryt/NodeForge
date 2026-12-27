@@ -403,7 +403,7 @@ result = inline_leaf(index())
         raise RuntimeError('injected inline lowering failure')
 
     monkeypatch.setattr(ir_lowering, '_math', injected)
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow.root_update import RootUpdateError
     with pytest.raises(RootUpdateError, match='injected inline lowering failure'):
         tree = compile_root(source.replace('1.0', '2.0'), tree).published_tree
     assert pointers == {node.as_pointer() for node in tree.nodes}

@@ -680,7 +680,7 @@ def test_obsolete_structural_array_fallback_markers_are_retired():
     """Removed structural-array fallback categories do not reappear as production mechanisms."""
     root = Path(__file__).resolve().parents[2]
     obsolete = {
-        "compiler.py": ("COMPILE_TIME_STATE_LEGACY_STRUCTURAL_COMPAT", "STRUCTURAL_ARRAYS_LEGACY_STRUCTURAL_COMPAT"),
+        "workflow/compiler.py": ("COMPILE_TIME_STATE_LEGACY_STRUCTURAL_COMPAT", "STRUCTURAL_ARRAYS_LEGACY_STRUCTURAL_COMPAT"),
         **{
             str(path.relative_to(root)): (
                 "CONTROL_FLOW_IR_BODY_REMAINING_FALLBACK",

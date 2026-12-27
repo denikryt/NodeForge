@@ -109,7 +109,7 @@ def test_examples_modifier_poll_and_stale_source_failure(
 
 def test_examples_python_cannot_be_published_as_regular_library_group(selected_examples):
     """An explicitly selected Python callback cannot bypass root modifier authority."""
-    from NodeForge.compiler import create_examples_source_group
+    from NodeForge.workflow.compiler import create_examples_source_group
     from NodeForge.core.errors import CompileError
     bundled, nf = selected_examples
 

@@ -6,9 +6,9 @@ from pathlib import Path
 import bpy
 import pytest
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.environment import packages
-from NodeForge.blender.root_update import RootUpdateError
+from NodeForge.workflow.root_update import RootUpdateError
 from NodeForge.tests.blender.test_root_input_schema import _inputs
 from NodeForge.tests.unit.test_extension_input_promotion import _SEMANTIC_INTERFACE, _SEMANTIC_IMPL
 

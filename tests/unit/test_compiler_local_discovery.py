@@ -202,7 +202,7 @@ def compiler_with_fake_bpy(monkeypatch):
     fake.app = SimpleNamespace(driver_namespace={})
     fake.data = SimpleNamespace(node_groups=[])
     monkeypatch.setitem(sys.modules, 'bpy', fake)
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     return compiler
 
 

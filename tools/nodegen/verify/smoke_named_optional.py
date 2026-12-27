@@ -15,7 +15,7 @@ import bpy
 
 if os.environ.get('NODEFORGE_CORE_PARENT'):
     sys.path.insert(0, os.environ['NODEFORGE_CORE_PARENT'])
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.environment import packages
 
 

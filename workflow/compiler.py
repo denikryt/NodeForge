@@ -4,22 +4,24 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .core.errors import CompileError
-from .blender.library_groups import (
+from .root_update import publish_prepared_root
+
+from ..core.errors import CompileError
+from ..blender.library_groups import (
     materialize_library_entry_group_for_record,
     resolve_reloadable_library_entry,
     update_materialized_library_entry_group_for_record,
 )
-from .semantic.source_callable_session import SourceCallableSession
-from .semantic.group import SemanticGroupCompilation, analyze_group_source
-from .semantic.source_modules import SourceModuleSnapshot
-from .blender.direct_composition import PreparedDefinitionEntry
-from .core.compiler_identities import ModuleId
-from .blender.group_assembly import _populate_group
-from .blender.group_backend import BlenderGroupBackend
-from .blender.group_build_request import BlenderGroupBuildRequest
-from .environment.resolved_environment import ResolvedEnvironment
-from .environment.environment_resolution import resolve_environment, _make_compilation_environment
+from ..semantic.source_callable_session import SourceCallableSession
+from ..semantic.group import SemanticGroupCompilation, analyze_group_source
+from ..semantic.source_modules import SourceModuleSnapshot
+from ..blender.direct_composition import PreparedDefinitionEntry
+from ..core.compiler_identities import ModuleId
+from ..blender.group_assembly import _populate_group
+from ..blender.group_backend import BlenderGroupBackend
+from ..blender.group_build_request import BlenderGroupBuildRequest
+from ..environment.resolved_environment import ResolvedEnvironment
+from ..environment.environment_resolution import resolve_environment, _make_compilation_environment
 
 
 class _ResolvedEnvironmentBoundBackend(BlenderGroupBackend):
@@ -61,14 +63,14 @@ def _prepare_mesh_compute_root(backend, source: str, *, name: str, existing_grou
     Unlike an ordinary function Node Group it can therefore host root-only
     Extension API callbacks, while every function it calls remains NESTED.
     """
-    from .core.compiler_identities import ModuleId, module_definition_function_id
-    from .semantic.source_modules import (
+    from ..core.compiler_identities import ModuleId, module_definition_function_id
+    from ..semantic.source_modules import (
         parse_source_module, resolve_source_module, resolve_source_call_graph,
     )
-    from .semantic.function_signatures import compile_function_signature
-    from .semantic.source_callables import serialize_local_signature
-    from .semantic.runtime_capabilities import RuntimeRole
-    from .core.nf_types import NFType
+    from ..semantic.function_signatures import compile_function_signature
+    from ..semantic.source_callables import serialize_local_signature
+    from ..semantic.runtime_capabilities import RuntimeRole
+    from ..core.nf_types import NFType
 
     identity = backend.resolve_root_compilation_identity(existing_group)
     module_id = ModuleId("ROOT_TEXT", f"mesh-compute:{identity.root_owner_id}")
@@ -104,7 +106,7 @@ def _prepare_mesh_compute_root(backend, source: str, *, name: str, existing_grou
         runtime_role=RuntimeRole.ROOT,
     ).group
     inputs, outputs = prepared.interface.inputs, prepared.interface.outputs
-    from .core.class_types import ClassType
+    from ..core.class_types import ClassType
     if any(isinstance(item.typ, ClassType) for item in (*inputs, *outputs)):
         raise CompileError("Mesh Compute modifier entry cannot expose class sockets")
     if _requires_mesh_compute(prepared) and (
@@ -126,8 +128,8 @@ def create_expression_group(source: str, name: str = "NodeForge Group"):
     Use ``compile_source_in_tree`` for executable top-level composition.
     """
     from uuid import uuid4
-    from .core.compiler_identities import ModuleId
-    from .semantic.source_modules import parse_source_module, resolve_source_module
+    from ..core.compiler_identities import ModuleId
+    from ..semantic.source_modules import parse_source_module, resolve_source_module
 
     snapshot = parse_source_module(source, ModuleId("ROOT_TEXT", f"standalone:{uuid4().hex}"))
     resolved = resolve_source_module(snapshot)
@@ -161,13 +163,13 @@ class PreparedDirectSource:
 def prepare_direct_source(source: str, target=None, *, module_context: str | None = None,
                           source_module_id: ModuleId | None = None, resolved_environment=None) -> PreparedDirectSource:
     """Validate the root and required entries before any physical graph construction."""
-    from .core.compiler_identities import GroupCompilationIdentity, ModuleId
-    from .semantic.function_instances import (COMPOSITION_ROOT_ID_PROP, function_group_owner_scope,
+    from ..core.compiler_identities import GroupCompilationIdentity, ModuleId
+    from ..semantic.function_instances import (COMPOSITION_ROOT_ID_PROP, function_group_owner_scope,
                                      new_root_owner_id, validate_root_owner_id)
-    from .semantic.source_modules import parse_source_module
-    from .blender.direct_composition import validate_prepared_direct, prepare_definition_entries
-    from .blender.group_authority import validate_base_target, _validate_composition_root_owner_id
-    from .core.source_catalog import _path_key
+    from ..semantic.source_modules import parse_source_module
+    from ..blender.direct_composition import validate_prepared_direct, prepare_definition_entries
+    from ..blender.group_authority import validate_base_target, _validate_composition_root_owner_id
+    from ..core.source_catalog import _path_key
 
     if not isinstance(source, str) or not source.strip():
         raise CompileError('Compile Script requires a nonblank selected Text source')
@@ -210,7 +212,7 @@ def prepare_direct_source(source: str, target=None, *, module_context: str | Non
     )
     validate_prepared_direct(prepared)
     entries = prepare_definition_entries(prepared, session, snapshot)
-    from .semantic.root_outputs import root_compile_mode
+    from ..semantic.root_outputs import root_compile_mode
     mode = root_compile_mode(prepared.body, session)
     if target is not None and mode == 'ROOT_REPLACEMENT':
         _validate_composition_root_owner_id(target, physical_root_id)
@@ -240,7 +242,7 @@ def compile_source_in_tree(source: str, target, *, module_context: str | None = 
     The semantic body is the sole mode selector; no source text or historical
     root state decides which physical graph owns this invocation.
     """
-    from .blender.group_authority import validate_base_target
+    from ..blender.group_authority import validate_base_target
     validate_base_target(target)
     attempt = prepare_direct_source(source, target, module_context=module_context,
                                      resolved_environment=resolved_environment)
@@ -249,9 +251,8 @@ def compile_source_in_tree(source: str, target, *, module_context: str | None = 
 
 def publish_prepared_source(attempt: PreparedDirectSource, target) -> RootCompileResult:
     """Consume the exact prepared attempt against its admitted base tree."""
-    from .blender.root_update import publish_prepared_root
-    from .blender.group_authority import validate_base_target, _validate_composition_root_owner_id
-    from .semantic.function_instances import COMPOSITION_ROOT_ID_PROP, validate_root_owner_id
+    from ..blender.group_authority import validate_base_target, _validate_composition_root_owner_id
+    from ..semantic.function_instances import COMPOSITION_ROOT_ID_PROP, validate_root_owner_id
 
     if not isinstance(attempt, PreparedDirectSource) or attempt._consumed:
         raise CompileError('Prepared direct source must be used exactly once')
@@ -302,16 +303,16 @@ def _materialize_standalone_module_definition(snapshot, definition, backend):
     This is a user-requested Add, not a module import or initial base-tree
     composition. Executable top-level source statements are never evaluated.
     """
-    from .core.compiler_identities import GroupCompilationIdentity, module_definition_function_id
-    from .semantic.function_instances import function_materialization_owner_scope
-    from .semantic.function_signatures import compile_function_signature
-    from .semantic.source_callables import serialize_local_signature
-    from .semantic.ir import IRFunctionMaterialization, IRFunctionMaterializationMode
-    from .blender.function_materializer import (
+    from ..core.compiler_identities import GroupCompilationIdentity, module_definition_function_id
+    from ..semantic.function_instances import function_materialization_owner_scope
+    from ..semantic.function_signatures import compile_function_signature
+    from ..semantic.source_callables import serialize_local_signature
+    from ..semantic.ir import IRFunctionMaterialization, IRFunctionMaterializationMode
+    from ..blender.function_materializer import (
         FunctionMaterializer, FunctionMaterializationContext,
     )
-    from .blender.group_backend import BlenderGroupBuildTransaction
-    from .semantic.function_instances import FunctionCompilationTrace
+    from ..blender.group_backend import BlenderGroupBuildTransaction
+    from ..semantic.function_instances import FunctionCompilationTrace
 
     fn = snapshot.definition(definition)
     session = backend.new_source_callable_session()
@@ -352,7 +353,7 @@ def _materialize_standalone_module_definition(snapshot, definition, backend):
 
 def _resolve_selected_catalog_record(namespace, source_origin, package_id="", *, resolved_environment=None):
     """Resolve the exact selection in one admitted environment, never by display name."""
-    from .environment.catalog import exact_catalog_record
+    from ..environment.catalog import exact_catalog_record
     if namespace not in {"local", "examples"}:
         raise CompileError("Expected a selected Local or Examples source")
     environment = resolved_environment if resolved_environment is not None else _make_compilation_environment()
@@ -366,7 +367,7 @@ def _resolve_selected_catalog_record(namespace, source_origin, package_id="", *,
 
 def resolve_catalog_script(namespace, source_origin, package_id="", *, resolved_environment=None):
     """Capture one admitted ordinary .nf source plus its exact environment."""
-    from .environment.catalog import read_selected_nf_script
+    from ..environment.catalog import read_selected_nf_script
     record, environment = _resolve_selected_catalog_record(
         namespace, source_origin, package_id, resolved_environment=resolved_environment)
     return record, read_selected_nf_script(record), environment
@@ -380,13 +381,13 @@ def create_selected_library_group_auto(namespace: str, source_origin: str, owner
     Ordinary catalog entries keep their existing reusable materialization path;
     an explicitly used Python callback installs the root modifier instead.
     """
-    from .environment.catalog import read_selected_nf_script
+    from ..environment.catalog import read_selected_nf_script
     record, environment = _resolve_selected_catalog_record(
         namespace, source_origin, package_id, resolved_environment=resolved_environment)
     if (record.source_path is not None and record.source_path.suffix == ".nf"
             and record.kind == "script"):
-        from .semantic.source_modules import parse_source_module, resolve_source_module, resolve_source_call_graph
-        from .core.compiler_identities import ModuleId
+        from ..semantic.source_modules import parse_source_module, resolve_source_module, resolve_source_call_graph
+        from ..core.compiler_identities import ModuleId
 
         source = read_selected_nf_script(record)
         module_id = ModuleId(namespace.upper(), record.source_origin)
@@ -457,7 +458,7 @@ def create_examples_source_group(source_origin: str, package_id: str = ""):
     environment = resolve_environment()
     selected = environment.catalog("examples")
     selected._raise_if_failed()
-    from .core.source_catalog import _path_key
+    from ..core.source_catalog import _path_key
     origin = _path_key(source_origin)
     record = None if selected.examples_index is None else selected.examples_index.find_origin(origin)
     if (record is None or record.package_id != package_id or record.source_path is None
@@ -526,7 +527,7 @@ def ensure_source_text_context(text, *, persist=True) -> str:
     """
     import bpy
     import uuid
-    from .core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+    from ..core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 
     if text is None or not any(item is text for item in bpy.data.texts):
         raise CompileError('A live Blender Text is required for source binding')
@@ -547,7 +548,7 @@ def ensure_source_text_context(text, *, persist=True) -> str:
 def _read_selected_text_source(module: ModuleId) -> str | None:
     """Capture a unique live Text revision by its saved source identity."""
     import bpy
-    from .core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+    from ..core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 
     matches = [text for text in bpy.data.texts
                if str(text.get(TEXT_MODULE_CONTEXT_PROP) or '') == module.origin]
@@ -560,21 +561,21 @@ def _reload_selected_module_definition(
     group, backend, *, explicit_source=None, module_context=None,
 ):
     """Reload an exact MODULE_DEF specialization into its selected datablock."""
-    from .core.compiler_identities import (
+    from ..core.compiler_identities import (
         GroupCompilationIdentity, parse_module_definition_function_id,
     )
-    from .semantic.source_callables import deserialize_module_parameter_signature
-    from .semantic.function_signatures import compile_function_signature
-    from .semantic.ir import IRFunctionMaterialization, IRFunctionMaterializationMode
-    from .semantic.function_instances import (
+    from ..semantic.source_callables import deserialize_module_parameter_signature
+    from ..semantic.function_signatures import compile_function_signature
+    from ..semantic.ir import IRFunctionMaterialization, IRFunctionMaterializationMode
+    from ..semantic.function_instances import (
         FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP,
         FunctionCompilationTrace, module_definition_owner_scope,
     )
-    from .blender.group_authority import find_unique_authoritative_group
-    from .blender.function_materializer import (
+    from ..blender.group_authority import find_unique_authoritative_group
+    from ..blender.function_materializer import (
         FunctionMaterializer, FunctionMaterializationContext,
     )
-    from .blender.group_backend import BlenderGroupBuildTransaction
+    from ..blender.group_backend import BlenderGroupBuildTransaction
 
     if getattr(group, 'bl_idname', None) != 'GeometryNodeTree':
         raise CompileError('Select an existing GeometryNodeTree function')
@@ -679,7 +680,7 @@ def update_expression_group(group, source: str):
             'Update requires a canonical MODULE_DEF Function Node Group; '
             'legacy generated-root scripts are unsupported'
         )
-    from .core.compiler_identities import parse_module_definition_function_id
+    from ..core.compiler_identities import parse_module_definition_function_id
     function_id = parse_module_definition_function_id(group['nodeforge_module_definition'])
     if function_id.module.kind != 'ROOT_TEXT':
         raise CompileError('Use source Reload for Local, Examples and package definitions')
@@ -738,8 +739,8 @@ def create_mesh_compute_modifier(source: str, owner, name: str = "NodeForge Mesh
 
 def _install_prepared_mesh_compute_modifier(backend, prepared, session, owner, *, name: str):
     """Install an already-prepared runtime root using the existing atomic cutover."""
-    from .blender.group_backend import BlenderGroupBuildTransaction
-    from .blender.mesh_compute_runtime import (
+    from ..blender.group_backend import BlenderGroupBuildTransaction
+    from ..blender.mesh_compute_runtime import (
         prepare_modifier_binding, release_modifier_binding, commit_modifier_binding,
     )
     if owner is None or getattr(owner, "type", None) != "MESH":
@@ -830,9 +831,9 @@ def update_mesh_compute_modifier(source: str, owner):
     """
     import warnings
     import bpy
-    from .blender.group_backend import BlenderGroupBuildTransaction
-    from .blender import generated_resources
-    from .blender.mesh_compute_runtime import (
+    from ..blender.group_backend import BlenderGroupBuildTransaction
+    from ..blender import generated_resources
+    from ..blender.mesh_compute_runtime import (
         suspend_modifier_binding, suspend_saved_runtime_binding,
         resume_modifier_binding, saved_runtime_status,
         prepare_modifier_binding, release_modifier_binding, commit_modifier_binding,

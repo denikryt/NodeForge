@@ -7,9 +7,9 @@ from dataclasses import dataclass
 
 
 from ..core.errors import CompileError, CompileRecoveryError
-from .group_authority import validate_base_target, _validate_composition_root_owner_id
-from .interface import _interface_signature
-from .group_backend import BlenderGroupBuildTransaction
+from ..blender.group_authority import validate_base_target, _validate_composition_root_owner_id
+from ..blender.interface import _interface_signature
+from ..blender.group_backend import BlenderGroupBuildTransaction
 
 
 _IO_TYPES = frozenset({'NodeGroupInput', 'NodeGroupOutput'})
@@ -189,7 +189,7 @@ def _matching_instance_socket(old_node, old_socket, new_node, *, output):
                    and socket.bl_idname == old_socket.bl_idname and compatible(socket)]
         return matches[0] if len(matches) == 1 else None
     if not output:
-        from .interface import _get_group_input_declarations, _interface_socket_key
+        from ..blender.interface import _get_group_input_declarations, _interface_socket_key
         item = _interface_item(old_group, old_socket, direction)
         loc = _interface_socket_key(old_group, item) if item is not None else None
         previous = [record for record in _get_group_input_declarations(old_group).values()
@@ -219,9 +219,9 @@ def _matching_instance_socket(old_node, old_socket, new_node, *, output):
 
 def _reconcile_local_defaults(old, new, input_intents):
     """Compare the old caller directly with its original child interface."""
-    from .input_delivery import input_intent_key
-    from .interface import _get_group_input_defaults, _interface_socket_key
-    from .update import (_copy_socket_default_value, _defaults_equal,
+    from ..blender.input_delivery import input_intent_key
+    from ..blender.interface import _get_group_input_defaults, _interface_socket_key
+    from ..blender.update import (_copy_socket_default_value, _defaults_equal,
                          _rotation_defaults_equal, _set_captured_socket_default)
     if old.bl_idname != "GeometryNodeGroup" or not old.node_tree or not new.node_tree:
         return
@@ -252,8 +252,8 @@ def _reconcile_local_defaults(old, new, input_intents):
 
 def reconcile_working_root(original, working, mode, input_intents, created_entries, *, authored_output=False, obsolete_input_ids=frozenset()):
     """Reconcile only eligible local state from the intact original before remap."""
-    from .input_delivery import input_intent_key
-    from .node_selection import select_new_nodes
+    from ..blender.input_delivery import input_intent_key
+    from ..blender.node_selection import select_new_nodes
 
     matched = _root_correspondence(original, working, mode)
     created_entry_ids = {node.as_pointer() for node in created_entries}
@@ -353,7 +353,7 @@ def reconcile_working_root(original, working, mode, input_intents, created_entri
 
 def _retained_root_manifest(target, previous, resources):
     """Union exact registrations when existing ordinary nodes remain authoritative."""
-    from .generated_resources import GROUP_MANIFEST_PROP, build_manifest
+    from ..blender.generated_resources import GROUP_MANIFEST_PROP, build_manifest
 
     if previous is None:
         if GROUP_MANIFEST_PROP in target:
@@ -375,15 +375,15 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
                           root_owner_uuid, mode):
     """Build root and all child groups in one attempt, then publish native IDs."""
     from ..semantic.function_instances import FunctionCompilationTrace
-    from .direct_composition import (
+    from ..blender.direct_composition import (
         validate_prepared_direct, materialize_definition_entries, create_definition_entries,
     )
-    from .function_materializer import FunctionMaterializationContext, FunctionMaterializer
-    from .root_candidate import build_working_root
+    from ..blender.function_materializer import FunctionMaterializationContext, FunctionMaterializer
+    from ..blender.root_candidate import build_working_root
     from ..semantic.root_outputs import has_root_outputs
-    from .root_outputs import bind_root_outputs, verify_root_outputs
-    from .root_inputs import verify_root_input_schema
-    from .generated_resources import (
+    from ..blender.root_outputs import bind_root_outputs, verify_root_outputs
+    from ..blender.root_inputs import verify_root_input_schema
+    from ..blender.generated_resources import (
         GeneratedResourceTransaction, read_group_manifest, write_group_manifest,
     )
 

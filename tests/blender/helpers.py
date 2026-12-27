@@ -16,7 +16,7 @@ import bpy
 import pytest
 
 import NodeForge
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.blender.group_build_request import BlenderGroupBuildRequest
 from NodeForge.core.errors import CompileError
 from NodeForge.blender import generated_resources

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import bpy
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.environment import packages
 from NodeForge.semantic.constants import TYPE_BUNDLE
 

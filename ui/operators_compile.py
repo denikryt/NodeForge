@@ -7,13 +7,13 @@ import bpy
 from bpy.types import Operator
 from bpy.props import StringProperty
 
-from ..compiler import update_mesh_compute_modifier, update_library_catalog_group
+from ..workflow.compiler import update_mesh_compute_modifier, update_library_catalog_group
 from ..core.errors import CompileError, InternalCompilerError
 from ..blender.storage import _extract_group_source
-from ..blender.source_workflow import (
+from ..workflow.source_workflow import (
     current_text_or_none, read_editor_source, capture_editor_source, SourceInput,
 )
-from ..blender.compile_workflow import compile_to_target, resolve_compile_target
+from ..workflow.compile_workflow import compile_to_target, resolve_compile_target
 from .context import _selected_group_node
 
 
@@ -130,7 +130,7 @@ class NF_OT_install_mesh_compute_modifier(Operator):
                     and current_text_or_none(context) is not None)
 
     def execute(self, context):
-        from ..compiler import create_mesh_compute_modifier
+        from ..workflow.compiler import create_mesh_compute_modifier
 
         try:
             group = create_mesh_compute_modifier(
@@ -275,7 +275,7 @@ class NF_OT_load_selected_group_source(Operator):
 
     def execute(self, context):
         """Function `execute` used by the NodeForge addon."""
-        from ..blender.source_workflow import open_internal_script
+        from ..workflow.source_workflow import open_internal_script
         node = _selected_group_node(context)
         if node is None:
             self.report({'ERROR'}, "Select exactly one Geometry Node Group node")

@@ -9,7 +9,7 @@ import bpy
 if os.environ.get('NODEFORGE_CORE_PARENT'):sys.path.insert(0,os.environ['NODEFORGE_CORE_PARENT'])
 sys.path.insert(0,str(Path(__file__).resolve().parents[1] / 'generator'))
 from inspect_contract import marker, sanitized
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.environment import packages
 from NodeForge.result_keys import is_exact_attribute_key
 

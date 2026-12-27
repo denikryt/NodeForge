@@ -237,7 +237,7 @@ def test_native_bundle_signature_accepts_all_planned_field_types(tree):
 
 def test_class_constructor_and_nested_projection_evaluated_geometry():
     """Runtime and constant values survive typed Bundle projection and alias reuse."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     group = bpy.data.node_groups.new("NFClassProjection", "GeometryNodeTree")
     try:
         group = compiler.compile_source_in_tree("""
@@ -278,7 +278,7 @@ output(point(vector(w, h, d)))
     "value = [Shape(1)]",
 ])
 def test_class_invalid_use_preserves_original_graph(statement):
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.core.errors import CompileError
     group = bpy.data.node_groups.new("NFClassInvalidUse", "GeometryNodeTree")
     try:
@@ -294,7 +294,7 @@ def test_class_invalid_use_preserves_original_graph(statement):
 
 
 def test_class_object_projection_preserves_independent_info_configuration():
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     group = bpy.data.node_groups.new("NFClassObjectProjection", "GeometryNodeTree")
     try:
         group = compiler.compile_source_in_tree("""
@@ -321,7 +321,7 @@ c = second.geometry
 
 
 def test_class_store_is_functional_and_preserves_previous_projection():
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     group = bpy.data.node_groups.new("NFClassStoreProjection", "GeometryNodeTree")
     try:
         group = compiler.compile_source_in_tree("""
@@ -362,7 +362,7 @@ output(point(vector(before + original, moved, current)))
     "shape.width = Shape(1)",
 ])
 def test_class_invalid_store_preserves_original_graph(statement):
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.core.errors import CompileError
     group = bpy.data.node_groups.new("NFClassInvalidStore", "GeometryNodeTree")
     try:
@@ -377,7 +377,7 @@ def test_class_invalid_store_preserves_original_graph(statement):
 
 def test_class_schema_reload_removes_only_incompatible_native_links():
     """Same nominal signature, changed nested schema: reallocate Bundle IDs."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
     from NodeForge.semantic.function_instances import interface_contract
     source = """class Shape:
@@ -422,7 +422,7 @@ def test_class_group_metadata_corruption_is_controlled(mode, fault, monkeypatch)
     """A damaged saved class contract must fail without native publication."""
     import json
 
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.blender.group_backend import BlenderGroupBuildTransaction
     from NodeForge.semantic.class_socket_contracts import (
         CLASS_SOCKET_CONTRACT_PROP, FUNCTION_INTERFACE_CONTRACT_PROP, read_class_socket_contracts,
@@ -513,7 +513,7 @@ def identity(p: Shape, raw: Bundle, leaf: Leaf):
 
 def test_mixed_class_raw_schema_update_preserves_compatible_links():
     """Only sockets whose nominal schema changed receive replacement IDs."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
 
     source = """class Shape:
@@ -559,7 +559,7 @@ def identity(shape: Shape, raw: Bundle, leaf: Leaf):
 )
 def test_prepared_class_interface_materializes_without_source_session(monkeypatch, expression, constructor_count):
     """Materialize both pass-through and constructed class values without a source session."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.core.compiler_identities import ModuleId, GroupCompilationIdentity, module_definition_function_id
     from NodeForge.semantic.source_callables import serialize_local_signature
     from NodeForge.semantic.function_signatures import compile_function_signature
@@ -616,7 +616,7 @@ def _remove_method_test_groups(before):
 
 
 def test_shared_method_receivers_return_types_and_definition_names():
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
     from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
     before = {group.as_pointer() for group in bpy.data.node_groups}
@@ -662,7 +662,7 @@ output(point(vector(x,third,moved.width)))
 
 @pytest.mark.parametrize("kind", ["LOCAL", "EXAMPLES", "PACKAGE"])
 def test_private_method_reload_from_class_only_source_owner(kind, tmp_path, monkeypatch):
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.environment import local_sources, packages
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
     from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
@@ -717,7 +717,7 @@ def test_private_method_reload_from_class_only_source_owner(kind, tmp_path, monk
 
 
 def test_root_text_private_method_reload_after_save_reopen(tmp_path):
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
     from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
     source = """class Shape:
@@ -771,7 +771,7 @@ output(point(vector(shape.measure(), 0, 0)))
     "result=shape.blend(input())",
 ])
 def test_invalid_method_calls_leave_root_unchanged(statement):
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.core.errors import CompileError
     root = bpy.data.node_groups.new("NFInvalidClassMethod", "GeometryNodeTree")
     before = {group.as_pointer() for group in bpy.data.node_groups}
@@ -796,7 +796,7 @@ shape=Shape(2.0)
 
 
 def test_methods_with_same_declaration_path_in_distinct_modules(tmp_path, monkeypatch):
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.environment import local_sources
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
     local = tmp_path / "local"
@@ -842,7 +842,7 @@ output(point(vector(x,y,z)))
 @pytest.mark.parametrize("enabled,expected", [(True, (2,5,3)), (False, (5,14,13))])
 def test_class_switches_and_unrolled_construction(enabled, expected):
     """Both branch forms preserve nominal type and unroll compile-time constructors."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     root = bpy.data.node_groups.new("NFClassSwitches", "GeometryNodeTree")
     try:
         root = compiler.compile_source_in_tree(f"""
@@ -872,7 +872,7 @@ output(point(vector(shape.width,selected.width,selected.height)))
 @pytest.mark.parametrize("count", [0, 1, 3])
 def test_class_repeat_nested_field_update(count):
     """One Bundle state carries nested stores; old aliases remain independent."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     root = bpy.data.node_groups.new("NFClassRepeat", "GeometryNodeTree")
     try:
         root = compiler.compile_source_in_tree(f"""
@@ -921,7 +921,7 @@ output(point(vector(before,leaf.dimensions.width,leaf.dimensions.height+alias.di
 ])
 def test_invalid_class_control_flow_preserves_root(statement):
     """Physical Bundle compatibility cannot bypass nominal state or array checks."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.core.errors import CompileError
     root = bpy.data.node_groups.new("NFClassInvalidControlFlow", "GeometryNodeTree")
     before = {group.as_pointer() for group in bpy.data.node_groups}
@@ -945,7 +945,7 @@ count=input(3)
 def test_repeat_interpolates_class_parameters_before_mesh_construction():
     """Generate differently sized leaves from interpolated parameters in a runtime loop."""
     from pathlib import Path
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     source = (Path(__file__).parent / "expression_characterization/cases/scripts/classes_repeat_interpolation.nf").read_text()
     before = {group.as_pointer() for group in bpy.data.node_groups}
     root = bpy.data.node_groups.new("NFLeafInterpolation", "GeometryNodeTree")
@@ -974,7 +974,7 @@ def test_repeat_interpolates_class_parameters_before_mesh_construction():
 
 def test_nested_repeat_carries_one_record_at_each_boundary():
     """Nested repeat field writes reach the outer state and unchanged else arm."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     before = {group.as_pointer() for group in bpy.data.node_groups}
     root = bpy.data.node_groups.new("NFClassNestedRepeat", "GeometryNodeTree")
     try:
@@ -1009,7 +1009,7 @@ output(point(vector(shape.width,shape.height,0)))
 def test_class_method_statements_do_not_mutate_receiver_or_create_builder_state():
     """Class methods named like built-ins retain normal value semantics."""
     from pathlib import Path
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
 
     source = (Path(__file__).parent / "expression_characterization/cases/scripts/classes_method_statement_dispatch.nf").read_text()
     before = {group.as_pointer() for group in bpy.data.node_groups}
@@ -1027,7 +1027,7 @@ def test_class_method_statements_do_not_mutate_receiver_or_create_builder_state(
 @pytest.mark.parametrize("imported", [False, True])
 def test_class_input_independent_entry(mixed, imported, tmp_path, monkeypatch):
     """Compile uncalled class-typed definitions through the ordinary Text path."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.environment import local_sources
     from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
 
@@ -1073,7 +1073,7 @@ def test_class_input_independent_entry(mixed, imported, tmp_path, monkeypatch):
 
 def test_raw_bundle_class_field_round_trip():
     """Construct, read and replace a raw Bundle field without class coercion."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
 
     before = {g.as_pointer() for g in bpy.data.node_groups}
     root = bpy.data.node_groups.new("NFRawBundleField", "GeometryNodeTree")
@@ -1107,7 +1107,7 @@ output(point(vector(a,b,wrapper.width)))
 @pytest.mark.parametrize("statement", ["wrapper = Wrapper(Shape(2))", "wrapper.data = Shape(2)"])
 def test_raw_bundle_field_rejects_class_coercion(statement):
     """A nominal class cannot substitute for a raw Bundle field."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.core.errors import CompileError
 
     before = {g.as_pointer() for g in bpy.data.node_groups}
@@ -1134,7 +1134,7 @@ wrapper = Wrapper(raw)
 ], ids=["shared", "unique", "inline"])
 def test_imported_method_and_function_call_parity(tmp_path, monkeypatch, modifiers, group_count, unique_count):
     """Free and receiver calls share defining constants, nominal types and materialization policy."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.environment import local_sources
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
     from NodeForge.semantic.source_callables import deserialize_module_parameter_signature
