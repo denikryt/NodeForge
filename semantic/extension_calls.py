@@ -34,7 +34,7 @@ from ..core.extension_values import (
     type_spec_accepts_nf,
 )
 from ..core.nf_types import NFType
-from .call_modifiers import reject_unsupported_modifiers
+from .call_modifiers import reject_unsupported_modifiers, unsupported_unique
 from .call_resolution import (
     AnalyzedCall,
     AnalyzedCallOperand,
@@ -59,6 +59,8 @@ from .extension_input_promotion import (
 from .ir import IRExtensionMaterialization, IRExtensionMaterializationMode
 from .root_inputs import PromotionRequest
 from .values import ExtensionResultShape, SemanticResultShape
+
+from ..core.result_keys import validate_named_result_key
 
 
 def _extension_result_spec(spec: ExtensionCallableSpec, resolved_schema=None):
@@ -93,7 +95,6 @@ def _extension_explicit_modes(spec: ExtensionCallableSpec, bound: inspect.BoundA
 
 def _extension_materialization(modifiers, environment, resolved):
     """Freeze physical extension mode and occurrence once during semantic analysis."""
-    from .call_modifiers import unsupported_unique
 
     name = resolved.source_name
     if modifiers.unique_was_explicit:
@@ -238,7 +239,6 @@ def _acquire_backend_operands(
             continue
         item_spec = parameter.type_spec.item
         if parameter.type_spec.kind == "DICT_STR":
-            from ..core.result_keys import validate_named_result_key
             if not isinstance(source_node, ast.Dict) or any(key is None for key in source_node.keys):
                 raise CompileError("Structured dictionary requires a dictionary display without expansion")
             keys = []
@@ -819,7 +819,6 @@ def _analyze_extension_call(
     family = registry.callable_specs(callable_id)
     semantic_return = registry.semantic_return_type(callable_id)
     if modifiers.unique_was_explicit:
-        from .call_modifiers import unsupported_unique
         raise unsupported_unique(resolved.source_name)
     if len(family) > 1:
         if semantic_return is not None:

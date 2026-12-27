@@ -5,8 +5,9 @@ import os
 from types import MappingProxyType
 from typing import Mapping, ClassVar, cast
 
-from .source_catalog import LibraryEntryRecord, is_public_local_name
+from .source_catalog import LibraryEntryRecord, is_public_local_name, ambiguous_callable_error
 from .errors import CompileError
+
 
 
 @dataclass(frozen=True)
@@ -124,7 +125,6 @@ class DirectorySourceIndex:
         """Reject collisions at selection and return exactly one member kind."""
         files, dirs = member.source_origins, member.directory_candidates
         if len(files) > 1 and not dirs:
-            from .source_catalog import ambiguous_callable_error
             labels, suggestions = [], []
             for origin in files:
                 qualified = self.qualified_imports(origin)

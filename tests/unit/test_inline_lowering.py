@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from NodeForge.blender import ir_lowering as backend
-from NodeForge.blender import nodes as node_factories
+from NodeForge.blender import input_delivery as node_factories
 from NodeForge.blender.values import Value, DeferredConstant
 from NodeForge.core.errors import CompileError
 from NodeForge.semantic.ir import IRInputDeclaration

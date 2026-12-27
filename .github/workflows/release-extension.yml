@@ -87,6 +87,7 @@ jobs:
           test ! -e staging/tools
           # Only these code directories are part of the extension (no tests or .git).
           test -d staging/blender && test -d staging/extensions && test -d staging/semantic && test -d staging/editor && test -d staging/ui
+          test -f staging/blender/constant_nodes.py
           test -f staging/extension_api.py && test -f staging/blender/extension_context.py
           test -d staging/mesh_compute && test ! -e staging/mesh_compute.py
           test -f staging/blender/mesh_compute/contracts.py && test -f staging/blender/mesh_compute/runtime.py
@@ -161,7 +162,7 @@ jobs:
           with zipfile.ZipFile(archives[0]) as z:
               files = set(z.namelist())
               assert 'blender_manifest.toml' in files
-              assert {'extension_api.py', 'blender/extension_context.py'} <= files
+              assert {'extension_api.py', 'blender/extension_context.py', 'blender/constant_nodes.py'} <= files
               expected_core = {p.relative_to('staging').as_posix() for p in pathlib.Path('staging/core').rglob('*.py')}
               assert expected_core and expected_core <= files, expected_core - files
               expected_environment = {p.relative_to("staging").as_posix() for p in pathlib.Path("staging/environment").rglob("*.py")}

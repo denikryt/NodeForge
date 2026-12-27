@@ -7,6 +7,11 @@ from .compiler import ensure_source_text_context, resolve_catalog_script
 from ..core.compiler_identities import ModuleId, TEXT_MODULE_CONTEXT_PROP
 from ..core.errors import CompileError
 
+from ..core.source_catalog import _path_key
+from pathlib import Path
+from ..environment import catalog, packages
+from ..environment.local_sources import local_candidate_records, ensure_local_catalog_dir
+
 
 @dataclass(frozen=True)
 class SourceInput:
@@ -150,7 +155,6 @@ def open_internal_script(context, name, source):
 def _canonical_file_text(path):
     """Find a unique local editable Text bound to the exact physical file."""
     import bpy
-    from ..core.source_catalog import _path_key
     matches = [text for text in bpy.data.texts
                if text.filepath and _path_key(bpy.path.abspath(text.filepath, library=text.library)) == _path_key(path)]
     if len(matches) > 1:
@@ -166,7 +170,6 @@ def _canonical_file_text(path):
 def open_file_script(context, path):
     """Open a validated UTF-8 .nf file, preserving any unique existing dirty buffer."""
     import bpy
-    from pathlib import Path
     _text_reveal_area(context)
     try:
         requested = Path(bpy.path.abspath(str(path))).expanduser()
@@ -185,9 +188,7 @@ def open_file_script(context, path):
 
 def resolve_structural_catalog_script(namespace: str, source_origin: str, package_id: str = ""):
     """Coordinate physical source discovery without compiler or extension admission."""
-    from ..environment import catalog, packages
     if namespace == "local":
-        from ..environment.local_sources import local_candidate_records
         records = local_candidate_records()
     elif namespace == "examples":
         manifests = packages.active_package_manifest_snapshot()
@@ -203,8 +204,6 @@ def resolve_structural_catalog_script(namespace: str, source_origin: str, packag
 
 def open_catalog_script(context, namespace, source_origin, package_id=''):
     """Open live managed Local as a file-backed Text, or a detached working copy."""
-    from pathlib import Path
-    from ..environment.local_sources import ensure_local_catalog_dir
     record, source = resolve_structural_catalog_script(namespace, source_origin, package_id)
     path = Path(record.source_origin)
     if namespace == 'local' and path.is_relative_to(ensure_local_catalog_dir().resolve()):

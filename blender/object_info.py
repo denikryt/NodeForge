@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..semantic.constants import OBJECT_PROPERTY_TYPES
 from ..core.errors import CompileError, InternalCompilerError
-from .nodes import _new_node
+from .constant_nodes import _new_node
 from .values import Value
 from .input_delivery import deliver_input
 

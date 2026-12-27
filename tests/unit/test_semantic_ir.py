@@ -23,7 +23,7 @@ from NodeForge.semantic.constants import (
 )
 from NodeForge.core.errors import CompileError, InternalCompilerError
 from NodeForge.blender import ir_lowering as blender_ir_lowering
-from NodeForge.blender import nodes as node_factories
+from NodeForge.blender import input_delivery as node_factories
 from NodeForge.blender import geometry as geometry_backend
 from NodeForge.blender.values import Value
 from NodeForge.semantic.group_context import GROUP_CONTEXT_SPECS, GroupContextSlot

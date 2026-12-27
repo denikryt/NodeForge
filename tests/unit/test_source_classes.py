@@ -347,7 +347,7 @@ class Container:
 
 def test_field_store_target_is_a_write_to_the_root_binding():
     import ast
-    from NodeForge.semantic.class_declarations import class_store_target
+    from NodeForge.semantic.parsing import class_store_target
     from NodeForge.semantic.parsing import _assigned_names, _binding_names
     from NodeForge.semantic.residualization import _flat_assignment_names
     stmt = ast.parse("leaf.shape.width = 2").body[0]

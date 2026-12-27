@@ -13,6 +13,16 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping, TYPE_CHECKING
 
+from .ir import (IRAssign, IRBindLeaves, IRCall, IRCallableKind, IRDiscardExpression,
+                     IRFinalExpression, IRIf, IROutput, IRRepeat)
+from .call_resolution import CallableEnvironment, CallableKind, UNRESOLVED, resolve_simple_callable
+from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from .consteval import ConstEvalUnavailable, _const_eval
+from .function_signatures import validate_function_parameters
+from .root_inputs import validate_root_inputs, _ROOT_KINDS
+from .root_outputs import validate_root_outputs
+from .source_bindings import _validate_registered_name_bindings, collect_function_lexical_inventory
+
 if TYPE_CHECKING:
     from .ir import IRBody
 
@@ -24,7 +34,6 @@ from .compile_time import (
     merge_runtime_if_compile_time,
 )
 from .residualization import PreprocessedBody, _preprocess_compile_time, _repeat_range_state_names
-from .source_bindings import collect_function_lexical_inventory
 from .class_declarations import ClassDeclaration, parse_class_declaration
 
 
@@ -173,8 +182,6 @@ class SourceCallGraph:
 
 def uninvoked_entries(graph: SourceCallGraph, body: IRBody) -> tuple[SourceDefinitionRef, ...]:
     """Select independent definitions not invoked by executable root IR."""
-    from .ir import (IRAssign, IRBindLeaves, IRCall, IRCallableKind, IRDiscardExpression,
-                     IRFinalExpression, IRIf, IROutput, IRRepeat)
 
     called = set()
 
@@ -209,10 +216,6 @@ def resolve_source_call_graph(resolved: ResolvedSourceModule) -> SourceCallGraph
     Imports and top-level calls are not edges. Locally declared aliases share
     the canonical SourceDefinitionRef and known compile-time branches are pruned.
     """
-    from .call_resolution import CallableEnvironment, CallableKind, UNRESOLVED, resolve_simple_callable
-    from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
-    from .consteval import ConstEvalUnavailable, _const_eval
-    from .source_bindings import collect_function_lexical_inventory
 
     snapshot = resolved.snapshot
     definitions = dict(snapshot.definitions)
@@ -558,11 +561,8 @@ def parse_source_module(source: str, module_id: ModuleId) -> SourceModuleSnapsho
     if not isinstance(module_id, ModuleId):
         raise TypeError("module_id must be ModuleId")
     tree = _parse_source_tree(source)
-    from .function_signatures import validate_function_parameters
-    from .root_inputs import validate_root_inputs, _ROOT_KINDS
     validate_root_inputs(tree.body, allowed=module_id.kind in _ROOT_KINDS,
                          source=source, module_kind=module_id.kind)
-    from .root_outputs import validate_root_outputs
     validate_root_outputs(tree.body, allowed=module_id.kind in {'ROOT_TEXT', 'LOCAL', 'EXAMPLES'},
                           source=source)
     imports = []
@@ -594,7 +594,6 @@ def parse_source_module(source: str, module_id: ModuleId) -> SourceModuleSnapsho
             if (alias.asname or alias.name) in classes:
                 raise CompileError(f"Class name conflicts with import: {alias.asname or alias.name}")
     if classes:
-        from .group import _validate_registered_name_bindings
         _validate_registered_name_bindings(
             tree.body, {name: "class type" for name in classes},
             top_level_function_names=functions,

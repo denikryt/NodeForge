@@ -27,13 +27,31 @@ class PackageImport:
     exposed_name: str
 
 
+def annotation_path(annotation):
+    """Return the qualified identifier path of a type annotation, or None."""
+    if isinstance(annotation, ast.Name):
+        return (annotation.id,)
+    if isinstance(annotation, ast.Attribute):
+        parent = annotation_path(annotation.value)
+        if parent is not None:
+            return (*parent, annotation.attr)
+    return None
+
+
+def class_store_target(target):
+    """Extract the existing root name and nonempty field path of a store target."""
+    path = annotation_path(target)
+    if path is None or len(path) < 2:
+        raise CompileError("Class field assignment requires a name-rooted attribute path")
+    return path[0], path[1:]
+
+
 def _target_binding_names(target):
     """Yield simple names bound by a supported assignment/loop target."""
     if isinstance(target, ast.Name):
         yield target.id
         return
     if isinstance(target, ast.Attribute):
-        from .class_declarations import class_store_target
         yield class_store_target(target)[0]
         return
     if isinstance(target, (ast.Tuple, ast.List)):

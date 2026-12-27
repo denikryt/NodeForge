@@ -28,6 +28,8 @@ from .operators_local import (
     NF_OT_import_local, NF_OT_local_browser_back, NF_OT_save_to_local,
 )
 
+from ..blender.mesh_compute.runtime import get_modifier_binding, saved_runtime_status
+
 
 def _draw_local_selected_action(layout, item) -> None:
     """Draw the ownership-specific destructive action for one selected Local row."""
@@ -109,13 +111,11 @@ def _draw_mesh_compute_status(layout, context):
     """Draw status and Reload only for an installed Mesh Compute binding."""
     owner = getattr(context, "active_object", None)
     if owner is not None and getattr(owner, "type", None) == "MESH" and owner.modifiers:
-        from ..blender.mesh_compute.runtime import get_modifier_binding
         try:
             stage = get_modifier_binding(owner)
         except ValueError:
             stage = None
         if stage is None:
-            from ..blender.mesh_compute.runtime import saved_runtime_status
             saved = saved_runtime_status(owner)
             if saved:
                 layout = layout.box()

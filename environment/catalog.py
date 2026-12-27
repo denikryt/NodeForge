@@ -11,6 +11,9 @@ from ..core.errors import CompileError, InternalCompilerError
 from ..core.source_catalog import LibraryEntryRecord, _canonical_path, _path_key, _is_public_function_name, is_public_local_name
 from . import packages
 
+from ..mesh_compute import has_mesh_compute_declaration
+from .package_function_index import scan_package_functions
+
 
 _SOURCE_EXTENSIONS = (".nf", ".nodeforge")
 _PACKAGE_SOURCE_NAME = "source.nf"
@@ -162,7 +165,6 @@ def _example_source_positions(root, *, package_id, package_name, package_version
                 # Check canonical ownership before inspecting any source bytes.
                 if not _canonical_path(path).is_relative_to(canonical_root):
                     raise CompileError(f"Examples source resolves outside its catalog root: {path}")
-                from ..mesh_compute import has_mesh_compute_declaration
                 if path.stat().st_size > 1_048_576:
                     continue
                 try:
@@ -240,7 +242,6 @@ def candidate_records_from_inputs(
         if not root.exists():
             continue
         if namespace == "functions":
-            from .package_function_index import scan_package_functions
             for owner in scan_package_functions(root):
                 records.append(LibraryEntryRecord(
                     namespace="functions", name=owner.name, kind=owner.kind,
@@ -374,7 +375,6 @@ def discover_local_sources(local_roots, local_files=()):
             return
         if path.suffix == ".py":
             # Discovery may parse a file but must never import or execute it.
-            from ..mesh_compute import has_mesh_compute_declaration
             try:
                 if canonical.stat().st_size > 1_048_576:
                     raise CompileError(f"Local Python source exceeds 1 MiB: {canonical}")

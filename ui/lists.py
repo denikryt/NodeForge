@@ -8,6 +8,8 @@ from ..environment import packages
 from ..environment.catalog import structural_examples_records
 from ..environment.local_sources import ensure_local_catalog_dir, local_browser_records
 
+from collections import Counter
+
 
 _PACKAGE_BOOTSTRAP_ERRORS: tuple[str, ...] = ()
 
@@ -155,7 +157,6 @@ def _refresh_catalog_items(props, namespace: str):
         props.local_browser_managed = _managed_local_browser_directory(props) is not None
     else:
         records = [record.as_dict() for record in structural_examples_records()]
-    from collections import Counter
     duplicate_names = Counter(record.get("name", "") for record in records) if namespace == "examples" else {}
     for record in records:
         item = items.add()

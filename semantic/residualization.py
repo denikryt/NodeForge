@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from ..core.errors import CompileError
 from .compile_time import CompileTimeSnapshot, CompileTimeState
-from .parsing import _target_binding_names
+from .parsing import _target_binding_names, class_store_target
 from .consteval import (
     NOT_FOLDABLE,
     ConstEvalUnavailable,
@@ -19,6 +19,7 @@ from .consteval import (
     _is_compile_time_owned_assignment_rhs,
     try_runtime_fold,
 )
+
 
 @dataclass(frozen=True)
 class CompileTimeBindExpression:
@@ -173,7 +174,6 @@ def _handle_compile_time_stmt(
             return
         if not isinstance(target, ast.Name):
             if isinstance(target, ast.Attribute):
-                from .class_declarations import class_store_target
                 state.discard(class_store_target(target)[0])
             recorder.retain(stmt)
             return
@@ -330,7 +330,6 @@ def _flat_assignment_names(target):
     if isinstance(target, ast.Name):
         return (target.id,)
     if isinstance(target, ast.Attribute):
-        from .class_declarations import class_store_target
         return (class_store_target(target)[0],)
     if isinstance(target, (ast.Tuple, ast.List)) and all(isinstance(item, ast.Name) for item in target.elts):
         return tuple(item.id for item in target.elts)

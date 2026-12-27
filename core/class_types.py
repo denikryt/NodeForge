@@ -9,6 +9,9 @@ from typing import Mapping, TypeAlias
 from .compiler_identities import ModuleId, _canonical_json
 from .nf_types import NFType, deserialize_nf_type, serialize_nf_type
 
+from .result_keys import validate_named_result_key
+from .value_defaults import canonicalize_group_input_default
+
 
 @dataclass(frozen=True)
 class ClassType:
@@ -42,7 +45,6 @@ class ClassField:
 
     def __post_init__(self):
         """Reject impossible field names, types and default shapes."""
-        from .result_keys import validate_named_result_key
         validate_named_result_key(self.name)
         if not self.name.isidentifier() or self.name == "Type":
             raise ValueError("Invalid class field name")
@@ -53,7 +55,6 @@ class ClassField:
         if self.has_default:
             if self.default is None or isinstance(self.typ, ClassType):
                 raise ValueError("Class field cannot have this default")
-            from .value_defaults import canonicalize_group_input_default
             object.__setattr__(self, "default", canonicalize_group_input_default(self.typ, self.default))
         elif self.default is not None:
             raise ValueError("Class field without default must store None")

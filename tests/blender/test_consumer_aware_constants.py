@@ -360,7 +360,8 @@ def shape():
 
 def test_expression_consumer_defaults_keep_runtime_producer_links():
     """Math and Combine XYZ inline constants occupy sockets, not extra nodes."""
-    from NodeForge.blender.nodes import _math, _combine_xyz_mixed
+    from NodeForge.blender.nodes import _math
+    from NodeForge.blender.input_delivery import _combine_xyz_mixed
     from NodeForge.blender.values import DeferredConstant, Value
     from NodeForge.core.nf_types import NFType
 

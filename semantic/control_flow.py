@@ -20,6 +20,8 @@ from ..core.class_types import RuntimeType, physical_type
 from ..core.type_capabilities import SWITCH_INPUT_TYPES
 from .ir import IRBranchMerge, IRIf
 
+from .parsing import class_store_target
+
 
 class BranchMergePolicy(str, Enum):
     """Select existing source-language merge behavior while constructing IRIf."""
@@ -77,7 +79,6 @@ def repeat_mutation_names(stmts, *, builder_names=()) -> tuple[str, ...]:
         if isinstance(target, ast.Name):
             candidates = [target.id]
         elif isinstance(target, ast.Attribute):
-            from .class_declarations import class_store_target
             candidates = [class_store_target(target)[0]]
         elif isinstance(target, (ast.Tuple, ast.List)):
             if any(isinstance(item, ast.Starred) for item in target.elts):

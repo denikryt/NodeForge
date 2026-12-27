@@ -26,6 +26,11 @@ from urllib.parse import urlsplit
 
 from ..core.errors import CompileError
 
+from ..core.version import NODEFORGE_VERSION
+from .package_function_index import scan_package_functions
+from ..extensions.registry import ExtensionOwnerSession, capture_owner_code_snapshot
+from ..core.compiler_identities import library_owner_key, system_owner_key
+
 MANIFEST_NAME = "nodeforge_package.json"
 STATE_SCHEMA_VERSION = 1
 PACKAGE_SCHEMA_VERSION = 1
@@ -39,7 +44,6 @@ _logger = logging.getLogger(__name__)
 
 def _current_nodeforge_version() -> tuple[int, ...]:
     """Return the runtime version without relying on Blender's stripped bl_info."""
-    from ..core.version import NODEFORGE_VERSION
     raw = NODEFORGE_VERSION
     if not isinstance(raw, (tuple, list)) or not raw:
         raise PackageError("NodeForge runtime version is unavailable")
@@ -391,7 +395,6 @@ def _validate_manifest_relative_path(value: Any, field: str) -> str:
 
 def _validate_root_contents(root: Path, contents: dict[str, str]) -> None:
     """Validate package content-root conventions without loading implementation code."""
-    from .package_function_index import scan_package_functions
 
     functions_rel = contents.get("functions")
     if functions_rel:
@@ -918,9 +921,6 @@ def _normalize_package_callable_inventory(
     normalize_native_libraries: bool,
 ) -> _PackageCallableInventory:
     """Validate every physical Functions owner and collect Examples collisions."""
-    from ..extensions.registry import ExtensionOwnerSession, capture_owner_code_snapshot
-    from ..core.compiler_identities import library_owner_key, system_owner_key
-    from .package_function_index import scan_package_functions
 
     system_names: dict[str, str] = {}
     try:

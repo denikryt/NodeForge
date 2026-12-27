@@ -1,5 +1,8 @@
 """Group interface socket creation, defaults, and persistence helpers."""
 
+from ..semantic.class_socket_contracts import read_class_socket_contracts, write_class_socket_contracts
+from ..core.class_types import ClassType, physical_type
+
 INPUT_DEFAULTS_PROP = "nf_input_defaults"
 INPUT_DECLARATIONS_PROP = "nf_input_declarations"
 INPUT_DECLARATIONS_SCHEMA_VERSION = 1
@@ -431,8 +434,6 @@ def reconcile_group_interface(group, inputs: Sequence[GroupInputContract],
     Preserve unambiguous native socket IDs, then resolve panel layout and
     record fresh provenance from the final schema.
     """
-    from ..semantic.class_socket_contracts import read_class_socket_contracts, write_class_socket_contracts
-    from ..core.class_types import ClassType, physical_type
     previous_classes = read_class_socket_contracts(group, verify_saved=True)
     schemas = dict(class_schemas)
     def compatible(item, typ):

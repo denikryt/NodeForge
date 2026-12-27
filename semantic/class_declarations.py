@@ -12,6 +12,12 @@ from ..core.result_keys import validate_named_result_key
 from ..core.class_types import ClassType
 from .constants import TYPE_TOKEN_NAMES, _ALLOWED_CONSTS
 from .builtin_registry import BUILTIN_NAMES
+from .parsing import annotation_path, class_store_target
+
+from .function_signatures import validate_function_parameters
+from .source_bindings import SourceModuleNamespaceBinding, LocalDirectoryNamespaceBinding
+from ..core.local_index import LocalDirectoryCandidate
+from .callable_contracts import SourceCallableParameter, bind_unified_source_arguments
 
 
 @dataclass(frozen=True)
@@ -28,20 +34,8 @@ class ClassDeclaration:
         object.__setattr__(self, "methods", MappingProxyType(dict(self.methods)))
 
 
-def annotation_path(annotation):
-    """Return the qualified identifier path of a type annotation, or None."""
-    if isinstance(annotation, ast.Name):
-        return (annotation.id,)
-    if isinstance(annotation, ast.Attribute):
-        parent = annotation_path(annotation.value)
-        if parent is not None:
-            return (*parent, annotation.attr)
-    return None
-
-
 def parse_class_declaration(node: ast.ClassDef, module) -> ClassDeclaration:
     """Capture only ordered annotated instance fields and ordinary methods."""
-    from .function_signatures import validate_function_parameters
     reserved = set(TYPE_TOKEN_NAMES) | set(_ALLOWED_CONSTS) | set(BUILTIN_NAMES) | {"output", "store", "panel", "input"}
     if node.name in reserved or node.decorator_list or node.bases or node.keywords or getattr(node, "type_params", ()):
         raise CompileError(f"Invalid class declaration {node.name!r} at line {node.lineno}")
@@ -76,8 +70,6 @@ def parse_class_declaration(node: ast.ClassDef, module) -> ClassDeclaration:
 
 def resolve_visible_class(path, class_types, local_namespaces, package_namespaces, session):
     """Resolve constructor/type spelling against already selected namespace owners."""
-    from .source_bindings import SourceModuleNamespaceBinding, LocalDirectoryNamespaceBinding
-    from ..core.local_index import LocalDirectoryCandidate
     if not path:
         return None
     first, *rest = path
@@ -110,7 +102,6 @@ def resolve_visible_class(path, class_types, local_namespaces, package_namespace
 
 def bind_constructor_arguments(call, layout):
     """Use the ordinary exact source binder with ordered field contracts."""
-    from .callable_contracts import SourceCallableParameter, bind_unified_source_arguments
     parameters = tuple(SourceCallableParameter(
         index, field.name, field.name, field.name, field.typ, True, field.has_default,
     ) for index, field in enumerate(layout.fields))
@@ -120,14 +111,6 @@ def bind_constructor_arguments(call, layout):
         parameters, tuple(call.args), tuple((item.arg, item.value) for item in call.keywords),
         function_name=layout.typ.name,
     )
-
-def class_store_target(target):
-    """Extract the existing root name and nonempty field path of a store target."""
-    path = annotation_path(target)
-    if path is None or len(path) < 2:
-        raise CompileError("Class field assignment requires a name-rooted attribute path")
-    return path[0], path[1:]
-
 
 class ClassStoreExpression(ast.expr):
     """Internal expression for one transactionally analyzed functional field store."""

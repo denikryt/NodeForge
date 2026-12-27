@@ -14,6 +14,11 @@ from typing import TypeAlias
 
 from .extension_contracts import ExtensionCallableId
 
+from .errors import CompileError
+from .source_catalog import is_public_local_name
+from pathlib import PurePosixPath
+import os
+
 CORE_PACKAGE_ID = "__nodeforge_core__"
 TEXT_MODULE_CONTEXT_PROP = "nodeforge_source_text_context_v1"
 _LOCAL_FUNCTION_KIND = "LOCAL_DEF"
@@ -291,7 +296,6 @@ def parse_module_definition_function_id(value: str) -> FunctionId:
     Names of Blender datablocks and catalog entries are never used for lookup.
     Malformed or noncanonical metadata is rejected before source discovery.
     """
-    from .errors import CompileError
 
     try:
         raw = json.loads(value)
@@ -336,8 +340,6 @@ def library_function_id(namespace: str, package_id: str | None, name: str) -> Fu
 def library_function_id_for_record(record) -> FunctionId:
     """Construct imported identity with mandatory canonical origin for Local sources."""
     if record.namespace == "examples" and getattr(record, "folder_path", ""):
-        from .source_catalog import is_public_local_name
-        from pathlib import PurePosixPath
         directory = PurePosixPath(record.folder_path)
         if (not all(is_public_local_name(part) for part in directory.parts)
                 or record.source_path is None or record.source_path.suffix not in {".nf", ".nodeforge"}
@@ -349,8 +351,6 @@ def library_function_id_for_record(record) -> FunctionId:
                           name=record.name, source_origin=logical_path)
     if record.namespace != "local":
         return library_function_id(record.namespace, record.package_id, record.name)
-    import os
-    from .source_catalog import is_public_local_name
 
     origin = getattr(record, "source_origin", "")
     if (

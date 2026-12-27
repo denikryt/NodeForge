@@ -19,13 +19,11 @@ from ..core.extension_contracts import (
 )
 from ..core.extension_semantic_api import RuntimeRef
 from ..core.extension_values import (
-    ExtensionDependencySlot,
-    NominalTypeRegistry,
-    pack_value,
-    remap_dependency_slots,
-    unpack_value,
+    ExtensionDependencySlot, NominalTypeRegistry, pack_value, remap_dependency_slots,
+    unpack_value, ExtensionValue,
 )
 from ..core.nf_types import NFType
+
 
 
 
@@ -111,7 +109,6 @@ def _dependency_slot_indices(value: object):
     if isinstance(value, ExtensionDependencySlot):
         yield value.dependency_index, value.typ
         return
-    from ..core.extension_values import ExtensionValue
     if isinstance(value, ExtensionValue):
         yield from _dependency_slot_indices(value.storage)
         return

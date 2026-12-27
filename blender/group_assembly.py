@@ -10,11 +10,14 @@ from ..core.errors import InternalCompilerError
 from ..core.compiler_identities import BindingId
 from .values import Value, AbsentOperand, make_value
 from .input_delivery import deliver_input
-from .nodes import _new_node, _socket_type_for
+from .constant_nodes import _new_node
+from .nodes import _socket_type_for
 from .storage import _store_group_source
 from .interface import reconcile_group_interface, _runtime_output_for_interface_item, set_named_results
 from ..semantic.ir import IRInputDeclaration, IRPanelDeclaration
-from ..semantic.class_socket_contracts import FUNCTION_INTERFACE_CONTRACT_PROP
+from ..semantic.class_socket_contracts import (
+    FUNCTION_INTERFACE_CONTRACT_PROP, read_class_socket_contracts,
+)
 from ..semantic.function_instances import (
     FUNCTION_ROOT_OWNER_ID_PROP,
     function_group_owner_scope as make_function_group_owner_scope,
@@ -27,6 +30,8 @@ from .function_materializer import FunctionMaterializationContext, FunctionMater
 from ..semantic.group_context import GroupContextSlot
 from ..core.value_defaults import canonicalize_group_input_default
 from .group_backend import BlenderGroupBuildRequest
+
+from ..core.class_types import ClassType, runtime_type_payload
 
 _logger = logging.getLogger(__name__)
 
@@ -44,8 +49,6 @@ def _assert_prepared_interface_parity(group, prepared: SemanticGroupCompilation)
         raise InternalCompilerError("Internal error: physical input count disagrees with semantic interface")
     if len(physical_outputs) != len(prepared.interface.outputs):
         raise InternalCompilerError("Internal error: physical output count disagrees with semantic interface")
-    from ..semantic.class_socket_contracts import read_class_socket_contracts
-    from ..core.class_types import ClassType
     expected = {(item.in_out, item.identifier): (contract.typ, dict(prepared.interface.class_schemas)[contract.typ])
                 for physical, contracts in ((physical_inputs, prepared.interface.inputs),
                                             (physical_outputs, prepared.interface.outputs))
@@ -166,7 +169,6 @@ def _populate_group(
             repr(prepared.body).encode("utf-8")
         ).hexdigest()
         if prepared.interface.class_schemas:
-            from ..core.class_types import runtime_type_payload
             own_inputs["class_schemas"] = [(runtime_type_payload(typ), schema_id) for typ, schema_id in prepared.interface.class_schemas]
         trace_context = request.function_compilation_trace.group(identity.declaration_owner, own_inputs)
 

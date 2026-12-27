@@ -19,6 +19,8 @@ from gpu_extras.batch import batch_for_shader
 from ..core.errors import CompileError, InternalCompilerError
 from .intelligence import Assistance, SymbolIndex, cursor_assistance
 
+from ..environment.environment_resolution import resolve_environment
+
 
 _logger = logging.getLogger(__name__)
 
@@ -78,7 +80,6 @@ def _refresh_state(area, *, manual=False) -> None:
         try:
             global _SYMBOLS
             if _SYMBOLS is None:
-                from ..environment.environment_resolution import resolve_environment
                 _SYMBOLS = SymbolIndex(resolve_environment())
             state.help = cursor_assistance(key[1], key[2], key[3], _SYMBOLS, manual=manual)
         except Exception as exc:

@@ -617,7 +617,7 @@ result = rotationpkg.spatial.rotate.apply(cube(1.0))
 def test_grouped_parent_reload_updates_inline_rotation_and_rolls_back(monkeypatch):
     """Reload tracks inline Rotation defaults and retains the published group on failure."""
     from NodeForge.core.compiler_identities import parse_module_definition_function_id
-    from NodeForge.blender import nodes as blender_nodes
+    from NodeForge.blender import input_delivery as blender_nodes
 
     source = '''def inner(rotation: Rotation = (0, 0, 0.25), __inline__=True) -> Rotation:
     return rotation

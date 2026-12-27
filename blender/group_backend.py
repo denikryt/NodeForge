@@ -12,7 +12,7 @@ import bpy
 from ..core.errors import CompileError, CompileRecoveryError, InternalCompilerError
 from ..core.compiler_identities import GroupCompilationIdentity
 from .group_build_request import BlenderGroupBuildRequest
-from .interface import has_named_results
+from .interface import has_named_results, _idprop_to_plain
 from . import generated_resources
 from .group_authority import (
     TRANSACTION_PRIVATE_PROP,
@@ -30,6 +30,9 @@ from ..semantic.function_instances import (
     stored_interface_contract,
     validate_root_owner_id,
 )
+
+from .extension_group_materializer import retire_unused_extension_groups
+from .node_selection import select_new_nodes
 
 def _remove_node_group_if_live(group, *, failures=None):
     """Remove the exact live group; optionally aggregate physical cleanup failure."""
@@ -314,7 +317,6 @@ class BlenderGroupBuildTransaction:
                     generated_resources.cleanup_previous_after_commit(
                         row.old_manifest, new, captured_ids=row.captured_resources,
                     )
-            from .extension_group_materializer import retire_unused_extension_groups
             retire_unused_extension_groups()
         except Exception as error:
             failures = []
@@ -562,7 +564,6 @@ class BlenderGroupBackend:
                 if outermost:
                     build_tx.commit()
                 return existing_group
-            from .node_selection import select_new_nodes
             select_new_nodes(group, tuple(group.nodes))
             build_tx.complete_working(group, new_manifest=manifest)
             if outermost:
@@ -583,7 +584,6 @@ class BlenderGroupBackend:
     @staticmethod
     def _equivalent_working(original, working):
         """Reuse an equivalent authority without mutating it or its local UI state."""
-        from .interface import _idprop_to_plain
         old_fp = stored_fingerprint(original)
         contract = stored_interface_contract(original)
         if not (old_fp and old_fp == stored_fingerprint(working) and contract

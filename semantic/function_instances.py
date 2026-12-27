@@ -18,14 +18,15 @@ from typing import cast
 
 from ..core.errors import CompileError
 from ..core.compiler_identities import (
-    CallSiteId,
-    ExtensionCallSiteId,
-    CORE_PACKAGE_ID,
+    CallSiteId, ExtensionCallSiteId, CORE_PACKAGE_ID, inline_expansion_owner_scope,
 )
 from .ir import IRFunctionMaterialization, IRFunctionMaterializationMode
 from .class_socket_contracts import (
     FUNCTION_INTERFACE_CONTRACT_PROP, interface_contract_payload, read_class_socket_contracts,
 )
+
+from .source_callables import PreparedSourceCallable
+from ..core.class_types import runtime_type_payload
 
 FUNCTION_INSTANCE_KEY_PROP = "nodeforge_function_instance_key"
 FUNCTION_DEFINITION_OWNER_PROP = "nodeforge_function_definition_owner"
@@ -180,7 +181,6 @@ def inline_semantic_fingerprint(prepared) -> str:
     the interface retains physical order and exact type/default contracts. The
     definition source and extension rows carry other effective dependencies.
     """
-    from .source_callables import PreparedSourceCallable
 
     if not isinstance(prepared, PreparedSourceCallable):
         raise TypeError("inline fingerprint requires PreparedSourceCallable")
@@ -196,7 +196,6 @@ def inline_semantic_fingerprint(prepared) -> str:
         "extensions": group.extension_dependencies,
     }
     if group.interface.class_schemas:
-        from ..core.class_types import runtime_type_payload
         payload["class_schemas"] = [(runtime_type_payload(typ), schema_id) for typ, schema_id in group.interface.class_schemas]
     return _digest_payload(payload)
 
@@ -305,7 +304,6 @@ class FunctionCompilationFrame:
         INLINE owns a semantic call occurrence, never a separate persisted
         NodeTree. Its nested grouped children record in this same frame.
         """
-        from ..core.compiler_identities import inline_expansion_owner_scope
 
         if (not isinstance(materialization, IRFunctionMaterialization)
                 or materialization.mode is not IRFunctionMaterializationMode.INLINE):

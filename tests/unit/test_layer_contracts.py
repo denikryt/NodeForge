@@ -326,3 +326,15 @@ if addon != 'NodeForge':
 """
     env = dict(os.environ, PYTHONPATH=str(root.parent))
     subprocess.run([sys.executable, "-S", "-c", code], cwd=root, env=env, check=True)
+
+
+def test_extracted_binding_and_constant_helpers_keep_dependency_direction():
+    """Parsing and constant delivery use their leaf owners without reverse consumers."""
+    from test_module_boundaries import _build_import_graph, _find_path
+
+    graph = _build_import_graph(module_scope_only=False)
+    assert _find_path(graph, "NodeForge.semantic.source_modules", "NodeForge.semantic.group") is None
+    assert "NodeForge.semantic.class_declarations" not in graph["NodeForge.semantic.parsing"]
+    assert "NodeForge.semantic.source_bindings" in graph["NodeForge.semantic.source_modules"]
+    assert _find_path(graph, "NodeForge.blender.input_delivery", "NodeForge.blender.nodes") is None
+    assert "NodeForge.blender.constant_nodes" in graph["NodeForge.blender.input_delivery"]

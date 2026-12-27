@@ -9,7 +9,9 @@ from typing import Mapping, Never, TYPE_CHECKING
 from ..core.errors import CompileError
 from ..core.source_catalog import LibraryEntryRecord
 from ..core.local_index import LocalSourceIndex, ExamplesSourceIndex
-from ..core.compiler_identities import ModuleId
+from ..core.compiler_identities import ModuleId, SourceDefinitionRef
+
+from ..core.extension_contracts import ExtensionCallableId
 
 if TYPE_CHECKING:
     from .source_modules import SourceModuleSnapshot
@@ -151,7 +153,6 @@ class PackageCallableExport:
 
     def __post_init__(self) -> None:
         """Validate owner/name provenance without retaining implementation objects."""
-        from ..core.extension_contracts import ExtensionCallableId
 
         if not isinstance(self.package_id, str) or not self.package_id:
             raise ValueError("package callable export requires package_id")
@@ -173,7 +174,6 @@ class PackageCallableExport:
             ):
                 raise ValueError("package callable export record does not match owner/member")
         if self.definition is not None or self.source_snapshot is not None:
-            from ..core.compiler_identities import SourceDefinitionRef
             from .source_modules import SourceModuleSnapshot
             if (not isinstance(self.definition, SourceDefinitionRef)
                     or not isinstance(self.source_snapshot, SourceModuleSnapshot)

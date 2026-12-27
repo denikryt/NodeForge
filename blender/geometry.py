@@ -7,7 +7,8 @@ from ..core.errors import CompileError
 from .values import Value, DeferredConstant, AbsentOperand, BackendOperand
 from .input_delivery import deliver_input
 from .socket_types import runtime_socket_nf_type
-from .nodes import _new_node, _combine_xyz, _is_number_type
+from .constant_nodes import _new_node, _is_number_type
+from .nodes import _combine_xyz
 from ..semantic.compile_time import _as_float_const, _is_const_number, _is_const_vector, _is_const_vector_like
 from ..core.value_defaults import normalize_int_constant
 from ..semantic.value_materialization import join_is_identity

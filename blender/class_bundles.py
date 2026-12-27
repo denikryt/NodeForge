@@ -2,7 +2,7 @@
 from ..core.errors import CompileError
 from ..core.nf_types import NFType
 from ..core.class_types import physical_type
-from .nodes import _new_node
+from .constant_nodes import _new_node
 from .input_delivery import deliver_input
 from .values import make_value, DeferredConstant, Value
 

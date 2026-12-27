@@ -1,7 +1,8 @@
-"""Semantic records for source import and package namespace bindings."""
+"""Source binding records, lexical inventories, and reserved-name validation."""
 
 from __future__ import annotations
 
+import ast
 from dataclasses import dataclass
 from typing import Mapping
 
@@ -10,7 +11,11 @@ from ..core.errors import CompileError
 
 from ..core.extension_contracts import ExtensionCallableId
 from .source_environment import ResolvedPackageNamespace
-from .parsing import _target_binding_names
+from .parsing import _target_binding_names, class_store_target
+from .runtime_bindings import allows_existing_top_level_shadow, format_reserved_binding_label
+
+from ..core.local_index import DirectorySourceIndex, LocalDirectoryCandidate
+from types import MappingProxyType
 
 
 @dataclass(frozen=True)
@@ -108,7 +113,6 @@ class LocalDirectoryNamespaceBinding:
 
     def __post_init__(self):
         """Reject descriptors from a different or ambiguous snapshot at binding time."""
-        from ..core.local_index import DirectorySourceIndex, LocalDirectoryCandidate
         if type(self.expose_unqualified) is not bool:
             raise TypeError("Directory namespace bare-call capability must be Bool")
         if (not self.source_name or not isinstance(self.index_snapshot, DirectorySourceIndex)
@@ -139,7 +143,6 @@ class FunctionLexicalInventory:
     source_aliases: Mapping[str, SourceDefinitionRef]
 
     def __post_init__(self):
-        from types import MappingProxyType
         object.__setattr__(self, "loop_targets", MappingProxyType(dict(self.loop_targets)))
         object.__setattr__(self, "source_aliases", MappingProxyType(dict(self.source_aliases)))
 
@@ -157,7 +160,6 @@ def collect_function_lexical_inventory(
     receives a temporary nested scope; ordinary assignments in its body remain
     ordinary function-owned locals, subject to definite-assignment checks.
     """
-    import ast
 
     if not isinstance(fn, ast.FunctionDef):
         raise TypeError("Lexical inventory requires one FunctionDef")
@@ -233,3 +235,96 @@ def collect_function_lexical_inventory(
 
 
 __all__ += ["FunctionLexicalInventory", "collect_function_lexical_inventory"]
+
+
+def _check_registered_binding(name, labels, *, context="assign", allow_existing_shadow=False, in_local_function=False):
+    """Reject source bindings that collide with non-shadowable registered names."""
+    label = labels.get(name)
+    if label is None:
+        return
+    if allow_existing_shadow and allows_existing_top_level_shadow(label):
+        return
+    if in_local_function and label in {"local function", "imported function", "imported package"}:
+        # A function body owns its parameters and ordinary local targets;
+        # module function/import bindings remain available to other scopes.
+        return
+    if context == "parameter":
+        raise CompileError(f"Local function parameter {name} is {format_reserved_binding_label(label)}")
+    raise CompileError(f"Cannot assign to {name}: name is {format_reserved_binding_label(label)}")
+
+
+def _validate_registered_name_bindings(stmts, labels, *, top_level_function_names=None,
+                                       qualified_package_definitions=False):
+    """Validate raw AST binding sites before preprocessing can erase them.
+
+    Frozen package definitions are addressed by qualified identity, so their
+    declared name may coincide with a core builtin without changing core
+    lookup precedence at the caller. Root/local declarations keep the usual
+    reservation rule.
+    """
+    top_level_function_names = set(top_level_function_names or ())
+
+    def check_target(target, *, allow_existing_shadow=False, in_local_function=False):
+        """Validate one assignment target against reserved compiler-owned names."""
+        if isinstance(target, ast.Name):
+            _check_registered_binding(target.id, labels, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
+        elif isinstance(target, ast.Attribute):
+            _check_registered_binding(class_store_target(target)[0], labels, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            for item in target.elts:
+                check_target(item, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
+
+    def visit(stmt, *, top_level=False, in_local_function=False, method=False):
+        """Traverse one statement while preserving top-level/local shadowing rules."""
+        allow_existing_shadow = not in_local_function
+        if isinstance(stmt, ast.Assign):
+            for target in stmt.targets:
+                check_target(target, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
+            return
+        if isinstance(stmt, ast.AugAssign):
+            check_target(stmt.target, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
+            return
+        if isinstance(stmt, ast.For):
+            check_target(stmt.target, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
+            for sub in stmt.body:
+                visit(sub, in_local_function=in_local_function)
+            for sub in stmt.orelse:
+                visit(sub, in_local_function=in_local_function)
+            return
+        if isinstance(stmt, ast.If):
+            for sub in stmt.body:
+                visit(sub, in_local_function=in_local_function)
+            for sub in stmt.orelse:
+                visit(sub, in_local_function=in_local_function)
+            return
+        if isinstance(stmt, ast.FunctionDef):
+            package_builtin_definition = (
+                qualified_package_definitions and top_level
+                and stmt.name in top_level_function_names
+                and labels.get(stmt.name) == "DSL builtin"
+            )
+            if not method and not package_builtin_definition and not (
+                top_level and stmt.name in top_level_function_names
+                and labels.get(stmt.name) == "local function"
+            ):
+                _check_registered_binding(stmt.name, labels)
+            for arg in list(stmt.args.posonlyargs) + list(stmt.args.args) + list(stmt.args.kwonlyargs):
+                if arg.arg == "__inline__":
+                    continue  # Validated by the canonical signature frontend.
+                if arg.arg == "__unique__":
+                    raise CompileError("Local function parameter __unique__ is reserved by the compiler")
+                _check_registered_binding(arg.arg, labels, context="parameter", in_local_function=True)
+            if stmt.args.vararg is not None:
+                _check_registered_binding(stmt.args.vararg.arg, labels, context="parameter", in_local_function=True)
+            if stmt.args.kwarg is not None:
+                _check_registered_binding(stmt.args.kwarg.arg, labels, context="parameter", in_local_function=True)
+            for sub in stmt.body:
+                visit(sub, in_local_function=True)
+
+    for stmt in stmts:
+        if isinstance(stmt, ast.ClassDef):
+            for member in stmt.body:
+                if isinstance(member, ast.FunctionDef):
+                    visit(member, method=True)
+        else:
+            visit(stmt, top_level=True)

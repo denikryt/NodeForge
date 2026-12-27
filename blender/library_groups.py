@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import bpy
 
 from ..core.errors import CompileError, InternalCompilerError
-from .group_authority import is_authority_ineligible_group
+from .group_authority import is_authority_ineligible_group, find_unique_authoritative_group
 from ..core.compiler_identities import (
     CORE_PACKAGE_ID,
     FunctionId,
@@ -26,11 +26,12 @@ from .function_materializer import (
     LibraryFunctionUpdateSpec,
 )
 from ..semantic.function_instances import (
-    FUNCTION_INSTANCE_KEY_PROP,
-    direct_library_owner_scope_for_id,
+    FUNCTION_INSTANCE_KEY_PROP, direct_library_owner_scope_for_id,
+    FUNCTION_DEFINITION_OWNER_PROP,
 )
 from ..core.source_catalog import LibraryEntryRecord
 from ..environment.catalog import _validate_resolved_record, load_library_entry_source_for_record
+
 
 if TYPE_CHECKING:
     from ..environment.resolved_environment import ResolvedEnvironment
@@ -336,7 +337,6 @@ def _library_metadata_matches(group, record: LibraryEntryRecord, *, instance_key
 
 def _find_owned_library_entry_group(record: LibraryEntryRecord, *, instance_key: str | None = None, transaction=None):
     """Find the sole live imported function group by ownership metadata."""
-    from .group_authority import find_unique_authoritative_group
     return find_unique_authoritative_group(
         lambda group: _library_metadata_matches(group, record, instance_key=instance_key),
         description=f"{record.namespace} {record.package_id or 'core'}/{record.name} "
@@ -347,8 +347,6 @@ def _find_owned_library_entry_group(record: LibraryEntryRecord, *, instance_key:
 
 def _validate_selected_library_owner(group, record, *, instance_key: str):
     """Reject ambiguous copies or a detached selected group before source mutation."""
-    from .group_authority import find_unique_authoritative_group
-    from ..semantic.function_instances import FUNCTION_DEFINITION_OWNER_PROP
     function_id = library_function_id_for_record(record)
     authoritative = group.get(FUNCTION_DEFINITION_OWNER_PROP)
     if authoritative and authoritative != function_id.stable_key():

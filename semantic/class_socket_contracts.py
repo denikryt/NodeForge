@@ -3,11 +3,13 @@
 import json
 from collections import Counter
 
-from ..core.compiler_identities import _canonical_json
+from ..core.compiler_identities import _canonical_json, parse_module_definition_function_id
 from ..core.errors import CompileError
 from ..core.class_types import (
     ClassType, is_class_schema_id, runtime_type_payload, runtime_type_from_payload,
 )
+
+from .source_callables import deserialize_module_parameter_signature
 
 FUNCTION_INTERFACE_CONTRACT_PROP = "nodeforge_function_interface_contract"
 CLASS_SOCKET_CONTRACT_PROP = "nodeforge_class_socket_contract_v1"
@@ -61,8 +63,6 @@ def read_class_socket_contracts(group, *, verify_saved=False):
             definition = group.get("nodeforge_module_definition")
             signature_types = None
             if isinstance(definition, str) and "v2:" in definition:
-                from ..core.compiler_identities import parse_module_definition_function_id
-                from .source_callables import deserialize_module_parameter_signature
                 function_id = parse_module_definition_function_id(definition)
                 if function_id.signature.startswith("v2:"):
                     signature_types = deserialize_module_parameter_signature(function_id.signature)

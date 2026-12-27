@@ -18,6 +18,10 @@ from ..extensions.registry import (
 from .local_sources import is_registered_local_python_source
 from ..mesh_compute import MeshComputeDeclaration, parse_mesh_compute_source
 
+from .packages import active_package_records
+from .catalog import catalog_dir
+from ..core.source_catalog import _path_key
+
 
 def local_runtime_owner_key(record) -> tuple[str, ...]:
     """Identify a registered Local Python owner by its exact canonical physical file."""
@@ -75,13 +79,11 @@ def runtime_source_active(namespace: str, source_path: str | Path, package_id: s
     if namespace != "examples" or source.suffix != ".py" or not source.is_file():
         return False
     if package_id:
-        from .packages import active_package_records
         for package in active_package_records():
             if package.manifest.package_id == package_id:
                 root = package.manifest.root_for("examples")
                 return bool(root is not None and source.is_relative_to(root))
         return False
-    from .catalog import catalog_dir
     root = Path(catalog_dir("examples")).resolve()
     return source != root and source.is_relative_to(root)
 
@@ -89,7 +91,6 @@ def runtime_source_active(namespace: str, source_path: str | Path, package_id: s
 def capture_local_runtime_session(record) -> tuple[ExtensionCallableId, ExtensionOwnerSession]:
     """Capture one registered Local source and its v2 adapter without running its code."""
     owner_key = local_runtime_owner_key(record)
-    from ..core.source_catalog import _path_key
     if record.source_origin != _path_key(record.source_path):
         raise CompileError("Selected Local runtime source has inconsistent canonical identity")
     if not runtime_source_active(record.namespace, record.source_path, record.package_id):

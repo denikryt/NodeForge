@@ -6,10 +6,8 @@ import ast
 from types import MappingProxyType
 
 from ..core.compiler_identities import (
-    BindingId,
-    GroupCompilationIdentity,
-    local_function_id,
-    module_definition_function_id,
+    BindingId, GroupCompilationIdentity, local_function_id, module_definition_function_id,
+    inline_expansion_owner_scope,
 )
 from .call_resolution import (
     AnalyzedCall,
@@ -35,7 +33,9 @@ from .builtin_calls import (
     INPUT_DECLARATION_PLACEMENT_ERROR,
     analyze_builtin_call,
 )
-from .function_instances import function_materialization_owner_scope
+from .function_instances import (
+    function_materialization_owner_scope, direct_library_owner_scope_for_id,
+)
 from .call_modifiers import FunctionCallModifiers, extract_function_call_modifiers, reject_unsupported_modifiers
 from .constants import (
     OBJECT_PROPERTY_TYPES,
@@ -55,16 +55,16 @@ from .constants import (
 from .consteval import NOT_FOLDABLE, ConstEvalUnavailable, _const_eval, try_runtime_fold
 from .compile_time import CompileTimeSnapshot, detached_compile_time_mapping, _is_const_vector
 from ..core.errors import CompileError, InternalCompilerError
-from ..core.nf_types import NFType
-from ..core.class_types import ClassType, RuntimeType, physical_type
-from .class_declarations import ClassStoreExpression
-from ..core.nf_types import NUMERIC_NF_TYPES
+from ..core.nf_types import NFType, NUMERIC_NF_TYPES
+from ..core.class_types import ClassType, RuntimeType, physical_type, source_argument_type_matches
+from .class_declarations import (
+    ClassStoreExpression, resolve_visible_class, bind_constructor_arguments,
+)
 from ..core.value_defaults import INT_MIN, normalize_float_constant, normalize_int_constant
 from .numeric_semantics import resolve_numeric_binary, resolve_numeric_unary_minus
 from .runtime_bindings import RuntimeBindingSymbol
 from .group_context import GroupContextSlot
 from .callable_contracts import bind_imported_source_arguments, SourceCallableParameter
-from ..core.class_types import source_argument_type_matches
 from .ir import (
     IRFunctionMaterialization, IRFunctionMaterializationMode,
 )
@@ -103,6 +103,12 @@ from .values import (
     StructuralRuntimeLeaf,
     TupleResultShape,
 )
+
+from .runtime_capabilities import RuntimeRole
+from .root_inputs import is_input_call, is_geometry_request, bind_root_source_arguments
+from .function_signatures import compile_function_signature
+from .parsing import annotation_path
+from .source_bindings import SourceDefinitionBinding, SourceModuleNamespaceBinding
 
 
 _RESERVED_VALUE_LABELS = {
@@ -344,7 +350,6 @@ def build_semantic_environment(
             elif binding_id in object_ids:
                 raise InternalCompilerError("Internal error: non-Object binding has ObjectSemanticId")
     semantic_constants, const_eval_values = build_semantic_constant_snapshot(compile_time)
-    from .runtime_capabilities import RuntimeRole
     role = RuntimeRole.ROOT if runtime_role is None else RuntimeRole(runtime_role)
     return SemanticEnvironment(
         runtime_role=role,
@@ -392,7 +397,6 @@ def _resolve_source_materialization(
 def _source_materialization_owner_scope(materialization) -> str:
     """Keep inline semantic identity out of physical instance-key derivation."""
     if materialization.mode is IRFunctionMaterializationMode.INLINE:
-        from ..core.compiler_identities import inline_expansion_owner_scope
         return inline_expansion_owner_scope(materialization.call_site)
     return function_materialization_owner_scope(materialization)
 
@@ -479,7 +483,6 @@ class ExpressionAnalyzer:
 
     def analyze_source_argument(self, child, declaration, name, *, context):
         """Resolve a typed marker directly to BindingId, or analyze an ordinary operand."""
-        from .root_inputs import is_input_call, is_geometry_request
         if is_input_call(child) and not is_geometry_request(child):
             effects = self.environment.root_input_effects
             if effects is None:
@@ -499,7 +502,6 @@ class ExpressionAnalyzer:
 
     def bind_typed_source_arguments(self, signature, call, name, occurrence, *, context):
         """Bind and type-check typed source arguments in logical declaration order."""
-        from .root_inputs import bind_root_source_arguments
         declarations = {item.target_name: item for item in signature.declarations}
         templates = tuple(
             SourceCallableParameter(
@@ -560,7 +562,6 @@ class ExpressionAnalyzer:
 
     def _call_module_definition(self, node, name, resolved, cleaned_call, modifiers, *, receiver_path=None):
         """Bind and prepare an ordinary source definition or an implicit-receiver method."""
-        from .function_signatures import compile_function_signature
         session = self.environment.source_callable_session
         if session is None or not callable(self.environment.source_call_site_allocator):
             raise InternalCompilerError("Internal error: module call requires source session and occurrence allocator")
@@ -606,8 +607,6 @@ class ExpressionAnalyzer:
 
     def analyze_method_call(self, node, receiver_type):
         """Resolve a private method and insert the already analyzed receiver."""
-        from .class_declarations import annotation_path
-        from .source_bindings import SourceDefinitionBinding
         session = self.environment.source_callable_session
         if session is None or not callable(self.environment.source_call_site_allocator):
             raise InternalCompilerError("Internal error: method call requires source session and occurrence allocator")
@@ -1120,7 +1119,6 @@ class ExpressionAnalyzer:
         constructor = self._try_class_constructor(node)
         if constructor is not None:
             return constructor
-        from .root_inputs import is_geometry_request
         if is_geometry_request(node):
             if self.environment.root_input_effects is None or node.keywords:
                 raise CompileError("input(Geometry) requires an authorized root expression without keywords")
@@ -1135,7 +1133,6 @@ class ExpressionAnalyzer:
 
     def _try_class_constructor(self, node: ast.Call) -> ExpressionFact | None:
         """Analyze a visible class constructor, or leave a non-class call for normal resolution."""
-        from .class_declarations import annotation_path, resolve_visible_class, bind_constructor_arguments
         path = annotation_path(node.func)
         env = self.environment.callable_environment
         if path and path[0] not in self.environment.runtime_bindings and path[0] not in self.environment.lexical_owned_names and path[0] not in self.environment.const_eval_values and self.environment.source_callable_session is not None:
@@ -1306,7 +1303,6 @@ class ExpressionAnalyzer:
         if (name in self.environment.callable_environment.local_namespaces
                 and name not in self.environment.runtime_bindings
                 and name not in self.environment.const_eval_values):
-            from .source_bindings import SourceModuleNamespaceBinding
             binding = self.environment.callable_environment.local_namespaces[name]
             namespace = binding.namespace.title()
             if isinstance(binding, SourceModuleNamespaceBinding):
@@ -1362,7 +1358,6 @@ class ExpressionAnalyzer:
         if resolved.kind is CallableKind.LOCAL_FUNCTION and name in self.environment.callable_environment.local_definition_refs:
             # A top-level declaration belongs to a canonical source module,
             # even when invoked before its text or through a local alias.
-            from .source_bindings import SourceDefinitionBinding
             ref = self.environment.callable_environment.local_definition_refs[name]
             session = self.environment.source_callable_session
             snapshot = None if session is None else session.module_snapshots.get(ref.module)
@@ -1475,7 +1470,6 @@ class ExpressionAnalyzer:
         fn = self.environment.callable_environment.local_functions[name]
         if not isinstance(fn, ast.FunctionDef):
             raise InternalCompilerError(f"Internal error: local function {name!r} is not an AST definition")
-        from .function_signatures import compile_function_signature
         if fn.args.posonlyargs or fn.args.vararg or fn.args.kwarg or fn.args.kwonlyargs or fn.args.kw_defaults:
             raise CompileError(f"{name}() accepts only ordinary named parameters")
         definition_owner = self.environment.source_definition_owner or self.environment.source_owner_scope
@@ -1518,7 +1512,6 @@ class ExpressionAnalyzer:
 
     def _call_extension(self, node: ast.Call, name: str, resolved: ResolvedCallable, cleaned_call: ast.Call, modifiers: FunctionCallModifiers) -> ExpressionFact:
         """Analyze an extension call and record its dependency owner."""
-        from .runtime_capabilities import RuntimeRole
         if (self.environment.runtime_role is RuntimeRole.NESTED
                 and resolved.target.owner[0] in {"local-runtime", "examples-runtime"}):
             raise CompileError(
@@ -1561,7 +1554,6 @@ class ExpressionAnalyzer:
             )
         function_id = resolved.library_function_id
         if binding.namespace == "local":
-            from .function_instances import direct_library_owner_scope_for_id
             # Keep the definition owner canonical so unmarked nested
             # helpers can remain shared across unique occurrences.
             definition_owner = direct_library_owner_scope_for_id(function_id)

@@ -12,6 +12,8 @@ from .interface import _set_socket_default, _is_root_interface_item, _interface_
 from .socket_types import socket_type_for_nf_type, validate_runtime_value_socket
 from .values import make_value
 
+from .constant_nodes import _new_node
+
 
 def _inputs(tree):
     """Return the actual native INPUT projection in interface order."""
@@ -146,7 +148,6 @@ def bind_root_inputs(tree, plan, endpoint):
     if plan is None or not plan.bindings:
         return {}
     if endpoint.node is None:
-        from .nodes import _new_node
         if any(node.bl_idname == "NodeGroupInput" for node in tree.nodes):
             raise CompileError("input(): canonical Group Input was not selected")
         endpoint.node = _new_node(tree, "NodeGroupInput", -1100, 0)

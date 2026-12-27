@@ -22,7 +22,7 @@ from ..core.errors import CompileError
 from ..core.value_defaults import canonicalize_color_components
 from ..core.class_types import ClassType
 from .socket_types import runtime_socket_nf_type
-from .nodes import _new_node
+from .constant_nodes import _new_node
 from .values import Value, DeferredConstant, AbsentOperand, make_value
 from .input_delivery import deliver_input, validate_input
 

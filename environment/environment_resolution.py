@@ -13,6 +13,13 @@ from ..semantic.source_environment import (
     ResolvedOSErrorFailure, ResolvedPackageNamespace,
 )
 
+from ..extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
+from ..core.compiler_identities import library_owner_key, system_owner_key, ModuleId
+from ..semantic.source_modules import parse_source_module
+from ..core.local_index import ExamplesSourceIndex, LocalSourceIndex
+from .local_runtime import capture_local_runtime_session, local_runtime_owner_key
+from ..core.extension_contracts import ExtensionCallableId
+
 def _resolved_failure_from_exception(exc: Exception) -> ResolvedCatalogFailure:
     """Detach one supported discovery/normalization failure for catalog replay."""
     if isinstance(exc, CompileError):
@@ -33,8 +40,6 @@ def _resolved_failure_from_exception(exc: Exception) -> ResolvedCatalogFailure:
 
 def _resolve_environment_parts(*, capture_local: bool):
     """Resolve shared package/extension selections with optional eager Local capture."""
-    from ..extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
-    from ..core.compiler_identities import library_owner_key, system_owner_key
 
     manifests = tuple(packages.active_package_manifest_snapshot())
     manifests_by_id = {manifest.package_id: manifest for manifest in manifests}
@@ -129,8 +134,6 @@ def _resolve_environment_parts(*, capture_local: bool):
 
             # Freeze every package source before discovering or validating any
             # export; members and later semantic preparation use this revision.
-            from ..core.compiler_identities import ModuleId
-            from ..semantic.source_modules import parse_source_module
             frozen_sources = {}
             functions_root = manifest.root_for("functions")
             for record in functions_by_package.get(package_id, ()):
@@ -265,7 +268,6 @@ def _resolve_environment_parts(*, capture_local: bool):
         )
     else:
         try:
-            from ..core.local_index import ExamplesSourceIndex
             legacy_records = tuple(record for record in candidates
                                    if not record.folder_path and record.kind != "runtime")
             entries = catalog.unique_records_from_candidates(namespace, legacy_records)
@@ -309,7 +311,6 @@ def _resolve_environment_parts(*, capture_local: bool):
 
 def _capture_local_catalog() -> ResolvedCatalog:
     """Capture a complete immutable Local inventory or a replayable failure."""
-    from ..core.local_index import LocalSourceIndex
 
     try:
         roots, files = local_sources._catalog_input_paths()
@@ -371,8 +372,6 @@ class _LocalRuntimeRegistrySlot:
 
     def admit(self, record):
         """Capture one selected owner without changing any prior frozen registry."""
-        from .local_runtime import capture_local_runtime_session, local_runtime_owner_key
-        from ..core.extension_contracts import ExtensionCallableId
 
         owner = local_runtime_owner_key(record)
         if owner not in self._sessions:

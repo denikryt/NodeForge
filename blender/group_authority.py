@@ -12,7 +12,9 @@ import bpy
 from ..core.errors import CompileError
 from ..semantic.function_instances import (
     COMPOSITION_ROOT_ID_PROP, FUNCTION_ROOT_OWNER_ID_PROP, validate_root_owner_id,
+    FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP,
 )
+
 
 TRANSACTION_PRIVATE_PROP = "nodeforge_transaction_private_v1"
 SESSION_PUBLISHED_GROUPS_KEY = "nodeforge.blender_group_backend.session_published_groups.v1"
@@ -127,7 +129,6 @@ def find_unique_authoritative_group(
     copied ID duplicates custom properties, so neither Blender naming nor the
     selected pointer may decide which duplicate is authoritative.
     """
-    from ..core.errors import CompileError
 
     matches = []
     for group in bpy.data.node_groups:
@@ -163,10 +164,6 @@ def detach_selected_source_owner(group) -> None:
     Only authoritative lookup attributes are removed; graph contents and
     generated-resource provenance remain untouched.
     """
-    from ..core.errors import CompileError
-    from ..semantic.function_instances import (
-        FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP,
-    )
 
     if not _is_live_exact(group) or getattr(group, "bl_idname", None) != "GeometryNodeTree":
         raise CompileError("Select a live Geometry Node function-group copy to detach")

@@ -76,6 +76,10 @@ Mesh Compute declarations and buffer validation live in `mesh_compute/`;
 physical runtime bindings and transports live in `blender/mesh_compute/`.
 The public `extension_api.py` re-exports the context and runtime value classes
 owned by `blender/extension_context.py`.
+Reserved-name validation is shared through `semantic/source_bindings.py`, and
+AST path helpers through `semantic/parsing.py`. Native scalar producers live in
+`blender/constant_nodes.py`; `blender/input_delivery.py` owns input realization
+and vector construction.
 
 Run Ruff, Basedpyright and the metrics script from the checkout root.
 Ruff and the metrics script check runtime Python sources: root modules,

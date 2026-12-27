@@ -13,9 +13,18 @@ import math
 from dataclasses import dataclass
 from collections.abc import Callable, Mapping
 
-from ...mesh_compute import MeshInputs, MeshComputeResult, normalize_mesh_result
+from ...mesh_compute import (
+    MeshInputs, MeshComputeResult, normalize_mesh_result, fingerprint_mesh_inputs,
+)
 from .contracts import EvaluatedMeshCompute
 from .transports import direct_mesh_update
+
+from ...core.nf_types import NFType
+from ...semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
+import warnings
+from ...environment.local_runtime import runtime_source_active
+from ...core.errors import CompileError
+from ..interface import _get_group_input_declarations
 
 
 @dataclass(frozen=True)
@@ -94,7 +103,6 @@ def prefix_from_geometry_socket(group, socket, parameters: Mapping[str, object],
     Their values are baked to private POINT attributes in the *prefix only* and
     must never be published as user attributes.
     """
-    from ...core.nf_types import NFType
 
     if socket is None or not getattr(socket, "is_output", False) or socket.type != "GEOMETRY":
         raise ValueError("Mesh Compute prefix requires an output Geometry socket")
@@ -119,7 +127,6 @@ def prefix_from_geometry_socket(group, socket, parameters: Mapping[str, object],
     # A private evaluated-prefix NodeTree is never a second authoritative root.
     # Blender copies custom properties with ID.copy(), including root-owner
     # identity and the old group's generated-resource manifest.
-    from ...semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
     from ..group_authority import mark_transaction_private
     from ..generated_resources import clear_group_manifest
 
@@ -185,7 +192,6 @@ def prefix_from_geometry_socket(group, socket, parameters: Mapping[str, object],
 
 def runtime_parameters_from_evaluated(mesh, declaration: Mapping[str, tuple[str, object]]) -> dict[str, object]:
     """Resolve private POINT-domain uniform scalar fields to typed kernel parameters."""
-    from ...core.nf_types import NFType
 
     out = {}
     count = len(mesh.vertices)
@@ -246,7 +252,6 @@ def _saved_private_result_proxy(owner, modifier):
     authoritative Mesh Compute root and its exact first GN modifier.
     """
     import bpy
-    from ...semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
     from ..generated_resources import manifest_resources, read_group_manifest, read_id_metadata
     from ..group_authority import is_authority_ineligible_group
 
@@ -308,7 +313,6 @@ def saved_runtime_status(owner, modifier=None) -> str | None:
 def _invalidate_saved_runtime_roots():
     """Close verified saved output proxies after a file load or addon registration."""
     import bpy
-    import warnings
 
     _MISSING_SAVED_RUNTIME.clear()
     for owner in tuple(bpy.data.objects):
@@ -431,7 +435,6 @@ def _can_skip_foreign_depsgraph_updates(scene) -> bool:
     full validation. This is an optimization, never a cache authority.
     """
     import bpy
-    from ...environment.local_runtime import runtime_source_active
 
     if scene is None or bpy.context.scene is not scene:
         return False
@@ -574,7 +577,6 @@ def _on_render_pre(scene, depsgraph=None):
     if bpy.app.background:
         _handle_scene_update(scene)
     elif not scene.render.use_lock_interface:
-        import warnings
         warnings.warn('Mesh Compute interactive render requires Lock Interface; '
                       'runtime refresh is not supported from the render thread', RuntimeWarning)
 
@@ -862,7 +864,6 @@ def evaluate_modifier_binding(owner, modifier=None, *, source_scene=None, skip_u
     only if both numerical inputs and the entire native source are unchanged.
     """
     import bpy
-    from ...mesh_compute import fingerprint_mesh_inputs
 
     binding = get_modifier_binding(owner, modifier)
     if _modifier_identity(binding.modifier) in _GUARDED_MODIFIERS:
@@ -872,7 +873,6 @@ def evaluate_modifier_binding(owner, modifier=None, *, source_scene=None, skip_u
     previous_published = binding.last_published
     try:
         if binding.prepared.source_origin is not None:
-            from ...environment.local_runtime import runtime_source_active
             if not runtime_source_active(binding.prepared.source_namespace,
                                          binding.prepared.source_origin,
                                          binding.prepared.source_package_id):
@@ -939,7 +939,6 @@ def evaluate_modifier_binding(owner, modifier=None, *, source_scene=None, skip_u
             except Exception as retire_error:
                 # Pointer publication has committed: an old-ID retirement
                 # warning must not invalidate the new authoritative result.
-                import warnings
                 warnings.warn(f"Mesh Compute retained previous Mesh: {retire_error}",
                               RuntimeWarning, stacklevel=2)
         return new_mesh
@@ -965,7 +964,6 @@ def evaluate_modifier_binding(owner, modifier=None, *, source_scene=None, skip_u
                 try:
                     binding.group.update_tag()
                 except Exception as tag_error:
-                    import warnings
                     warnings.warn(f"Mesh Compute could not tag invalid output: {tag_error}",
                                   RuntimeWarning, stacklevel=2)
             # A previously committed Mesh may have been detached by either
@@ -975,7 +973,6 @@ def evaluate_modifier_binding(owner, modifier=None, *, source_scene=None, skip_u
                 try:
                     _retire_previous_published(binding, previous_published)
                 except Exception as retire_error:
-                    import warnings
                     warnings.warn(f"Mesh Compute retained previous Mesh after error: {retire_error}",
                                   RuntimeWarning, stacklevel=2)
         finally:
@@ -986,7 +983,6 @@ def evaluate_modifier_binding(owner, modifier=None, *, source_scene=None, skip_u
                 try:
                     bpy.data.meshes.remove(new_mesh)
                 except Exception as cleanup_error:
-                    import warnings
                     warnings.warn(f"Mesh Compute retained unreferenced candidate Mesh: {cleanup_error}",
                                   RuntimeWarning, stacklevel=2)
         raise
@@ -1040,8 +1036,6 @@ def prepare_modifier_input_migration(owner, modifier, old_group, new_group) -> M
     NodeForge's InputDeclarationId is authoritative; display names and the
     Blender Socket_N identifier are physical locators only, not identity.
     """
-    from ...core.errors import CompileError
-    from ..interface import _get_group_input_declarations
 
     def declaration_socket_map(group):
         sockets = {}

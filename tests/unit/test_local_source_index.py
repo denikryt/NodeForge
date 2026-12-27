@@ -357,7 +357,8 @@ def test_local_browser_and_selected_source_ui_keep_duplicate_paths(storage, monk
     method = next(x for x in tree.body if isinstance(x, ast.FunctionDef) and x.name == 'create_local_source_group')
     env = resolve_environment()
     calls = []
-    namespace = {'resolve_environment': lambda: env, 'CompileError': CompileError,
+    # This isolated FunctionDef uses the compiler's module-level os import.
+    namespace = {'os': os, 'resolve_environment': lambda: env, 'CompileError': CompileError,
                  '_new_group_backend': lambda selected: selected,
                  'materialize_library_entry_group_for_record': lambda record, backend: calls.append((record, backend)),
                  'create_selected_library_group_auto': lambda namespace, origin, **kw: (calls.append((namespace, origin, kw['resolved_environment'])), False)}

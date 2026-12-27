@@ -25,6 +25,10 @@ from .residualization import _preprocess_compile_time
 from .runtime_bindings import RuntimeBindingSymbol
 from .body import BodyOwner, BodyEntryState, CompileTimeEffects, BodyServices, BodyMode, lower_basic_body
 
+from .group import SemanticGroupCompilation
+from .runtime_capabilities import RuntimeRole
+from .function_signatures import resolve_parameter_annotation
+
 
 def compile_function_definition(
     fn: ast.FunctionDef,
@@ -43,8 +47,6 @@ def compile_function_definition(
     physical sockets are emitted from the same IRInputDeclaration objects as
     the signature contract. A terminal return publishes only declared outputs.
     """
-    from .group import SemanticGroupCompilation
-    from .runtime_capabilities import RuntimeRole
 
     if not isinstance(compilation_identity, GroupCompilationIdentity):
         raise TypeError("Function compilation requires GroupCompilationIdentity")
@@ -154,7 +156,6 @@ def compile_function_definition(
     if fn.returns is not None:
         if len(outputs) != 1:
             raise CompileError(f"{fn.name}() scalar return annotation is incompatible with tuple return")
-        from .function_signatures import resolve_parameter_annotation
         declared, _ = resolve_parameter_annotation(fn.returns, type_resolver=type_resolver)
         if declared is None:
             raise CompileError(f"{fn.name}() return annotation must be one runtime type")
