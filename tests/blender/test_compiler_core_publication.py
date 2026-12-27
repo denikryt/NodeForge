@@ -675,7 +675,8 @@ a = r.double
 def test_all_remapped_roots_are_authoritative_even_if_first_retirement_fails(monkeypatch):
     """Real remaps finish; a retirement failure cannot make active roots private."""
     from NodeForge import compiler
-    from NodeForge.blender.root_update import RootUpdateError, validate_base_target
+    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.blender.group_authority import validate_base_target
 
     root = tree("Core retirement actual root")
     origin = "text:core-retirement-actual"

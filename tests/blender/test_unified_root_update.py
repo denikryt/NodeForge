@@ -3,6 +3,7 @@
 from helpers import *
 
 from NodeForge.blender import root_update
+from NodeForge.blender.interface import _interface_signature
 
 
 def _root(name):
@@ -21,7 +22,7 @@ def _root(name):
 
 def _interface(tree):
     """Return socket contract preserving identifiers, order and default values."""
-    return root_update._interface_signature(tree)
+    return _interface_signature(tree)
 
 
 def test_update_preserves_root_interface_io_custom_props_and_replaces_manual_group_chain():

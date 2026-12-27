@@ -14,6 +14,22 @@ from ..semantic.callable_contracts import GroupInputContract, GroupOutputContrac
 from ..core.value_defaults import canonicalize_color_components
 
 
+def _interface_signature(tree):
+    """Capture immutable interface ordering, identities and defaults for validation."""
+    signature = []
+    for item in tree.interface.items_tree:
+        default = getattr(item, 'default_value', None)
+        if default is not None and not isinstance(default, (int, float, bool, str)):
+            try:
+                default = tuple(default)
+            except TypeError:
+                default = repr(default)
+        signature.append((item.item_type, item.name, getattr(item, 'identifier', None),
+                          getattr(item, 'in_out', None), getattr(item, 'socket_type', None),
+                          default))
+    return tuple(signature)
+
+
 def has_named_results(group):
     """Read the persistent result carrier; legacy groups are positional."""
     return bool(group.get(NAMED_RESULTS_PROP, False))

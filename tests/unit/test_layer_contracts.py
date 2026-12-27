@@ -153,3 +153,24 @@ assert 'bpy' not in sys.modules
 """
     env = dict(os.environ, PYTHONPATH=str(root.parent))
     subprocess.run([sys.executable, "-c", code], cwd=root, env=env, check=True)
+
+
+@pytest.mark.parametrize(
+    "module",
+    ("root_candidate", "root_inputs", "root_outputs", "editor_history", "group_authority", "interface"),
+)
+def test_root_physical_helpers_do_not_import_orchestration(module):
+    """Root admission and interface helpers stay below the publication workflow."""
+    from test_module_boundaries import _build_import_graph
+
+    graph = _build_import_graph(module_scope_only=False)
+    dependencies = graph[f"NodeForge.blender.{module}"]
+    assert dependencies.isdisjoint({"NodeForge.compiler", "NodeForge.blender.root_update"})
+
+
+def test_root_publication_does_not_import_compiler():
+    """Physical publication uses shared authority checks without calling its owner."""
+    from test_module_boundaries import _build_import_graph
+
+    graph = _build_import_graph(module_scope_only=False)
+    assert "NodeForge.compiler" not in graph["NodeForge.blender.root_update"]

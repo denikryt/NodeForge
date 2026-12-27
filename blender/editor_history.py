@@ -5,6 +5,7 @@ from bpy.app.handlers import persistent
 
 from ..semantic.function_instances import COMPOSITION_ROOT_ID_PROP
 from ..core.errors import CompileError
+from .group_authority import validate_base_target
 
 _compiled_roots = {}
 _pending = ()
@@ -17,7 +18,6 @@ def remember_compiled_root(tree):
 
 def _eligible(tree):
     """Accept only current local editable base roots."""
-    from .root_update import validate_base_target
     try:
         validate_base_target(tree)
     except (CompileError, ReferenceError):

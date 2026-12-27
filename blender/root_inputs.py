@@ -8,7 +8,7 @@ from ..core.value_defaults import canonicalize_group_input_default
 from ..semantic.ir import IRInputDeclaration
 from ..semantic.root_inputs import CONFIGURABLE_INPUT_TYPES
 from ..core.result_keys import validate_named_result_key
-from .interface import _set_socket_default, _is_root_interface_item
+from .interface import _set_socket_default, _is_root_interface_item, _interface_signature
 from .socket_types import socket_type_for_nf_type, validate_runtime_value_socket
 from .values import make_value
 
@@ -21,7 +21,6 @@ def _inputs(tree):
 
 def _signature(tree, *, inputs, include_outputs=True):
     """Capture only interface contract metadata of this private working tree."""
-    from .root_update import _interface_signature
     records = []
     for item, record in zip(tree.interface.items_tree, _interface_signature(tree)):
         is_input = item.item_type == "SOCKET" and item.in_out == "INPUT"

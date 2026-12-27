@@ -154,7 +154,7 @@ def _schema(tree):
 
 def test_successive_authored_scripts_replace_output_and_ordinary_nodes():
     """A newly compiled function result wholly replaces the previous root output."""
-    from NodeForge.blender.root_update import _interface_signature
+    from NodeForge.blender.interface import _interface_signature
 
     root = bpy.data.node_groups.new("Output successive", "GeometryNodeTree")
     _socket(root, "Geometry")

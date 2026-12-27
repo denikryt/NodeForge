@@ -166,7 +166,7 @@ def prepare_direct_source(source: str, target=None, *, module_context: str | Non
                                      new_root_owner_id, validate_root_owner_id)
     from .semantic.source_modules import parse_source_module
     from .blender.direct_composition import validate_prepared_direct, prepare_definition_entries
-    from .blender.root_update import validate_base_target
+    from .blender.group_authority import validate_base_target, _validate_composition_root_owner_id
     from .core.source_catalog import _path_key
 
     if not isinstance(source, str) or not source.strip():
@@ -218,21 +218,6 @@ def prepare_direct_source(source: str, target=None, *, module_context: str | Non
                                 physical_root_id, target, original_root_id, mode)
 
 
-def _validate_composition_root_owner_id(target, root_id: str) -> None:
-    """Reject a copied live composition ID before any root-producing publication."""
-    import bpy
-    from .semantic.function_instances import COMPOSITION_ROOT_ID_PROP, validate_root_owner_id
-    from .blender.group_authority import is_authority_ineligible_group
-
-    root_id = validate_root_owner_id(root_id)
-    for candidate in bpy.data.node_groups:
-        if candidate.as_pointer() == target.as_pointer() or is_authority_ineligible_group(candidate):
-            continue
-        stored = candidate.get(COMPOSITION_ROOT_ID_PROP)
-        if stored and validate_root_owner_id(stored) == root_id:
-            raise CompileError(f"Multiple root node groups share NodeForge composition ID {root_id}")
-
-
 @dataclass(frozen=True)
 class RootCompileResult:
     """One compilation outcome, with boundary-link losses and newly placed groups."""
@@ -255,7 +240,7 @@ def compile_source_in_tree(source: str, target, *, module_context: str | None = 
     The semantic body is the sole mode selector; no source text or historical
     root state decides which physical graph owns this invocation.
     """
-    from .blender.root_update import validate_base_target
+    from .blender.group_authority import validate_base_target
     validate_base_target(target)
     attempt = prepare_direct_source(source, target, module_context=module_context,
                                      resolved_environment=resolved_environment)
@@ -264,7 +249,8 @@ def compile_source_in_tree(source: str, target, *, module_context: str | None = 
 
 def publish_prepared_source(attempt: PreparedDirectSource, target) -> RootCompileResult:
     """Consume the exact prepared attempt against its admitted base tree."""
-    from .blender.root_update import publish_prepared_root, validate_base_target
+    from .blender.root_update import publish_prepared_root
+    from .blender.group_authority import validate_base_target, _validate_composition_root_owner_id
     from .semantic.function_instances import COMPOSITION_ROOT_ID_PROP, validate_root_owner_id
 
     if not isinstance(attempt, PreparedDirectSource) or attempt._consumed:

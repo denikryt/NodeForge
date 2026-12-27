@@ -7,8 +7,8 @@ from dataclasses import dataclass
 
 
 from ..core.errors import CompileError, CompileRecoveryError
-from ..semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
-from .group_authority import is_authority_ineligible_group
+from .group_authority import validate_base_target, _validate_composition_root_owner_id
+from .interface import _interface_signature
 from .group_backend import BlenderGroupBuildTransaction
 
 
@@ -31,23 +31,6 @@ class RootUpdateError(CompileError):
         """Retain whether a failed attempt needs Blender Undo history."""
         super().__init__(message)
         self.may_have_mutated = may_have_mutated
-
-
-def validate_base_target(target):
-    """Reject ineligible roots at the earliest boundary shared by UI/API."""
-    if getattr(target, 'bl_idname', None) != 'GeometryNodeTree':
-        raise CompileError('Open a base Geometry Nodes tree in the Node Editor')
-    if (getattr(target, 'library', None) is not None
-            or getattr(target, 'is_library_indirect', False)
-            or not getattr(target, 'is_editable', True)):
-        raise CompileError('The base Geometry Nodes tree is linked or read-only')
-    if is_authority_ineligible_group(target):
-        raise CompileError('Transaction-private node groups cannot be used as a base tree')
-    if target.get(FUNCTION_ROOT_OWNER_ID_PROP) or target.get('nodeforge_function_definition_owner'):
-        raise CompileError('An authoritative NodeForge function group cannot be used as a base tree')
-    if target.get('nodeforge_mesh_compute_stage_v1'):
-        raise CompileError('Mesh Compute-managed private roots cannot be used as a base tree')
-    return target
 
 
 def _ordinary(tree):
@@ -111,22 +94,6 @@ def _resolve_socket(node, ref, *, output):
     if len(candidates) == 1 and list(sockets).index(candidates[0]) == index:
         return candidates[0]
     return None
-
-
-def _interface_signature(tree):
-    """Capture immutable interface ordering, identities and defaults for validation."""
-    signature = []
-    for item in tree.interface.items_tree:
-        default = getattr(item, 'default_value', None)
-        if default is not None and not isinstance(default, (int, float, bool, str)):
-            try:
-                default = tuple(default)
-            except TypeError:
-                default = repr(default)
-        signature.append((item.item_type, item.name, getattr(item, 'identifier', None),
-                          getattr(item, 'in_out', None), getattr(item, 'socket_type', None),
-                          default))
-    return tuple(signature)
 
 
 def _definition_shape(node):
@@ -449,7 +416,6 @@ def publish_prepared_root(prepared, target, backend, session, *, entries,
                 manifest = resources.manifest()
                 write_group_manifest(working, manifest)
             elif resources.resources:
-                from ..compiler import _validate_composition_root_owner_id
                 _validate_composition_root_owner_id(target, root_owner_uuid)
                 manifest = _retained_root_manifest(target, manifest, resources)
                 write_group_manifest(working, manifest)

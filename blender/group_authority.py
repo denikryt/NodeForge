@@ -9,6 +9,11 @@ from __future__ import annotations
 
 import bpy
 
+from ..core.errors import CompileError
+from ..semantic.function_instances import (
+    COMPOSITION_ROOT_ID_PROP, FUNCTION_ROOT_OWNER_ID_PROP, validate_root_owner_id,
+)
+
 TRANSACTION_PRIVATE_PROP = "nodeforge_transaction_private_v1"
 SESSION_PUBLISHED_GROUPS_KEY = "nodeforge.blender_group_backend.session_published_groups.v1"
 
@@ -39,6 +44,34 @@ def mark_transaction_private(group) -> None:
 def is_transaction_private(group) -> bool:
     """Return the private-artifact marker; a failed read cannot establish authority."""
     return bool(group.get(TRANSACTION_PRIVATE_PROP))
+
+
+def validate_base_target(target):
+    """Reject ineligible roots at the earliest boundary shared by UI/API."""
+    if getattr(target, 'bl_idname', None) != 'GeometryNodeTree':
+        raise CompileError('Open a base Geometry Nodes tree in the Node Editor')
+    if (getattr(target, 'library', None) is not None
+            or getattr(target, 'is_library_indirect', False)
+            or not getattr(target, 'is_editable', True)):
+        raise CompileError('The base Geometry Nodes tree is linked or read-only')
+    if is_authority_ineligible_group(target):
+        raise CompileError('Transaction-private node groups cannot be used as a base tree')
+    if target.get(FUNCTION_ROOT_OWNER_ID_PROP) or target.get('nodeforge_function_definition_owner'):
+        raise CompileError('An authoritative NodeForge function group cannot be used as a base tree')
+    if target.get('nodeforge_mesh_compute_stage_v1'):
+        raise CompileError('Mesh Compute-managed private roots cannot be used as a base tree')
+    return target
+
+
+def _validate_composition_root_owner_id(target, root_id: str) -> None:
+    """Reject a copied live composition ID before any root-producing publication."""
+    root_id = validate_root_owner_id(root_id)
+    for candidate in bpy.data.node_groups:
+        if candidate.as_pointer() == target.as_pointer() or is_authority_ineligible_group(candidate):
+            continue
+        stored = candidate.get(COMPOSITION_ROOT_ID_PROP)
+        if stored and validate_root_owner_id(stored) == root_id:
+            raise CompileError(f"Multiple root node groups share NodeForge composition ID {root_id}")
 
 
 def _session_published_registry() -> dict[int, object]:
@@ -189,6 +222,7 @@ def detach_selected_source_owner(group) -> None:
 
 __all__ = [
     "TRANSACTION_PRIVATE_PROP",
+    "validate_base_target",
     "forget",
     "find_unique_authoritative_group",
     "detach_selected_source_owner",

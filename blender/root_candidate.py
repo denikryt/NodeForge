@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..core.errors import CompileError
 from ..semantic.function_instances import COMPOSITION_ROOT_ID_PROP
 from .ir_lowering import RootInputEndpoint
-from .root_update import _interface_signature
+from .interface import _interface_signature
 
 
 def build_working_root(prepared, original, backend, session, *, transaction,

@@ -6,6 +6,7 @@ import pytest
 from NodeForge import compiler
 from NodeForge.blender import group_backend as backend, raw_nodes as raw
 from NodeForge.blender import root_candidate, root_update
+from NodeForge.blender.interface import _interface_signature
 from NodeForge.blender.group_authority import mark_transaction_private
 from NodeForge.core.errors import CompileError
 from test_native_collection_copy import trees, _links
@@ -29,7 +30,7 @@ def _snapshot(tree, *, interface_ids=True):
                      for side in (node.inputs, node.outputs))
     return (sorted((n.name, n.bl_idname, sockets(n)) for n in tree.nodes),
             _links(tree), tuple(row if interface_ids else row[:2] + row[3:]
-                          for row in root_update._interface_signature(tree)))
+                          for row in _interface_signature(tree)))
 
 
 def _inventory():
