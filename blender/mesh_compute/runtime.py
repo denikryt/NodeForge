@@ -13,7 +13,9 @@ import math
 from dataclasses import dataclass
 from collections.abc import Callable, Mapping
 
-from ..mesh_compute import MeshInputs, MeshComputeResult, normalize_mesh_result
+from ...mesh_compute import MeshInputs, MeshComputeResult, normalize_mesh_result
+from .contracts import EvaluatedMeshCompute
+from .transports import direct_mesh_update
 
 
 @dataclass(frozen=True)
@@ -33,14 +35,6 @@ class PreparedMeshComputeStage:
     source_origin: str | None = None
     source_namespace: str = "local"
     source_package_id: str = ""
-
-
-@dataclass(frozen=True)
-class EvaluatedMeshCompute:
-    """A validated result ready for a transport to publish into a fresh Blender ID."""
-
-    inputs: MeshInputs
-    result: MeshComputeResult
 
 
 def mesh_inputs_from_evaluated(mesh, reads: tuple[str, ...]) -> MeshInputs:
@@ -100,7 +94,7 @@ def prefix_from_geometry_socket(group, socket, parameters: Mapping[str, object],
     Their values are baked to private POINT attributes in the *prefix only* and
     must never be published as user attributes.
     """
-    from ..core.nf_types import NFType
+    from ...core.nf_types import NFType
 
     if socket is None or not getattr(socket, "is_output", False) or socket.type != "GEOMETRY":
         raise ValueError("Mesh Compute prefix requires an output Geometry socket")
@@ -125,9 +119,9 @@ def prefix_from_geometry_socket(group, socket, parameters: Mapping[str, object],
     # A private evaluated-prefix NodeTree is never a second authoritative root.
     # Blender copies custom properties with ID.copy(), including root-owner
     # identity and the old group's generated-resource manifest.
-    from ..semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
-    from .group_authority import mark_transaction_private
-    from .generated_resources import clear_group_manifest
+    from ...semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
+    from ..group_authority import mark_transaction_private
+    from ..generated_resources import clear_group_manifest
 
     # Register the exact ID before any other mutation can fail; transaction
     # rollback deletes this ID, not an object found by copied metadata.
@@ -191,7 +185,7 @@ def prefix_from_geometry_socket(group, socket, parameters: Mapping[str, object],
 
 def runtime_parameters_from_evaluated(mesh, declaration: Mapping[str, tuple[str, object]]) -> dict[str, object]:
     """Resolve private POINT-domain uniform scalar fields to typed kernel parameters."""
-    from ..core.nf_types import NFType
+    from ...core.nf_types import NFType
 
     out = {}
     count = len(mesh.vertices)
@@ -252,9 +246,9 @@ def _saved_private_result_proxy(owner, modifier):
     authoritative Mesh Compute root and its exact first GN modifier.
     """
     import bpy
-    from ..semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
-    from .generated_resources import manifest_resources, read_group_manifest, read_id_metadata
-    from .group_authority import is_authority_ineligible_group
+    from ...semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
+    from ..generated_resources import manifest_resources, read_group_manifest, read_id_metadata
+    from ..group_authority import is_authority_ineligible_group
 
     if owner.type != 'MESH' or len(owner.modifiers) != 1 or owner.modifiers[0].as_pointer() != modifier.as_pointer():
         raise ValueError('Mesh Compute saved root requires a private first and only modifier')
@@ -385,7 +379,7 @@ def register_runtime_load_handler():
     # Blender invokes addon.register() with restricted bpy.data in some paths.
     # Install the load hook immediately, but defer saved-root inspection until
     # unrestricted ID collections are available (same rule as resource cleanup).
-    from .generated_resources import _can_access_blender_id_collections
+    from ..generated_resources import _can_access_blender_id_collections
     if _can_access_blender_id_collections():
         _invalidate_saved_runtime_roots()
     else:
@@ -437,7 +431,7 @@ def _can_skip_foreign_depsgraph_updates(scene) -> bool:
     full validation. This is an optimization, never a cache authority.
     """
     import bpy
-    from ..environment.local_runtime import runtime_source_active
+    from ...environment.local_runtime import runtime_source_active
 
     if scene is None or bpy.context.scene is not scene:
         return False
@@ -868,8 +862,7 @@ def evaluate_modifier_binding(owner, modifier=None, *, source_scene=None, skip_u
     only if both numerical inputs and the entire native source are unchanged.
     """
     import bpy
-    from ..mesh_compute import fingerprint_mesh_inputs
-    from .mesh_compute_transports import direct_mesh_update
+    from ...mesh_compute import fingerprint_mesh_inputs
 
     binding = get_modifier_binding(owner, modifier)
     if _modifier_identity(binding.modifier) in _GUARDED_MODIFIERS:
@@ -879,7 +872,7 @@ def evaluate_modifier_binding(owner, modifier=None, *, source_scene=None, skip_u
     previous_published = binding.last_published
     try:
         if binding.prepared.source_origin is not None:
-            from ..environment.local_runtime import runtime_source_active
+            from ...environment.local_runtime import runtime_source_active
             if not runtime_source_active(binding.prepared.source_namespace,
                                          binding.prepared.source_origin,
                                          binding.prepared.source_package_id):
@@ -1047,8 +1040,8 @@ def prepare_modifier_input_migration(owner, modifier, old_group, new_group) -> M
     NodeForge's InputDeclarationId is authoritative; display names and the
     Blender Socket_N identifier are physical locators only, not identity.
     """
-    from ..core.errors import CompileError
-    from .interface import _get_group_input_declarations
+    from ...core.errors import CompileError
+    from ..interface import _get_group_input_declarations
 
     def declaration_socket_map(group):
         sockets = {}

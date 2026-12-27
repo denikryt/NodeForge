@@ -2,7 +2,7 @@
 
 import bpy
 
-from NodeForge.blender.mesh_compute_runtime import _publication_fingerprint
+from NodeForge.blender.mesh_compute.runtime import _publication_fingerprint
 
 
 def test_native_attribute_hash_catches_position_seams_sharpness_and_uv_changes():

@@ -10,6 +10,10 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 # Keep this list intentionally small. These are public/cross-phase anchors and package
 # boundaries; internal implementation filenames are free to evolve inside each owner.
 CANONICAL_OWNER_ANCHORS = (
+    "mesh_compute/__init__.py",
+    "blender/mesh_compute/__init__.py",
+    "blender/mesh_compute/contracts.py",
+    "blender/mesh_compute/runtime.py",
     "workflow/__init__.py",
     "workflow/compiler.py",
     "workflow/compile_workflow.py",
@@ -41,6 +45,9 @@ CANONICAL_OWNER_ANCHORS = (
 # These namespaces were retired as ownership surfaces. Their return would reintroduce the
 # ambiguous routing/layout removed by the ownership split, rather than merely rename an internal file.
 RETIRED_OWNER_PATHS = (
+    "mesh_compute.py",
+    "blender/mesh_compute_runtime.py",
+    "blender/mesh_compute_transports",
     "compiler.py",
     "blender/compile_workflow.py",
     "blender/source_workflow.py",

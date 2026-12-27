@@ -9,7 +9,7 @@ from pathlib import Path
 
 import bpy
 sys.path.insert(0, os.environ.get("NODEFORGE_PARENT", str(Path(__file__).resolve().parents[3])))
-from NodeForge.blender import mesh_compute_runtime as rt
+from NodeForge.blender.mesh_compute import runtime as rt
 from NodeForge.environment import local_sources
 from NodeForge.workflow.compiler import create_mesh_compute_modifier
 

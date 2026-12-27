@@ -10,7 +10,7 @@ from NodeForge import ui
 from NodeForge.ui import context as ui_context
 from NodeForge.ui import lists as ui_lists
 from NodeForge.ui import panels as ui_panels
-from NodeForge.blender import mesh_compute_runtime as runtime
+from NodeForge.blender.mesh_compute import runtime
 from NodeForge.tests.blender.test_mesh_compute_modifier_binding import (
     SOURCE, mesh_object, _evaluated_positions,
 )

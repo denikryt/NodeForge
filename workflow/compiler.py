@@ -740,7 +740,7 @@ def create_mesh_compute_modifier(source: str, owner, name: str = "NodeForge Mesh
 def _install_prepared_mesh_compute_modifier(backend, prepared, session, owner, *, name: str):
     """Install an already-prepared runtime root using the existing atomic cutover."""
     from ..blender.group_backend import BlenderGroupBuildTransaction
-    from ..blender.mesh_compute_runtime import (
+    from ..blender.mesh_compute.runtime import (
         prepare_modifier_binding, release_modifier_binding, commit_modifier_binding,
     )
     if owner is None or getattr(owner, "type", None) != "MESH":
@@ -833,7 +833,7 @@ def update_mesh_compute_modifier(source: str, owner):
     import bpy
     from ..blender.group_backend import BlenderGroupBuildTransaction
     from ..blender import generated_resources
-    from ..blender.mesh_compute_runtime import (
+    from ..blender.mesh_compute.runtime import (
         suspend_modifier_binding, suspend_saved_runtime_binding,
         resume_modifier_binding, saved_runtime_status,
         prepare_modifier_binding, release_modifier_binding, commit_modifier_binding,

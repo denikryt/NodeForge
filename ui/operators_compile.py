@@ -105,7 +105,7 @@ def _report_compile_outcome(operator, outcome):
 
 def _report_mesh_compute_evaluation(operator, context, group):
     """Evaluate a committed runtime modifier and report nonfatal callback failure."""
-    from ..blender.mesh_compute_runtime import evaluate_modifier_binding
+    from ..blender.mesh_compute.runtime import evaluate_modifier_binding
 
     try:
         evaluate_modifier_binding(context.active_object)
@@ -155,7 +155,7 @@ class NF_OT_reload_mesh_compute_modifier(Operator):
     @classmethod
     def poll(cls, context):
         """Offer Reload only when the exact active Object has a runtime binding."""
-        from ..blender.mesh_compute_runtime import get_modifier_binding, saved_runtime_status
+        from ..blender.mesh_compute.runtime import get_modifier_binding, saved_runtime_status
 
         owner = getattr(context, "active_object", None)
         if owner is None or owner.type != 'MESH' or current_text_or_none(context) is None:
@@ -169,7 +169,7 @@ class NF_OT_reload_mesh_compute_modifier(Operator):
 
     def execute(self, context):
         """Attempt one committed runtime generation without accepting partial Reload."""
-        from ..blender.mesh_compute_runtime import evaluate_modifier_binding
+        from ..blender.mesh_compute.runtime import evaluate_modifier_binding
 
         owner = context.active_object
         try:

@@ -9,7 +9,7 @@ import pytest
 
 from NodeForge.environment import local_sources
 from NodeForge.workflow.compiler import create_mesh_compute_modifier
-from NodeForge.blender import mesh_compute_runtime as runtime
+from NodeForge.blender.mesh_compute import runtime
 
 pytestmark = pytest.mark.blender
 

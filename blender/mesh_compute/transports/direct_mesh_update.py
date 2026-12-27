@@ -6,7 +6,7 @@ only constructs a complete, unpublished main-database mesh copy.
 
 from __future__ import annotations
 
-from ..mesh_compute_runtime import EvaluatedMeshCompute
+from ..contracts import EvaluatedMeshCompute
 
 
 def build_boundary(group, proxy_object, location=(0.0, 0.0)):

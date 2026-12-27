@@ -72,13 +72,15 @@ finished.
 
 Compilation orchestration lives in `workflow/`: it captures source selections,
 prepares semantic compilations and publishes through physical helpers in `blender/`.
+Mesh Compute declarations and buffer validation live in `mesh_compute/`;
+physical runtime bindings and transports live in `blender/mesh_compute/`.
 
 Run Ruff, Basedpyright and the metrics script from the checkout root.
 Ruff and the metrics script check runtime Python sources: root modules,
-`core/`, `environment/`, `semantic/`, `workflow/`, `blender/`, `extensions/`, `editor/` and `ui/`.
+`core/`, `environment/`, `mesh_compute/`, `semantic/`, `workflow/`, `blender/`, `extensions/`, `editor/` and `ui/`.
 
 ```sh
-runtime_dirs=(core/ environment/ semantic/ workflow/ blender/ extensions/ editor/ ui/)
+runtime_dirs=(core/ environment/ mesh_compute/ semantic/ workflow/ blender/ extensions/ editor/ ui/)
 "$work/venv/bin/ruff" check ./*.py "${runtime_dirs[@]}"
 "$python" tools/quality/metrics.py report
 "$python" tools/quality/metrics.py check

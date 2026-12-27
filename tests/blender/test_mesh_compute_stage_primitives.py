@@ -8,11 +8,11 @@ import bpy
 import pytest
 
 from NodeForge.blender.generated_resources import GeneratedResourceTransaction
-from NodeForge.blender.mesh_compute_runtime import (
+from NodeForge.blender.mesh_compute.runtime import (
     evaluate_mesh_callback, mesh_inputs_from_evaluated,
     prefix_from_geometry_socket, runtime_parameters_from_evaluated,
 )
-from NodeForge.blender.mesh_compute_transports import direct_mesh_update
+from NodeForge.blender.mesh_compute.transports import direct_mesh_update
 from NodeForge.extension_api import ExtensionBackendValue
 from NodeForge.core.nf_types import NFType
 

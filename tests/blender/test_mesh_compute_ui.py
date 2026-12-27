@@ -15,7 +15,7 @@ from NodeForge.ui import operators_compile as ui_operators_compile
 from NodeForge.ui import operators_files as ui_operators_files
 from NodeForge.ui import panels as ui_panels
 from NodeForge.ui import registration as ui_registration
-from NodeForge.blender import mesh_compute_runtime as runtime
+from NodeForge.blender.mesh_compute import runtime
 from NodeForge.tests.blender.test_mesh_compute_modifier_binding import (
     SOURCE, configured_local, mesh_object, _evaluated_positions,
 )

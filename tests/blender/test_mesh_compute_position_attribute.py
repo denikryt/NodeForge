@@ -5,10 +5,9 @@ from array import array
 import bpy
 import pytest
 
-from NodeForge.blender.mesh_compute_runtime import (
-    EvaluatedMeshCompute, mesh_inputs_from_evaluated,
-)
-from NodeForge.blender.mesh_compute_transports.direct_mesh_update import prepare_publication
+from NodeForge.blender.mesh_compute.contracts import EvaluatedMeshCompute
+from NodeForge.blender.mesh_compute.runtime import mesh_inputs_from_evaluated
+from NodeForge.blender.mesh_compute.transports.direct_mesh_update import prepare_publication
 from NodeForge.mesh_compute import normalize_mesh_result
 
 

@@ -3,7 +3,7 @@
 import bpy
 import pytest
 
-from NodeForge.blender.mesh_compute_runtime import _publication_fingerprint
+from NodeForge.blender.mesh_compute.runtime import _publication_fingerprint
 
 
 @pytest.fixture

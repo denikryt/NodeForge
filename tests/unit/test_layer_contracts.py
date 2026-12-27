@@ -201,3 +201,45 @@ for name in ('NodeForge.compiler', 'NodeForge.blender.compile_workflow',
 """
     env = dict(os.environ, PYTHONPATH=str(root.parent))
     subprocess.run([sys.executable, "-c", code], cwd=root, env=env, check=True)
+
+
+@pytest.mark.parametrize("first_module", ("runtime", "transports.direct_mesh_update"))
+def test_mesh_compute_imports_preserve_public_callable_and_shared_payload(first_module):
+    """Cold imports preserve the decorator and one payload owner in either runtime order."""
+    root = Path(__file__).resolve().parents[2]
+    code = f"""
+import importlib
+import sys
+from NodeForge import mesh_compute
+api = importlib.import_module('NodeForge.mesh_compute')
+assert callable(mesh_compute)
+assert mesh_compute is api.mesh_compute
+assert not any(name.startswith('NodeForge.blender') for name in sys.modules)
+importlib.import_module('NodeForge.blender.mesh_compute.' + {first_module!r})
+from NodeForge.blender.mesh_compute import contracts, runtime
+from NodeForge.blender.mesh_compute.transports import direct_mesh_update
+from NodeForge import mesh_compute as public_decorator
+assert public_decorator is mesh_compute
+assert runtime.EvaluatedMeshCompute is contracts.EvaluatedMeshCompute
+assert direct_mesh_update.EvaluatedMeshCompute is contracts.EvaluatedMeshCompute
+assert contracts.EvaluatedMeshCompute.__module__ == 'NodeForge.blender.mesh_compute.contracts'
+assert runtime.direct_mesh_update is direct_mesh_update
+assert runtime is importlib.import_module('NodeForge.blender.mesh_compute.runtime')
+assert 'bpy' not in sys.modules
+assert 'numpy' not in sys.modules
+assert not any(name.startswith('NodeForge.workflow') for name in sys.modules)
+"""
+    env = dict(os.environ, PYTHONPATH=str(root.parent))
+    subprocess.run([sys.executable, "-c", code], cwd=root, env=env, check=True)
+
+
+def test_mesh_compute_transport_depends_on_payload_without_runtime_cycle():
+    """Transport validation shares the leaf payload without reaching runtime orchestration."""
+    from test_module_boundaries import _build_import_graph, _find_path
+
+    graph = _build_import_graph(module_scope_only=False)
+    transport = "NodeForge.blender.mesh_compute.transports.direct_mesh_update"
+    runtime = "NodeForge.blender.mesh_compute.runtime"
+    assert "NodeForge.blender.mesh_compute.contracts" in graph[transport]
+    assert _find_path(graph, transport, runtime) is None
+    assert _find_path(graph, "NodeForge.mesh_compute", "NodeForge.blender") is None

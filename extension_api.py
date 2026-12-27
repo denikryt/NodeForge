@@ -114,8 +114,8 @@ class ExtensionBackendContext:
         validate and bind it before publication commit; no global runtime or
         handler can observe a candidate built by an unsuccessful compilation.
         """
-        from .blender.mesh_compute_runtime import prefix_from_geometry_socket
-        from .blender.mesh_compute_transports.direct_mesh_update import build_boundary
+        from .blender.mesh_compute.runtime import prefix_from_geometry_socket
+        from .blender.mesh_compute.transports.direct_mesh_update import build_boundary
 
         if not isinstance(geometry, ExtensionBackendValue) or geometry.typ is not NFType.GEOMETRY:
             raise TypeError("Mesh Compute requires an ExtensionBackendValue Geometry input")
@@ -133,7 +133,7 @@ class ExtensionBackendContext:
         proxy_mesh = self.new_generated_mesh(role="mesh-compute-result", name_hint="MeshCompute")
         proxy = self.new_generated_object(proxy_mesh, role="mesh-compute-result", name_hint="MeshCompute")
         output = build_boundary(self._group, proxy, self._location)
-        from .blender.mesh_compute_runtime import PreparedMeshComputeStage
+        from .blender.mesh_compute.runtime import PreparedMeshComputeStage
         if source_namespace not in {"local", "examples"} or not isinstance(source_package_id, str):
             raise ValueError("Mesh Compute requires an exact selected Local/Examples owner")
         stage = PreparedMeshComputeStage(prefix=prefix, result_proxy=proxy, scalar_keys=scalar_keys,

@@ -6,7 +6,7 @@ import bpy
 import pytest
 
 from NodeForge.environment import local_sources
-from NodeForge.blender import mesh_compute_runtime as runtime
+from NodeForge.blender.mesh_compute import runtime
 from NodeForge.workflow.compiler import create_mesh_compute_modifier
 from NodeForge.tests.blender.test_mesh_compute_modifier_binding import (
     SOURCE, configured_local, mesh_object, _evaluated_positions,

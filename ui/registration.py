@@ -165,7 +165,7 @@ def register():
         unregister()
     try:
         generated_resources.cleanup_restart_orphans_deferred()
-        from ..blender.mesh_compute_runtime import (
+        from ..blender.mesh_compute.runtime import (
             register_runtime_load_handler, shutdown_runtime_bindings, unregister_runtime_load_handler,
         )
         register_runtime_load_handler()
