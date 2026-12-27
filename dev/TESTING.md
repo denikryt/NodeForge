@@ -74,6 +74,8 @@ Compilation orchestration lives in `workflow/`: it captures source selections,
 prepares semantic compilations and publishes through physical helpers in `blender/`.
 Mesh Compute declarations and buffer validation live in `mesh_compute/`;
 physical runtime bindings and transports live in `blender/mesh_compute/`.
+The public `extension_api.py` re-exports the context and runtime value classes
+owned by `blender/extension_context.py`.
 
 Run Ruff, Basedpyright and the metrics script from the checkout root.
 Ruff and the metrics script check runtime Python sources: root modules,

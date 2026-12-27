@@ -31,6 +31,7 @@ CANONICAL_OWNER_ANCHORS = (
     "semantic/function_instances.py",
     "semantic/class_socket_contracts.py",
     "extension_api.py",
+    "blender/extension_context.py",
     "extension_annotations.py",
     "extension_result_api.py",
     "extension_semantic_api.py",

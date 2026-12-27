@@ -7,7 +7,7 @@ from collections import OrderedDict
 
 from .socket_types import validate_runtime_value_socket
 from ..core.errors import CompileError, InternalCompilerError
-from ..extension_api import ExtensionBackendContext, ExtensionBackendValue
+from .extension_context import ExtensionBackendContext, ExtensionBackendValue
 from ..core.extension_contracts import (ExtensionCallableSpec, TypeSpec,
     is_structured_parameter_type_spec, validate_structured_static_leaf)
 from ..core.evaluation_modes import EvaluationMode

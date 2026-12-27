@@ -243,3 +243,86 @@ def test_mesh_compute_transport_depends_on_payload_without_runtime_cycle():
     assert "NodeForge.blender.mesh_compute.contracts" in graph[transport]
     assert _find_path(graph, transport, runtime) is None
     assert _find_path(graph, "NodeForge.mesh_compute", "NodeForge.blender") is None
+
+
+@pytest.mark.parametrize("addon_name", ("NodeForge", "bl_ext.boundary_test.nodeforge"))
+def test_public_backend_facade_keeps_identity_without_blender_or_numpy(addon_name, tmp_path):
+    """Author imports share physical types under checkout and Blender extension namespaces."""
+    root = Path(__file__).resolve().parents[2]
+    (tmp_path / "interface.py").write_text(
+        'from typing import Annotated\n'
+        'from NodeForge import EvaluationMode, Float\n'
+        'EXTENSION_API = 2\nEXTENSIONS = {"probe": ".backend:probe"}\n'
+        'def probe(value: Annotated[Float, EvaluationMode.RUNTIME_ONLY]) -> Float:\n'
+        '    """Declare one runtime value for the identity probe."""\n'
+        '    ...\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "backend.py").write_text(
+        'from NodeForge.extension_api import ExtensionBackendContext, ExtensionBackendValue, NFType\n'
+        'def probe(context, value):\n'
+        '    """Check the author-facing types and preserve the exact argument."""\n'
+        '    assert isinstance(context, ExtensionBackendContext)\n'
+        '    assert isinstance(value, ExtensionBackendValue) and value.typ is NFType.FLOAT\n'
+        '    return value\n',
+        encoding="utf-8",
+    )
+    code = f"""
+import importlib
+import importlib.util
+from pathlib import Path
+import sys
+from types import ModuleType
+addon = {addon_name!r}
+if addon != 'NodeForge':
+    for name in ('bl_ext', 'bl_ext.boundary_test'):
+        parent = ModuleType(name)
+        parent.__path__ = []
+        sys.modules[name] = parent
+    spec = importlib.util.spec_from_file_location(addon, {str(root / '__init__.py')!r},
+                                                 submodule_search_locations=[{str(root)!r}])
+    package = importlib.util.module_from_spec(spec)
+    sys.modules[addon] = package
+    spec.loader.exec_module(package)
+else:
+    package = importlib.import_module(addon)
+public = importlib.import_module(addon + '.extension_api')
+physical = importlib.import_module(addon + '.blender.extension_context')
+core_types = importlib.import_module(addon + '.core.nf_types')
+public_types = importlib.import_module(addon + '.nf_types')
+ir = importlib.import_module(addon + '.semantic.ir')
+markers = importlib.import_module(addon + '.extension_annotations')
+results = importlib.import_module(addon + '.core.extension_result_api')
+semantic_api = importlib.import_module(addon + '.core.extension_semantic_api')
+assert public.ExtensionBackendContext is physical.ExtensionBackendContext
+assert public.ExtensionBackendValue is physical.ExtensionBackendValue
+assert public.NFType is core_types.NFType is public_types.NFType is ir.NFType
+assert public.__all__ == ['ExtensionBackendContext', 'ExtensionBackendValue', 'NFType']
+assert {{n for n in vars(public) if not n.startswith('_')}} == {{
+    'ExtensionBackendContext', 'ExtensionBackendValue', 'NFType',
+    'TYPE_CHECKING', 'annotations', 'dataclass', 'validate_runtime_value_socket',
+}}
+for marker, typ in markers.MARKER_TO_NF_TYPE.items():
+    assert getattr(package, marker.__name__) is marker
+    assert isinstance(typ, core_types.NFType)
+assert package.DynamicResults is results.DynamicResults
+assert package.RuntimeRef is semantic_api.RuntimeRef
+assert callable(package.mesh_compute)
+registry = importlib.import_module(addon + '.extensions.registry')
+snapshot = registry.capture_owner_code_snapshot(('system', 'vendor.identity', 'probe'), Path({str(tmp_path)!r}))
+owner = registry.ExtensionOwnerSession(snapshot)
+view = registry.ExtensionRegistry((owner,))
+callable_id = next(iter(owner.normalize_interface()[0]))
+context = public.ExtensionBackendContext(group=object(), location=(0, 0),
+                                        generated_resource_transaction=object())
+value = public.ExtensionBackendValue(object(), core_types.NFType.FLOAT)
+assert view.invoke_implementation(callable_id, context, value) is value
+assert addon + '.blender.mesh_compute.runtime' not in sys.modules
+assert 'bpy' not in sys.modules and 'numpy' not in sys.modules
+assert importlib.util.find_spec('bpy') is None
+assert importlib.util.find_spec('numpy') is None
+if addon != 'NodeForge':
+    assert 'NodeForge' not in sys.modules
+"""
+    env = dict(os.environ, PYTHONPATH=str(root.parent))
+    subprocess.run([sys.executable, "-S", "-c", code], cwd=root, env=env, check=True)
