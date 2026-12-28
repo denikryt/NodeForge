@@ -763,3 +763,75 @@ def test_foreign_same_name_call_does_not_suppress_local_entry(tmp_path, monkeypa
         assert [ref.name for ref in uninvoked_entries(prepared.source_call_graph, prepared.body)] == ['a']
     finally:
         packages.set_packages_dir_for_tests(None)
+
+
+def test_call_graph_keeps_declaration_vertices_and_canonical_sorted_edges():
+    """Aliases share canonical targets; method vertices retain declaration order without becoming entries."""
+    graph = _graph('''top = alpha
+def zebra():
+    return top()
+def lone():
+    return 1
+def alpha():
+    return 2
+class Record:
+    value: Float
+    def relay(self) -> Float:
+        return top()
+''')
+    assert tuple(ref.name for ref in graph.vertices) == ('zebra', 'lone', 'alpha', 'Record.relay')
+    assert tuple((a.name, b.name) for a, b in graph.edges) == (('Record.relay', 'alpha'), ('zebra', 'alpha'))
+    assert tuple(ref.name for ref in graph.entries) == ('zebra', 'lone')
+
+
+@pytest.mark.parametrize('rebind,expected', [('', ()), ('items = [False]', (('a', 'b'),))])
+def test_mutable_join_requires_original_binding_identity_not_equal_contents(rebind, expected):
+    """A value-equal replacement remains uncertain while a read-only fork retains the original list fact."""
+    branch = rebind or 'value = 1'
+    source = f'''def a(flag: Bool):
+    items = [False]
+    if flag:
+        {branch}
+    else:
+        value = 2
+    if items[0]:
+        b()
+    return 1
+def b():
+    return 2
+'''
+    graph = _graph(source)
+    assert tuple((a.name, b.name) for a, b in graph.edges) == expected
+
+
+def test_graph_uses_captured_revision_without_io_and_next_attempt_sees_edit(tmp_path, monkeypatch):
+    """A graph attempt reads only its captured AST even after the backing Local file changes."""
+    from pathlib import Path
+
+    path = tmp_path / 'revision.nf'
+    source = '''GO = False
+def a():
+    if GO:
+        b()
+    return 1
+def b():
+    return 2
+'''
+    path.write_text(source)
+    module_id = ModuleId('LOCAL', str(path))
+    captured = resolve_source_module(parse_source_module(path.read_text(), module_id))
+    path.write_text(source.replace('GO = False', 'GO = True'))
+
+    def unexpected_read(*_args, **_kwargs):
+        """Reject source rereads while the graph owns a complete captured revision."""
+        pytest.fail('call graph reread source instead of using the captured revision')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'read_text', unexpected_read)
+        first = resolve_source_call_graph(captured)
+        repeated = resolve_source_call_graph(captured)
+    next_attempt = resolve_source_module(parse_source_module(path.read_text(), module_id))
+    changed = resolve_source_call_graph(next_attempt)
+    assert first == repeated and first.edges == ()
+    assert tuple((a.name, b.name) for a, b in changed.edges) == (('a', 'b'),)
+    assert resolve_source_call_graph(captured).edges == ()
