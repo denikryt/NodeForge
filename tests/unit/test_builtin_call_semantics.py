@@ -1093,3 +1093,62 @@ def test_geometry_helpers_distinguish_context_invariant_from_user_operand_error(
 
     with pytest.raises(InternalCompilerError, match="requires Geometry context"):
         contextual(_call(source), {}, add_runtime)
+
+
+@pytest.mark.parametrize('name,source,types,order', [
+    ('vector', 'vector(x, x, 1)', {'x': TYPE_FLOAT}, ['x', 'x']),
+    ('transform', 'transform(g, rotation=r, scale=s, translation=t)',
+     {'g': TYPE_GEOMETRY, 't': TYPE_VECTOR, 's': TYPE_FLOAT, 'r': TYPE_VECTOR}, ['g', 't', 's', 'r']),
+    ('instance_on_points', 'instance_on_points(a, b, selection=sel, rotation=r, scale=s)',
+     {'a': TYPE_GEOMETRY, 'b': TYPE_GEOMETRY, 'sel': TYPE_BOOL, 's': TYPE_FLOAT, 'r': TYPE_VECTOR},
+     ['a', 'b', 'sel', 's', 'r']),
+    ('sample_index', 'sample_index(g, v, i, domain="face", clamp=True)',
+     {'g': TYPE_GEOMETRY, 'v': TYPE_FLOAT, 'i': TYPE_INT}, ['g', 'v', 'i']),
+    ('store_named_attribute', 'store_named_attribute(g, name, v, selection=sel)',
+     {'g': TYPE_GEOMETRY, 'name': TYPE_STRING, 'v': TYPE_FLOAT, 'sel': TYPE_BOOL}, ['g', 'name', 'v', 'sel']),
+    ('node', 'node("ShaderNodeMath", inputs={"Value": [x, x], "Other": y}, output="Value", typ=Float)',
+     {'x': TYPE_FLOAT, 'y': TYPE_FLOAT}, ['x', 'x', 'y']),
+])
+def test_builtin_runtime_acquisition_is_once_per_occurrence_and_call(name, source, types, order):
+    """Distinct occurrences acquire once, and repeated calls restart their operand indices."""
+    from collections import Counter
+
+    expr = _call(source)
+    results = []
+    for _ in range(2):
+        calls = []
+
+        def acquire(node, _parameter, _context):
+            """Record the actual source occurrence before returning its runtime type."""
+            calls.append(node)
+            return types[node.id]
+
+        results.append(analyze_builtin_call(name, expr, {}, acquire))
+        assert [node.id for node in calls] == order
+        assert set(Counter(map(id, calls)).values()) == {1}
+        assert len(results[-1].operands) == len(order)
+    assert results[0] == results[1]
+    assert results[0].operands is not results[1].operands
+
+
+@pytest.mark.parametrize('name,source,types,order,message', [
+    ('node', 'node("ShaderNodeMath", output="Value", typ=Float, outputs={"Value": Float}, '
+     'props={"operation": missing}, inputs={"Value": x})', {}, [], 'not both'),
+    ('node', 'node("ShaderNodeMath", inputs={"Value": x, "Value": y}, output="Value", typ=Float)',
+     {'x': TYPE_FLOAT}, ['x'], 'duplicate selector'),
+    ('sample_index', 'sample_index(g, v, i, clamp=1)', {}, [], 'clamp= must be a compile-time Bool'),
+    ('transform', 'transform(g, translation=not 1, scale=s)',
+     {'g': TYPE_GEOMETRY}, ['g'], 'not expects Bool'),
+])
+def test_builtin_invalid_contract_preserves_acquisition_cutoff(name, source, types, order, message):
+    """Malformed static metadata stops at the same stage before later operands are touched."""
+    calls = []
+
+    def acquire(node, _parameter, _context):
+        """Fail the test if normalization acquires an unexpected later operand."""
+        calls.append(node.id)
+        return types[node.id]
+
+    with pytest.raises(CompileError, match=message):
+        analyze_builtin_call(name, _call(source), {}, acquire)
+    assert calls == order
