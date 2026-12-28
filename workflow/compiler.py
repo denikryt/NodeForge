@@ -15,8 +15,11 @@ from ..blender.library_groups import (
 from ..semantic.source_callable_session import SourceCallableSession
 from ..semantic.group import SemanticGroupCompilation, analyze_group_source
 from ..semantic.source_modules import (
-    SourceModuleSnapshot, parse_source_module, resolve_source_module, resolve_source_call_graph,
+    parse_source_module,
+    resolve_source_module,
+    resolve_source_call_graph,
 )
+from ..semantic.source_snapshots import SourceModuleSnapshot
 from ..blender.direct_composition import (
     PreparedDefinitionEntry, validate_prepared_direct, prepare_definition_entries,
 )

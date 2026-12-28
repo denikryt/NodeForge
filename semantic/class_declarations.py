@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
-from types import MappingProxyType
-from typing import Mapping
+
+from .source_snapshots import ClassDeclaration
 
 from ..core.errors import CompileError
 from ..core.result_keys import validate_named_result_key
@@ -18,20 +17,6 @@ from .function_signatures import validate_function_parameters
 from .source_bindings import SourceModuleNamespaceBinding, LocalDirectoryNamespaceBinding
 from ..core.local_index import LocalDirectoryCandidate
 from .callable_contracts import SourceCallableParameter, bind_unified_source_arguments
-
-
-@dataclass(frozen=True)
-class ClassDeclaration:
-    """Capture AST fields and methods in declaration order for one source revision."""
-
-    typ: ClassType
-    fields: tuple[ast.AnnAssign, ...]
-    methods: Mapping[str, ast.FunctionDef]
-
-    def __post_init__(self):
-        """Freeze source members without copying or executing their ASTs."""
-        object.__setattr__(self, "fields", tuple(self.fields))
-        object.__setattr__(self, "methods", MappingProxyType(dict(self.methods)))
 
 
 def parse_class_declaration(node: ast.ClassDef, module) -> ClassDeclaration:

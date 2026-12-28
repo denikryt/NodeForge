@@ -9,14 +9,14 @@ from __future__ import annotations
 
 import ast
 from graphlib import CycleError, TopologicalSorter
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping, TYPE_CHECKING
 
 from .ir import (IRAssign, IRBindLeaves, IRCall, IRCallableKind, IRDiscardExpression,
                      IRFinalExpression, IRIf, IROutput, IRRepeat)
 from .call_resolution import CallableEnvironment, CallableKind, UNRESOLVED, resolve_simple_callable
-from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from .builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 from .consteval import ConstEvalUnavailable, _const_eval
 from .function_signatures import validate_function_parameters
 from .root_inputs import validate_root_inputs, _ROOT_KINDS
@@ -34,58 +34,8 @@ from .compile_time import (
     merge_runtime_if_compile_time,
 )
 from .residualization import PreprocessedBody, _preprocess_compile_time, _repeat_range_state_names
-from .class_declarations import ClassDeclaration, parse_class_declaration
-
-
-@dataclass(frozen=True)
-class SourceModuleSnapshot:
-    """One validated text revision with its source declarations and statements.
-
-    ``compile_time_candidates`` identifies syntactic assignment candidates;
-    the residualizer alone decides which statements have no runtime effect.
-    All other AST collections refer to nodes in the same ``tree`` object.
-    """
-
-    module_id: ModuleId
-    source: str
-    tree: ast.Module
-    imports: tuple[ast.ImportFrom, ...]
-    definitions: Mapping[str, ast.FunctionDef]
-    compile_time_candidates: tuple[ast.Assign, ...]
-    statements: tuple[ast.stmt, ...]
-    classes: Mapping[str, ClassDeclaration] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        """Reject snapshots assembled from inconsistent declaration references."""
-        if not isinstance(self.module_id, ModuleId):
-            raise TypeError("SourceModuleSnapshot.module_id must be ModuleId")
-        if not isinstance(self.source, str) or not isinstance(self.tree, ast.Module):
-            raise TypeError("SourceModuleSnapshot needs source text and its AST module")
-        if any(fn.name != name or fn not in self.tree.body for name, fn in self.definitions.items()):
-            raise ValueError("Snapshot definitions must reference declared AST nodes")
-        object.__setattr__(self, "definitions", MappingProxyType(dict(self.definitions)))
-        object.__setattr__(self, "classes", MappingProxyType(dict(self.classes)))
-
-    def definition(self, ref: SourceDefinitionRef) -> ast.FunctionDef:
-        """Recover an exact free or class-owned declaration from its canonical path."""
-        if ref.module != self.module_id:
-            raise CompileError("Definition belongs to a different module")
-        parts = ref.name.split(".")
-        if len(parts) == 1:
-            fn = self.definitions.get(parts[0])
-        else:
-            declaration = self.classes.get(parts[0])
-            fn = None if declaration is None else declaration.methods.get(parts[1])
-        if fn is None:
-            raise CompileError(f"Unknown function {ref.name!r} in module {self.module_id.origin!r}")
-        return fn
-
-    def definition_ref(self, name: str) -> SourceDefinitionRef:
-        """Return the stable identity of a declaration in this snapshot."""
-        ref = SourceDefinitionRef(self.module_id, name)
-        self.definition(ref)
-        return ref
-
+from .class_declarations import parse_class_declaration
+from .source_snapshots import SourceModuleSnapshot
 
 
 @dataclass(frozen=True)

@@ -61,7 +61,7 @@ from NodeForge.semantic.ir import (
     IRVectorComponent,
     IRVectorLiteral,
 )
-from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment, ContextReadCallResult, ProjectedCallResult
 from NodeForge.semantic.analysis import (
     RuntimeBindingSymbol,

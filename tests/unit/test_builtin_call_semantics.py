@@ -7,12 +7,11 @@ import ast
 import pytest
 
 from NodeForge.semantic.builtin_calls import (
-    INPUT_DECLARATION_BUILTIN_NAMES,
-    IR_CAPABLE_BUILTIN_NAMES,
     analyze_builtin_call,
     analyze_contextual_store_call,
     analyze_contextual_set_position_call,
 )
+from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.root_inputs import normalize_independent_input
 from NodeForge.semantic.builtin_registry import BUILTIN_NAMES, CALLABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import (

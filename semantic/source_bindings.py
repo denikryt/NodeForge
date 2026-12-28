@@ -10,6 +10,7 @@ from ..core.compiler_identities import SourceDefinitionRef
 from ..core.errors import CompileError
 
 from ..core.extension_contracts import ExtensionCallableId
+from .source_snapshots import SourceModuleSnapshot
 from .source_environment import ResolvedPackageNamespace
 from .parsing import _target_binding_names, class_store_target
 from .runtime_bindings import allows_existing_top_level_shadow, format_reserved_binding_label
@@ -46,7 +47,6 @@ class SourceModuleNamespaceBinding:
 
     def __post_init__(self) -> None:
         """Require a module snapshot of the exact selected canonical source owner."""
-        from .source_modules import SourceModuleSnapshot
         if not self.source_name or not isinstance(self.snapshot, SourceModuleSnapshot):
             raise TypeError("Module namespace requires one captured .nf source snapshot")
         if self.record.source_origin != self.snapshot.module_id.origin:
@@ -69,7 +69,6 @@ class SourceDefinitionBinding:
 
     def __post_init__(self) -> None:
         """Ensure the source member and physical module snapshot agree."""
-        from .source_modules import SourceModuleSnapshot
         if (not isinstance(self.snapshot, SourceModuleSnapshot)
                 or not isinstance(self.definition, SourceDefinitionRef)
                 or self.definition.module != self.snapshot.module_id

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from ..core.type_capabilities import ATTRIBUTE_DATA_TYPES, CAPTURE_ITEM_TYPES
+from .builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 from .attribute_domains import normalize_attribute_domain
 from .call_resolution import (
     AnalyzedCallOperand,
@@ -58,46 +59,6 @@ _COMPILE_TIME_OR_RUNTIME = EvaluationMode.COMPILE_TIME_OR_RUNTIME
 
 INPUT_DECLARATION_PLACEMENT_ERROR = (
     "Legacy input_*() declarations are unsupported; use root input()"
-)
-
-INPUT_DECLARATION_BUILTIN_NAMES = frozenset({
-    "input_geometry",
-    "input_float",
-    "input_int",
-    "input_bool",
-    "input_vector",
-    "input_material",
-    "input_object",
-    "input_string",
-})
-
-IR_CAPABLE_BUILTIN_NAMES = frozenset(
-    {"vector"}
-    | set(_VECTOR_MATH_FLOAT_OUTPUT)
-    | set(_VECTOR_MATH_VECTOR_OUTPUT_1)
-    | set(_VECTOR_MATH_VECTOR_OUTPUT_2)
-    | {"position", "normal", "index", "id"}
-    | {
-        "grid",
-        "grid_uv",
-        "empty_geometry",
-        "points",
-        "point",
-        "line",
-        "set_position",
-        "store_named_attribute",
-        "capture_attribute",
-        "sample_index",
-        "set_material",
-        "cube",
-        "join",
-        "transform",
-        "polyline",
-        "instance_on_points",
-        "realize_instances",
-        "node",
-        "geometry_builder",
-    }
 )
 
 

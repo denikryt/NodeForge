@@ -228,3 +228,124 @@ def test_invalid_unused_definition_cannot_hide_behind_executable_statements():
     """The original module's declaration pass precedes executable lowering."""
     with pytest.raises(CompileError, match='unused.*requires an explicit type'):
         parse_source_module('cube(1)\ndef unused(x):\n    return x\n', _module())
+
+
+def test_snapshot_records_have_one_canonical_class_identity():
+    """Parsers and provenance guards use the leaf definitions themselves."""
+    from NodeForge.semantic import class_declarations, source_bindings, source_environment, source_modules
+    from NodeForge.semantic.source_snapshots import ClassDeclaration, SourceModuleSnapshot
+
+    assert source_modules.SourceModuleSnapshot is SourceModuleSnapshot
+    assert class_declarations.ClassDeclaration is ClassDeclaration
+    assert source_bindings.SourceModuleSnapshot is SourceModuleSnapshot
+    assert source_environment.SourceModuleSnapshot is SourceModuleSnapshot
+    assert SourceModuleSnapshot.__module__ == 'NodeForge.semantic.source_snapshots'
+    assert ClassDeclaration.__module__ == 'NodeForge.semantic.source_snapshots'
+
+
+def test_snapshot_freezes_maps_and_retains_class_member_ast_identity():
+    """Freezing copies containers while retaining the original source nodes."""
+    from dataclasses import FrozenInstanceError
+
+    snapshot = parse_source_module(
+        'class Pair:\n    first: Float\n    second: Float\n'
+        '    def value(self) -> Float:\n        return self.first\n', _module(),
+    )
+    declaration = snapshot.classes['Pair']
+    node = snapshot.tree.body[0]
+    assert declaration.fields == tuple(node.body[:2])
+    assert all(a is b for a, b in zip(declaration.fields, node.body))
+    assert declaration.methods['value'] is node.body[2]
+    assert snapshot.definition(snapshot.definition_ref('Pair.value')) is node.body[2]
+    with pytest.raises(TypeError):
+        snapshot.classes['Other'] = declaration
+    with pytest.raises(TypeError):
+        declaration.methods['other'] = node.body[2]
+    with pytest.raises(TypeError):
+        snapshot.definitions['other'] = node.body[2]
+    with pytest.raises(FrozenInstanceError):
+        declaration.fields = ()
+
+
+@pytest.mark.parametrize('failure', ['forged', 'origin', 'module', 'name', 'unknown'])
+def test_snapshot_bindings_reject_forged_or_mismatched_provenance(failure):
+    """Moving records preserves exact type, origin and definition validation."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from NodeForge.core.source_catalog import LibraryEntryRecord
+    from NodeForge.semantic.source_bindings import SourceDefinitionBinding, SourceModuleNamespaceBinding
+
+    snapshot = parse_source_module('def fn():\n    return 1\n', _module())
+    record = LibraryEntryRecord('local', 'source', 'SOURCE', Path('source.nf'), source_origin=_module().origin)
+    if failure == 'forged':
+        forged = SimpleNamespace(**vars(snapshot))
+        with pytest.raises(TypeError, match='captured .nf source snapshot'):
+            SourceModuleNamespaceBinding('source', record, forged)
+        with pytest.raises(ValueError, match='matching declared member'):
+            SourceDefinitionBinding('local', 'fn', record, snapshot.definition_ref('fn'), forged)
+    elif failure == 'origin':
+        from dataclasses import replace
+        with pytest.raises(ValueError, match='selected source origin'):
+            SourceModuleNamespaceBinding('source', replace(record, source_origin='other'), snapshot)
+    else:
+        ref = SourceDefinitionRef(
+            ModuleId('ROOT_TEXT', 'other') if failure == 'module' else _module(),
+            'missing' if failure == 'unknown' else 'fn',
+        )
+        with pytest.raises(ValueError, match='matching declared member'):
+            SourceDefinitionBinding('local', 'other' if failure == 'name' else ref.name, record, ref, snapshot)
+
+
+@pytest.mark.parametrize('kind,package', [('PACKAGE', 'pkg:other'), ('ROOT_TEXT', '')])
+def test_package_export_rejects_snapshot_from_another_owner(kind, package):
+    """A real snapshot still needs the selected package's exact provenance."""
+    from pathlib import Path
+    from NodeForge.core.source_catalog import LibraryEntryRecord
+    from NodeForge.semantic.source_environment import PackageCallableExport
+
+    snapshot = parse_source_module('def fn():\n    return 1\n', ModuleId(kind, 'source.nf', package))
+    record = LibraryEntryRecord('functions', 'fn', 'SOURCE', Path('source.nf'),
+                                source_path=Path('source.nf'), package_id='pkg:selected')
+    with pytest.raises(ValueError, match='frozen package source module'):
+        PackageCallableExport('pkg:selected', 'fn', record=record,
+                              definition=snapshot.definition_ref('fn'), source_snapshot=snapshot)
+
+
+@pytest.mark.parametrize('field,value,error', [
+    ('module_id', 'forged', TypeError),
+    ('source', None, TypeError),
+    ('tree', ast.Constant(value=1), TypeError),
+    ('definitions', {'wrong': ast.parse('def fn():\n    return 1').body[0]}, ValueError),
+    ('definitions', {'fn': ast.parse('def fn():\n    return 1').body[0]}, ValueError),
+])
+def test_snapshot_constructor_preserves_validation(field, value, error):
+    """The leaf retains guards against malformed and detached declarations."""
+    from dataclasses import replace
+
+    snapshot = parse_source_module('def fn():\n    return 1\n', _module())
+    with pytest.raises(error):
+        replace(snapshot, **{field: value})
+
+
+def test_snapshot_records_detach_input_maps_without_copying_nodes():
+    """Caller mutation cannot alter the captured declaration inventory."""
+    from dataclasses import replace
+
+    snapshot = parse_source_module(
+        'class Pair:\n    value: Float\n'
+        '    def read(self) -> Float:\n        return self.value\n'
+        'def fn():\n    return 1\n', _module(),
+    )
+    original = snapshot.classes['Pair']
+    methods = dict(original.methods)
+    declaration = replace(original, methods=methods)
+    definitions = dict(snapshot.definitions)
+    classes = {'Pair': declaration}
+    captured = replace(snapshot, definitions=definitions, classes=classes)
+    methods.clear()
+    definitions.clear()
+    classes.clear()
+    assert captured.classes['Pair'] is declaration
+    assert declaration.methods['read'] is original.methods['read']
+    assert captured.definitions['fn'] is snapshot.definitions['fn']

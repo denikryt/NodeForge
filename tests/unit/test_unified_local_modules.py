@@ -17,7 +17,7 @@ from NodeForge.semantic.call_resolution import (
 from NodeForge.semantic.group import _validate_import_bindings, analyze_group_source
 from NodeForge.semantic.source_bindings import SourceModuleNamespaceBinding, SourceDefinitionBinding
 from NodeForge.semantic.source_callable_session import SourceCallableSession
-from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.parsing import FunctionImport
 from NodeForge.core.source_catalog import _path_key
 

@@ -6,7 +6,7 @@ from NodeForge.core.compiler_identities import ModuleId
 from NodeForge.core.errors import CompileError
 from NodeForge.core.nf_types import NFType
 from NodeForge.tests.unit.body_fixture import lower_body_fixture
-from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
 from NodeForge.semantic.ir import IRInputDeclaration

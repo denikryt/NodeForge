@@ -24,7 +24,7 @@ from NodeForge.semantic.constants import (
 from NodeForge.core.errors import CompileError
 from NodeForge.core.compiler_identities import BindingId
 from NodeForge.semantic.call_resolution import CallableEnvironment
-from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.analysis import (
     RuntimeBindingSymbol,
     SemanticEnvironment,

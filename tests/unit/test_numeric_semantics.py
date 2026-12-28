@@ -415,7 +415,7 @@ def test_detached_compile_time_float_and_int_keep_canonical_semantic_types():
 
 def test_compile_time_range_items_materialize_as_int_for_runtime_arithmetic():
     """Compile-time range unrolling publishes Int literals into permanent runtime expressions."""
-    from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+    from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
     from NodeForge.semantic.call_resolution import CallableEnvironment
     from NodeForge.semantic.residualization import _preprocess_compile_time
     from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
@@ -778,7 +778,7 @@ def test_backend_compare_uses_int_or_float_data_type_and_explicit_zero_epsilon()
 
 def _body_callables():
     """Return the permanent builtin callable environment used by body numeric tests."""
-    from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+    from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 
     return CallableEnvironment(
         frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES),

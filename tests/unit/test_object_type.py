@@ -2,7 +2,7 @@
 
 import ast
 
-from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES
 from NodeForge.semantic.constants import TYPE_OBJECT, TYPE_TOKEN_NAMES
 from NodeForge.blender import raw_nodes
 from NodeForge.blender.values import ObjectValue, make_value

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from ..core.errors import CompileError
 from ..core.nf_types import NFType
 from ..core.result_keys import validate_named_result_key
-from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES
+from .builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES
 from ..core.value_defaults import canonicalize_group_input_default, ConstVector
 from .constants import TYPE_TOKEN_NAMES
 from .consteval import ConstEvalUnavailable, _const_eval

@@ -28,11 +28,10 @@ from .call_resolution import (
     resolve_simple_callable,
 )
 from .builtin_calls import (
-    IR_CAPABLE_BUILTIN_NAMES,
-    INPUT_DECLARATION_BUILTIN_NAMES,
     INPUT_DECLARATION_PLACEMENT_ERROR,
     analyze_builtin_call,
 )
+from .builtin_registry import IR_CAPABLE_BUILTIN_NAMES, INPUT_DECLARATION_BUILTIN_NAMES
 from .function_instances import (
     function_materialization_owner_scope, direct_library_owner_scope_for_id,
 )

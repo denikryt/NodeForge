@@ -7,7 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from NodeForge.tests.raw_metadata_assertions import validate_raw_node_after_cutover
-from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES, analyze_builtin_call
+from NodeForge.semantic.builtin_calls import analyze_builtin_call
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.blender import raw_nodes
 from NodeForge.semantic.call_resolution import NamedOutputsCallResult, RuntimeCallResult
 from NodeForge.semantic.constants import (

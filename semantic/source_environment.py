@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Mapping, Never, TYPE_CHECKING
+from typing import Mapping, Never
 
 from ..core.errors import CompileError
 from ..core.source_catalog import LibraryEntryRecord
@@ -13,8 +13,7 @@ from ..core.compiler_identities import ModuleId, SourceDefinitionRef
 
 from ..core.extension_contracts import ExtensionCallableId
 
-if TYPE_CHECKING:
-    from .source_modules import SourceModuleSnapshot
+from .source_snapshots import SourceModuleSnapshot
 
 
 _CATALOG_NAMES = frozenset({"functions", "examples", "local"})
@@ -174,7 +173,6 @@ class PackageCallableExport:
             ):
                 raise ValueError("package callable export record does not match owner/member")
         if self.definition is not None or self.source_snapshot is not None:
-            from .source_modules import SourceModuleSnapshot
             if (not isinstance(self.definition, SourceDefinitionRef)
                     or not isinstance(self.source_snapshot, SourceModuleSnapshot)
                     or self.definition.module != self.source_snapshot.module_id

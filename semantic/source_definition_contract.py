@@ -10,7 +10,7 @@ import ast
 from typing import Mapping
 
 from ..core.errors import CompileError
-from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES
+from .builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES
 from .function_signatures import compile_function_signature, resolve_parameter_annotation
 from .source_callables import analyze_local_return_shape
 

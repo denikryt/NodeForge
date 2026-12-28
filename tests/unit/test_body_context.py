@@ -146,7 +146,7 @@ def test_extension_dependencies_are_sorted_unique_and_attempt_local(monkeypatch)
 
 def test_body_lowerer_owns_one_attempt_and_borrows_services():
     """Separate attempts share only the supplied input records and service objects."""
-    from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES
+    from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES
     from NodeForge.semantic.ir import IRFinalExpression, IRInputDeclaration
 
     stmts = ast.parse("x = input(1)\nx + n").body
@@ -305,7 +305,7 @@ def test_failed_array_append_does_not_publish_planned_object_leaves_or_arrays():
 def test_failed_builder_extend_keeps_preexisting_pending_contribution():
     """Invalid array leaves cannot append a partial GeometryBuilder contribution."""
     from NodeForge.core.errors import CompileError
-    from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
+    from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 
     attempt = lowerer.BodyLowerer(
         ast.parse("builder = geometry_builder()\nbuilder.add(cube(1.0))\n"

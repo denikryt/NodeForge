@@ -6,7 +6,7 @@ import ast
 from dataclasses import dataclass
 from typing import cast
 
-from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from .builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 from . import builtin_registry
 from .call_resolution import CallableEnvironment
 from .callable_contracts import GroupInterfaceContract
@@ -21,12 +21,12 @@ from .source_bindings import (
 )
 from .parsing import _assigned_names, _binding_names, _extract_function_imports, normalized_statements
 from .source_modules import (
-    SourceModuleSnapshot,
     SourceCallGraph,
     parse_source_module,
     resolve_source_module,
     resolve_source_call_graph,
 )
+from .source_snapshots import SourceModuleSnapshot
 from .body import BodyOwner, BodyEntryState, CompileTimeEffects, BodyServices, BodyMode, lower_basic_body
 from .ir import IRBody
 from .services import LocalRuntimeAdmission, SourceEnvironment
