@@ -22,6 +22,7 @@ from NodeForge.semantic.constants import (
     TYPE_VECTOR,
 )
 from NodeForge.core.errors import CompileError, InternalCompilerError
+from NodeForge.core.nf_types import NFType
 from NodeForge.blender import ir_lowering as blender_ir_lowering
 from NodeForge.blender import input_delivery as node_factories
 from NodeForge.blender import geometry as geometry_backend
@@ -268,6 +269,85 @@ def test_value_ids_are_deterministic_unique_and_dependencies_are_ordered():
                 assert field_value.id in produced
         produced.add(operation.result.id)
     assert program.result.id in produced
+
+
+def test_dependency_roots_reject_an_empty_iterable() -> None:
+    """An explicit empty selection never falls back to emitting the whole root."""
+    root = _expr("a * 2 + 1")
+    analysis = analyze_expression(root, _environment(bindings={"a": TYPE_FLOAT}))
+    for sources in ((), iter(())):
+        with pytest.raises(ValueError, match="dependency_sources must contain at least one runtime source"):
+            lower_analyzed_expression(root, analysis, dependency_sources=sources)
+
+
+def test_persistent_dependency_root_emits_only_its_binding() -> None:
+    """A persistent source needs no AST emission and keeps program-local identities."""
+    root = _expr("a * 2 + 1")
+    analysis = analyze_expression(root, _environment(bindings={"a": TYPE_FLOAT}))
+    binding = BindingId("dependency-owner", 7)
+    expected = IRProgram(
+        (IRBinding(IRValue(0, TYPE_VECTOR), 0, binding),), IRValue(0, TYPE_VECTOR),
+    )
+    seed = _expr("previous_occurrence")
+    accepted = {seed}
+    sources = ((binding, TYPE_VECTOR),)
+    first = lower_analyzed_expression(
+        root, analysis, dependency_sources=sources, accepted_nodes=accepted,
+    )
+    repeated = lower_analyzed_expression(
+        root, analysis, dependency_sources=iter(sources), accepted_nodes=accepted,
+    )
+    assert first == repeated == expected
+    assert first is not repeated
+    assert accepted == {seed}
+
+
+def test_dependency_roots_preserve_selection_order_and_exact_ast_occurrences() -> None:
+    """A mixed selection returns its ordered leaves without emitting the rest of the root."""
+    root = _expr("a * 2 + b * 3")
+    analysis = analyze_expression(root, _environment(bindings={"a": TYPE_FLOAT, "b": TYPE_INT}))
+    selected = root.right.left
+    persistent = BindingId("dependency-owner", 9)
+    seed = _expr("previous_occurrence")
+    accepted = {seed}
+    sources = ((selected, TYPE_INT), (persistent, TYPE_FLOAT))
+    program = lower_analyzed_expression(
+        root, analysis, dependency_sources=iter(sources), accepted_nodes=accepted,
+    )
+    assert program == IRProgram(
+        (
+            IRBinding(IRValue(0, TYPE_INT), 0, _test_binding_id("b")),
+            IRBinding(IRValue(1, TYPE_FLOAT), 0, persistent),
+        ),
+        IRTuple((IRValue(0, TYPE_INT), IRValue(1, TYPE_FLOAT))),
+    )
+    assert accepted == {seed, selected}
+    assert root not in accepted and root.left not in accepted
+
+
+def test_dependency_roots_reject_nonruntime_sources() -> None:
+    """Unrecognized carriers cannot enter the runtime dependency program."""
+    root = _expr("1")
+    analysis = analyze_expression(root, _environment())
+    with pytest.raises(TypeError, match="runtime source must be ast.expr or BindingId"):
+        lower_analyzed_expression(root, analysis, dependency_sources=((object(), TYPE_INT),))
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_type", "message"),
+    [
+        ("1", TYPE_FLOAT, "dependency type changed"),
+        ("[1, 2]", TYPE_INT, "dependency lowered to a structural result"),
+    ],
+)
+def test_dependency_ast_requires_the_selected_scalar_type(
+    source: str, expected_type: NFType, message: str,
+) -> None:
+    """Dependency emission rejects a mismatched type or a structural runtime result."""
+    root = _expr(source)
+    analysis = analyze_expression(root, _environment())
+    with pytest.raises(InternalCompilerError, match=message):
+        lower_analyzed_expression(root, analysis, dependency_sources=((root, expected_type),))
 
 
 def test_arithmetic_is_explicit_ordered_value_program_with_relative_depths():
