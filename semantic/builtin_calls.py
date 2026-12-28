@@ -488,7 +488,7 @@ class _BuiltinCallAnalyzer:
         """Own one builtin call and its source-ordered runtime operand records."""
         self.name = name
         self.expr = expr
-        self.consts = consts
+        self.compile_time_values = consts
         self.add_runtime = add_runtime
         self.runtime_binding_names = runtime_binding_names
         self.operands: list[AnalyzedCallOperand] = []
@@ -501,7 +501,7 @@ class _BuiltinCallAnalyzer:
 
     def _sample_index(self):
         """Normalize sample index arguments and preserve its result contract."""
-        return _analyze_sample_index_operation(self.expr, self.consts, self.add_runtime)
+        return _analyze_sample_index_operation(self.expr, self.compile_time_values, self.add_runtime)
 
     def _geometry_builder(self):
         """Normalize geometry builder arguments and preserve its result contract."""
@@ -524,7 +524,7 @@ class _BuiltinCallAnalyzer:
         runtime_component_types = []
         for index, child in enumerate(_ordered_vector_args(self.expr)):
             try:
-                raw_value = _const_eval(child, self.consts)
+                raw_value = _const_eval(child, self.compile_time_values)
             except ConstEvalUnavailable:
                 typ = self.runtime(child, ("x", "y", "z")[index], "vector() component")
                 runtime_component_types.append(typ)
@@ -581,7 +581,7 @@ class _BuiltinCallAnalyzer:
         for child, label in zip(self.expr.args, ("width", "height")):
             diagnostic = f"grid() {label} expects Float/Int"
             try:
-                value = _const_eval(child, self.consts)
+                value = _const_eval(child, self.compile_time_values)
             except ConstEvalUnavailable:
                 typ = self.runtime(child, label, f"grid() {label}")
                 _require_type(typ, NUMERIC_NF_TYPES, diagnostic)
@@ -631,7 +631,7 @@ class _BuiltinCallAnalyzer:
         labels = ("position",) if self.name == "point" else ("start", "end")
         for child, label in zip(self.expr.args, labels):
             try:
-                value = _freeze(_const_eval(child, self.consts))
+                value = _freeze(_const_eval(child, self.compile_time_values))
             except ConstEvalUnavailable:
                 typ = self.runtime(child, label, f"{self.name}() {label}")
                 runtime_slot_types.append((label, typ))
@@ -650,7 +650,7 @@ class _BuiltinCallAnalyzer:
         if len(self.expr.args) != 1:
             raise CompileError("points(count) expects one Int argument")
         try:
-            value = _freeze(_const_eval(self.expr.args[0], self.consts))
+            value = _freeze(_const_eval(self.expr.args[0], self.compile_time_values))
         except ConstEvalUnavailable:
             typ = self.runtime(self.expr.args[0], "count", "points() count")
             _require_type(typ, NUMERIC_NF_TYPES, "points(count) expects an Int count")
@@ -686,7 +686,7 @@ class _BuiltinCallAnalyzer:
             self.expr.args[1],
             self.expr.args[2],
             list(self.expr.keywords),
-            self.consts,
+            self.compile_time_values,
             self.add_runtime,
             call_name="store_named_attribute",
             name_context="store_named_attribute() name",
@@ -710,12 +710,12 @@ class _BuiltinCallAnalyzer:
         domain = "POINT"
         if "domain" in kws:
             domain = normalize_attribute_domain(
-                _literal_string(kws["domain"], self.consts, "domain="),
+                _literal_string(kws["domain"], self.compile_time_values, "domain="),
                 "capture_attribute()",
             )
         data_type = None
         if "type" in kws:
-            data_type = _literal_string(kws["type"], self.consts, "type=")
+            data_type = _literal_string(kws["type"], self.compile_time_values, "type=")
         options.extend((("domain", domain), ("data_type", data_type)))
         if geo_typ != TYPE_GEOMETRY:
             raise CompileError("capture_attribute() expects Geometry")
@@ -731,7 +731,7 @@ class _BuiltinCallAnalyzer:
             raise CompileError('set_material(geometry, material) expects Geometry and Material or a compile-time material name')
         geo_typ = self.runtime(self.expr.args[0], "geometry", "set_material() geometry")
         try:
-            material = _const_eval(self.expr.args[1], self.consts)
+            material = _const_eval(self.expr.args[1], self.compile_time_values)
         except ConstEvalUnavailable:
             material_typ = self.runtime(self.expr.args[1], "material", "set_material() material")
             if material_typ != TYPE_MATERIAL:
@@ -766,7 +766,7 @@ class _BuiltinCallAnalyzer:
         else:
             return BuiltinCallSemantics((), (("size", ("const", 1.0)),), RuntimeCallResult(TYPE_GEOMETRY))
         try:
-            value = _freeze(_const_eval(size_expr, self.consts))
+            value = _freeze(_const_eval(size_expr, self.compile_time_values))
             slot = ("const", value)
         except ConstEvalUnavailable:
             typ = self.runtime(size_expr, "size", "cube() size")
@@ -802,7 +802,7 @@ class _BuiltinCallAnalyzer:
             if child is None:
                 entries.append((key, None))
                 continue
-            selection = resolve_argument_evaluation(child, self.consts, _COMPILE_TIME_OR_RUNTIME)
+            selection = resolve_argument_evaluation(child, self.compile_time_values, _COMPILE_TIME_OR_RUNTIME)
             if isinstance(selection, CompileTimeSelection):
                 value = selection.value
                 if key == "translation" and not _is_const_vector_like(value):
@@ -849,7 +849,7 @@ class _BuiltinCallAnalyzer:
             raise CompileError("polyline() does not support keyword arguments")
         if len(self.expr.args) != 1:
             raise CompileError("polyline(points) expects one compile-time list of vector points")
-        raw = _const(self.expr.args[0], self.consts, "polyline(points) expects one compile-time list of vector points")
+        raw = _const(self.expr.args[0], self.compile_time_values, "polyline(points) expects one compile-time list of vector points")
         points = _normalize_polyline_points(raw)
         return BuiltinCallSemantics((), (("points", points),), RuntimeCallResult(TYPE_GEOMETRY))
 
@@ -861,7 +861,7 @@ class _BuiltinCallAnalyzer:
                 options.append((key, None))
                 continue
             child = kws[key]
-            selection = resolve_argument_evaluation(child, self.consts, _COMPILE_TIME_OR_RUNTIME)
+            selection = resolve_argument_evaluation(child, self.compile_time_values, _COMPILE_TIME_OR_RUNTIME)
             if isinstance(selection, CompileTimeSelection):
                 value = selection.value
                 if key == "scale" and not (_is_const_number(value) or _is_const_vector_like(value)):
@@ -897,7 +897,7 @@ class _BuiltinCallAnalyzer:
         if "realize" in kws:
             realize = _const(
                 kws["realize"],
-                self.consts,
+                self.compile_time_values,
                 "instance_on_points realize= must be a compile-time bool",
             )
             if type(realize) is not bool:
@@ -924,7 +924,7 @@ class _BuiltinCallAnalyzer:
 
     def _node(self):
         """Normalize node arguments and preserve its result contract."""
-        return _analyze_raw_node(self.expr, self.consts, self.add_runtime, self.runtime_binding_names)
+        return _analyze_raw_node(self.expr, self.compile_time_values, self.add_runtime, self.runtime_binding_names)
 
     def run(self):
         """Dispatch the selected inventory member to its semantic operation."""

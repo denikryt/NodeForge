@@ -589,3 +589,100 @@ def test_shared_static_number_and_vector_like_predicates_preserve_backend_shapes
     assert not _is_const_vector_like((1, 2))
     assert not _is_const_vector_like((1, True, 3))
     assert not _is_const_vector_like("bad")
+
+
+class _ReadTrackingEnv(dict):
+    """Record source-order name reads without changing stored compile-time values."""
+
+    def __init__(self, values):
+        """Seed values and start an independent lookup trace."""
+        super().__init__(values)
+        self.reads = []
+
+    def __getitem__(self, name):
+        """Record each reached name before returning its current value."""
+        self.reads.append(name)
+        return super().__getitem__(name)
+
+
+@pytest.mark.parametrize('source,values,result,error', [
+    ('left and right', {'left': False, 'right': True}, False, False),
+    ('left or right', {'left': True, 'right': False}, True, False),
+    ('left and right', {'left': False, 'right': 1}, None, True),
+    ('left or right', {'left': True, 'right': 1}, None, True),
+])
+def test_consteval_boolean_forms_keep_eager_name_reads_and_validation(source, values, result, error):
+    """A decisive first Bool never skips the second operand's evaluation or type error."""
+    env = _ReadTrackingEnv(values)
+    expr = ast.parse(source, mode='eval').body
+    if error:
+        with pytest.raises(CompileError, match='Boolean operations expect Bool values'):
+            _const_eval(expr, env)
+    else:
+        assert _const_eval(expr, env) is result
+    assert env.reads == ['left', 'right']
+
+
+def test_consteval_defers_chained_comparisons_before_reading_any_operand():
+    """Runtime-owned comparison chains are unavailable before name lookup and folding."""
+    env = _ReadTrackingEnv({'left': 1, 'middle': 2, 'right': 3})
+    expr = ast.parse('left < middle < right', mode='eval').body
+    with pytest.raises(ConstEvalUnavailable, match='chained comparison'):
+        _const_eval(expr, env)
+    assert try_runtime_fold(expr, env) is NOT_FOLDABLE
+    assert env.reads == []
+
+
+@pytest.mark.parametrize('body,error', [
+    ('items.append(i)\n    runtime_statement()', None),
+    ('items.append(i)\n    value = not 1', CompileError),
+])
+def test_residualization_trial_rollback_preserves_parent_journal_and_aliases(body, error):
+    """A retained or erroneous trial rolls back its suffix while keeping the caller's journal."""
+    from NodeForge.semantic.residualization import _PreprocessRecorder, _handle_compile_time_stmt
+
+    parent = ['committed']
+    items = []
+    journal = [(parent, 0)]
+    state = CompileTimeState({'items': items, 'alias': items, 'parent': parent})
+    stmt = ast.parse('for i in range(2):\n    ' + body + '\n').body[0]
+    recorder = _PreprocessRecorder()
+    if error is not None:
+        with pytest.raises(error, match='not expects Bool'):
+            _handle_compile_time_stmt(stmt, state, recorder, list_append_journal=journal)
+        assert recorder.statements == []
+    else:
+        _handle_compile_time_stmt(stmt, state, recorder, list_append_journal=journal)
+        assert recorder.statements == [stmt]
+    assert items == [] and state.get('items') is items and state.get('alias') is items
+    assert parent == ['committed'] and journal == [(parent, 0)]
+    assert not state.contains('i')
+    assert recorder.pending_effects == []
+
+
+@pytest.mark.parametrize('left,right,expected', [
+    ([1, 2], [1, 3], True),
+    ((1, 3), (1, 2), False),
+    ('a', 'b', True),
+    (False, True, True),
+])
+def test_consteval_comparison_fallback_preserves_python_carrier_protocol(left, right, expected):
+    """Non-numeric comparisons keep the existing sequence, string and Bool ordering."""
+    expr = ast.parse('left < right', mode='eval').body
+    assert _const_eval(expr, {'left': left, 'right': right}) is expected
+
+
+@pytest.mark.parametrize('left,right', [(None, None), ([1], 'text')])
+def test_consteval_incompatible_comparison_stays_unavailable_with_original_cause(left, right):
+    """Dynamic carrier incompatibility remains an unavailable value with a TypeError cause."""
+    expr = ast.parse('left < right', mode='eval').body
+    with pytest.raises(ConstEvalUnavailable, match='Compile-time comparison is unavailable') as caught:
+        _const_eval(expr, {'left': left, 'right': right})
+    assert isinstance(caught.value.__cause__, TypeError)
+
+
+def test_consteval_subscript_preserves_mapping_lookup_and_returned_container_identity():
+    """The dynamic indexing boundary retains the exact stored object and integer key."""
+    stored = [1, 2]
+    expr = ast.parse('items[1]', mode='eval').body
+    assert _const_eval(expr, {'items': {1: stored}}) is stored

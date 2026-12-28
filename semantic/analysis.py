@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from typing import cast
 from types import MappingProxyType
 
 from ..core.compiler_identities import (
@@ -1257,7 +1258,7 @@ class ExpressionAnalyzer:
                 raise CompileError("Object.info() as_instance must be a compile-time Bool") from exc
             if type(as_instance) is not bool:
                 raise CompileError("Object.info() as_instance must be a compile-time Bool")
-        new_state = ObjectInfoState(transform_space=transform_space, as_instance=as_instance, resolved=False)
+        new_state = ObjectInfoState(transform_space=cast(str, transform_space), as_instance=as_instance, resolved=False)
         registry.update_state(object_id, new_state)
         target = ResolvedCallable(CallableKind.OBJECT_INFO, "Object.info", target="Object.info")
         analyzed_call = AnalyzedCall(

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Mapping
+from collections.abc import Iterable
+from typing import Mapping, cast
 
 from ...core.compiler_identities import BindingId
 from ...core.errors import InternalCompilerError
@@ -55,7 +56,7 @@ def replay_compile_time_effect(
                 raise InternalCompilerError(
                     "Internal error: erased compile-time loop iterable became unavailable during replay"
                 ) from exc
-            iterator = iter(iterable)
+            iterator = iter(cast(Iterable[object], iterable))
             for effects in effect.iteration_effects:
                 try:
                     item = next(iterator)
