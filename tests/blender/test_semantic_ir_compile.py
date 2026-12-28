@@ -1263,7 +1263,7 @@ def nf_fixture(a: Float['Scale'] = 2.0, b: Float['Scale'] = 2.0):
     )
     check(len(_nodes(group, "GeometryNodeMeshGrid")) == 1, "grid/grid_uv Semantic IR lost shared grid state")
     scale_items = [item for item in group.interface.items_tree if getattr(item, "item_type", "") == "SOCKET" and item.name == "Scale"]
-    check(len(scale_items) == 2, f"repeated input_float did not create two Scale sockets: {len(scale_items)}")
+    check(len(scale_items) == 2, f"repeated input(Float) did not create two Scale sockets: {len(scale_items)}")
     bpy.data.node_groups.remove(group)
 
 

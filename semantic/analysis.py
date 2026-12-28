@@ -27,11 +27,8 @@ from .call_resolution import (
     resolve_local_callable,
     resolve_simple_callable,
 )
-from .builtin_calls import (
-    INPUT_DECLARATION_PLACEMENT_ERROR,
-    analyze_builtin_call,
-)
-from .builtin_registry import IR_CAPABLE_BUILTIN_NAMES, INPUT_DECLARATION_BUILTIN_NAMES
+from .builtin_calls import analyze_builtin_call
+from .builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from .function_instances import (
     function_materialization_owner_scope, direct_library_owner_scope_for_id,
 )
@@ -1382,8 +1379,6 @@ class ExpressionAnalyzer:
     def _call_builtin(self, node: ast.Call, name: str, resolved: ResolvedCallable, cleaned_call: ast.Call, modifiers: FunctionCallModifiers) -> ExpressionFact:
         """Bind built-in arguments and record result shapes and group-context effects."""
         reject_unsupported_modifiers(name, modifiers)
-        if name in INPUT_DECLARATION_BUILTIN_NAMES:
-            raise CompileError(INPUT_DECLARATION_PLACEMENT_ERROR)
         if name not in IR_CAPABLE_BUILTIN_NAMES:
             raise InternalCompilerError(f"Internal error: unclassified callable builtin {name!r}")
         runtime_nodes = []

@@ -195,7 +195,7 @@ def test_cutover_side_effects_rollback_with_group_savepoint():
 
 
 @pytest.mark.parametrize('source, reason', [
-    ('from local import shift\ngeo = input_geometry("Geometry")\n'
+    ('from local import shift\ngeo = input(Geometry)\n'
      'output("Geometry", shift(geo))\n', 'legacy'),
     ('from local import shift\n'
      'def modifier(geometry: Geometry) -> Geometry:\n'

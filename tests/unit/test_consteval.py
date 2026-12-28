@@ -122,7 +122,7 @@ def test_literal_string_and_input_discovery_use_compile_time_fstrings():
     assert dict(semantics.options)["domain"] == "FACE"
     assert dict(semantics.options)["data_type"] == "FLOAT"
 
-    stmts = _parse_source('prefix = "Result"\nvalue = input_float(f"{prefix} Value")\noutput(f"{prefix} Output", value)')
+    stmts = _parse_source('prefix = "Result"\nvalue = input(Float, name=f"{prefix} Value")\noutput(f"{prefix} Output", value)')
     from NodeForge.semantic.residualization import _preprocess_compile_time
 
     preprocessed = _preprocess_compile_time(stmts)
@@ -229,7 +229,7 @@ def test_compile_time_owned_assignment_roots_are_erased_but_ownership_is_root_on
 
 def test_retained_runtime_if_invalidates_written_names_before_following_preprocessing():
     retained, consts = _preprocess_source(
-        'x = 1\nflag = input_bool("Flag")\nif flag:\n    x = 2\nelse:\n    x = 3\nfor i in range(x):\n    y = i\n'
+        'x = 1\nflag = input(Bool, name="Flag")\nif flag:\n    x = 2\nelse:\n    x = 3\nfor i in range(x):\n    y = i\n'
     )
     assert "x" not in consts
     assert any(isinstance(stmt, ast.If) for stmt in retained)
@@ -257,7 +257,7 @@ def test_runtime_if_seed_prescan_is_removed():
 def test_runtime_if_seed_assignment_is_erased_and_write_barrier_still_invalidates_future_preprocessing():
     retained, consts = _preprocess_source(
         'x = 0.0\n'
-        'flag = input_bool("Flag")\n'
+        'flag = input(Bool, name="Flag")\n'
         'if flag:\n'
         '    x = x + 1.0\n'
         'else:\n'
@@ -320,7 +320,7 @@ def test_preprocess_invalidates_integer_range_candidate_after_non_integer_reassi
     retained, consts = _preprocess_source(
         """
 MAX_SEGMENTS = 8
-MAX_SEGMENTS = input_int("Segments")
+MAX_SEGMENTS = input(Int, name="Segments")
 parts = []
 for i in range(MAX_SEGMENTS):
     parts.append(i)
@@ -409,7 +409,7 @@ def test_preprocess_rejects_invalid_constant_range_before_runtime_fallback():
 
 
 def test_preprocess_defers_range_with_runtime_name_to_statement_compiler():
-    retained, consts = _preprocess_source('COUNT = input_int("Count")\nfor i in range(COUNT):\n    output("x", i)\n')
+    retained, consts = _preprocess_source('COUNT = input(Int, name="Count")\nfor i in range(COUNT):\n    output("x", i)\n')
 
     assert "COUNT" not in consts
     assert any(isinstance(stmt, ast.For) for stmt in retained)
@@ -479,7 +479,7 @@ def test_preprocess_failed_runtime_loop_trial_retains_original_for_without_parti
     retained, consts = _preprocess_source(
         "items = []\n"
         "for i in range(2):\n"
-        "    value = input_float('X')\n"
+        "    value = input(Float, name='X')\n"
         "    items.append(i)\n"
         "output('x', 1)\n"
     )

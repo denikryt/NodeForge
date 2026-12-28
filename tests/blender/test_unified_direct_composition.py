@@ -39,7 +39,7 @@ def test_direct_compose_preserves_preexisting_base_links_and_interface():
                for node in group.nodes)
 
 
-@pytest.mark.parametrize('source', ['output(value=1)', 'x = input_float("X")', 'x = ghost_variable'])
+@pytest.mark.parametrize('source', ['output(value=1)', 'x = ghost_variable'])
 def test_direct_compose_rejects_old_root_contract_and_implicit_bindings(source):
     """Unsupported root-interface or undeclared parameters fail before mutation."""
     group = bpy.data.node_groups.new('NFTest_direct_invalid', 'GeometryNodeTree')

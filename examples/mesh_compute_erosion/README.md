@@ -14,7 +14,7 @@ in the companion NodeForge script `erosion_numpy.nf`.
 2. Select a Mesh object with no existing modifiers.
 3. In **NodeForge → Library → Examples**, refresh and select `mesh_compute_erosion/erosion_numpy.nf`.
 4. Review the bundled `erosion.py` before using it: the callback executes with Blender Python privileges. There is no separate **Executable Python: Allowed** toggle in the current Examples panel.
-5. Click **Add Node Group**. The example now declares a typed `modifier(...) -> Geometry` entry rather than legacy root `input_*()` / `output()` statements. Set Resolution, Steps and the other parameters on the generated modifier. The material `Erosion Terrain` can be assigned as in the original example. Ordinary scripts selected from the same list still create reusable node groups.
+5. Click **Add Node Group**. The example now declares a typed `modifier(...) -> Geometry` entry with explicit parameters and a return value. Set Resolution, Steps and the other parameters on the generated modifier. The material `Erosion Terrain` can be assigned as in the original example. Ordinary scripts selected from the same list still create reusable node groups.
 6. Edit `erosion.py` and use **Reload Compute** to capture the changed Python callback. Saving/reopening a `.blend`, Undo and Redo invalidate executable bindings; use Reload Compute to restore them. Removing the callback source or its registered owner invalidates the executable binding. For interactive rendering, enable **Render Properties → Lock Interface**.
 
 The companion script imports the callback directly:

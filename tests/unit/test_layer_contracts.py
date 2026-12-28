@@ -361,11 +361,8 @@ def test_builtin_inventory_is_shared_by_analysis_and_namespace_registration():
     """The analyzer and derived namespace inventories use the canonical sets."""
     from NodeForge.semantic import builtin_calls, builtin_registry
 
-    assert builtin_calls.INPUT_DECLARATION_BUILTIN_NAMES is builtin_registry.INPUT_DECLARATION_BUILTIN_NAMES
     assert builtin_calls.IR_CAPABLE_BUILTIN_NAMES is builtin_registry.IR_CAPABLE_BUILTIN_NAMES
-    assert builtin_registry.CALLABLE_BUILTIN_NAMES == (
-        builtin_registry.INPUT_DECLARATION_BUILTIN_NAMES | builtin_registry.IR_CAPABLE_BUILTIN_NAMES
-    )
+    assert builtin_registry.CALLABLE_BUILTIN_NAMES is builtin_registry.IR_CAPABLE_BUILTIN_NAMES
     assert builtin_registry.BUILTIN_NAMES == (
         builtin_registry.CALLABLE_BUILTIN_NAMES | builtin_registry.RUNTIME_BUILTIN_NAMES
     )

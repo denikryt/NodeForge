@@ -6,17 +6,6 @@ from .constants import (
     _VECTOR_MATH_VECTOR_OUTPUT_2,
 )
 
-INPUT_DECLARATION_BUILTIN_NAMES = frozenset({
-    "input_geometry",
-    "input_float",
-    "input_int",
-    "input_bool",
-    "input_vector",
-    "input_material",
-    "input_object",
-    "input_string",
-})
-
 IR_CAPABLE_BUILTIN_NAMES = frozenset(
     {"vector"}
     | set(_VECTOR_MATH_FLOAT_OUTPUT)
@@ -47,9 +36,7 @@ IR_CAPABLE_BUILTIN_NAMES = frozenset(
 )
 
 
-CALLABLE_BUILTIN_NAMES = frozenset(
-    IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES
-)
+CALLABLE_BUILTIN_NAMES = IR_CAPABLE_BUILTIN_NAMES
 RUNTIME_BUILTIN_NAMES = frozenset({"range", "repeat_range"})
 BUILTIN_NAMES = frozenset(CALLABLE_BUILTIN_NAMES | RUNTIME_BUILTIN_NAMES)
 
@@ -57,7 +44,6 @@ BUILTIN_NAMES = frozenset(CALLABLE_BUILTIN_NAMES | RUNTIME_BUILTIN_NAMES)
 
 
 __all__ = [
-    "INPUT_DECLARATION_BUILTIN_NAMES",
     "IR_CAPABLE_BUILTIN_NAMES",
     "BUILTIN_NAMES",
     "CALLABLE_BUILTIN_NAMES",

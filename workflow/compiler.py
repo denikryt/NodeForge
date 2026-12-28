@@ -114,7 +114,7 @@ def _prepare_mesh_compute_root(backend, source: str, *, name: str, existing_grou
     if resolved.has_executable_statements:
         raise CompileError(
             "Mesh Compute modifier requires a typed function entry; "
-            "executable top-level statements and old input_*()/output() are unsupported"
+            "executable top-level statements are unsupported"
         )
     graph = resolve_source_call_graph(resolved)
     if len(graph.entries) != 1:

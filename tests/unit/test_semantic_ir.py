@@ -61,7 +61,7 @@ from NodeForge.semantic.ir import (
     IRVectorComponent,
     IRVectorLiteral,
 )
-from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment, ContextReadCallResult, ProjectedCallResult
 from NodeForge.semantic.analysis import (
     RuntimeBindingSymbol,
@@ -138,7 +138,7 @@ def _environment(*, bindings=None, consts=None, labels=None, backend_helpers=(),
         const_eval_values,
         MappingProxyType(dict(labels or {})),
         callable_environment=CallableEnvironment(
-            frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES) if builtins is None else frozenset(builtins),
+            frozenset(IR_CAPABLE_BUILTIN_NAMES) if builtins is None else frozenset(builtins),
             local_functions or {},
             imported_functions or {},
             systems or {},

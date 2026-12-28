@@ -330,15 +330,15 @@ def nf_fixture(pos: Vector['Pos'] = (1, 2, 3)):
 ''', 'NFTest_point_runtime_vector_input_eval')
     obj, modifier = _evaluated_mesh_object(group, "NFTestPointRuntimeInputEval")
     vertices, edges, polygons = _snapshot_mesh_object(obj)
-    check(_same_positions(vertices, [(1, 2, 3)]), f"point(input_vector) default vertices were {vertices}")
-    check(edges == [], "point(input_vector) should not create edges")
-    check(polygons == [], "point(input_vector) should not create polygons")
+    check(_same_positions(vertices, [(1, 2, 3)]), f"point(input(Vector)) default vertices were {vertices}")
+    check(edges == [], "point(input(Vector)) should not create edges")
+    check(polygons == [], "point(input(Vector)) should not create polygons")
 
     _set_modifier_vector_input(modifier, group, "Pos", (4, 5, 6))
     vertices, edges, polygons = _snapshot_mesh_object(obj)
-    check(_same_positions(vertices, [(4, 5, 6)]), f"point(input_vector) updated vertices were {vertices}")
-    check(edges == [], "point(input_vector) update should not create edges")
-    check(polygons == [], "point(input_vector) update should not create polygons")
+    check(_same_positions(vertices, [(4, 5, 6)]), f"point(input(Vector)) updated vertices were {vertices}")
+    check(edges == [], "point(input(Vector)) update should not create edges")
+    check(polygons == [], "point(input(Vector)) update should not create polygons")
 
 
 def test_line_runtime_vector_inputs_evaluate_and_update():
@@ -351,16 +351,16 @@ def nf_fixture(start: Vector['Start'] = (0, 0, 1), end: Vector['End'] = (1, 2, 3
     wrapper = _curve_to_mesh_wrapper(group, "NFTestLineRuntimeInputEval")
     obj, modifier = _evaluated_mesh_object(wrapper, "NFTestLineRuntimeInputEval")
     vertices, edges, polygons = _snapshot_mesh_object(obj)
-    check(_same_positions(vertices, [(0, 0, 1), (1, 2, 3)]), f"line(input_vector) default vertices were {vertices}")
-    check(edges == [(0, 1)], f"line(input_vector) default edges were {edges}")
-    check(polygons == [], "line(input_vector) should not create polygons")
+    check(_same_positions(vertices, [(0, 0, 1), (1, 2, 3)]), f"line(input(Vector)) default vertices were {vertices}")
+    check(edges == [(0, 1)], f"line(input(Vector)) default edges were {edges}")
+    check(polygons == [], "line(input(Vector)) should not create polygons")
 
     _set_modifier_vector_input(modifier, wrapper, "Start", (2, 0, 0))
     _set_modifier_vector_input(modifier, wrapper, "End", (2, 3, 0))
     vertices, edges, polygons = _snapshot_mesh_object(obj)
-    check(_same_positions(vertices, [(2, 0, 0), (2, 3, 0)]), f"line(input_vector) updated vertices were {vertices}")
-    check(edges == [(0, 1)], f"line(input_vector) updated edges were {edges}")
-    check(polygons == [], "line(input_vector) update should not create polygons")
+    check(_same_positions(vertices, [(2, 0, 0), (2, 3, 0)]), f"line(input(Vector)) updated vertices were {vertices}")
+    check(edges == [(0, 1)], f"line(input(Vector)) updated edges were {edges}")
+    check(polygons == [], "line(input(Vector)) update should not create polygons")
 
 def test_empty_geometry_point_line_negative_cases():
     error_sources = [

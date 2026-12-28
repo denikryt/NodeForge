@@ -8,9 +8,7 @@ from NodeForge.semantic.source_modules import parse_source_module
 
 
 @pytest.mark.parametrize('source, obsolete', [
-    ('x = input_float("X")', 'input_float'),
     ('output("Result", 1.0)', 'output'),
-    ('if True:\n    x = input_geometry("Geometry")', 'input_geometry'),
     ('for i in range(1):\n    output("Value", i)', 'output'),
 ])
 def test_obsolete_root_interface_is_rejected_during_source_capture(source, obsolete):

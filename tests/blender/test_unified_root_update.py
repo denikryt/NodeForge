@@ -150,7 +150,7 @@ def test_compile_definition_only_and_zero_node_source_preserves_manual_root():
     assert {node.as_pointer() for node in tree.nodes} == {node.as_pointer() for node in (inlet, outlet, old, placed)}
 
 
-@pytest.mark.parametrize('source', ['', '  \n  ', 'x = unknown(1)', 'output(value=1)', 'x = input_float("x")'])
+@pytest.mark.parametrize('source', ['', '  \n  ', 'x = unknown(1)', 'output(value=1)'])
 def test_update_rejects_invalid_source_before_root_mutation(source):
     """Missing, semantic-invalid or unsupported direct syntax cannot change any root node."""
     tree, inlet, outlet = _root('NFR5_invalid_source')

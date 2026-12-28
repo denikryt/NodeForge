@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
 from NodeForge.core.compiler_identities import BindingId
@@ -39,7 +39,7 @@ def _callables(by_name):
     }
     namespace = ResolvedPackageNamespace("vendor.semantic", "semantic", "Semantic", "1.0.0", exports)
     return CallableEnvironment(
-        callable_builtins=frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES),
+        callable_builtins=frozenset(IR_CAPABLE_BUILTIN_NAMES),
         local_functions={},
         imported_functions={},
         package_namespaces={"semantic": PackageNamespaceBinding("semantic", namespace)},

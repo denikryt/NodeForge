@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from ..core.errors import CompileError
 from ..core.nf_types import NFType
 from ..core.result_keys import validate_named_result_key
-from .builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES
 from ..core.value_defaults import canonicalize_group_input_default, ConstVector
 from .constants import TYPE_TOKEN_NAMES
 from .consteval import ConstEvalUnavailable, _const_eval
@@ -123,10 +122,6 @@ def validate_root_inputs(statements, *, allowed, source, module_kind=None):
         direct = statement.value if assignment else None
         parents = {child: parent for parent in ast.walk(statement) for child in ast.iter_child_nodes(parent)}
         for node in ast.walk(statement):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in INPUT_DECLARATION_BUILTIN_NAMES:
-                diagnostic = ("obsolete group interface declaration" if isinstance(statement, ast.FunctionDef)
-                              else "Unsupported legacy .nf interface")
-                raise CompileError(f"{diagnostic} {node.func.id}() at line {node.lineno}, column {node.col_offset + 1}")
             if ((isinstance(node, ast.Name) and node.id == "input" and isinstance(node.ctx, ast.Store))
                     or (isinstance(node, ast.arg) and node.arg == "input")
                     or (isinstance(node, ast.FunctionDef) and node.name == "input" and module_kind != "PACKAGE")

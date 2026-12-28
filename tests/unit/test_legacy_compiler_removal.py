@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic import builtin_registry
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
@@ -44,7 +44,7 @@ _DELETED_BUILTIN_MODULES = (
 def _callables() -> CallableEnvironment:
     """Return the permanent core callable inventory for pure body tests."""
     return CallableEnvironment(
-        frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES),
+        frozenset(IR_CAPABLE_BUILTIN_NAMES),
         {},
         {},
         {},
@@ -134,7 +134,7 @@ def test_i2_relocated_backend_helpers_retain_live_dependencies():
 # I3 — builtin namespace is declarative, not executable.
 def test_i3_positive_builtin_registry_exactly_matches_permanent_semantic_inventory():
     """Reserved/callable names derive only from permanent semantic builtin inventories."""
-    expected_callable = frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES)
+    expected_callable = frozenset(IR_CAPABLE_BUILTIN_NAMES)
     assert builtin_registry.CALLABLE_BUILTIN_NAMES == expected_callable
     assert builtin_registry.BUILTIN_NAMES == expected_callable | {"range", "repeat_range"}
     assert "cube" in builtin_registry.CALLABLE_BUILTIN_NAMES

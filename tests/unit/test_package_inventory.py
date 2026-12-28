@@ -214,7 +214,7 @@ def test_explicitly_installed_packages_use_unified_inventory(package_inventory, 
     source = tmp_path / "vendor.inventory"
     (source / "functions").mkdir(parents=True)
     (source / "examples").mkdir()
-    (source / "functions" / "identity.nf").write_text('value = input_float("Value")\noutput("Value", value)\n', encoding="utf-8")
+    (source / "functions" / "identity.nf").write_text('value = input(Float, name="Value")\noutput("Value", value)\n', encoding="utf-8")
     (source / "examples" / "demo.nf").write_text('output("Value", 1)\n', encoding="utf-8")
     _write_manifest(source, package_id="vendor.inventory", contents={"functions": "functions", "examples": "examples"})
     packages.install_package_directory(source)

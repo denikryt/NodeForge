@@ -69,7 +69,7 @@ def _write_imported_dependency_package(root: Path, *, version: str, offset: floa
         json.dumps(manifest), encoding="utf-8"
     )
     (functions / "imported_dependency_probe.nf").write_text(
-        'value = input_float("Value")\n'
+        'value = input(Float, name="Value")\n'
         f'output("Value", value + {offset})\n',
         encoding="utf-8",
     )

@@ -10,7 +10,7 @@ from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.source_environment import ResolvedCatalog
 from NodeForge.environment.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.call_resolution import CallableEnvironment
-from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.function_bodies import compile_function_definition
 from NodeForge.semantic.ir import IRInputDeclaration, IROutput, IRPanelDeclaration
 
@@ -25,14 +25,14 @@ def _compile(source, *, constants=None):
     })
     return compile_function_definition(
         fn, compilation_identity=GroupCompilationIdentity(None, 'FUNCTION/owner', 'module', 'decl'),
-        callable_environment=CallableEnvironment(frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES), {}, {}),
+        callable_environment=CallableEnvironment(frozenset(IR_CAPABLE_BUILTIN_NAMES), {}, {}),
         resolved_environment=env,
         compile_time_values=constants,
     )
 
 
 def test_scalar_function_compiles_direct_original_ast_and_typed_output():
-    """No generated input_*/output source is reparsed to define the group I/O."""
+    """No generated interface source is reparsed to define the group I/O."""
     group = _compile('''def resize(value: Float, scale: Float = 2) -> Float:
     amount = value * scale
     return amount''')
@@ -45,7 +45,6 @@ def test_scalar_function_compiles_direct_original_ast_and_typed_output():
     assert isinstance(group.body.statements[0], IRInputDeclaration)
     assert isinstance(group.body.statements[-1], IROutput)
     assert group.source.startswith('def resize(')
-    assert 'input_float' not in group.source
     assert 'output(' not in group.source
 
 
@@ -98,7 +97,6 @@ def test_preprocessed_compile_time_assignment_is_replayed_for_return():
     ('def fn(x: Float):\n    return []', 'list'),
     ('def fn(x: Float) -> Float:\n    return True', 'returns'),
     ('def fn(x: Float) -> Float:\n    return x, x', 'scalar return annotation'),
-    ('def fn(x: Float):\n    return input_float("A")', 'obsolete group interface'),
     ('def fn(x: Float):\n    output(x)\n    return x', 'obsolete group interface'),
 ])
 def test_invalid_return_or_legacy_interface_fails_before_blender(source, expected):

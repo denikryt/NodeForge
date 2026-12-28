@@ -3,7 +3,7 @@
 The unified `.nf` frontend is the only supported source language as of Issue #48.
 Regression tests verify its public behavior and the reusable Blender datablock
 backend independently. Checks which historically assumed implicit root I/O,
-`input_*`/`output()` declarations, bare file-as-callable imports, or automatic
+generated interface declarations, bare file-as-callable imports, or automatic
 root-group creation are **not** evidence of the unified language contract.
 
 ## Issue #48 — source language and group composition
@@ -99,7 +99,7 @@ level-0 nodes or repeated direct-composition semantics: both are excluded from #
 The explicit private modifier installation path now prepares exactly one typed
 function entry with `ROOT` semantic capability. Other function bodies remain
 `NESTED`, and direct level-0 compilation into user-owned base trees continues
-to reject Mesh Compute. The removed generated-root `input_*()` / `output()`
+to reject Mesh Compute. The removed generated-root interface
 source route is not restored. Runtime resource publication, rollback, session
 lifecycle, Reload, and modifier input migration use their existing backends.
 

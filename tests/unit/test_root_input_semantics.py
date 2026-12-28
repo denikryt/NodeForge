@@ -57,7 +57,6 @@ def test_root_independent_types(expression, typ, default):
     "def f():\n    x=input(1)\n    return x",
     "input=1", "def input():\n    return cube(1)",
     "def f(input: Float):\n    return input",
-    "x=input_float('Size')",
     "x=input(1)\ny=input(2,name='x')",
     "x=input(1)\nx=input(2,name='other')",
     "x=input(1,name='')", "x=input(1,name='\\0')",

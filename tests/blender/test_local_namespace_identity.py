@@ -27,7 +27,7 @@ def write(root, relative, expression='x'):
     """Create one single-input reusable physical source."""
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f'x = input_float("X")\noutput("Value", {expression})\n')
+    path.write_text(f'x = input(Float, name="X")\noutput("Value", {expression})\n')
     return path
 
 

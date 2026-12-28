@@ -57,7 +57,7 @@ def counters(monkeypatch):
     return counts
 
 
-def write(root, name, text='x = input_float("X")\noutput(x)\n'):
+def write(root, name, text='x = input(Float, name="X")\noutput(x)\n'):
     """Create an exact source under a real physical tree."""
     path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)

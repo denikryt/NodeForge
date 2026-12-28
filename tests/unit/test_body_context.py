@@ -146,14 +146,13 @@ def test_extension_dependencies_are_sorted_unique_and_attempt_local(monkeypatch)
 
 def test_body_lowerer_owns_one_attempt_and_borrows_services():
     """Separate attempts share only the supplied input records and service objects."""
-    from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES
     from NodeForge.semantic.ir import IRFinalExpression, IRInputDeclaration
 
     stmts = ast.parse("x = input(1)\nx + n").body
     effect = CompileTimeBindExpression("n", ast.Constant(value=2))
     effects = CompileTimeEffects(before=((), (effect,)))
     registry = ExtensionRegistry.empty()
-    callables = CallableEnvironment(INPUT_DECLARATION_BUILTIN_NAMES, {}, {})
+    callables = CallableEnvironment(frozenset(), {}, {})
     services = BodyServices(callable_environment=callables, extension_registry=registry)
     owner = BodyOwner(owner_scope="scope")
     entry = _entry()

@@ -2,14 +2,12 @@
 
 import ast
 
-from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES
 from NodeForge.semantic.constants import TYPE_STRING, TYPE_TOKEN_NAMES
 from NodeForge.blender import raw_nodes
 
 
-def test_string_type_token_and_permanent_input_registration():
+def test_string_type_token_and_raw_node_support():
     assert TYPE_TOKEN_NAMES["String"] == TYPE_STRING
-    assert "input_string" in INPUT_DECLARATION_BUILTIN_NAMES
     assert TYPE_STRING in raw_nodes._SUPPORTED_TYPES
 
 

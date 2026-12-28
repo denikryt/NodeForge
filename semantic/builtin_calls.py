@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from ..core.type_capabilities import ATTRIBUTE_DATA_TYPES, CAPTURE_ITEM_TYPES
-from .builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from .builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from .attribute_domains import normalize_attribute_domain
 from .call_resolution import (
     AnalyzedCallOperand,
@@ -55,11 +55,6 @@ from .group_context import GroupContextSlot
 
 _COMPILE_TIME_ONLY = EvaluationMode.COMPILE_TIME_ONLY
 _COMPILE_TIME_OR_RUNTIME = EvaluationMode.COMPILE_TIME_OR_RUNTIME
-
-
-INPUT_DECLARATION_PLACEMENT_ERROR = (
-    "Legacy input_*() declarations are unsupported; use root input()"
-)
 
 
 @dataclass(frozen=True)
@@ -1101,8 +1096,6 @@ def analyze_contextual_set_position_call(expr: ast.Call, consts, add_runtime: Ru
 __all__ = [
     "BuiltinCallSemantics",
     "IR_CAPABLE_BUILTIN_NAMES",
-    "INPUT_DECLARATION_BUILTIN_NAMES",
-    "INPUT_DECLARATION_PLACEMENT_ERROR",
     "analyze_builtin_call",
     "analyze_contextual_store_call",
     "analyze_contextual_set_position_call",

@@ -359,7 +359,7 @@ def test_local_catalog_cache_miss_supplies_real_fingerprint_inputs_and_hit_reuse
             finalize_before_commit(group)
             return group
 
-    source = 'x = input_float("X")\noutput(x)\n'
+    source = 'x = input(Float, name="X")\noutput(x)\n'
     from NodeForge.core.source_catalog import _path_key
     from NodeForge.semantic.function_instances import direct_library_owner_scope_for_id
     record = _Record("local", "demo", Path("demo.nf").resolve(), package_id="", package_version="", source_origin=_path_key("demo.nf"))
@@ -428,7 +428,7 @@ def test_selected_library_update_forwards_prepared_semantics_only():
     function_id = library_function_id("functions", "vendor.pkg", "demo")
     owner = function_group_owner_scope("LIBRARY", "functions", function_id.package_id, "demo")
     prepared = _prepared_group(
-        'x = input_float("X")\noutput(x)\n',
+        'x = input(Float, name="X")\noutput(x)\n',
         GroupCompilationIdentity(None, owner, function_id.stable_key(), function_id.stable_key()),
     )
     record = _Record("functions", "demo", Path("demo.nf"))

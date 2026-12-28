@@ -6,7 +6,7 @@ import ast
 from dataclasses import dataclass
 from typing import cast
 
-from .builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from .builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from . import builtin_registry
 from .call_resolution import CallableEnvironment
 from .callable_contracts import GroupInterfaceContract
@@ -427,7 +427,7 @@ def resolve_module_callable_environment(source_module, resolved_environment: Sou
         qualified_package_definitions=source_module.module_id.kind == "PACKAGE",
     )
     return CallableEnvironment(
-        callable_builtins=frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES),
+        callable_builtins=frozenset(IR_CAPABLE_BUILTIN_NAMES),
         local_functions=definitions,
         imported_functions=imported,
         package_namespaces=package_bindings,
@@ -527,11 +527,10 @@ def analyze_group_source(
     _validate_interface_directive_placement(raw_body_stmts)
     # The existing user-owned base tree has no implicit root interface.
     # A source function has its own independent signature/return interface.
-    obsolete = set(INPUT_DECLARATION_BUILTIN_NAMES) | {"panel"}
     for statement in source_module.statements:
         for node in ast.walk(statement):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                    and node.func.id in obsolete):
+                    and node.func.id == "panel"):
                 raise CompileError(
                     f"Root interface declaration {node.func.id}() is unsupported "
                     f"in direct composition at line {node.lineno}"
@@ -556,7 +555,7 @@ def analyze_group_source(
     # signatures and final return values create physical function interfaces.
     geometry_mode = False
     callable_environment = CallableEnvironment(
-        callable_builtins=frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES),
+        callable_builtins=frozenset(IR_CAPABLE_BUILTIN_NAMES),
         local_functions=local_function_defs,
         imported_functions=imported,
         package_namespaces=package_bindings,

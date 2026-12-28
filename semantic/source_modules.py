@@ -16,7 +16,7 @@ from typing import Mapping, TYPE_CHECKING
 from .ir import (IRAssign, IRBindLeaves, IRCall, IRCallableKind, IRDiscardExpression,
                      IRFinalExpression, IRIf, IROutput, IRRepeat)
 from .call_resolution import CallableEnvironment, CallableKind, UNRESOLVED, resolve_simple_callable
-from .builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from .builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from .consteval import ConstEvalUnavailable, _const_eval
 from .function_signatures import validate_function_parameters
 from .root_inputs import validate_root_inputs, _ROOT_KINDS
@@ -171,7 +171,7 @@ def resolve_source_call_graph(resolved: ResolvedSourceModule) -> SourceCallGraph
     definitions = dict(snapshot.definitions)
     definitions.update({alias: snapshot.definitions[target.name] for alias, target in resolved.definition_aliases.items()})
     base = CallableEnvironment(
-        callable_builtins=frozenset(INPUT_DECLARATION_BUILTIN_NAMES | IR_CAPABLE_BUILTIN_NAMES),
+        callable_builtins=frozenset(IR_CAPABLE_BUILTIN_NAMES),
         local_functions=definitions, imported_functions={},
         local_definition_refs=resolved.definition_refs,
     )

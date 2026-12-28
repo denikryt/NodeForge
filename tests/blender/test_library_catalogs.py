@@ -113,7 +113,7 @@ def test_local_save_ui_uses_selected_text_source_only():
     from types import SimpleNamespace
     from NodeForge.ui import operators_local as ui_operators_local
 
-    text_source = 'x = input_float("Text", default=1.0)\noutput("x", x)\n'
+    text_source = 'x = input(1.0, name="Text")\noutput("x", x)\n'
     text = SimpleNamespace(as_string=lambda: text_source)
     context = SimpleNamespace(space_data=SimpleNamespace(type='TEXT_EDITOR', text=text))
     check(ui_operators_local.read_editor_source(context)[1] == text_source, 'Local Save did not use the current Text')

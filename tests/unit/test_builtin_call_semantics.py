@@ -11,7 +11,7 @@ from NodeForge.semantic.builtin_calls import (
     analyze_contextual_store_call,
     analyze_contextual_set_position_call,
 )
-from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.root_inputs import normalize_independent_input
 from NodeForge.semantic.builtin_registry import BUILTIN_NAMES, CALLABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import (
@@ -47,14 +47,12 @@ def _analyze(name, source, types=None, consts=None):
     return analyze_builtin_call(name, _call(source), consts or {}, add_runtime)
 
 
-def test_every_callable_builtin_is_explicitly_ir_capable_or_input_declaration():
-    assert IR_CAPABLE_BUILTIN_NAMES.isdisjoint(INPUT_DECLARATION_BUILTIN_NAMES)
-    assert IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES == frozenset(CALLABLE_BUILTIN_NAMES)
+def test_every_callable_builtin_is_explicitly_ir_capable():
+    assert IR_CAPABLE_BUILTIN_NAMES == frozenset(CALLABLE_BUILTIN_NAMES)
     assert {"grid", "grid_uv", "sample_index"} <= IR_CAPABLE_BUILTIN_NAMES
     assert "sample_index" in CALLABLE_BUILTIN_NAMES
     assert "sample_index" in BUILTIN_NAMES
-    assert "input_float" in INPUT_DECLARATION_BUILTIN_NAMES
-    assert not {"bundle", "bundle_get", "bundle_set", "input_bundle"} & BUILTIN_NAMES
+    assert not {"bundle", "bundle_get", "bundle_set"} & BUILTIN_NAMES
 
 
 def test_unknown_name_does_not_become_a_core_builtin_when_sample_index_is_registered():

@@ -7,7 +7,7 @@ import pytest
 
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
 
-from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.core.compiler_identities import BindingId, InputDeclarationId
 from NodeForge.core.errors import CompileError
@@ -25,7 +25,7 @@ from NodeForge.semantic.ir import (
 
 def _callables(**overrides):
     data = dict(
-        callable_builtins=frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES),
+        callable_builtins=frozenset(IR_CAPABLE_BUILTIN_NAMES),
         local_functions={},
         imported_functions={},
     )
@@ -318,8 +318,6 @@ def test_migrated_arrays_and_loops_are_accepted_without_legacy_fallback():
         _lower("panel('P', a)", bindings=dict([_binding("a", 0)]))
     _lower("store('x', a)", bindings=dict([_binding("a", 0)]), geometry_mode=True)
     _lower("set_position(position())", geometry_mode=True)
-    with pytest.raises(CompileError, match=r"Unsupported legacy .nf interface"):
-        _lower("x = input_float('X') + 1")
 
 @pytest.mark.parametrize("source", ["store('x', 1)", "set_position(position())"])
 def test_contextual_geometry_statement_outside_geometry_mode_is_user_error(source):
@@ -330,24 +328,6 @@ def test_contextual_geometry_statement_outside_geometry_mode_is_user_error(sourc
     assert not str(caught.value).startswith("Internal error:")
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        'input_float("X")',
-        'x = input_float("X") + 1.0',
-        'x = abs(input_float("X"))',
-        "return {'out': input_float('X')}",
-        'x = [input_float("X")]',
-        'x = (input_float("X"),)',
-    ],
-)
-def test_input_builtins_are_declaration_only_and_never_fallback(source):
-    """Input resource creation is valid only as one direct simple assignment declaration."""
-    with pytest.raises(
-        CompileError,
-        match=r"Unsupported legacy .nf interface",
-    ):
-        _lower(source)
 
 
 def test_unknown_input_prefixed_name_uses_normal_callable_resolution():

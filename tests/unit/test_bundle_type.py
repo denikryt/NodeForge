@@ -2,7 +2,7 @@
 
 import pytest
 
-from NodeForge.semantic.builtin_registry import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.blender import raw_nodes
 from NodeForge.semantic.constants import TYPE_BUNDLE, TYPE_TOKEN_NAMES, TYPE_VECTOR
 from NodeForge.core.nf_types import NFType
@@ -15,7 +15,6 @@ pytestmark = pytest.mark.unit
 def test_bundle_type_token_remains_after_builtin_removal():
     assert TYPE_TOKEN_NAMES["Bundle"] == TYPE_BUNDLE
     assert _socket_type_for(TYPE_BUNDLE) == "NodeSocketBundle"
-    assert "input_bundle" not in INPUT_DECLARATION_BUILTIN_NAMES
     assert TYPE_BUNDLE in raw_nodes._SUPPORTED_TYPES
     assert not {"bundle", "bundle_get", "bundle_set"} & IR_CAPABLE_BUILTIN_NAMES
 
