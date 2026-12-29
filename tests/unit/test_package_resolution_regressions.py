@@ -8,6 +8,8 @@ import os
 
 import pytest
 
+from package_inventory_fixture import _write_v2_system
+
 from NodeForge.environment import packages
 from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.core.errors import CompileError
@@ -314,3 +316,89 @@ def test_native_function_publishes_exact_callable_id(tmp_path):
         compilation_identity=GroupCompilationIdentity(None, 'ROOT/native', 'definition', 'decl'),
         resolved_environment=environment,
     )
+
+
+
+def test_failed_package_discards_prior_source_exports_and_native_sessions(tmp_path):
+    """A late native failure keeps the import reservation and publishes no earlier members."""
+    root = write_package(tmp_path / 'pending', 'vendor.pending', import_name='pending')
+    _write_v2_system(root / 'functions' / 'aa_native', 'aa_native')
+    _write_v2_system(root / 'functions' / 'zz_native', 'zz_native')
+    installed = packages.install_package_directory(root)
+    healthy = write_package(tmp_path / 'healthy', 'vendor.healthy', import_name='healthy')
+    packages.install_package_directory(healthy)
+    (installed.root / 'functions' / 'zz_native' / 'interface.py').write_text(
+        'EXTENSION_API = 2\nEXTENSIONS = {}\n'
+    )
+
+    environment = resolve_environment()
+    failed = environment.package_by_import_name('pending')
+    assert failed.package_id == 'vendor.pending'
+    assert failed.qualified_exports == {}
+    assert failed.class_exports == {}
+    assert failed.source_modules == {}
+    for name in ('aa_native', 'zz_native'):
+        callable_id = ExtensionCallableId(('library', 'functions', 'vendor.pending', name), name)
+        assert not environment.extension_registry.contains(callable_id)
+    for _ in range(2):
+        with pytest.raises(CompileError, match='EXTENSIONS'):
+            failed.find_path('foo.foo')
+    assert environment.package_by_import_name('healthy').find_path('foo.foo').definition.name == 'foo'
+    assert environment.catalog('examples').failure is None
+
+
+def test_namespace_assembly_uses_captured_inventory_and_sources_before_normalization(tmp_path, monkeypatch):
+    """Normalization can mutate live files without replacing any captured source revision."""
+    from NodeForge.environment import catalog, environment_resolution
+
+    root = write_package(tmp_path / 'captured', 'vendor.captured', import_name='captured')
+    _write_v2_system(root / 'functions' / 'native_value', 'native_value')
+    installed = packages.install_package_directory(root)
+    source_path = installed.root / 'functions' / 'foo.nf'
+    original_source = source_path.read_text()
+    calls = {'manifests': 0, 'systems': 0, 'roots': [], 'candidates': [], 'owners': [], 'sources': []}
+
+    def spy(name, function):
+        """Record actual capture operations without changing their results."""
+        def recorded(*args, **kwargs):
+            """Count each capture with its original arguments before forwarding it."""
+            if name in {'manifests', 'systems'}:
+                calls[name] += 1
+            else:
+                calls[name].append(args[0])
+            return function(*args, **kwargs)
+        return recorded
+
+    monkeypatch.setattr(packages, 'active_package_manifest_snapshot',
+                        spy('manifests', packages.active_package_manifest_snapshot))
+    monkeypatch.setattr(packages, 'system_package_records_from_manifests',
+                        spy('systems', packages.system_package_records_from_manifests))
+    monkeypatch.setattr(packages, 'library_roots_from_manifests',
+                        spy('roots', packages.library_roots_from_manifests))
+    monkeypatch.setattr(catalog, 'candidate_records_from_inputs',
+                        spy('candidates', catalog.candidate_records_from_inputs))
+    monkeypatch.setattr(environment_resolution, 'capture_owner_code_snapshot',
+                        spy('owners', environment_resolution.capture_owner_code_snapshot))
+    monkeypatch.setattr(environment_resolution, 'parse_source_module',
+                        spy('sources', environment_resolution.parse_source_module))
+    normalize = environment_resolution.ExtensionOwnerSession.normalize_interface
+    expected_calls = {'manifests': 1, 'systems': 1, 'roots': ['functions', 'examples'],
+                      'candidates': ['functions', 'examples'],
+                      'owners': [('library', 'functions', 'vendor.captured', 'native_value')],
+                      'sources': [original_source]}
+
+    def normalize_after_capture(session):
+        """Change the live source only after all expected capture operations have completed."""
+        assert calls == expected_calls
+        source_path.write_text('def foo() -> Float:\n    return 9.0\n')
+        return normalize(session)
+
+    monkeypatch.setattr(environment_resolution.ExtensionOwnerSession, 'normalize_interface', normalize_after_capture)
+    environment = resolve_environment()
+    namespace = environment.package_by_import_name('captured')
+    export = namespace.find_path('foo.foo')
+    assert export.source_snapshot.source == original_source
+    assert namespace.source_modules[export.source_snapshot.module_id] is export.source_snapshot
+    assert source_path.read_text() != original_source
+    assert calls == expected_calls
+    assert environment.extension_registry.contains(namespace.find('native_value').extension_callable_id)

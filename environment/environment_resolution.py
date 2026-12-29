@@ -38,275 +38,332 @@ def _resolved_failure_from_exception(exc: Exception) -> ResolvedCatalogFailure:
 
 
 
-def _resolve_environment_parts(*, capture_local: bool):
-    """Resolve shared package/extension selections with optional eager Local capture."""
+class _EnvironmentResolver:
+    """Own captured inputs and pending namespace assembly for one resolution attempt."""
 
-    manifests = tuple(packages.active_package_manifest_snapshot())
-    manifests_by_id = {manifest.package_id: manifest for manifest in manifests}
-    import_owners: dict[str, str] = {}
-    for manifest in manifests:
-        previous = import_owners.get(manifest.import_name)
-        if previous is not None and previous != manifest.package_id:
-            raise CompileError(
-                f"Package import name {manifest.import_name!r} is owned by both {previous} and {manifest.package_id}"
-            )
-        import_owners[manifest.import_name] = manifest.package_id
+    def __init__(self, *, capture_local: bool):
+        """Capture one attempt in the original discovery order, including optional eager Local capture."""
+        self._capture_package_records()
+        self._capture_catalog_records()
+        self.local_catalog = _capture_local_catalog() if capture_local else None
+        self._capture_system_sessions()
+        self._capture_library_sessions()
+        self._index_package_records()
 
-    raw_system_records = tuple(packages.system_package_records_from_manifests(manifests))
-
-    raw_candidates: dict[str, tuple[object, ...]] = {}
-    examples_directories, examples_positions = [], []
-    discovery_failures: dict[str, Exception] = {}
-    deferred_package_discovery_failures: dict[tuple[str, str], Exception] = {}
-    for namespace in ("functions", "examples"):
-        collected: list[object] = []
-        if namespace == "examples":
-            try:
-                inventory = catalog.candidate_records_from_inputs(
-                    namespace, package_roots=(), include_builtin_catalog=True,
+    def _capture_package_records(self):
+        """Capture the manifest inventory once, validate import ownership and derive system records."""
+        self.manifests = tuple(packages.active_package_manifest_snapshot())
+        self.manifests_by_id = {manifest.package_id: manifest for manifest in self.manifests}
+        import_owners: dict[str, str] = {}
+        for manifest in self.manifests:
+            previous = import_owners.get(manifest.import_name)
+            if previous is not None and previous != manifest.package_id:
+                raise CompileError(
+                    f"Package import name {manifest.import_name!r} is owned by both {previous} and {manifest.package_id}"
                 )
-                collected.extend(inventory)
-                examples_directories.extend(("", path, origin) for path, origin in getattr(inventory, "directories", ()))
-                examples_positions.extend(("", path, name, origin) for path, name, origin in getattr(inventory, "source_positions", ()))
-            except (CompileError, OSError) as exc:
-                discovery_failures[namespace] = exc
-        for root in packages.library_roots_from_manifests(namespace, manifests):
-            try:
-                if namespace == "examples":
+            import_owners[manifest.import_name] = manifest.package_id
+
+        self.raw_system_records = tuple(packages.system_package_records_from_manifests(self.manifests))
+
+    def _capture_catalog_records(self):
+        """Capture each Functions and Examples root once with its deferred discovery failures."""
+        self.raw_candidates: dict[str, tuple[object, ...]] = {}
+        self.examples_directories, self.examples_positions = [], []
+        self.discovery_failures: dict[str, Exception] = {}
+        self.deferred_package_discovery_failures: dict[tuple[str, str], Exception] = {}
+        for namespace in ("functions", "examples"):
+            collected: list[object] = []
+            if namespace == "examples":
+                try:
                     inventory = catalog.candidate_records_from_inputs(
-                        namespace, package_roots=(root,), include_builtin_catalog=False,
+                        namespace, package_roots=(), include_builtin_catalog=True,
                     )
                     collected.extend(inventory)
-                    examples_directories.extend((root.package_id, path, origin) for path, origin in getattr(inventory, "directories", ()))
-                    examples_positions.extend((root.package_id, path, name, origin) for path, name, origin in getattr(inventory, "source_positions", ()))
-                else:
-                    collected.extend(catalog.candidate_records_from_inputs(
-                        namespace, package_roots=(root,), include_builtin_catalog=False,
-                    ))
-            except (CompileError, OSError) as exc:
-                deferred_package_discovery_failures[(namespace, root.package_id)] = exc
-        raw_candidates[namespace] = tuple(collected)
-
-    local_catalog = _capture_local_catalog() if capture_local else None
-
-    system_sessions: dict[tuple[str, ...], ExtensionOwnerSession] = {}
-    system_snapshot_failures: dict[str, Exception] = {}
-    for record in raw_system_records:
-        try:
-            snapshot = capture_owner_code_snapshot(system_owner_key(record), record.root)
-            system_sessions[system_owner_key(record)] = ExtensionOwnerSession(snapshot)
-        except (CompileError, OSError) as exc:
-            system_snapshot_failures.setdefault(record.package_id, exc)
-
-    library_sessions: dict[tuple[str, ...], ExtensionOwnerSession] = {}
-    deferred_library_failures: dict[tuple[str, ...], Exception] = {}
-    for namespace in ("functions", "examples"):
-        for record in raw_candidates.get(namespace, ()):
-            if getattr(record, "interface_path", None) is None or getattr(record, "source_path", None) is not None:
-                continue
-            key = library_owner_key(record)
-            try:
-                snapshot = capture_owner_code_snapshot(key, record.interface_path.parent)
-                library_sessions[key] = ExtensionOwnerSession(snapshot)
-            except (CompileError, OSError) as exc:
-                deferred_library_failures[key] = exc
-
-    systems_by_package: dict[str, list[object]] = {package_id: [] for package_id in manifests_by_id}
-    for record in raw_system_records:
-        systems_by_package.setdefault(record.package_id, []).append(record)
-    functions_by_package: dict[str, list[object]] = {package_id: [] for package_id in manifests_by_id}
-    for record in raw_candidates.get("functions", ()):
-        functions_by_package.setdefault(record.package_id, []).append(record)
-
-    package_namespaces: dict[str, ResolvedPackageNamespace] = {}
-    admitted_packages: set[str] = set()
-    registry_sessions: list[ExtensionOwnerSession] = []
-
-    for package_id in sorted(manifests_by_id):
-        manifest = manifests_by_id[package_id]
-        try:
-            discovery_failure = deferred_package_discovery_failures.get(("functions", package_id))
-            if discovery_failure is not None:
-                raise discovery_failure
-            snapshot_failure = system_snapshot_failures.get(package_id)
-            if snapshot_failure is not None:
-                raise snapshot_failure
-
-            # Freeze every package source before discovering or validating any
-            # export; members and later semantic preparation use this revision.
-            frozen_sources = {}
-            functions_root = manifest.root_for("functions")
-            for record in functions_by_package.get(package_id, ()):
-                source_path = getattr(record, "source_path", None)
-                if source_path is None:
-                    continue
-                if getattr(record, "interface_path", None) is not None:
-                    raise CompileError(f"Unsupported mixed source.nf and interface.py owner: {package_id}/{record.name}")
-                if source_path.suffix != ".nf":
-                    raise CompileError(f"Unsupported legacy package source suffix: {source_path.name}")
-                if functions_root is None:
-                    raise CompileError(f"Package {package_id} has no Functions source root")
-                physical = source_path.resolve()
+                    self.examples_directories.extend(("", path, origin) for path, origin in getattr(inventory, "directories", ()))
+                    self.examples_positions.extend(("", path, name, origin) for path, name, origin in getattr(inventory, "source_positions", ()))
+                except (CompileError, OSError) as exc:
+                    self.discovery_failures[namespace] = exc
+            for root in packages.library_roots_from_manifests(namespace, self.manifests):
                 try:
-                    relative = physical.relative_to(functions_root.resolve())
-                except ValueError as exc:
-                    raise CompileError(f"Package Functions source escapes its declared root: {physical}") from exc
-                module_id = ModuleId("PACKAGE", relative.as_posix(), package_id)
-                frozen_sources[record] = parse_source_module(
-                    source_path.read_text(encoding="utf-8"), module_id
-                )
-
-            # Every export has one immutable canonical physical identity. Short
-            # aliases are derived only after all declarations are frozen.
-            canonical: dict[str, PackageCallableExport] = {}
-            class_exports = {}
-            package_sessions: list[ExtensionOwnerSession] = []
-
-            def publish(export: PackageCallableExport) -> None:
-                """Reject the exact canonical target collision at publication."""
-                previous = canonical.get(export.qualified_name)
-                if previous is not None:
-                    raise CompileError(
-                        f"Duplicate package callable {export.qualified_name!r} inside {package_id}: "
-                        f"{previous.record or previous.extension_callable_id} and "
-                        f"{export.record or export.extension_callable_id}"
-                    )
-                canonical[export.qualified_name] = export
-
-            for record in systems_by_package.get(package_id, ()):
-                session = system_sessions[system_owner_key(record)]
-                families, _refs = session.normalize_interface()
-                package_sessions.append(session)
-                for callable_id in families:
-                    publish(PackageCallableExport(
-                        package_id, callable_id.name, extension_callable_id=callable_id,
-                    ))
-
-            for record in functions_by_package.get(package_id, ()):
-                owner = ".".join(filter(None, (record.folder_path.replace("/", "."), record.name)))
-                source_snapshot = frozen_sources.get(record)
-                if source_snapshot is not None:
-                    for name, declaration in source_snapshot.classes.items():
-                        path = f"{owner}.{name}"
-                        if path in class_exports:
-                            raise CompileError(f"Duplicate package class {path!r}")
-                        class_exports[path] = declaration.typ
-                    for name in source_snapshot.definitions:
-                        publish(PackageCallableExport(
-                            package_id, name, record=record,
-                            definition=source_snapshot.definition_ref(name),
-                            source_snapshot=source_snapshot,
-                            qualified_name=f"{owner}.{name}",
-                        ))
-                    continue
-                name = record.name
-                extension_callable_id = None
-                if getattr(record, "interface_path", None) is not None and getattr(record, "source_path", None) is None:
-                    key = library_owner_key(record)
-                    deferred = deferred_library_failures.get(key)
-                    if deferred is not None:
-                        raise deferred
-                    session = library_sessions.get(key)
-                    if session is None:
-                        raise CompileError(f"Extension library owner {record.name!r} has no captured owner snapshot")
-                    families, _refs = session.normalize_interface()
-                    family_names = [callable_id.name for callable_id in families]
-                    if family_names != [record.name]:
-                        raise CompileError(
-                            f"Native-only functions extension {record.name!r} must declare exactly one EXTENSIONS key with the same name"
+                    if namespace == "examples":
+                        inventory = catalog.candidate_records_from_inputs(
+                            namespace, package_roots=(root,), include_builtin_catalog=False,
                         )
-                    extension_callable_id = next(iter(families))
-                    package_sessions.append(session)
-                publish(PackageCallableExport(
-                    package_id, name, record=record,
-                    extension_callable_id=extension_callable_id, qualified_name=owner,
-                ))
+                        collected.extend(inventory)
+                        self.examples_directories.extend((root.package_id, path, origin) for path, origin in getattr(inventory, "directories", ()))
+                        self.examples_positions.extend((root.package_id, path, name, origin) for path, name, origin in getattr(inventory, "source_positions", ()))
+                    else:
+                        collected.extend(catalog.candidate_records_from_inputs(
+                            namespace, package_roots=(root,), include_builtin_catalog=False,
+                        ))
+                except (CompileError, OSError) as exc:
+                    self.deferred_package_discovery_failures[(namespace, root.package_id)] = exc
+            self.raw_candidates[namespace] = tuple(collected)
 
-            if set(canonical) & set(class_exports):
-                raise CompileError("Conflicting package class and callable paths")
-            namespace = ResolvedPackageNamespace(
-                package_id=package_id,
-                import_name=manifest.import_name,
-                package_name=manifest.name,
-                package_version=manifest.version,
-                qualified_exports=canonical,
-                class_exports=class_exports, source_modules={snapshot.module_id: snapshot for snapshot in frozen_sources.values()},
-            )
-        except (CompileError, OSError, packages.PackageError) as exc:
-            # Preserve the manifest import reservation. Explicit access to this
-            # package surfaces the captured error instead of "unknown package".
-            package_namespaces[package_id] = ResolvedPackageNamespace(
-                package_id=package_id, import_name=manifest.import_name,
-                package_name=manifest.name, package_version=manifest.version,
-                qualified_exports={}, failure=_resolved_failure_from_exception(exc),
-            )
-            continue
+    def _capture_system_sessions(self):
+        """Snapshot system owners and retain the first failure for each package."""
+        self.system_sessions: dict[tuple[str, ...], ExtensionOwnerSession] = {}
+        self.system_snapshot_failures: dict[str, Exception] = {}
+        for record in self.raw_system_records:
+            try:
+                snapshot = capture_owner_code_snapshot(system_owner_key(record), record.root)
+                self.system_sessions[system_owner_key(record)] = ExtensionOwnerSession(snapshot)
+            except (CompileError, OSError) as exc:
+                self.system_snapshot_failures.setdefault(record.package_id, exc)
 
-        package_namespaces[package_id] = namespace
-        admitted_packages.add(package_id)
-        registry_sessions.extend(package_sessions)
-
-    catalogs: dict[str, ResolvedCatalog] = {"functions": ResolvedCatalog("functions", {})}
-    namespace = "examples"
-    failure = discovery_failures.get(namespace)
-    candidates = []
-    if failure is None:
-        for package_id in sorted(admitted_packages):
-            deferred = deferred_package_discovery_failures.get((namespace, package_id))
-            if deferred is not None:
-                failure = deferred
-                break
-    if failure is None:
-        for record in raw_candidates.get(namespace, ()):
-            package_id = str(getattr(record, "package_id", ""))
-            if package_id and package_id not in admitted_packages:
-                continue
-            candidates.append(record)
-    if failure is not None:
-        catalogs[namespace] = ResolvedCatalog(
-            namespace, {}, _resolved_failure_from_exception(failure)
-        )
-    else:
-        try:
-            legacy_records = tuple(record for record in candidates
-                                   if not record.folder_path and record.kind != "runtime")
-            entries = catalog.unique_records_from_candidates(namespace, legacy_records)
-            admitted = {"", *admitted_packages}
-            discovered_dirs = tuple((path, origin) for pkg, path, origin in examples_directories if pkg in admitted)
-            discovered_positions = tuple((path, name, origin) for pkg, path, name, origin in examples_positions if pkg in admitted)
-            index = ExamplesSourceIndex.from_discovery(tuple(candidates), discovered_dirs, discovered_positions)
-            selected_sessions = []
-            for record in entries.values():
+    def _capture_library_sessions(self):
+        """Snapshot native catalog owners without normalizing or admitting their exports."""
+        self.library_sessions: dict[tuple[str, ...], ExtensionOwnerSession] = {}
+        self.deferred_library_failures: dict[tuple[str, ...], Exception] = {}
+        for namespace in ("functions", "examples"):
+            for record in self.raw_candidates.get(namespace, ()):
                 if getattr(record, "interface_path", None) is None or getattr(record, "source_path", None) is not None:
                     continue
                 key = library_owner_key(record)
-                deferred = deferred_library_failures.get(key)
+                try:
+                    snapshot = capture_owner_code_snapshot(key, record.interface_path.parent)
+                    self.library_sessions[key] = ExtensionOwnerSession(snapshot)
+                except (CompileError, OSError) as exc:
+                    self.deferred_library_failures[key] = exc
+
+    def _index_package_records(self):
+        """Group the captured system and Functions records by manifest owner."""
+        self.systems_by_package: dict[str, list[object]] = {package_id: [] for package_id in self.manifests_by_id}
+        for record in self.raw_system_records:
+            self.systems_by_package.setdefault(record.package_id, []).append(record)
+        self.functions_by_package: dict[str, list[object]] = {package_id: [] for package_id in self.manifests_by_id}
+        for record in self.raw_candidates.get("functions", ()):
+            self.functions_by_package.setdefault(record.package_id, []).append(record)
+
+    def _freeze_package_sources(self, package_id, manifest):
+        """Freeze all package source declarations before any export is normalized."""
+        frozen_sources = {}
+        functions_root = manifest.root_for("functions")
+        for record in self.functions_by_package.get(package_id, ()):
+            source_path = getattr(record, "source_path", None)
+            if source_path is None:
+                continue
+            if getattr(record, "interface_path", None) is not None:
+                raise CompileError(f"Unsupported mixed source.nf and interface.py owner: {package_id}/{record.name}")
+            if source_path.suffix != ".nf":
+                raise CompileError(f"Unsupported legacy package source suffix: {source_path.name}")
+            if functions_root is None:
+                raise CompileError(f"Package {package_id} has no Functions source root")
+            physical = source_path.resolve()
+            try:
+                relative = physical.relative_to(functions_root.resolve())
+            except ValueError as exc:
+                raise CompileError(f"Package Functions source escapes its declared root: {physical}") from exc
+            module_id = ModuleId("PACKAGE", relative.as_posix(), package_id)
+            frozen_sources[record] = parse_source_module(
+                source_path.read_text(encoding="utf-8"), module_id
+            )
+        return frozen_sources
+
+    def _publish_export(self, package_id, canonical, export: PackageCallableExport):
+        """Reject a duplicate canonical callable before publishing it into the pending package."""
+        previous = canonical.get(export.qualified_name)
+        if previous is not None:
+            raise CompileError(
+                f"Duplicate package callable {export.qualified_name!r} inside {package_id}: "
+                f"{previous.record or previous.extension_callable_id} and "
+                f"{export.record or export.extension_callable_id}"
+            )
+        canonical[export.qualified_name] = export
+
+    def _collect_system_exports(self, package_id, canonical, package_sessions):
+        """Normalize captured systems into pending canonical exports and owner sessions."""
+        for record in self.systems_by_package.get(package_id, ()):
+            session = self.system_sessions[system_owner_key(record)]
+            families, _refs = session.normalize_interface()
+            package_sessions.append(session)
+            for callable_id in families:
+                self._publish_export(package_id, canonical, PackageCallableExport(
+                    package_id, callable_id.name, extension_callable_id=callable_id,
+                ))
+
+    def _collect_source_exports(self, package_id, record, owner, source_snapshot, canonical, class_exports):
+        """Publish frozen source classes and callable identities into the pending package."""
+        for name, declaration in source_snapshot.classes.items():
+            path = f"{owner}.{name}"
+            if path in class_exports:
+                raise CompileError(f"Duplicate package class {path!r}")
+            class_exports[path] = declaration.typ
+        for name in source_snapshot.definitions:
+            self._publish_export(package_id, canonical, PackageCallableExport(
+                package_id, name, record=record,
+                definition=source_snapshot.definition_ref(name),
+                source_snapshot=source_snapshot,
+                qualified_name=f"{owner}.{name}",
+            ))
+
+    def _native_function_identity(self, record, package_sessions):
+        """Validate a captured native Functions owner before selecting its sole callable."""
+        key = library_owner_key(record)
+        deferred = self.deferred_library_failures.get(key)
+        if deferred is not None:
+            raise deferred
+        session = self.library_sessions.get(key)
+        if session is None:
+            raise CompileError(f"Extension library owner {record.name!r} has no captured owner snapshot")
+        families, _refs = session.normalize_interface()
+        family_names = [callable_id.name for callable_id in families]
+        if family_names != [record.name]:
+            raise CompileError(
+                f"Native-only functions extension {record.name!r} must declare exactly one EXTENSIONS key with the same name"
+            )
+        extension_callable_id = next(iter(families))
+        package_sessions.append(session)
+        return extension_callable_id
+
+    def _collect_function_exports(self, package_id, frozen_sources, canonical, class_exports, package_sessions):
+        """Assemble source and native Functions exports from captured records in discovery order."""
+        for record in self.functions_by_package.get(package_id, ()):
+            owner = ".".join(filter(None, (record.folder_path.replace("/", "."), record.name)))
+            source_snapshot = frozen_sources.get(record)
+            if source_snapshot is not None:
+                self._collect_source_exports(package_id, record, owner, source_snapshot, canonical, class_exports)
+                continue
+            name = record.name
+            extension_callable_id = None
+            if getattr(record, "interface_path", None) is not None and getattr(record, "source_path", None) is None:
+                extension_callable_id = self._native_function_identity(record, package_sessions)
+            self._publish_export(package_id, canonical, PackageCallableExport(
+                package_id, name, record=record,
+                extension_callable_id=extension_callable_id, qualified_name=owner,
+            ))
+
+    def _build_package_namespace(self, package_id, manifest):
+        """Build one complete pending namespace; failures escape before any package admission."""
+        discovery_failure = self.deferred_package_discovery_failures.get(("functions", package_id))
+        if discovery_failure is not None:
+            raise discovery_failure
+        snapshot_failure = self.system_snapshot_failures.get(package_id)
+        if snapshot_failure is not None:
+            raise snapshot_failure
+        frozen_sources = self._freeze_package_sources(package_id, manifest)
+        canonical: dict[str, PackageCallableExport] = {}
+        class_exports = {}
+        package_sessions: list[ExtensionOwnerSession] = []
+        self._collect_system_exports(package_id, canonical, package_sessions)
+        self._collect_function_exports(package_id, frozen_sources, canonical, class_exports, package_sessions)
+        if set(canonical) & set(class_exports):
+            raise CompileError("Conflicting package class and callable paths")
+        namespace = ResolvedPackageNamespace(
+            package_id=package_id,
+            import_name=manifest.import_name,
+            package_name=manifest.name,
+            package_version=manifest.version,
+            qualified_exports=canonical,
+            class_exports=class_exports, source_modules={snapshot.module_id: snapshot for snapshot in frozen_sources.values()},
+        )
+        return namespace, package_sessions
+
+    def _resolve_package_namespaces(self):
+        """Publish successful namespaces and sessions atomically; preserve failed import reservations."""
+        self.package_namespaces: dict[str, ResolvedPackageNamespace] = {}
+        self.admitted_packages: set[str] = set()
+        self.registry_sessions: list[ExtensionOwnerSession] = []
+        for package_id in sorted(self.manifests_by_id):
+            manifest = self.manifests_by_id[package_id]
+            try:
+                namespace, package_sessions = self._build_package_namespace(package_id, manifest)
+            except (CompileError, OSError, packages.PackageError) as exc:
+                # Preserve the manifest import reservation. Explicit access to this
+                # package surfaces the captured error instead of "unknown package".
+                self.package_namespaces[package_id] = ResolvedPackageNamespace(
+                    package_id=package_id, import_name=manifest.import_name,
+                    package_name=manifest.name, package_version=manifest.version,
+                    qualified_exports={}, failure=_resolved_failure_from_exception(exc),
+                )
+                continue
+            self.package_namespaces[package_id] = namespace
+            self.admitted_packages.add(package_id)
+            self.registry_sessions.extend(package_sessions)
+
+    def _select_example_sessions(self, namespace, entries):
+        """Validate captured native Examples owners before any selected session is admitted."""
+        selected_sessions = []
+        for record in entries.values():
+            if getattr(record, "interface_path", None) is None or getattr(record, "source_path", None) is not None:
+                continue
+            key = library_owner_key(record)
+            deferred = self.deferred_library_failures.get(key)
+            if deferred is not None:
+                raise deferred
+            session = self.library_sessions.get(key)
+            if session is None:
+                raise CompileError(f"Extension library owner {record.name!r} has no captured owner snapshot")
+            families, _refs = session.normalize_interface()
+            if [callable_id.name for callable_id in families] != [record.name]:
+                raise CompileError(
+                    f"Native-only {namespace} extension {record.name!r} must declare exactly one EXTENSIONS key with the same name"
+                )
+            selected_sessions.append(session)
+        return selected_sessions
+
+    def _build_examples_catalog(self, namespace, candidates):
+        """Build the immutable Examples index and select sessions from the same captured inventory."""
+        legacy_records = tuple(record for record in candidates
+                               if not record.folder_path and record.kind != "runtime")
+        entries = catalog.unique_records_from_candidates(namespace, legacy_records)
+        admitted = {"", *self.admitted_packages}
+        discovered_dirs = tuple((path, origin) for pkg, path, origin in self.examples_directories if pkg in admitted)
+        discovered_positions = tuple((path, name, origin) for pkg, path, name, origin in self.examples_positions if pkg in admitted)
+        index = ExamplesSourceIndex.from_discovery(tuple(candidates), discovered_dirs, discovered_positions)
+        selected_sessions = self._select_example_sessions(namespace, entries)
+        return entries, index, selected_sessions
+
+    def _resolve_catalogs(self):
+        """Publish Examples entries and sessions together, or retain only their captured failure."""
+        self.catalogs: dict[str, ResolvedCatalog] = {"functions": ResolvedCatalog("functions", {})}
+        namespace = "examples"
+        failure = self.discovery_failures.get(namespace)
+        candidates = []
+        if failure is None:
+            for package_id in sorted(self.admitted_packages):
+                deferred = self.deferred_package_discovery_failures.get((namespace, package_id))
                 if deferred is not None:
-                    raise deferred
-                session = library_sessions.get(key)
-                if session is None:
-                    raise CompileError(f"Extension library owner {record.name!r} has no captured owner snapshot")
-                families, _refs = session.normalize_interface()
-                if [callable_id.name for callable_id in families] != [record.name]:
-                    raise CompileError(
-                        f"Native-only {namespace} extension {record.name!r} must declare exactly one EXTENSIONS key with the same name"
-                    )
-                selected_sessions.append(session)
-        except (CompileError, OSError) as exc:
-            catalogs[namespace] = ResolvedCatalog(
-                namespace, {}, _resolved_failure_from_exception(exc)
+                    failure = deferred
+                    break
+        if failure is None:
+            for record in self.raw_candidates.get(namespace, ()):
+                package_id = str(getattr(record, "package_id", ""))
+                if package_id and package_id not in self.admitted_packages:
+                    continue
+                candidates.append(record)
+        if failure is not None:
+            self.catalogs[namespace] = ResolvedCatalog(
+                namespace, {}, _resolved_failure_from_exception(failure)
             )
         else:
-            catalogs[namespace] = ResolvedCatalog(namespace, entries, examples_index=index)
-            registry_sessions.extend(selected_sessions)
+            try:
+                entries, index, selected_sessions = self._build_examples_catalog(namespace, candidates)
+            except (CompileError, OSError) as exc:
+                self.catalogs[namespace] = ResolvedCatalog(
+                    namespace, {}, _resolved_failure_from_exception(exc)
+                )
+            else:
+                self.catalogs[namespace] = ResolvedCatalog(namespace, entries, examples_index=index)
+                self.registry_sessions.extend(selected_sessions)
 
-    registry = ExtensionRegistry(tuple(registry_sessions))
-    return _ResolvedNonLocalParts(
-        functions_catalog=catalogs["functions"],
-        examples_catalog=catalogs["examples"],
-        package_namespaces=package_namespaces,
-        extension_registry=registry,
-    ), local_catalog
+    def assemble(self):
+        """Seal the admitted sessions, package namespaces and catalogs into the final selection."""
+        registry = ExtensionRegistry(tuple(self.registry_sessions))
+        return _ResolvedNonLocalParts(
+            functions_catalog=self.catalogs["functions"],
+            examples_catalog=self.catalogs["examples"],
+            package_namespaces=self.package_namespaces,
+            extension_registry=registry,
+        ), self.local_catalog
+
+
+def _resolve_environment_parts(*, capture_local: bool):
+    """Resolve shared package/extension selections with optional eager Local capture."""
+    resolver = _EnvironmentResolver(capture_local=capture_local)
+    resolver._resolve_package_namespaces()
+    resolver._resolve_catalogs()
+    return resolver.assemble()
 
 
 def _capture_local_catalog() -> ResolvedCatalog:

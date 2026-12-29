@@ -216,6 +216,132 @@ class ExamplesCandidateRecords(list):
         self.source_positions = tuple(source_positions)
 
 
+def _package_function_records(root, package_id, package_name, package_version):
+    """Build Functions rows from one package owner scan in its existing order."""
+    records = []
+    for owner in scan_package_functions(root):
+        records.append(LibraryEntryRecord(
+            namespace="functions", name=owner.name, kind=owner.kind,
+            path=owner.source_path or owner.interface_path or owner.module_path or owner.path,
+            source_path=owner.source_path, module_path=owner.module_path,
+            interface_path=owner.interface_path, folder_path=owner.folder_path,
+            package_id=package_id, package_name=package_name,
+            package_version=package_version,
+        ))
+    return records
+
+
+def _catalog_file_record(namespace, path, package_id, package_name, package_version):
+    """Build one public source-file row, retaining canonical Examples provenance."""
+    if path.suffix in _SOURCE_EXTENSIONS and _is_public_function_name(path.stem):
+        return (
+            LibraryEntryRecord(
+                namespace=namespace,
+                name=path.stem,
+                kind="script",
+                path=_canonical_path(path),
+                source_path=_canonical_path(path),
+                source_origin=_path_key(path) if namespace == "examples" else "",
+                package_id=package_id,
+                package_name=package_name,
+                package_version=package_version,
+            )
+        )
+
+
+def _catalog_directory_record(namespace, root, path, root_origin, catalog, package_id, package_name, package_version):
+    """Select immediate owner paths and validate containment before building a directory row."""
+    source_path = _immediate_source_path(root, path.name)
+    interface_path = _immediate_interface_path(root, path.name) if catalog.allow_native else None
+    legacy_module_path = _immediate_module_path(
+        root, path.name, catalog.native_module_file if catalog.allow_native else None
+    )
+    if namespace == "examples":
+        for candidate in (source_path, interface_path, legacy_module_path):
+            if candidate is not None and not _canonical_path(candidate).is_relative_to(root_origin):
+                raise CompileError(f"Examples owner resolves outside its catalog root: {candidate}")
+    if interface_path is not None:
+        return _extension_directory_record(namespace, path, source_path, interface_path, package_id, package_name, package_version)
+    if source_path is not None or legacy_module_path is not None:
+        return _source_directory_record(namespace, path, source_path, legacy_module_path, package_id, package_name, package_version)
+
+
+def _extension_directory_record(namespace, path, source_path, interface_path, package_id, package_name, package_version):
+    """Build a native or mixed owner row while preserving the dedicated mixed-owner classification."""
+    kind = "v2_hybrid" if source_path is not None else "extension"
+    return (
+        LibraryEntryRecord(
+            namespace=namespace,
+            name=path.name,
+            kind=kind,
+            path=_canonical_path(source_path or interface_path) if namespace == "examples" else source_path or interface_path,
+            source_path=_canonical_path(source_path) if source_path is not None and namespace == "examples" else source_path,
+            source_origin=_path_key(source_path or interface_path) if namespace == "examples" else "",
+            module_path=None,
+            interface_path=interface_path,
+            package_id=package_id,
+            package_name=package_name,
+            package_version=package_version,
+        )
+    )
+
+
+def _source_directory_record(namespace, path, source_path, legacy_module_path, package_id, package_name, package_version):
+    """Build a source or legacy directory-owner row with the original provenance."""
+    return (
+        LibraryEntryRecord(
+            namespace=namespace,
+            name=path.name,
+            kind=_record_kind_for_paths(source_path, legacy_module_path),
+            path=_canonical_path(source_path or legacy_module_path or path) if namespace == "examples" else source_path or legacy_module_path or path,
+            source_path=_canonical_path(source_path) if source_path is not None and namespace == "examples" else source_path,
+            source_origin=_path_key(source_path or legacy_module_path or path) if namespace == "examples" else "",
+            module_path=_canonical_path(legacy_module_path) if namespace == "examples" and legacy_module_path is not None else legacy_module_path,
+            interface_path=None,
+            package_id=package_id,
+            package_name=package_name,
+            package_version=package_version,
+        )
+    )
+
+
+def _immediate_catalog_records(namespace, root, root_origin, catalog, package_id, package_name, package_version):
+    """Scan immediate children once and build file or directory rows in the original sorted order."""
+    records = []
+    for path in sorted(root.iterdir(), key=lambda p: p.name.lower()):
+        if namespace == "examples" and path.is_symlink() and path.is_dir():
+            continue
+        if namespace == "examples" and path.is_file() and not _canonical_path(path).is_relative_to(root_origin):
+            raise CompileError(f"Examples source resolves outside its catalog root: {path}")
+        if path.name == "__init__.py" or path.name.startswith("__"):
+            continue
+        if path.is_file():
+            record = _catalog_file_record(namespace, path, package_id, package_name, package_version)
+        elif path.is_dir() and _is_public_function_name(path.name):
+            record = _catalog_directory_record(namespace, root, path, root_origin, catalog, package_id, package_name, package_version)
+        else:
+            continue
+        if record is not None:
+            records.append(record)
+    return records
+
+
+def _append_example_positions(root, package_id, package_name, package_version, records, directories, positions):
+    """Append nested Examples rows and physical positions from the same root discovery."""
+    nested, discovered_dirs, discovered_positions = _example_source_positions(
+        root, package_id=package_id, package_name=package_name,
+        package_version=package_version,
+    )
+    records.extend(nested)
+    directories.extend(discovered_dirs)
+    positions.extend(discovered_positions)
+    # Legacy directory owners must also be reachable at their physical position.
+    for record in records:
+        if record.namespace == "examples" and record.folder_path == "" and record.path.is_relative_to(_canonical_path(root)):
+            if record.source_origin:
+                positions.append(((), record.name, record.source_origin))
+
+
 def candidate_records_from_inputs(
     namespace: str,
     *,
@@ -242,99 +368,12 @@ def candidate_records_from_inputs(
         if not root.exists():
             continue
         if namespace == "functions":
-            for owner in scan_package_functions(root):
-                records.append(LibraryEntryRecord(
-                    namespace="functions", name=owner.name, kind=owner.kind,
-                    path=owner.source_path or owner.interface_path or owner.module_path or owner.path,
-                    source_path=owner.source_path, module_path=owner.module_path,
-                    interface_path=owner.interface_path, folder_path=owner.folder_path,
-                    package_id=package_id, package_name=package_name,
-                    package_version=package_version,
-                ))
+            records.extend(_package_function_records(root, package_id, package_name, package_version))
             continue
         root_origin = _canonical_path(root)
-        for path in sorted(root.iterdir(), key=lambda p: p.name.lower()):
-            if namespace == "examples" and path.is_symlink() and path.is_dir():
-                continue
-            if namespace == "examples" and path.is_file() and not _canonical_path(path).is_relative_to(root_origin):
-                raise CompileError(f"Examples source resolves outside its catalog root: {path}")
-            if path.name == "__init__.py" or path.name.startswith("__"):
-                continue
-            if path.is_file():
-                if path.suffix in _SOURCE_EXTENSIONS and _is_public_function_name(path.stem):
-                    records.append(
-                        LibraryEntryRecord(
-                            namespace=namespace,
-                            name=path.stem,
-                            kind="script",
-                            path=_canonical_path(path),
-                            source_path=_canonical_path(path),
-                            source_origin=_path_key(path) if namespace == "examples" else "",
-                            package_id=package_id,
-                            package_name=package_name,
-                            package_version=package_version,
-                        )
-                    )
-            elif path.is_dir() and _is_public_function_name(path.name):
-                source_path = _immediate_source_path(root, path.name)
-                interface_path = _immediate_interface_path(root, path.name) if catalog.allow_native else None
-                legacy_module_path = _immediate_module_path(
-                    root, path.name, catalog.native_module_file if catalog.allow_native else None
-                )
-                if namespace == "examples":
-                    for candidate in (source_path, interface_path, legacy_module_path):
-                        if candidate is not None and not _canonical_path(candidate).is_relative_to(root_origin):
-                            raise CompileError(f"Examples owner resolves outside its catalog root: {candidate}")
-                if interface_path is not None:
-                    # A single owner containing both source.nf and interface.py is intentionally unsupported.
-                    # Keep it explicitly classified so resolution can produce the dedicated mixed-owner diagnostic
-                    # instead of silently choosing source execution or Extension API v2 execution.
-                    kind = "v2_hybrid" if source_path is not None else "extension"
-                    records.append(
-                        LibraryEntryRecord(
-                            namespace=namespace,
-                            name=path.name,
-                            kind=kind,
-                            path=_canonical_path(source_path or interface_path) if namespace == "examples" else source_path or interface_path,
-                            source_path=_canonical_path(source_path) if source_path is not None and namespace == "examples" else source_path,
-                            source_origin=_path_key(source_path or interface_path) if namespace == "examples" else "",
-                            module_path=None,
-                            interface_path=interface_path,
-                            package_id=package_id,
-                            package_name=package_name,
-                            package_version=package_version,
-                        )
-                    )
-                elif source_path is not None or legacy_module_path is not None:
-                    records.append(
-                        LibraryEntryRecord(
-                            namespace=namespace,
-                            name=path.name,
-                            kind=_record_kind_for_paths(source_path, legacy_module_path),
-                            path=_canonical_path(source_path or legacy_module_path or path) if namespace == "examples" else source_path or legacy_module_path or path,
-                            source_path=_canonical_path(source_path) if source_path is not None and namespace == "examples" else source_path,
-                            source_origin=_path_key(source_path or legacy_module_path or path) if namespace == "examples" else "",
-                            module_path=_canonical_path(legacy_module_path) if namespace == "examples" and legacy_module_path is not None else legacy_module_path,
-                            interface_path=None,
-                            package_id=package_id,
-                            package_name=package_name,
-                            package_version=package_version,
-                        )
-                    )
-
+        records.extend(_immediate_catalog_records(namespace, root, root_origin, catalog, package_id, package_name, package_version))
         if namespace == "examples":
-            nested, discovered_dirs, discovered_positions = _example_source_positions(
-                root, package_id=package_id, package_name=package_name,
-                package_version=package_version,
-            )
-            records.extend(nested)
-            directories.extend(discovered_dirs)
-            positions.extend(discovered_positions)
-            # Legacy directory owners must also be reachable at their physical position.
-            for record in records:
-                if record.namespace == "examples" and record.folder_path == "" and record.path.is_relative_to(_canonical_path(root)):
-                    if record.source_origin:
-                        positions.append(((), record.name, record.source_origin))
+            _append_example_positions(root, package_id, package_name, package_version, records, directories, positions)
     return ExamplesCandidateRecords(records, directories, positions) if namespace == "examples" else records
 
 
