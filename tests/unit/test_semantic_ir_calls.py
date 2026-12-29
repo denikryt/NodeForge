@@ -592,3 +592,57 @@ def test_group_context_ir_and_call_contract_invariants():
     assert ContextReadCallResult(GroupContextSlot.GRID_UV, TYPE_VECTOR).typ is TYPE_VECTOR
     with pytest.raises(TypeError):
         ContextReadCallResult(GroupContextSlot.GRID_UV, TYPE_FLOAT)
+
+
+@pytest.mark.parametrize(
+    ("changes", "error", "message"),
+    [
+        ({"depth": True, "target": None, "results": ()}, ValueError,
+         "IRCall.depth must be a non-negative integer"),
+        ({"results": (), "target": None}, TypeError,
+         "IRCall requires one or more IRValue results"),
+        ({"arguments": (object(),), "options": (("bad", []),)}, TypeError,
+         "IRCall arguments must be IRCallArgument records"),
+        ({"options": (("same", 1), ("same", [])), "result_names": ()}, TypeError,
+         "IRCall option values must be detached immutable IR data"),
+    ],
+)
+def test_ir_call_common_first_failure_precedes_later_invalid_fields(changes, error, message):
+    """Common fields and each option value retain precedence over deferred checks."""
+    fields = dict(results=(IRValue(0, TYPE_FLOAT),), depth=0,
+                  target=IRCallableTarget(IRCallableKind.BUILTIN, "add"), arguments=())
+    fields.update(changes)
+    with pytest.raises(error) as caught:
+        IRCall(**fields)
+    assert str(caught.value) == message
+
+
+@pytest.mark.parametrize(
+    ("inputs", "outputs", "error", "message"),
+    [
+        (None, (("same", 0, TYPE_FLOAT), ("same", 0, TYPE_FLOAT)), TypeError,
+         "raw node IRCall inputs metadata must be a tuple"),
+        ((), (("same", 0, TYPE_FLOAT), ("same", 0, TYPE_FLOAT)), ValueError,
+         "NAMED_OUTPUTS raw node IRCall requires unique output aliases"),
+        ((), (("same", 0, TYPE_FLOAT), ("same", 0, "FLOAT")), TypeError,
+         "NAMED_OUTPUTS types must be NFType members"),
+        ((), (("first", 0, TYPE_FLOAT), ("second", 0, TYPE_FLOAT)), ValueError,
+         "NAMED_OUTPUTS raw node IRCall requires unique output selectors"),
+    ],
+)
+def test_raw_call_first_failure_precedes_duplicate_and_arity_checks(inputs, outputs, error, message):
+    """Input and row guards run before duplicate aliases, selectors and result arity."""
+    with pytest.raises(error) as caught:
+        _raw_call(mode=IRRawNodeOutputMode.NAMED_OUTPUTS,
+                  results=(IRValue(0, TYPE_FLOAT),), inputs=inputs, outputs=outputs)
+    assert str(caught.value) == message
+
+
+def test_single_raw_names_fail_before_wrong_result_count():
+    """Single-output name rejection precedes arity and missing output metadata."""
+    with pytest.raises(ValueError) as caught:
+        IRCall((IRValue(0, TYPE_FLOAT), IRValue(1, TYPE_FLOAT)), 0,
+               IRCallableTarget(IRCallableKind.BUILTIN, "node"), (),
+               (("inputs", ()),), IRRawNodeOutputMode.SINGLE_OUTPUT,
+               result_names=("first", "second"))
+    assert str(caught.value) == "SINGLE_OUTPUT raw node IRCall cannot carry named results"

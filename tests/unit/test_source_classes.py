@@ -1,9 +1,12 @@
 """Pure compiler contracts for nominal source classes."""
 
+import json
+from types import SimpleNamespace
+
 import pytest
 
 from NodeForge.core.compiler_identities import (
-    BindingId, ModuleId, SourceDefinitionRef, module_definition_function_id,
+    _canonical_json, BindingId, ModuleId, SourceDefinitionRef, module_definition_function_id,
     parse_module_definition_function_id,
 )
 from NodeForge.core.errors import CompileError
@@ -11,6 +14,10 @@ from NodeForge.core.nf_types import NFType
 from NodeForge.core.class_types import (
     ClassType, ClassField, ClassLayout, class_schema_id, class_type_marker,
     physical_type, runtime_type_payload, runtime_type_from_payload,
+)
+from NodeForge.semantic.class_socket_contracts import (
+    CLASS_SOCKET_CONTRACT_PROP, FUNCTION_INTERFACE_CONTRACT_PROP,
+    interface_contract_payload, read_class_socket_contracts, write_class_socket_contracts,
 )
 from NodeForge.semantic.callable_contracts import GroupInputContract, GroupOutputContract, GroupInterfaceContract
 from NodeForge.core.class_types import source_argument_type_matches
@@ -511,3 +518,60 @@ class Shape:
         assert len(allocated) == 1
         assert fact.analyzed_call.materialization.call_site == allocated[0]
         assert fact.result_shape == RuntimeResultShape(NFType.FLOAT)
+
+
+class _ClassSocketGroup(dict):
+    """Store Blender-style custom properties alongside a detached native interface."""
+
+    def __init__(self, sockets):
+        """Capture the realized socket order for metadata roundtrip tests."""
+        super().__init__()
+        self.interface = SimpleNamespace(items_tree=sockets)
+
+
+def _class_socket_group():
+    """Return one Bundle socket with serialized logical type and saved interface."""
+    socket = SimpleNamespace(item_type="SOCKET", in_out="INPUT", identifier="Socket_0",
+                             name="Shape", socket_type="NodeSocketBundle")
+    group = _ClassSocketGroup([socket])
+    schema = class_schema_id(ClassLayout(SHAPE, (ClassField("width", NFType.FLOAT),)), {})
+    write_class_socket_contracts(group, [(socket, SHAPE, schema)])
+    contracts = {("INPUT", "Socket_0"): (SHAPE, schema)}
+    group[FUNCTION_INTERFACE_CONTRACT_PROP] = _canonical_json(interface_contract_payload(group, contracts))
+    return group, contracts
+
+
+def test_class_socket_metadata_roundtrip_preserves_identity_and_serialized_properties():
+    """Reading verified native metadata retains the exact logical type and schema payload."""
+    group, contracts = _class_socket_group()
+    saved_properties = dict(group)
+    assert read_class_socket_contracts(group, verify_saved=True) == contracts
+    assert dict(group) == saved_properties
+
+
+def test_class_socket_row_failure_precedes_invalid_saved_interface():
+    """Invalid physical class rows fail before saved-interface JSON is decoded."""
+    group, _ = _class_socket_group()
+    rows = json.loads(group[CLASS_SOCKET_CONTRACT_PROP])
+    rows[0]["schema"] = "invalid"
+    group[CLASS_SOCKET_CONTRACT_PROP] = json.dumps(rows)
+    group[FUNCTION_INTERFACE_CONTRACT_PROP] = "{"
+    with pytest.raises(CompileError) as caught:
+        read_class_socket_contracts(group, verify_saved=True)
+    assert str(caught.value) == "Invalid NodeForge class socket metadata: Invalid class socket contract"
+    assert isinstance(caught.value.__cause__, ValueError)
+
+
+def test_class_socket_physical_capture_remains_outside_metadata_error_wrapper():
+    """Malformed native interface access fails before invalid metadata is decoded."""
+    group = _ClassSocketGroup([SimpleNamespace(item_type="SOCKET", in_out="INPUT")])
+    group[CLASS_SOCKET_CONTRACT_PROP] = "{"
+    with pytest.raises(AttributeError, match="identifier"):
+        read_class_socket_contracts(group, verify_saved=True)
+
+
+def test_class_socket_legacy_nonclass_saved_json_fallback():
+    """Legacy malformed snapshots without class contracts keep their original fallback."""
+    group = _ClassSocketGroup([])
+    group[FUNCTION_INTERFACE_CONTRACT_PROP] = "{"
+    assert read_class_socket_contracts(group, verify_saved=True) == {}

@@ -255,6 +255,15 @@ class ExtensionParameterSpec:
 
     def __post_init__(self) -> None:
         """Validate the public parameter contract and optional detached default."""
+        self._validate_parameter_fields()
+        if is_structured_parameter_type_spec(self.type_spec):
+            self._validate_structured_parameter()
+            return
+        self._validate_value_parameter_kind()
+        self._validate_parameter_default()
+
+    def _validate_parameter_fields(self) -> None:
+        """Validate name, Python parameter kind and TypeSpec before variant checks."""
         if not isinstance(self.name, str) or not self.name:
             raise ValueError("extension parameter name must be non-empty")
         if self.kind not in {
@@ -267,28 +276,33 @@ class ExtensionParameterSpec:
             raise TypeError("extension parameter kind must be inspect.Parameter.kind")
         if not isinstance(self.type_spec, TypeSpec):
             raise TypeError("extension parameter type_spec must be TypeSpec")
-        if is_structured_parameter_type_spec(self.type_spec):
-            if self.kind not in {inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY}:
-                raise ValueError("Structured extension parameters must be fixed named parameters")
-            if not isinstance(self.evaluation_mode, EvaluationMode) or self.default_type is not None:
-                raise ValueError("Structured extension parameters require EvaluationMode and no default_type")
-            if self.default is not inspect.Parameter.empty:
-                if self.evaluation_mode is EvaluationMode.RUNTIME_ONLY or type(self.default) is not tuple:
-                    raise ValueError("Invalid structured extension parameter default")
-                if self.type_spec.kind == "DICT_STR":
-                    keys = []
-                    for row in self.default:
-                        if type(row) is not tuple or len(row) != 2 or type(row[0]) is not str:
-                            raise ValueError("Invalid structured dictionary default entry")
-                        validate_named_result_key(row[0])
-                        keys.append(row[0])
-                        validate_structured_static_leaf(row[1], self.type_spec.item)
-                    if len(set(keys)) != len(keys):
-                        raise ValueError("Duplicate structured dictionary default key")
-                else:
-                    for leaf in self.default:
-                        validate_structured_static_leaf(leaf, self.type_spec.item)
-            return
+
+    def _validate_structured_parameter(self) -> None:
+        """Validate structured kinds, modes and ordered static defaults before early return."""
+        if self.kind not in {inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY}:
+            raise ValueError("Structured extension parameters must be fixed named parameters")
+        if not isinstance(self.evaluation_mode, EvaluationMode) or self.default_type is not None:
+            raise ValueError("Structured extension parameters require EvaluationMode and no default_type")
+        if self.default is not inspect.Parameter.empty:
+            if self.evaluation_mode is EvaluationMode.RUNTIME_ONLY or type(self.default) is not tuple:
+                raise ValueError("Invalid structured extension parameter default")
+            if self.type_spec.kind == "DICT_STR":
+                keys = []
+                for row in self.default:
+                    if type(row) is not tuple or len(row) != 2 or type(row[0]) is not str:
+                        raise ValueError("Invalid structured dictionary default entry")
+                    validate_named_result_key(row[0])
+                    keys.append(row[0])
+                    validate_structured_static_leaf(row[1], self.type_spec.item)
+                if len(set(keys)) != len(keys):
+                    raise ValueError("Duplicate structured dictionary default key")
+            else:
+                for leaf in self.default:
+                    validate_structured_static_leaf(leaf, self.type_spec.item)
+        return
+
+    def _validate_value_parameter_kind(self) -> None:
+        """Validate direct NF or frontend semantic evaluation-mode policy."""
         if self.type_spec.kind == "NF_SET":
             if not isinstance(self.evaluation_mode, EvaluationMode):
                 raise TypeError("direct NF_SET extension parameter requires EvaluationMode")
@@ -297,6 +311,9 @@ class ExtensionParameterSpec:
                 raise ValueError("semantic RECORD/LIST extension parameter cannot carry EvaluationMode")
         else:
             raise TypeError("public extension parameters support only NF_SET or semantic RECORD/LIST")
+
+    def _validate_parameter_default(self) -> None:
+        """Validate variadic, absent and concrete defaults in their established order."""
         if self.kind is inspect.Parameter.VAR_KEYWORD:
             raise ValueError("extension parameters cannot use **kwargs")
         if self.kind is inspect.Parameter.VAR_POSITIONAL and self.default is not inspect.Parameter.empty:

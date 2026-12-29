@@ -14,6 +14,7 @@ from NodeForge.core.extension_contracts import (
     TypeSpec,
     validate_extension_argument_positions,
 )
+from NodeForge.core.extension_result_api import ResultStaticArg
 from NodeForge.core.nf_types import NFType
 
 pytestmark = pytest.mark.unit
@@ -155,3 +156,35 @@ def test_contract_rejects_invalid_default_states(default, default_type, mode, ki
     with pytest.raises((ValueError, TypeError), match=message):
         ExtensionParameterSpec("value", kind, TypeSpec("NF_SET", frozenset({NFType.FLOAT})),
                                mode, default, default_type)
+
+
+@pytest.mark.parametrize(
+    ("name", "kind", "error", "message"),
+    [
+        ("", "wrong", ValueError, "extension parameter name must be non-empty"),
+        ("value", "wrong", TypeError, "extension parameter kind must be inspect.Parameter.kind"),
+    ],
+)
+def test_parameter_first_failure_precedes_invalid_type_spec(name, kind, error, message):
+    """Name and parameter-kind errors precede TypeSpec and default validation."""
+    with pytest.raises(error) as caught:
+        ExtensionParameterSpec(name, kind, object(), None, default=[])
+    assert str(caught.value) == message
+
+
+@pytest.mark.parametrize(
+    ("kind", "mode", "default", "message"),
+    [
+        (inspect.Parameter.VAR_POSITIONAL, None, [],
+         "Structured extension parameters must be fixed named parameters"),
+        (inspect.Parameter.KEYWORD_ONLY, EvaluationMode.COMPILE_TIME_ONLY,
+         (("key", ResultStaticArg(NFType.FLOAT, 1.0)), ("key", object())),
+         "Structured static leaf requires a declared NFType"),
+    ],
+)
+def test_structured_parameter_first_failure_precedes_default_and_duplicate_guards(kind, mode, default, message):
+    """Structured kind and per-leaf checks precede invalid mode/default and duplicate keys."""
+    spec = TypeSpec("DICT_STR", item=TypeSpec("NF_SET", frozenset({NFType.FLOAT})))
+    with pytest.raises(ValueError) as caught:
+        ExtensionParameterSpec("values", kind, spec, mode, default=default)
+    assert str(caught.value) == message

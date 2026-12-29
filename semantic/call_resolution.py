@@ -289,6 +289,24 @@ class AnalyzedCall:
 
     def __post_init__(self) -> None:
         """Freeze normalized fields and reject non-core call targets."""
+        self._validate_analyzed_fields()
+        if self.target.kind in {CallableKind.LOCAL_FUNCTION, CallableKind.LIBRARY, CallableKind.MODULE_DEFINITION}:
+            self._validate_source_call()
+        elif self.target.kind is CallableKind.EXTENSION:
+            self._validate_extension_call()
+        elif self.source_function_id is not None or self.materialization is not None or self.static_operands:
+            raise ValueError("only source-backed or extension analyzed calls may carry static metadata")
+        elif self.extension_state_type is not None or self.extension_state is not None:
+            raise ValueError("only extension analyzed calls may carry extension semantic state")
+        elif self.extension_overload_index is not None:
+            raise ValueError("only extension analyzed calls may carry extension overload index")
+        elif any(item.variadic_index is not None for item in self.runtime_operands):
+            raise ValueError("only extension analyzed calls may carry variadic positions")
+        if not isinstance(self.result, (RuntimeCallResult, TupleCallResult, NamedOutputsCallResult, ProjectedCallResult, ContextReadCallResult)):
+            raise TypeError("result must be a call result specification")
+
+    def _validate_analyzed_fields(self) -> None:
+        """Validate early metadata, freeze operands and validate shared position fields."""
         if self.extension_materialization is not None and not isinstance(self.extension_materialization, IRExtensionMaterialization):
             raise TypeError("extension_materialization must be IRExtensionMaterialization")
         if self.structured_arguments and (self.target.kind is not CallableKind.EXTENSION
@@ -309,60 +327,54 @@ class AnalyzedCall:
         if not all(isinstance(item, AnalyzedStaticCallOperand) for item in self.static_operands):
             raise TypeError("static_operands must contain AnalyzedStaticCallOperand records")
         validate_structured_static_positions(self.static_operands, self.structured_arguments)
-        if self.target.kind in {CallableKind.LOCAL_FUNCTION, CallableKind.LIBRARY, CallableKind.MODULE_DEFINITION}:
-            if not isinstance(self.source_function_id, FunctionId):
-                raise TypeError("source-backed analyzed call requires FunctionId")
-            if self.materialization is not None and self.materialization.callee != self.source_function_id:
-                raise ValueError("source-call materialization must target source_function_id")
-            positions = [item.parameter_index for item in self.runtime_operands]
-            if any(position is None for position in positions):
-                raise ValueError("source-call runtime operands require parameter positions")
-            if any(item.variadic_index is not None for item in (*self.runtime_operands, *self.static_operands)):
-                raise ValueError("source-call operands cannot carry extension variadic positions")
-            positions = [int(position) for position in positions] + [item.parameter_index for item in self.static_operands]
-            if len(positions) != len(set(positions)):
-                raise ValueError("source-call parameter positions must be unique")
+
+    def _validate_source_call(self) -> None:
+        """Validate canonical source identity and ordered fixed parameter positions."""
+        if not isinstance(self.source_function_id, FunctionId):
+            raise TypeError("source-backed analyzed call requires FunctionId")
+        if self.materialization is not None and self.materialization.callee != self.source_function_id:
+            raise ValueError("source-call materialization must target source_function_id")
+        positions = [item.parameter_index for item in self.runtime_operands]
+        if any(position is None for position in positions):
+            raise ValueError("source-call runtime operands require parameter positions")
+        if any(item.variadic_index is not None for item in (*self.runtime_operands, *self.static_operands)):
+            raise ValueError("source-call operands cannot carry extension variadic positions")
+        positions = [int(position) for position in positions] + [item.parameter_index for item in self.static_operands]
+        if len(positions) != len(set(positions)):
+            raise ValueError("source-call parameter positions must be unique")
+        if self.extension_overload_index is not None:
+            raise ValueError("source-backed analyzed calls cannot carry extension overload index")
+
+    def _validate_extension_call(self) -> None:
+        """Validate extension occurrence, overload and semantic-state transport rules."""
+        if (self.extension_materialization is not None
+                and self.extension_materialization.call_site is not None
+                and self.extension_materialization.call_site.callee != self.target.target):
+            raise ValueError("extension occurrence does not match target")
+        if self.source_function_id is not None or self.materialization is not None:
+            raise ValueError("extension analyzed calls cannot carry source-call identity")
+        if self.extension_overload_index is not None and (
+            not isinstance(self.extension_overload_index, int)
+            or isinstance(self.extension_overload_index, bool)
+            or self.extension_overload_index < 0
+        ):
+            raise ValueError("extension_overload_index must be None or a non-negative integer")
+        if self.extension_state_type is None:
+            if self.extension_state is not None:
+                raise ValueError("extension_state requires extension_state_type")
+            validate_extension_argument_positions(
+                ((item.parameter_index, item.variadic_index)
+                 for item in (*self.runtime_operands, *self.static_operands)), self.structured_arguments
+            )
+        else:
+            if not isinstance(self.extension_state_type, TypeSpec):
+                raise TypeError("extension_state_type must be TypeSpec")
             if self.extension_overload_index is not None:
-                raise ValueError("source-backed analyzed calls cannot carry extension overload index")
-        elif self.target.kind is CallableKind.EXTENSION:
-            if (self.extension_materialization is not None
-                    and self.extension_materialization.call_site is not None
-                    and self.extension_materialization.call_site.callee != self.target.target):
-                raise ValueError("extension occurrence does not match target")
-            if self.source_function_id is not None or self.materialization is not None:
-                raise ValueError("extension analyzed calls cannot carry source-call identity")
-            if self.extension_overload_index is not None and (
-                not isinstance(self.extension_overload_index, int)
-                or isinstance(self.extension_overload_index, bool)
-                or self.extension_overload_index < 0
-            ):
-                raise ValueError("extension_overload_index must be None or a non-negative integer")
-            if self.extension_state_type is None:
-                if self.extension_state is not None:
-                    raise ValueError("extension_state requires extension_state_type")
-                validate_extension_argument_positions(
-                    ((item.parameter_index, item.variadic_index)
-                     for item in (*self.runtime_operands, *self.static_operands)), self.structured_arguments
-                )
-            else:
-                if not isinstance(self.extension_state_type, TypeSpec):
-                    raise TypeError("extension_state_type must be TypeSpec")
-                if self.extension_overload_index is not None:
-                    raise ValueError("semantic-state extension calls cannot be overloaded")
-                if self.static_operands:
-                    raise ValueError("semantic-state extension calls cannot carry public static operands")
-                if any(item.parameter_index is not None or item.variadic_index is not None for item in self.runtime_operands):
-                    raise ValueError("semantic-state dependency operands cannot carry public parameter positions")
-        elif self.source_function_id is not None or self.materialization is not None or self.static_operands:
-            raise ValueError("only source-backed or extension analyzed calls may carry static metadata")
-        elif self.extension_state_type is not None or self.extension_state is not None:
-            raise ValueError("only extension analyzed calls may carry extension semantic state")
-        elif self.extension_overload_index is not None:
-            raise ValueError("only extension analyzed calls may carry extension overload index")
-        elif any(item.variadic_index is not None for item in self.runtime_operands):
-            raise ValueError("only extension analyzed calls may carry variadic positions")
-        if not isinstance(self.result, (RuntimeCallResult, TupleCallResult, NamedOutputsCallResult, ProjectedCallResult, ContextReadCallResult)):
-            raise TypeError("result must be a call result specification")
+                raise ValueError("semantic-state extension calls cannot be overloaded")
+            if self.static_operands:
+                raise ValueError("semantic-state extension calls cannot carry public static operands")
+            if any(item.parameter_index is not None or item.variadic_index is not None for item in self.runtime_operands):
+                raise ValueError("semantic-state dependency operands cannot carry public parameter positions")
 
 
 @dataclass(frozen=True)

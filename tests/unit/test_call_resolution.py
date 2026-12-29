@@ -11,6 +11,8 @@ from NodeForge.core.errors import CompileError
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
 
 from NodeForge.semantic.call_resolution import (
+    AnalyzedCall,
+    ResolvedCallable,
     CallableEnvironment,
     CallableKind,
     UNRESOLVED,
@@ -301,3 +303,24 @@ def test_object_info_method_syntax_is_classified_by_semantic_analysis():
     analysis = analyze_expression(expr, env)
     assert analysis is not None
     assert analysis.facts[expr].analyzed_call.target.kind is CallableKind.OBJECT_INFO
+
+
+@pytest.mark.parametrize(
+    ("changes", "error", "message"),
+    [
+        ({"target": None, "extension_materialization": object()}, TypeError,
+         "extension_materialization must be IRExtensionMaterialization"),
+        ({"runtime_operands": (object(),)}, TypeError,
+         "runtime_operands must contain AnalyzedCallOperand records"),
+        ({"target": ResolvedCallable(CallableKind.LOCAL_FUNCTION, "helper")}, TypeError,
+         "source-backed analyzed call requires FunctionId"),
+    ],
+)
+def test_analyzed_call_first_failure_precedes_invalid_result(changes, error, message):
+    """Early metadata, operands and source identity fail before the result contract."""
+    fields = dict(target=ResolvedCallable(CallableKind.BUILTIN, "add"),
+                  runtime_operands=(), options=(), result=object())
+    fields.update(changes)
+    with pytest.raises(error) as caught:
+        AnalyzedCall(**fields)
+    assert str(caught.value) == message
