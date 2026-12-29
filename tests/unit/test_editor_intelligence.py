@@ -7,7 +7,9 @@ import pytest
 from NodeForge.environment import catalog, packages
 from NodeForge.core.errors import CompileError, InternalCompilerError
 from NodeForge.environment.environment_resolution import resolve_environment
-from NodeForge.editor.intelligence import SymbolIndex, cursor_assistance
+from NodeForge.editor.intelligence import (
+    Assistance, Output, Parameter, Signature, Suggestion, SymbolIndex, cursor_assistance,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -1022,3 +1024,90 @@ def test_package_class_alias_completion_matches_frozen_selection(editor_index):
         assert [p.name for p in signature[0].parameters] == [parameter]
     for name in ("Tie", "Nested", "Call"):
         assert not help_at_caret(prefix + f"n.{name}(|", index).signatures
+
+
+
+@pytest.mark.parametrize(
+    ("source", "keywords", "active", "start", "end"),
+    [
+        ('x = vector(1, vector(2,3,4), z|=1)', ('z',), 2, 29, 31),
+        ('x = vector(x=1, x=2, |)', ('y', 'z'), 2, 21, 21),
+        ('x = vector(x="a,b", y=[1,2], |)', ('z',), 2, 29, 29),
+        ('x = vector(x=1, y={"a": (2,3)}, |)', ('z',), 2, 32, 32),
+        ('x = vector([1, 2}, |)', ('x', 'y', 'z'), 1, 19, 19),
+    ],
+)
+def test_incomplete_call_preserves_exact_assistance_payload(editor_index, source, keywords, active, start, end):
+    """Nested punctuation and duplicate keywords retain candidate order and exact replacement spans."""
+    index, _ = editor_index
+    signature = Signature('vector', tuple(Parameter(key, 'Float', keyword=key) for key in ('x', 'y', 'z')),
+                          (Output('Value', 'Vector'),))
+    candidates = tuple(Suggestion(key + '=', key + '=', 'parameter', key + ': Float') for key in keywords)
+    assert help_at_caret(source, index) == Assistance(candidates, (signature,), active, start, end, 0)
+
+
+@pytest.mark.parametrize(
+    ("source", "line", "column", "result_line"),
+    [
+        ('', -1, 0, 0),
+        ('cube(', 1, 5, 0),
+        ('pass\n# cube(', 1, 99, 1),
+        ('pass\nx = vector("unfinished', 1, 99, 1),
+    ],
+)
+def test_lexical_rejection_precedes_symbol_and_import_queries(editor_index, monkeypatch, source, line, column, result_line):
+    """Invalid caret lines, comments and unfinished strings return before index access."""
+    index, _ = editor_index
+
+    def unexpected(*args, **kwargs):
+        """Fail if an early lexical exit consults any symbol or import table."""
+        raise AssertionError('lexically blocked query consulted the symbol index')
+
+    for name in ('symbols', 'import_names', 'import_paths'):
+        monkeypatch.setattr(index, name, unexpected)
+    assert cursor_assistance(source, line, column, index) == Assistance(line=result_line)
+
+
+def test_query_reuses_one_signature_lookup_without_refreshing_catalogs(editor_index, monkeypatch):
+    """Each query borrows its index and lazily builds one lookup shared by call and receiver help."""
+    from NodeForge.editor import intelligence
+    from NodeForge.environment import local_sources
+
+    index, _ = editor_index
+    symbols = index.symbols
+    lookup = intelligence._bare_signature_lookup
+    calls = {'symbols': 0, 'lookups': 0, 'names': []}
+
+    def selected_symbols(source):
+        """Observe source selection without replacing the caller's captured environment."""
+        calls['symbols'] += 1
+        return symbols(source)
+
+    def selected_lookup(source, names, selected_index):
+        """Count lookup construction independently from repeated name selection."""
+        assert selected_index is index
+        calls['lookups'] += 1
+        selected = lookup(source, names, selected_index)
+
+        def signatures(name):
+            """Record each request against this query's one declaration environment."""
+            calls['names'].append(name)
+            return selected(name)
+        return signatures
+
+    def unexpected_discovery(*args, **kwargs):
+        """Keep inventory refresh outside a query over an existing symbol index."""
+        raise AssertionError('cursor query repeated catalog discovery')
+
+    monkeypatch.setattr(index, 'symbols', selected_symbols)
+    monkeypatch.setattr(intelligence, '_bare_signature_lookup', selected_lookup)
+    monkeypatch.setattr(packages, 'active_package_manifest_snapshot', unexpected_discovery)
+    monkeypatch.setattr(catalog, 'candidate_records_from_inputs', unexpected_discovery)
+    monkeypatch.setattr(local_sources, '_catalog_input_paths', unexpected_discovery)
+    first = help_at_caret('x = vector(vector(1,2,3).|', index)
+    assert first.signatures[0].name == 'vector'
+    assert calls == {'symbols': 1, 'lookups': 1, 'names': ['vector', 'vector']}
+    second = help_at_caret('x = cube(si|ze=1)', index)
+    assert second.signatures[0].name == 'cube'
+    assert [item.insert for item in second.candidates] == ['size=']
+    assert calls == {'symbols': 2, 'lookups': 2, 'names': ['vector', 'vector', 'cube']}

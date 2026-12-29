@@ -16,6 +16,8 @@ import logging
 import re
 import tokenize
 from dataclasses import dataclass, field, replace
+from collections.abc import Callable, Iterator, Sequence
+from typing import TypeAlias, cast
 from pathlib import Path
 
 from ..semantic.builtin_registry import BUILTIN_NAMES
@@ -34,8 +36,9 @@ from ..semantic.call_resolution import CallableKind, UNRESOLVED, resolve_simple_
 from ..semantic.group import resolve_module_callable_environment, analyze_group_source
 from ..semantic.parsing import annotation_path
 from ..semantic.source_bindings import collect_function_lexical_inventory
-from ..semantic.ir import IRAssign, IRBindLeaves, IRNamedOutputs, IRValue
-from ..core.class_types import ClassType
+from ..semantic.ir import IRAssign, IRBindLeaves, IRNamedOutputs, IRValue, IRResult
+from ..semantic.source_snapshots import ClassDeclaration
+from ..core.class_types import ClassType, ClassLayout
 
 _logger = logging.getLogger(__name__)
 
@@ -96,6 +99,14 @@ class Assistance:
     replace_start: int = 0
     replace_end: int = 0
     line: int = 0
+
+
+_SymbolTables: TypeAlias = dict[str, dict[str, tuple[Signature, ...]]]
+_SignatureLookup: TypeAlias = Callable[[str], tuple[Signature, ...]]
+_ReceiverContext: TypeAlias = tuple[
+    ast.expr, str, list[ast.stmt], ast.FunctionDef | None, list[ast.stmt], ast.ClassDef | None,
+]
+_ResolvedReceiver: TypeAlias = tuple[IRResult, SourceCallableSession]
 
 
 # A small explicit core subset, not a second exhaustive representation of the
@@ -804,7 +815,9 @@ def _call_result_signature(call, names, shadowed, bare_signatures):
     return None
 
 
-def _receiver_context(prefix, frames, source=None):
+def _receiver_context(
+    prefix: str, frames: Sequence[_CallFrame], source: str | None = None,
+) -> _ReceiverContext | None:
     """Locate a completed receiver in a straight-line module or function body."""
     match = re.search(r'\.([^\W\d]\w*)?$', prefix)
     if not match:
@@ -824,7 +837,7 @@ def _receiver_context(prefix, frames, source=None):
         except SyntaxError:
             pass
     if tree is None:
-        closing = ''.join({'(': ')', '[': ']', '{': '}'}[frame['open']] for frame in reversed(frames))
+        closing = ''.join({'(': ')', '[': ']', '{': '}'}[frame.open] for frame in reversed(frames))
         try:
             tree = ast.parse(marked + closing)
         except SyntaxError:
@@ -833,7 +846,7 @@ def _receiver_context(prefix, frames, source=None):
                      if isinstance(node, ast.Attribute) and node.attr == marker), None)
     if receiver is None:
         return None
-    def contains(statement):
+    def contains(statement: ast.stmt) -> bool:
         """Check whether a statement owns the receiver occurrence."""
         return any(node is receiver for node in ast.walk(statement))
     previous = []
@@ -1046,7 +1059,7 @@ def _resolved_class_members(resolved):
     return layout, declaration
 
 
-def _tokens_before(source: str, offset: int):
+def _tokens_before(source: str, offset: int) -> Iterator[tokenize.TokenInfo]:
     """Yield tokens from the incomplete source prefix, ignoring tokenizer EOF errors."""
     text = source[:offset]
     try:
@@ -1055,246 +1068,329 @@ def _tokens_before(source: str, offset: int):
         return
 
 
-def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex, *, manual=False) -> Assistance:
+@dataclass
+class _CallFrame:
+    """Track one open delimiter and its completed call argument state."""
+
+    open: str
+    name: str | None
+    root_output: bool
+    arg_start: int
+    open_position: int
+    position: int = 0
+    used: set[str] = field(default_factory=set)
+
+    def advance(self, source: str, position: int) -> None:
+        """Record a completed keyword before advancing to the next argument segment."""
+        segment = source[self.arg_start:position]
+        previous = re.match(r"\s*([A-Za-z_]\w*)\s*=", segment)
+        if previous:
+            self.used.add(previous.group(1))
+        self.position += 1
+        self.arg_start = position + 1
+
+
+class _CursorAssistance:
+    """Own tokens, call frames and completion results for one immutable source query."""
+
+    def __init__(
+        self, source: str, line: int, column: int, index: SymbolIndex, *, manual: bool,
+    ) -> None:
+        """Retain the caller-owned symbol index and raw caret coordinates for one query."""
+        self.source = source
+        self.line = line
+        self.column = column
+        self.index = index
+        self.manual = manual
+
+    def _assistance(
+        self, candidates: tuple[Suggestion, ...], signatures: tuple[Signature, ...],
+        active_parameter: int, replace_start: int,
+    ) -> Assistance:
+        """Replace a complete identifier, including its right-hand suffix and existing keyword equals."""
+        end = self.column
+        if candidates:
+            end += len(re.match(r"\w*", self.lines[self.line][self.column:]).group())
+            if all(item.kind == 'parameter' for item in candidates):
+                equals = re.match(r'[^\S\n]*=', self.lines[self.line][end:])
+                if equals:
+                    end += len(equals.group())
+        return Assistance(candidates, signatures, active_parameter, replace_start, end, self.line)
+
+    def _capture_cursor(self) -> bool:
+        """Capture line offsets and prefix tokens only after validating the caret line."""
+        self.lines = self.source.split("\n")
+        if not 0 <= self.line < len(self.lines):
+            return False
+        self.column = min(self.column, len(self.lines[self.line]))
+        self.starts = [0]
+        for item in self.lines:
+            self.starts.append(self.starts[-1] + len(item) + 1)
+        self.offset = self.starts[self.line] + self.column
+        self.prefix = self.source[:self.offset]
+        self.tokens = list(_tokens_before(self.source, self.offset))
+        return True
+
+    def _tokens_block_query(self) -> bool:
+        """Reject comment and string positions before resolving any symbols."""
+        for token in self.tokens:
+            if token.start[0] - 1 > self.line:
+                continue
+            if token.type == tokenize.COMMENT and token.end[0] - 1 == self.line:
+                return True
+            if token.type == tokenize.ERRORTOKEN and token.string in {"'", '"'}:
+                # An unmatched quote before the caret is an incomplete string.
+                return True
+            if token.type == tokenize.STRING:
+                first = self.starts[token.start[0] - 1] + token.start[1]
+                last = self.starts[token.end[0] - 1] + token.end[1]
+                if first <= self.offset < last:
+                    return True
+        return False
+
+    def _tail_has_open_quote(self) -> bool:
+        """Check the untokenized tail for an unfinished quoted string."""
+        last_token_end = 0
+        if self.tokens:
+            last = self.tokens[-1]
+            if 0 < last.end[0] <= len(self.lines):
+                last_token_end = self.starts[last.end[0] - 1] + last.end[1]
+        quote = None
+        escaped = False
+        for character in self.prefix[last_token_end:]:
+            if quote:
+                if escaped:
+                    escaped = False
+                elif character == "\\":
+                    escaped = True
+                elif character == quote:
+                    quote = None
+            elif character in {"'", '"'}:
+                quote = character
+            elif character == "#":
+                break
+        return bool(quote)
+
+    def _import_assistance(self) -> Assistance | None:
+        """Resolve import syntax independently and retain its precedence over Core names."""
+        line_prefix = self.lines[self.line][:self.column]
+        if re.match(r"\s*from\b", line_prefix):
+            members = re.fullmatch(
+                r"\s*from\s+(packages|(?:local|examples)(?:\.[A-Za-z_]\w*)*)\s+import\b\s*(.*)",
+                line_prefix,
+            )
+            paths = re.fullmatch(r"\s*from\s+((?:local|examples)(?:\.[A-Za-z_]\w*)*)\.([A-Za-z_]\w*)?", line_prefix)
+            roots = re.fullmatch(r"\s*from\s+([A-Za-z_]\w*)?", line_prefix)
+            partial = ""
+            available = set()
+            try:
+                if members:
+                    module, tail = members.groups()
+                    earlier, _, partial = tail.rpartition(',')
+                    partial = partial.lstrip()
+                    if re.fullmatch(r"(?:[A-Za-z_]\w*)?", partial):
+                        used = {part.strip().split()[0] for part in earlier.split(',') if part.strip()}
+                        available = self.index.import_names(module) - used
+                    else:
+                        partial = ""
+                elif paths:
+                    module, partial = paths.groups()
+                    partial = partial or ""
+                    available = self.index.import_paths(module)
+                elif roots:
+                    partial = roots.group(1) or ""
+                    available = {"local", "examples", "packages"}
+            except (CompileError, OSError):
+                pass
+            candidates = tuple(Suggestion(name, name, "import") for name in sorted(available)
+                               if name.startswith(partial) and name != partial)
+            return self._assistance(candidates, (), 0, self.column - len(partial))
+
+    def _bare_signatures(self, name: str) -> tuple[Signature, ...]:
+        """Reuse one declaration-only bare signature lookup within this query."""
+        if name == "input":
+            return _root_input_signatures()
+        declared = self.names[''].get(name, ())
+        if declared and declared[0].result_kind == "class":
+            return declared
+        if self.lookup is None:
+            self.lookup = _bare_signature_lookup(self.source, self.names, self.index)
+        return self.lookup(name)
+
+    def _capture_frames(self) -> None:
+        """Track nested delimiters and completed arguments without parsing incomplete source."""
+        self.frames: list[_CallFrame] = []
+        for tok in self.tokens:
+            if tok.type != tokenize.OP:
+                continue
+            position = self.starts[tok.start[0] - 1] + tok.start[1]
+            if tok.string in "([{":
+                before = self.source[:position]
+                match = re.search(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*$", before)
+                name = match.group(1) if tok.string == "(" and match else None
+                if name and re.search(r"\bdef\s+" + re.escape(name) + r"\s*$", before.rsplit("\n", 1)[-1]):
+                    name = None
+                root_output = name == "output" and not self.frames and re.fullmatch(r"output\s*", before.rsplit("\n", 1)[-1]) is not None
+                self.frames.append(_CallFrame(open=tok.string, name=name, root_output=root_output,
+                                              arg_start=position + 1, open_position=position))
+            elif tok.string in ")]}":
+                if self.frames:
+                    self.frames.pop()
+            elif tok.string == "," and self.frames and self.frames[-1].open == "(":
+                self.frames[-1].advance(self.source, position)
+
+    def _resolve_call_signatures(self, frame: _CallFrame) -> None:
+        """Resolve root directives and namespace calls before applying lexical receiver shadowing."""
+        # The caller selects only frames carrying a callable name.
+        path = cast(str, frame.name).split(".")
+        self.signatures = (_root_output_signatures() if frame.root_output else
+                      self._bare_signatures(path[0]) if len(path) == 1 else
+                      self.names.get(".".join(path[:-1]), {}).get(path[-1], ()))
+        before_call = self.source[:frame.open_position].rstrip()
+        # Chained receivers end in a dotted method name even when the
+        # preceding call cannot match a simple path. A lexical receiver
+        # takes priority over a namespace with the same spelling.
+        context = _receiver_context(before_call, self.frames[:self.frames.index(frame)], self.source)
+        if context is not None:
+            shadowed = _receiver_owns_namespace_name(context)
+            if not self.signatures or len(path) == 1 or shadowed:
+                owner = _resolved_class_members(_resolved_receiver(context, self.index))
+                if owner is not None:
+                    method = owner[1].methods.get(context[1])
+                    self.signatures = (_method_signature(method, method.name),) if method is not None else ()
+                elif shadowed or len(path) == 1:
+                    self.signatures = ()
+        elif len(path) == 1 and re.search(r"\.\w+$", before_call):
+            # A truncated receiver must never acquire a bare function's signature.
+            self.signatures = ()
+
+    def _call_assistance(self) -> Assistance | None:
+        """Select the active argument and offer unused keywords in their original signature order."""
+        frame = next((item for item in reversed(self.frames) if item.name), None)
+        self.signatures: tuple[Signature, ...] = ()
+        self.active_parameter: int = 0
+        if frame is not None:
+            self._resolve_call_signatures(frame)
+            self.active_parameter = frame.position
+            segment = self.prefix[frame.arg_start:]
+            named = re.match(r"\s*([A-Za-z_]\w*)\s*=", segment)
+            used = set(frame.used)
+            if named:
+                used.add(named.group(1))
+                for signature in self.signatures:
+                    for i, parameter in enumerate(signature.parameters):
+                        if parameter.keyword == named.group(1):
+                            self.active_parameter = i
+                            break
+            if self.signatures and not named:
+                partial_match = re.fullmatch(r"\s*([A-Za-z_]\w*)?", segment)
+                if partial_match:
+                    partial = partial_match.group(1) or ""
+                    seen = {}
+                    for signature in self.signatures:
+                        for parameter in signature.parameters:
+                            key = parameter.keyword
+                            if key and key not in used and key.startswith(partial):
+                                seen[key] = Suggestion(key + "=", key + "=", "parameter", parameter.label())
+                    candidates = tuple(seen.values())
+                    return self._assistance(candidates, self.signatures, self.active_parameter, self.column - len(partial))
+
+    def _class_receiver_assistance(
+        self, class_members: tuple[ClassLayout, ClassDeclaration], partial: str,
+    ) -> Assistance:
+        """Project class fields and methods in their declaration order."""
+        layout, declaration = class_members
+        fields = tuple(Suggestion(field.name, field.name, "field", ast.unparse(source.annotation))
+                       for field, source in zip(layout.fields, declaration.fields)
+                       if field.name.startswith(partial) and field.name != partial)
+        methods = tuple(Suggestion(name, name, "function", _return_preview(_method_signature(fn, name)))
+                        for name, fn in declaration.methods.items()
+                        if name.startswith(partial) and name != partial)
+        return self._assistance(fields + methods, self.signatures, self.active_parameter, self.column - len(partial))
+
+    def _result_receiver_assistance(
+        self, signature: Signature, resolved: _ResolvedReceiver | None, partial: str,
+    ) -> Assistance:
+        """Project static or dynamically resolved named outputs without changing active call help."""
+        outputs = signature.outputs
+        if signature.result_kind == 'dynamic':
+            outputs = _resolved_dynamic_outputs(resolved)
+            if outputs:
+                signature = replace(signature, outputs=outputs,
+                                    result_kind="named" if outputs[0].key is not None else "positional")
+            if not self.signatures:
+                self.signatures = (signature,)
+        candidates = tuple(Suggestion(output.key, output.key, 'field', output.typ)
+                           for output in outputs if is_exact_attribute_key(output.key)
+                           and output.key.startswith(partial) and output.key != partial)
+        return self._assistance(candidates, self.signatures, self.active_parameter, self.column - len(partial))
+
+    def _receiver_assistance(self) -> Assistance | None:
+        """Prefer lexical receivers, then class members and declared result projections."""
+        receiver_context = _receiver_context(self.prefix, self.frames, self.source)
+        if receiver_context is not None:
+            receiver, partial, module_prior, function, prior, _ = receiver_context
+            signature = _straight_line_result(receiver_context, self.names, self._bare_signatures)
+            # Existing static named-result and namespace completion needs no
+            # semantic probe. Other receivers may be nominal class instances.
+            qualifier = ast.unparse(receiver)
+            resolved = None
+            shadowed = _receiver_owns_namespace_name(receiver_context)
+            if ((signature is None or signature.result_kind == "dynamic")
+                    and (qualifier not in self.names or signature is not None or shadowed)):
+                resolved = _resolved_receiver(receiver_context, self.index)
+            class_members = _resolved_class_members(resolved)
+            if class_members is not None:
+                return self._class_receiver_assistance(class_members, partial)
+            if signature is not None:
+                return self._result_receiver_assistance(signature, resolved, partial)
+            if shadowed and qualifier in self.names:
+                return self._assistance((), self.signatures, self.active_parameter, self.column - len(partial))
+
+    def _namespace_assistance(self) -> Assistance:
+        """Complete namespace or bare names using the exact caret replacement range."""
+        suffix = self.prefix.split("\n")[-1]
+        match = re.search(r"(?<![\w.])(?:([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\.)?([A-Za-z_]\w*)?$", suffix)
+        if match:
+            qualifier, partial = match.groups()
+            partial = partial or ""
+            table = self.names.get(qualifier or "", {})
+            if qualifier is not None or len(partial) >= 2 or self.manual:
+                candidates = tuple(
+                    Suggestion(name, name, "function", _return_preview(sigs[0]) if sigs else "")
+                    for name, sigs in sorted(table.items()) if name.startswith(partial) and name != partial
+                )
+                if qualifier is None and not self.frames and suffix == partial and "output".startswith(partial) and partial != "output":
+                    candidates += (Suggestion("output", "output", "function", "Top-level only · Geometry"),)
+                return self._assistance(candidates, self.signatures, self.active_parameter, self.column - len(partial))
+        return Assistance((), self.signatures, self.active_parameter, self.column, self.column, self.line)
+
+    def resolve(self) -> Assistance:
+        """Resolve one query in the established lexical, import, call and receiver precedence."""
+        if not self._capture_cursor():
+            return Assistance()
+        if self._tokens_block_query() or self._tail_has_open_quote():
+            return Assistance(line=self.line)
+        selected = self._import_assistance()
+        if selected is not None:
+            return selected
+        self.names: _SymbolTables = self.index.symbols(self.source)
+        self.lookup: _SignatureLookup | None = None
+        self._capture_frames()
+        selected = self._call_assistance()
+        if selected is not None:
+            return selected
+        selected = self._receiver_assistance()
+        if selected is not None:
+            return selected
+        return self._namespace_assistance()
+
+
+def cursor_assistance(source: str, line: int, column: int, index: SymbolIndex, *, manual: bool = False) -> Assistance:
     """Return member/name/keyword completions and signature help at the caret.
 
     Token depth, rather than comma counting in raw text, identifies the current
     argument even with nested calls, lists and strings. Parsing incomplete
     Python is intentionally not required.
     """
-    lines = source.split("\n")
-    if not 0 <= line < len(lines):
-        return Assistance()
-    column = min(column, len(lines[line]))
-    def assistance(candidates, signatures, active_parameter, replace_start):
-        """Replace a complete identifier, including the part right of the caret."""
-        end = column
-        if candidates:
-            end += len(re.match(r"\w*", lines[line][column:]).group())
-            if all(item.kind == 'parameter' for item in candidates):
-                equals = re.match(r'[^\S\n]*=', lines[line][end:])
-                if equals:
-                    end += len(equals.group())
-        return Assistance(candidates, signatures, active_parameter, replace_start, end, line)
-
-    starts = [0]
-    for item in lines:
-        starts.append(starts[-1] + len(item) + 1)
-    offset = starts[line] + column
-    prefix = source[:offset]
-    tokens = list(_tokens_before(source, offset))
-    for token in tokens:
-        if token.start[0] - 1 > line:
-            continue
-        if token.type == tokenize.COMMENT and token.end[0] - 1 == line:
-            return Assistance(line=line)
-        if token.type == tokenize.ERRORTOKEN and token.string in {"'", '"'}:
-            # An unmatched quote before the caret is an incomplete string.
-            return Assistance(line=line)
-        if token.type == tokenize.STRING:
-            first = starts[token.start[0] - 1] + token.start[1]
-            last = starts[token.end[0] - 1] + token.end[1]
-            if first <= offset < last:
-                return Assistance(line=line)
-    # Inside an unfinished call tokenize may stop at '(' before emitting the
-    # unterminated string. Check only the un-tokenized tail for an open quote.
-    last_token_end = 0
-    if tokens:
-        last = tokens[-1]
-        if 0 < last.end[0] <= len(lines):
-            last_token_end = starts[last.end[0] - 1] + last.end[1]
-    quote = None
-    escaped = False
-    for character in prefix[last_token_end:]:
-        if quote:
-            if escaped:
-                escaped = False
-            elif character == "\\":
-                escaped = True
-            elif character == quote:
-                quote = None
-        elif character in {"'", '"'}:
-            quote = character
-        elif character == "#":
-            break
-    if quote:
-        return Assistance(line=line)
-
-    # Import syntax is independent of runtime member/identifier completion.
-    # Never fall through to Core names on an incomplete import statement.
-    line_prefix = lines[line][:column]
-    if re.match(r"\s*from\b", line_prefix):
-        members = re.fullmatch(
-            r"\s*from\s+(packages|(?:local|examples)(?:\.[A-Za-z_]\w*)*)\s+import\b\s*(.*)",
-            line_prefix,
-        )
-        paths = re.fullmatch(r"\s*from\s+((?:local|examples)(?:\.[A-Za-z_]\w*)*)\.([A-Za-z_]\w*)?", line_prefix)
-        roots = re.fullmatch(r"\s*from\s+([A-Za-z_]\w*)?", line_prefix)
-        partial = ""
-        available = set()
-        try:
-            if members:
-                module, tail = members.groups()
-                earlier, _, partial = tail.rpartition(',')
-                partial = partial.lstrip()
-                if re.fullmatch(r"(?:[A-Za-z_]\w*)?", partial):
-                    used = {part.strip().split()[0] for part in earlier.split(',') if part.strip()}
-                    available = index.import_names(module) - used
-                else:
-                    partial = ""
-            elif paths:
-                module, partial = paths.groups()
-                partial = partial or ""
-                available = index.import_paths(module)
-            elif roots:
-                partial = roots.group(1) or ""
-                available = {"local", "examples", "packages"}
-        except (CompileError, OSError):
-            pass
-        candidates = tuple(Suggestion(name, name, "import") for name in sorted(available)
-                           if name.startswith(partial) and name != partial)
-        return assistance(candidates, (), 0, column - len(partial))
-
-    names = index.symbols(source)
-    lookup = None
-
-    def bare_signatures(name):
-        """Share one declaration environment across bare calls in this cursor snapshot."""
-        nonlocal lookup
-        if name == "input":
-            return _root_input_signatures()
-        declared = names[''].get(name, ())
-        if declared and declared[0].result_kind == "class":
-            return declared
-        if lookup is None:
-            lookup = _bare_signature_lookup(source, names, index)
-        return lookup(name)
-
-    frames: list[dict] = []
-    for tok in tokens:
-        if tok.type != tokenize.OP:
-            continue
-        position = starts[tok.start[0] - 1] + tok.start[1]
-        if tok.string in "([{":
-            before = source[:position]
-            match = re.search(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*$", before)
-            name = match.group(1) if tok.string == "(" and match else None
-            if name and re.search(r"\bdef\s+" + re.escape(name) + r"\s*$", before.rsplit("\n", 1)[-1]):
-                name = None
-            root_output = name == "output" and not frames and re.fullmatch(r"output\s*", before.rsplit("\n", 1)[-1]) is not None
-            frames.append({"open": tok.string, "name": name, "root_output": root_output, "position": 0,
-                           "arg_start": position + 1, "used": set(), "open_position": position})
-        elif tok.string in ")]}":
-            if frames:
-                frames.pop()
-        elif tok.string == "," and frames and frames[-1]["open"] == "(":
-            frame = frames[-1]
-            segment = source[frame["arg_start"]:position]
-            previous = re.match(r"\s*([A-Za-z_]\w*)\s*=", segment)
-            if previous:
-                frame["used"].add(previous.group(1))
-            frame["position"] += 1
-            frame["arg_start"] = position + 1
-
-    frame = next((item for item in reversed(frames) if item["name"]), None)
-    signatures = ()
-    active_parameter = 0
-    if frame is not None:
-        path = frame["name"].split(".")
-        signatures = (_root_output_signatures() if frame["root_output"] else
-                      bare_signatures(path[0]) if len(path) == 1 else
-                      names.get(".".join(path[:-1]), {}).get(path[-1], ()))
-        before_call = source[:frame["open_position"]].rstrip()
-        # Chained receivers end in a dotted method name even when the
-        # preceding call cannot match a simple path. A lexical receiver
-        # takes priority over a namespace with the same spelling.
-        context = _receiver_context(before_call, frames[:frames.index(frame)], source)
-        if context is not None:
-            shadowed = _receiver_owns_namespace_name(context)
-            if not signatures or len(path) == 1 or shadowed:
-                owner = _resolved_class_members(_resolved_receiver(context, index))
-                if owner is not None:
-                    method = owner[1].methods.get(context[1])
-                    signatures = (_method_signature(method, method.name),) if method is not None else ()
-                elif shadowed or len(path) == 1:
-                    signatures = ()
-        elif len(path) == 1 and re.search(r"\.\w+$", before_call):
-            # A truncated receiver must never acquire a bare function's signature.
-            signatures = ()
-        active_parameter = frame["position"]
-        segment = prefix[frame["arg_start"]:]
-        named = re.match(r"\s*([A-Za-z_]\w*)\s*=", segment)
-        used = set(frame["used"])
-        if named:
-            used.add(named.group(1))
-            for signature in signatures:
-                for i, parameter in enumerate(signature.parameters):
-                    if parameter.keyword == named.group(1):
-                        active_parameter = i
-                        break
-        if signatures and not named:
-            partial_match = re.fullmatch(r"\s*([A-Za-z_]\w*)?", segment)
-            if partial_match:
-                partial = partial_match.group(1) or ""
-                seen = {}
-                for signature in signatures:
-                    for parameter in signature.parameters:
-                        key = parameter.keyword
-                        if key and key not in used and key.startswith(partial):
-                            seen[key] = Suggestion(key + "=", key + "=", "parameter", parameter.label())
-                candidates = tuple(seen.values())
-                return assistance(candidates, signatures, active_parameter, column - len(partial))
-
-    receiver_context = _receiver_context(prefix, frames, source)
-    if receiver_context is not None:
-        receiver, partial, module_prior, function, prior, _ = receiver_context
-        signature = _straight_line_result(receiver_context, names, bare_signatures)
-        # Existing static named-result and namespace completion needs no
-        # semantic probe. Other receivers may be nominal class instances.
-        qualifier = ast.unparse(receiver)
-        resolved = None
-        shadowed = _receiver_owns_namespace_name(receiver_context)
-        if ((signature is None or signature.result_kind == "dynamic")
-                and (qualifier not in names or signature is not None or shadowed)):
-            resolved = _resolved_receiver(receiver_context, index)
-        class_members = _resolved_class_members(resolved)
-        if class_members is not None:
-            layout, declaration = class_members
-            fields = tuple(Suggestion(field.name, field.name, "field", ast.unparse(source.annotation))
-                           for field, source in zip(layout.fields, declaration.fields)
-                           if field.name.startswith(partial) and field.name != partial)
-            methods = tuple(Suggestion(name, name, "function", _return_preview(_method_signature(fn, name)))
-                            for name, fn in declaration.methods.items()
-                            if name.startswith(partial) and name != partial)
-            return assistance(fields + methods, signatures, active_parameter, column - len(partial))
-        if signature is not None:
-            outputs = signature.outputs
-            if signature.result_kind == 'dynamic':
-                outputs = _resolved_dynamic_outputs(resolved)
-                if outputs:
-                    signature = replace(signature, outputs=outputs,
-                                        result_kind="named" if outputs[0].key is not None else "positional")
-                if not signatures:
-                    signatures = (signature,)
-            candidates = tuple(Suggestion(output.key, output.key, 'field', output.typ)
-                               for output in outputs if is_exact_attribute_key(output.key)
-                               and output.key.startswith(partial) and output.key != partial)
-            return assistance(candidates, signatures, active_parameter, column - len(partial))
-        if shadowed and qualifier in names:
-            return assistance((), signatures, active_parameter, column - len(partial))
-
-    suffix = prefix.split("\n")[-1]
-    match = re.search(r"(?<![\w.])(?:([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\.)?([A-Za-z_]\w*)?$", suffix)
-    if match:
-        qualifier, partial = match.groups()
-        partial = partial or ""
-        table = names.get(qualifier or "", {})
-        if qualifier is not None or len(partial) >= 2 or manual:
-            candidates = tuple(
-                Suggestion(name, name, "function", _return_preview(sigs[0]) if sigs else "")
-                for name, sigs in sorted(table.items()) if name.startswith(partial) and name != partial
-            )
-            if qualifier is None and not frames and suffix == partial and "output".startswith(partial) and partial != "output":
-                candidates += (Suggestion("output", "output", "function", "Top-level only · Geometry"),)
-            return assistance(candidates, signatures, active_parameter, column - len(partial))
-    return Assistance((), signatures, active_parameter, column, column, line)
+    return _CursorAssistance(source, line, column, index, manual=manual).resolve()
