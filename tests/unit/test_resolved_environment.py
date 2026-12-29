@@ -458,3 +458,23 @@ def test_compilation_modules_do_not_call_live_resolution_apis():
     assert "resolved_environment" not in materializer_source
     assert "ResolvedEnvironment" not in backend_source
     assert "ResolvedEnvironment" not in materializer_source
+
+
+@pytest.mark.parametrize('same_identity', [True, False])
+def test_inherited_package_requires_selected_namespace_identity(same_identity):
+    """Equal namespace values cannot substitute for the package object selected by the environment."""
+    from dataclasses import replace
+    from NodeForge.semantic.group import _validate_package_import_bindings
+    from NodeForge.semantic.source_bindings import PackageNamespaceBinding
+
+    selected = ResolvedPackageNamespace('vendor.identity', 'pkg', 'Identity', '1.0', {})
+    other = selected if same_identity else replace(selected)
+    view = ResolvedEnvironment(_catalogs(), package_namespaces={selected.package_id: selected})
+    inherited = {'alias': PackageNamespaceBinding('alias', other)}
+    if same_identity:
+        bindings = _validate_package_import_bindings([], [], {}, view, inherited)
+        assert bindings['alias'].namespace is selected
+    else:
+        assert other == selected and other is not selected
+        with pytest.raises(CompileError, match='inherited package binding does not match resolved environment'):
+            _validate_package_import_bindings([], [], {}, view, inherited)

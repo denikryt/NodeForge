@@ -250,3 +250,27 @@ def test_compile_view_package_lookup_is_frozen_and_never_demands_local(inputs, c
     assert view.catalog("local") is selected
     assert view.package_by_id("vendor.demo") is namespace
     assert counters == dict(inputs=1, discovery=1, index=1)
+
+
+def test_import_resolver_demands_local_once_and_shares_record_and_revision(inputs, counters):
+    """Empty validation stays lazy; module/member imports share one index and session capture."""
+    from NodeForge.semantic.group import _validate_import_bindings
+    from NodeForge.semantic.parsing import FunctionImport
+
+    root, _ = inputs
+    write(root, 'geometry.nf', 'def move(value: Float) -> Float:\n    return value\n')
+    view = resolution._make_compilation_environment()
+    session = SourceCallableSession(resolved_environment=view)
+    assert _validate_import_bindings([], [], {}, view, source_callable_session=session) == {}
+    assert counters == dict(inputs=0, discovery=0, index=0)
+    requests = [FunctionImport('local', 'geometry', 'module'),
+                FunctionImport('local.geometry', 'move', 'member')]
+    namespaces = {}
+    imported = _validate_import_bindings(requests, [], {}, view,
+                                         directory_bindings=namespaces, source_callable_session=session)
+    selected = view.catalog('local').local_index.resolve_path(('geometry',))
+    assert namespaces['module'].record is imported['member'].record is selected
+    assert namespaces['module'].snapshot is imported['member'].snapshot
+    again = _validate_import_bindings(requests, [], {}, view, source_callable_session=session)
+    assert again['member'].snapshot is imported['member'].snapshot
+    assert counters == dict(inputs=1, discovery=1, index=1)
