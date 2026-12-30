@@ -90,6 +90,33 @@ def _display_name(name: str) -> str:
     return " ".join(part.capitalize() for part in name.split("_")) or "Value"
 
 
+def _named_return_shape(
+    fn: ast.FunctionDef, value: ast.Dict, output_label: str | None,
+) -> LocalReturnShape:
+    """Validate named keys in source order and retain their authored expressions."""
+    if fn.returns is not None or output_label is not None:
+        raise CompileError(f"Local function {fn.name}() scalar return annotation cannot annotate named results")
+    if not value.keys:
+        raise CompileError(f"Local function {fn.name}() cannot return an empty named result")
+    named = []
+    seen = set()
+    for index, (key, expression) in enumerate(zip(value.keys, value.values)):
+        if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+            raise CompileError(f"Local function {fn.name}() named result keys must be literal strings")
+        name = key.value
+        try:
+            validate_named_result_key(name)
+        except ValueError as exc:
+            raise CompileError(f"Local function {fn.name}() {exc}") from exc
+        if name in seen:
+            raise CompileError(f"Local function {fn.name}() duplicate named result key {name!r}")
+        if isinstance(expression, (ast.Dict, ast.Tuple, ast.List)):
+            raise CompileError(f"Local function {fn.name}() cannot return nested named results")
+        seen.add(name)
+        named.append(LocalReturnElement(index, name, f"return:{index}", expression, name))
+    return LocalReturnShape(tuple(named))
+
+
 def analyze_local_return_shape(fn: ast.FunctionDef, *, output_label: str | None = None) -> LocalReturnShape:
     """Validate and describe the existing single-final-return local function contract."""
     returns = [stmt for stmt in fn.body if isinstance(stmt, ast.Return)]
@@ -100,27 +127,7 @@ def analyze_local_return_shape(fn: ast.FunctionDef, *, output_label: str | None 
     if value is None:
         raise CompileError(f"Local function {fn.name}() return must produce at least one value")
     if isinstance(value, ast.Dict):
-        if fn.returns is not None or output_label is not None:
-            raise CompileError(f"Local function {fn.name}() scalar return annotation cannot annotate named results")
-        if not value.keys:
-            raise CompileError(f"Local function {fn.name}() cannot return an empty named result")
-        named = []
-        seen = set()
-        for index, (key, expression) in enumerate(zip(value.keys, value.values)):
-            if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
-                raise CompileError(f"Local function {fn.name}() named result keys must be literal strings")
-            name = key.value
-            try:
-                validate_named_result_key(name)
-            except ValueError as exc:
-                raise CompileError(f"Local function {fn.name}() {exc}") from exc
-            if name in seen:
-                raise CompileError(f"Local function {fn.name}() duplicate named result key {name!r}")
-            if isinstance(expression, (ast.Dict, ast.Tuple, ast.List)):
-                raise CompileError(f"Local function {fn.name}() cannot return nested named results")
-            seen.add(name)
-            named.append(LocalReturnElement(index, name, f"return:{index}", expression, name))
-        return LocalReturnShape(tuple(named))
+        return _named_return_shape(fn, value, output_label)
     if isinstance(value, ast.List):
         raise CompileError(f"Local function {fn.name}() cannot return a list; use a flat tuple return")
     expressions = list(value.elts) if isinstance(value, ast.Tuple) else [value]

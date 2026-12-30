@@ -1,6 +1,9 @@
 """Lexical root output declarations and prepared root graph ownership."""
 
 import ast
+from typing import Mapping, Protocol
+
+from .source_callables import PreparedSourceCallable
 
 from ..core.errors import CompileError
 from ..core.nf_types import NFType
@@ -8,9 +11,18 @@ from .inline_arguments import inline_parameter_specs, inline_parameter_is_direct
 from .value_materialization import (join_is_identity, named_vector_requires_output,
                                     vector_components_are_deferred)
 from ..core.result_keys import validate_named_result_key
-from .ir import (IRAssign, IRBindLeaves, IRBinding, IRCall, IRCallableKind,
+from ..core.compiler_identities import BindingId
+from .ir import (IRBody, IRProgram, IRAssign, IRBindLeaves, IRBinding, IRCall, IRCallableKind,
                  IRDiscardExpression, IRFinalExpression, IROutput, IRInputDeclaration,
-                 IRFunctionMaterializationMode, IRLiteral, IRVectorLiteral, IRPanelDeclaration)
+                 IRFunctionMaterialization, IRFunctionMaterializationMode, IRLiteral, IRVectorLiteral, IRPanelDeclaration)
+
+
+class _InlinePreparation(Protocol):
+    """Borrow already prepared inline regions without depending on their compiler."""
+
+    def get_inline_prepared(self, materialization: IRFunctionMaterialization) -> PreparedSourceCallable:
+        """Return the region captured for this inline occurrence."""
+        ...
 
 
 def is_output_call(node):
@@ -108,7 +120,51 @@ def _structural_inline_call(operation, session, values):
     return _structural_body(body, session, bindings=bindings, inline=True)
 
 
-def _structural_body(body, session, *, bindings=None, inline=False):
+def _structural_vector_is_deferred(operation: IRCall, values: Mapping[int, str]) -> bool:
+    """Classify vector components using this operation's admitted runtime operands."""
+    return vector_components_are_deferred(
+        operation, lambda index: values.get(operation.arguments[index].value.id) == "deferred",
+    )
+
+
+def _structural_program_values(
+    program: IRProgram, session: "_InlinePreparation | None",
+    bindings: Mapping[BindingId, str],
+) -> dict[int, str] | None:
+    """Classify a program in order, stopping at its first physical operation."""
+    values = {}
+    for op in program.operations:
+        if isinstance(op, IRBinding):
+            values[op.result.id] = bindings.get(op.binding_id, "physical")
+            continue
+        if isinstance(op, (IRLiteral, IRVectorLiteral)):
+            values[op.result.id] = "deferred"
+            continue
+        if isinstance(op, IRCall) and op.target.kind is IRCallableKind.BUILTIN:
+            if (op.target.name == "node" and dict(op.options).get("bl_idname") == "NodeGroupInput"
+                    and not op.arguments):
+                continue
+            if op.target.name == "vector" and _structural_vector_is_deferred(op, values):
+                values[op.results[0].id] = "deferred"
+                continue
+            if op.target.name == "join" and join_is_identity(len(op.arguments)):
+                values[op.results[0].id] = values.get(op.arguments[0].value.id, "physical")
+                continue
+        if (session is not None and isinstance(op, IRCall) and op.materialization is not None
+                and op.materialization.mode is IRFunctionMaterializationMode.INLINE):
+            kinds = _structural_inline_call(op, session, values)
+            if kinds is not None and len(kinds) == len(op.results):
+                values.update((result.id, kind) for result, kind in zip(op.results, kinds))
+                continue
+        return None
+
+    return values
+
+
+def _structural_body(
+    body: IRBody, session: "_InlinePreparation | None", *,
+    bindings: Mapping[BindingId, str] | None = None, inline: bool = False,
+) -> tuple[str, ...] | None:
     """Return result kinds for a structural-only body, or None if not proven."""
     bindings = dict(bindings or {})
     explicit = []
@@ -124,33 +180,9 @@ def _structural_body(body, session, *, bindings=None, inline=False):
         if not isinstance(statement, (IRAssign, IRBindLeaves, IRDiscardExpression,
                                       IRFinalExpression, IROutput)):
             return None
-        values = {}
         program = statement.value
-        for op in program.operations:
-            if isinstance(op, IRBinding):
-                values[op.result.id] = bindings.get(op.binding_id, "physical")
-                continue
-            if isinstance(op, (IRLiteral, IRVectorLiteral)):
-                values[op.result.id] = "deferred"
-                continue
-            if isinstance(op, IRCall) and op.target.kind is IRCallableKind.BUILTIN:
-                if (op.target.name == "node" and dict(op.options).get("bl_idname") == "NodeGroupInput"
-                        and not op.arguments):
-                    continue
-                if op.target.name == "vector" and vector_components_are_deferred(
-                    op, lambda index: values.get(op.arguments[index].value.id) == "deferred"
-                ):
-                    values[op.results[0].id] = "deferred"
-                    continue
-                if op.target.name == "join" and join_is_identity(len(op.arguments)):
-                    values[op.results[0].id] = values.get(op.arguments[0].value.id, "physical")
-                    continue
-            if (session is not None and isinstance(op, IRCall) and op.materialization is not None
-                    and op.materialization.mode is IRFunctionMaterializationMode.INLINE):
-                kinds = _structural_inline_call(op, session, values)
-                if kinds is not None and len(kinds) == len(op.results):
-                    values.update((result.id, kind) for result, kind in zip(op.results, kinds))
-                    continue
+        values = _structural_program_values(program, session, bindings)
+        if values is None:
             return None
 
         if isinstance(statement, IRAssign):

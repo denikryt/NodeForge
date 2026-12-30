@@ -109,6 +109,48 @@ def _validate_no_type_token_bindings(stmts):
         visit_stmt(stmt)
 
 
+def _validate_source_statement(stmt: ast.stmt) -> None:
+    """Validate nested declarations and the supported top-level statement forms."""
+    if not isinstance(stmt, ast.ImportFrom):
+        for nested in ast.walk(stmt):
+            if nested is stmt:
+                continue
+            if isinstance(nested, ast.ClassDef):
+                raise CompileError("Class declarations are only supported at top level")
+            if isinstance(nested, (ast.Import, ast.ImportFrom)):
+                raise CompileError("Import statements are only supported at top level")
+    if isinstance(stmt, ast.Assign):
+        if len(stmt.targets) != 1 or not isinstance(stmt.targets[0], (ast.Name, ast.Tuple, ast.List, ast.Attribute)):
+            raise CompileError("Assignment supports one name, class field path or one flat unpacking target")
+    elif isinstance(stmt, ast.ImportFrom):
+        if stmt.level != 0:
+            raise CompileError("Import statements must use absolute NodeForge namespaces")
+        if stmt.module == "functions":
+            raise CompileError(
+                "The 'functions' source namespace was removed; import the owning package with "
+                "'from packages import <package>'"
+            )
+        if stmt.module not in {"packages", "examples", "local"} and not any((stmt.module or "").startswith(ns + ".") for ns in ("local", "examples")):
+            raise CompileError("Only 'from packages/examples/local import name' imports are supported")
+        if not stmt.names:
+            raise CompileError("Import statement must name at least one entry")
+        for alias in stmt.names:
+            if alias.name == "*":
+                if (stmt.module or "").startswith(("local.", "examples.")):
+                    raise CompileError("Directory star imports are not supported; import members explicitly")
+                if stmt.module == "packages":
+                    raise CompileError(
+                        "from packages import * is not supported; import package namespaces explicitly"
+                    )
+                if alias.asname is not None:
+                    raise CompileError("Function star imports cannot use aliases")
+                continue
+            if not isinstance(alias.name, str) or not alias.name:
+                raise CompileError("Imports must use simple names")
+            if alias.asname is not None and not alias.asname:
+                raise CompileError("Import aliases must be non-empty names")
+
+
 def _parse_source_tree(source: str) -> ast.Module:
     """Parse and validate one source without losing original source offsets."""
     source = source if source is not None else ""
@@ -129,44 +171,7 @@ def _parse_source_tree(source: str) -> ast.Module:
         raise CompileError("Only function imports, assignments, function/class definitions, for/if blocks, and expression/call statements are supported")
     _validate_no_type_token_bindings(tree.body)
     for stmt in tree.body:
-        if not isinstance(stmt, ast.ImportFrom):
-            for nested in ast.walk(stmt):
-                if nested is stmt:
-                    continue
-                if isinstance(nested, ast.ClassDef):
-                    raise CompileError("Class declarations are only supported at top level")
-                if isinstance(nested, (ast.Import, ast.ImportFrom)):
-                    raise CompileError("Import statements are only supported at top level")
-        if isinstance(stmt, ast.Assign):
-            if len(stmt.targets) != 1 or not isinstance(stmt.targets[0], (ast.Name, ast.Tuple, ast.List, ast.Attribute)):
-                raise CompileError("Assignment supports one name, class field path or one flat unpacking target")
-        elif isinstance(stmt, ast.ImportFrom):
-            if stmt.level != 0:
-                raise CompileError("Import statements must use absolute NodeForge namespaces")
-            if stmt.module == "functions":
-                raise CompileError(
-                    "The 'functions' source namespace was removed; import the owning package with "
-                    "'from packages import <package>'"
-                )
-            if stmt.module not in {"packages", "examples", "local"} and not any((stmt.module or "").startswith(ns + ".") for ns in ("local", "examples")):
-                raise CompileError("Only 'from packages/examples/local import name' imports are supported")
-            if not stmt.names:
-                raise CompileError("Import statement must name at least one entry")
-            for alias in stmt.names:
-                if alias.name == "*":
-                    if stmt.module.startswith(("local.", "examples.")):
-                        raise CompileError("Directory star imports are not supported; import members explicitly")
-                    if stmt.module == "packages":
-                        raise CompileError(
-                            "from packages import * is not supported; import package namespaces explicitly"
-                        )
-                    if alias.asname is not None:
-                        raise CompileError("Function star imports cannot use aliases")
-                    continue
-                if not isinstance(alias.name, str) or not alias.name:
-                    raise CompileError("Imports must use simple names")
-                if alias.asname is not None and not alias.asname:
-                    raise CompileError("Import aliases must be non-empty names")
+        _validate_source_statement(stmt)
     return tree
 
 

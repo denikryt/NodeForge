@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Iterable, Mapping
 
 from ..core.compiler_identities import SourceDefinitionRef
 from ..core.errors import CompileError
@@ -150,55 +150,49 @@ class FunctionLexicalInventory:
         return self.parameters | self.locals
 
 
-def collect_function_lexical_inventory(
-    fn, definition_refs: Mapping[str, SourceDefinitionRef] | None = None,
-) -> FunctionLexicalInventory:
-    """Collect lexical source bindings without executing code or resolving calls.
+class _FunctionLexicalCollector:
+    """Collect function-owned locals, loop targets and direct alias candidates."""
 
-    Nested FunctionDefs own their bodies and are not traversed. A for-target
-    receives a temporary nested scope; ordinary assignments in its body remain
-    ordinary function-owned locals, subject to definite-assignment checks.
-    """
+    def __init__(self) -> None:
+        """Start one traversal without resolving any source definitions."""
+        self.ordinary_locals: set[str] = set()
+        self.loops: dict[int, frozenset[str]] = {}
+        # Only direct, simple assignments can declare source aliases; conditional
+        # and loop-body assignments remain ordinary function-owned locals.
+        self.candidate_aliases: list[tuple[str, str]] = []
 
-    if not isinstance(fn, ast.FunctionDef):
-        raise TypeError("Lexical inventory requires one FunctionDef")
-    refs = definition_refs or {}
-    parameters = frozenset(arg.arg for arg in fn.args.args if arg.arg != "__inline__")
-    ordinary_locals: set[str] = set()
-    loops: dict[int, frozenset[str]] = {}
-    # Only unconditional, simple assignments in the function body can declare
-    # source-function aliases. Assignments in conditional/loop blocks are
-    # ordinary locals, even when their RHS happens to spell a module function.
-    candidate_aliases: list[tuple[str, str]] = []
-
-    def visit(stmt, *, direct=False):
+    def visit(self, stmt: ast.stmt, *, direct: bool = False) -> None:
+        """Collect binding sites while leaving nested function bodies to their owner."""
         if isinstance(stmt, ast.FunctionDef):
             return
         if isinstance(stmt, ast.Assign):
             if (direct and len(stmt.targets) == 1
                     and isinstance(stmt.targets[0], ast.Name)
                     and isinstance(stmt.value, ast.Name)):
-                candidate_aliases.append((stmt.targets[0].id, stmt.value.id))
+                self.candidate_aliases.append((stmt.targets[0].id, stmt.value.id))
             else:
                 for target in stmt.targets:
-                    ordinary_locals.update(_target_binding_names(target))
+                    self.ordinary_locals.update(_target_binding_names(target))
             return
         if isinstance(stmt, (ast.AugAssign, ast.AnnAssign)):
-            ordinary_locals.update(_target_binding_names(stmt.target))
+            self.ordinary_locals.update(_target_binding_names(stmt.target))
             return
         if isinstance(stmt, ast.If):
             for sub in (*stmt.body, *stmt.orelse):
-                visit(sub)
+                self.visit(sub)
             return
         if isinstance(stmt, ast.For):
-            loops[id(stmt)] = frozenset(_target_binding_names(stmt.target))
+            self.loops[id(stmt)] = frozenset(_target_binding_names(stmt.target))
             for sub in (*stmt.body, *stmt.orelse):
-                visit(sub)
+                self.visit(sub)
             return
 
-    for statement in fn.body:
-        visit(statement, direct=True)
 
+def _resolve_lexical_aliases(
+    candidate_aliases: list[tuple[str, str]], parameters: frozenset[str],
+    ordinary_locals: set[str], refs: Mapping[str, SourceDefinitionRef],
+) -> dict[str, SourceDefinitionRef]:
+    """Resolve preceding aliases after whole-function shadowing reaches a fixed point."""
     # Ownership must be decided before treating a textual RHS as a function.
     # A parameter or *any* ordinary assignment (even a later one) shadows an
     # outer source definition for the whole function. Alias chains, however,
@@ -227,9 +221,33 @@ def collect_function_lexical_inventory(
         if non_alias_locals == previous:
             break
 
+    return aliases
+
+
+def collect_function_lexical_inventory(
+    fn: ast.FunctionDef, definition_refs: Mapping[str, SourceDefinitionRef] | None = None,
+) -> FunctionLexicalInventory:
+    """Collect lexical source bindings without executing code or resolving calls.
+
+    Nested FunctionDefs own their bodies and are not traversed. A for-target
+    receives a temporary nested scope; ordinary assignments in its body remain
+    ordinary function-owned locals, subject to definite-assignment checks.
+    """
+
+    if not isinstance(fn, ast.FunctionDef):
+        raise TypeError("Lexical inventory requires one FunctionDef")
+    refs = definition_refs or {}
+    parameters = frozenset(arg.arg for arg in fn.args.args if arg.arg != "__inline__")
+    collector = _FunctionLexicalCollector()
+    for statement in fn.body:
+        collector.visit(statement, direct=True)
+    aliases = _resolve_lexical_aliases(
+        collector.candidate_aliases, parameters, collector.ordinary_locals, refs,
+    )
     return FunctionLexicalInventory(
         parameters,
-        frozenset(ordinary_locals | candidate_targets), loops, aliases,
+        frozenset(collector.ordinary_locals | {target for target, _ in collector.candidate_aliases}),
+        collector.loops, aliases,
     )
 
 
@@ -252,8 +270,85 @@ def _check_registered_binding(name, labels, *, context="assign", allow_existing_
     raise CompileError(f"Cannot assign to {name}: name is {format_reserved_binding_label(label)}")
 
 
-def _validate_registered_name_bindings(stmts, labels, *, top_level_function_names=None,
-                                       qualified_package_definitions=False):
+class _RegisteredBindingValidator:
+    """Validate binding sites with the owning module's reservation policy."""
+
+    def __init__(
+        self, labels: Mapping[str, str], top_level_function_names: set[str],
+        qualified_package_definitions: bool,
+    ) -> None:
+        """Capture the existing labels and top-level declaration exceptions."""
+        self.labels = labels
+        self.top_level_function_names = top_level_function_names
+        self.qualified_package_definitions = qualified_package_definitions
+
+    def check_target(self, target: ast.expr, *, allow_existing_shadow: bool = False, in_local_function: bool = False) -> None:
+        """Validate one assignment target against reserved compiler-owned names."""
+        if isinstance(target, ast.Name):
+            _check_registered_binding(target.id, self.labels, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
+        elif isinstance(target, ast.Attribute):
+            _check_registered_binding(class_store_target(target)[0], self.labels, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            for item in target.elts:
+                self.check_target(item, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
+
+    def visit(self, stmt: ast.stmt, *, top_level: bool = False, in_local_function: bool = False, method: bool = False) -> None:
+        """Traverse one statement while preserving top-level/local shadowing rules."""
+        allow_existing_shadow = not in_local_function
+        if isinstance(stmt, ast.Assign):
+            for target in stmt.targets:
+                self.check_target(target, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
+            return
+        if isinstance(stmt, ast.AugAssign):
+            self.check_target(stmt.target, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
+            return
+        if isinstance(stmt, ast.For):
+            self.check_target(stmt.target, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
+            for sub in stmt.body:
+                self.visit(sub, in_local_function=in_local_function)
+            for sub in stmt.orelse:
+                self.visit(sub, in_local_function=in_local_function)
+            return
+        if isinstance(stmt, ast.If):
+            for sub in stmt.body:
+                self.visit(sub, in_local_function=in_local_function)
+            for sub in stmt.orelse:
+                self.visit(sub, in_local_function=in_local_function)
+            return
+        if isinstance(stmt, ast.FunctionDef):
+            self.check_function(stmt, top_level=top_level, method=method)
+
+    def check_function(self, stmt: ast.FunctionDef, *, top_level: bool, method: bool) -> None:
+        """Validate the declaration and parameters before entering its local body."""
+        package_builtin_definition = (
+            self.qualified_package_definitions and top_level
+            and stmt.name in self.top_level_function_names
+            and self.labels.get(stmt.name) == "DSL builtin"
+        )
+        if not method and not package_builtin_definition and not (
+            top_level and stmt.name in self.top_level_function_names
+            and self.labels.get(stmt.name) == "local function"
+        ):
+            _check_registered_binding(stmt.name, self.labels)
+        for arg in list(stmt.args.posonlyargs) + list(stmt.args.args) + list(stmt.args.kwonlyargs):
+            if arg.arg == "__inline__":
+                continue  # Validated by the canonical signature frontend.
+            if arg.arg == "__unique__":
+                raise CompileError("Local function parameter __unique__ is reserved by the compiler")
+            _check_registered_binding(arg.arg, self.labels, context="parameter", in_local_function=True)
+        if stmt.args.vararg is not None:
+            _check_registered_binding(stmt.args.vararg.arg, self.labels, context="parameter", in_local_function=True)
+        if stmt.args.kwarg is not None:
+            _check_registered_binding(stmt.args.kwarg.arg, self.labels, context="parameter", in_local_function=True)
+        for sub in stmt.body:
+            self.visit(sub, in_local_function=True)
+
+
+def _validate_registered_name_bindings(
+    stmts: Iterable[ast.stmt], labels: Mapping[str, str], *,
+    top_level_function_names: Iterable[str] | None = None,
+    qualified_package_definitions: bool = False,
+) -> None:
     """Validate raw AST binding sites before preprocessing can erase them.
 
     Frozen package definitions are addressed by qualified identity, so their
@@ -261,69 +356,13 @@ def _validate_registered_name_bindings(stmts, labels, *, top_level_function_name
     lookup precedence at the caller. Root/local declarations keep the usual
     reservation rule.
     """
-    top_level_function_names = set(top_level_function_names or ())
-
-    def check_target(target, *, allow_existing_shadow=False, in_local_function=False):
-        """Validate one assignment target against reserved compiler-owned names."""
-        if isinstance(target, ast.Name):
-            _check_registered_binding(target.id, labels, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
-        elif isinstance(target, ast.Attribute):
-            _check_registered_binding(class_store_target(target)[0], labels, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
-        elif isinstance(target, (ast.Tuple, ast.List)):
-            for item in target.elts:
-                check_target(item, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
-
-    def visit(stmt, *, top_level=False, in_local_function=False, method=False):
-        """Traverse one statement while preserving top-level/local shadowing rules."""
-        allow_existing_shadow = not in_local_function
-        if isinstance(stmt, ast.Assign):
-            for target in stmt.targets:
-                check_target(target, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
-            return
-        if isinstance(stmt, ast.AugAssign):
-            check_target(stmt.target, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
-            return
-        if isinstance(stmt, ast.For):
-            check_target(stmt.target, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
-            for sub in stmt.body:
-                visit(sub, in_local_function=in_local_function)
-            for sub in stmt.orelse:
-                visit(sub, in_local_function=in_local_function)
-            return
-        if isinstance(stmt, ast.If):
-            for sub in stmt.body:
-                visit(sub, in_local_function=in_local_function)
-            for sub in stmt.orelse:
-                visit(sub, in_local_function=in_local_function)
-            return
-        if isinstance(stmt, ast.FunctionDef):
-            package_builtin_definition = (
-                qualified_package_definitions and top_level
-                and stmt.name in top_level_function_names
-                and labels.get(stmt.name) == "DSL builtin"
-            )
-            if not method and not package_builtin_definition and not (
-                top_level and stmt.name in top_level_function_names
-                and labels.get(stmt.name) == "local function"
-            ):
-                _check_registered_binding(stmt.name, labels)
-            for arg in list(stmt.args.posonlyargs) + list(stmt.args.args) + list(stmt.args.kwonlyargs):
-                if arg.arg == "__inline__":
-                    continue  # Validated by the canonical signature frontend.
-                if arg.arg == "__unique__":
-                    raise CompileError("Local function parameter __unique__ is reserved by the compiler")
-                _check_registered_binding(arg.arg, labels, context="parameter", in_local_function=True)
-            if stmt.args.vararg is not None:
-                _check_registered_binding(stmt.args.vararg.arg, labels, context="parameter", in_local_function=True)
-            if stmt.args.kwarg is not None:
-                _check_registered_binding(stmt.args.kwarg.arg, labels, context="parameter", in_local_function=True)
-            for sub in stmt.body:
-                visit(sub, in_local_function=True)
-
+    validator = _RegisteredBindingValidator(
+        labels, set(top_level_function_names or ()), qualified_package_definitions,
+    )
     for stmt in stmts:
         if isinstance(stmt, ast.ClassDef):
             for member in stmt.body:
                 if isinstance(member, ast.FunctionDef):
-                    visit(member, method=True)
+                    validator.visit(member, method=True)
         else:
-            visit(stmt, top_level=True)
+            validator.visit(stmt, top_level=True)

@@ -303,3 +303,20 @@ def test_promotion_normalization_is_pure_and_allocation_is_idempotent():
     statements = []
     effects.commit({binding}, statements)
     assert len(statements) == 1 and effects.owner.authored
+
+
+@pytest.mark.parametrize('source,allowed,message', [
+    ('input = input(1)', True, 'input(): the bare name is reserved at line 1, column 1'),
+    ('x = input(1) if True else input()', True,
+     'input(): must be evaluated unconditionally at line 1, column 5'),
+    ('x = input(1) if True else input()', False,
+     'input(): requires an authorized top-level expression at line 1, column 5'),
+])
+def test_input_validation_preserves_first_error_before_argument_checks(source, allowed, message):
+    """Reservation and authorization precede conditional placement and argument checks."""
+    import ast
+    from NodeForge.semantic.root_inputs import validate_root_inputs
+
+    with pytest.raises(CompileError) as caught:
+        validate_root_inputs(ast.parse(source).body, allowed=allowed, source=source)
+    assert str(caught.value) == message
