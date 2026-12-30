@@ -466,3 +466,34 @@ def test_mutable_compile_time_effects_do_not_mutate_earlier_input_default():
     declaration = next(stmt for stmt in result.body.statements if isinstance(stmt, IRInputDeclaration))
     assert declaration.default == 1.0
     assert result.final_compile_time.values["items"] == [1, 2]
+
+
+@pytest.mark.parametrize('existing_target', [False, True])
+@pytest.mark.parametrize('iterable,iterations,detail', [('[1]', 2, 'fewer'), ('[1, 2]', 1, 'more')])
+def test_erased_loop_count_failure_restores_lexical_target(existing_target, iterable, iterations, detail):
+    """A replay count mismatch restores the prior CT target identity or removes its temporary binding."""
+    import ast
+    from NodeForge.core.errors import InternalCompilerError
+    from NodeForge.semantic.body import BodyOwner, BodyEntryState, BodyServices, BodyMode, CompileTimeEffects
+    from NodeForge.semantic.body.bindings import replay_compile_time_effect
+    from NodeForge.semantic.body.lowerer import BodyLowerer
+    from NodeForge.semantic.residualization import CompileTimeForEffect
+
+    prior = ['outer']
+    values = {'i': prior} if existing_target else {}
+    lowerer = BodyLowerer(
+        (), owner=BodyOwner(owner_scope='replay-target'),
+        entry=BodyEntryState(runtime_bindings={}, compile_time=CompileTimeSnapshot(values), reserved_name_labels={}),
+        effects=CompileTimeEffects(), services=BodyServices(callable_environment=_callables()), mode=BodyMode(),
+    )
+    effect = CompileTimeForEffect('i', ast.parse(iterable, mode='eval').body, tuple(() for _ in range(iterations)))
+    with pytest.raises(InternalCompilerError) as caught:
+        replay_compile_time_effect(effect, lowerer.state, lowerer.compile_time)
+    assert str(caught.value) == (
+        f'Internal error: erased compile-time loop replay produced {detail} iterations than preprocessing'
+    )
+    if existing_target:
+        assert lowerer.compile_time.get('i') is prior
+    else:
+        assert not lowerer.compile_time.contains('i')
+    assert prior == ['outer']

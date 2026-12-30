@@ -9,7 +9,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass, fields, is_dataclass, replace
-from typing import Sequence
+from typing import Sequence, cast
+
+from ..expression_facts import SemanticEnvironment
+from ..services import ExtensionRegistryView
+from ..root_inputs import RootInputExpressionEffects
 
 from . import bindings as binding_ops, builders as builder_ops
 from .context import BodyOwner, BodyEntryState, CompileTimeEffects, BodyServices, BodyMode
@@ -17,7 +21,7 @@ from .state import _AnalyzedBodyExpression, _BodyIdentityAllocator, _BodySemanti
 from .statements import _BlockCursor, lower_assign, lower_augassign, lower_expr, lower_for, lower_if, lower_return
 
 from ..builtin_calls import (
-    analyze_contextual_store_call,
+    BuiltinCallSemantics, analyze_contextual_store_call,
     analyze_contextual_set_position_call,
 )
 from ..constants import TYPE_OBJECT
@@ -29,7 +33,7 @@ from ...core.class_types import RuntimeType
 from ..group_context import GroupContextAvailabilityCursor, GroupContextSlot
 from ..analysis import analyze_expression, build_semantic_environment
 from ..ir import (
-    IRAssign,
+    IRBodyStatement, IRAssign,
     IRBindLeaves,
     IRBody,
     IRDiscardExpression,
@@ -208,7 +212,23 @@ class BodyLowerer:
         if effects.before and len(effects.before) != len(stmts):
             raise InternalCompilerError("Internal error: compile-time effect/source alignment mismatch")
         self.compile_time_effects_before = effects.before or tuple(() for _ in stmts)
-        self.state = _BodySemanticState(
+        self.state = self._initial_body_state(entry)
+        self.group_context_cursor = GroupContextAvailabilityCursor(
+            {GroupContextSlot.CURRENT_GEOMETRY} if mode.geometry_mode else set()
+        )
+        for symbol in self.state.runtime_bindings.values():
+            if symbol.typ is TYPE_OBJECT:
+                object_id = self.identities.allocate_object_id()
+                self.state.object_ids_by_binding[symbol.binding_id] = object_id
+                self.state.object_states[object_id] = ObjectInfoState()
+
+        self.output_names: set[str] = set()
+        self.root_input_names: set[str] = self.input_effects.labels if self.input_effects else set()
+        self.root_input_targets: set[str] = set()
+
+    def _initial_body_state(self, entry: BodyEntryState) -> _BodySemanticState:
+        """Create the root's mutable domains around the already allocated shared identities."""
+        return _BodySemanticState(
             runtime_bindings=dict(entry.runtime_bindings),
             structural_bindings={},
             array_bindings={},
@@ -226,18 +246,6 @@ class BodyLowerer:
             lexical_iteration_ids=set(),
             clear_auto_final_output=False,
         )
-        self.group_context_cursor = GroupContextAvailabilityCursor(
-            {GroupContextSlot.CURRENT_GEOMETRY} if mode.geometry_mode else set()
-        )
-        for symbol in self.state.runtime_bindings.values():
-            if symbol.typ is TYPE_OBJECT:
-                object_id = self.identities.allocate_object_id()
-                self.state.object_ids_by_binding[symbol.binding_id] = object_id
-                self.state.object_states[object_id] = ObjectInfoState()
-
-        self.output_names: set[str] = set()
-        self.root_input_names: set[str] = self.input_effects.labels if self.input_effects else set()
-        self.root_input_targets: set[str] = set()
 
     def run(self) -> BasicBodyCompilation:
         """Lower the root block, then publish its detached result."""
@@ -256,9 +264,11 @@ class BodyLowerer:
             extension_dependencies=tuple(sorted(self.extension_dependencies.items())),
         )
 
-    def analyze_runtime_expression(self, expr, active: _BodySemanticState, active_compile_time: CompileTimeState, statement_sink: list):
-        """Analyze and lower an expression against the current active state."""
-        extension_registry = self.services.extension_registry
+    def _runtime_expression_environment(
+        self, expr: ast.expr, active: _BodySemanticState, active_compile_time: CompileTimeState,
+        statement_sink: list[IRBodyStatement], extension_registry: ExtensionRegistryView | None,
+    ) -> tuple[SemanticEnvironment, RootInputExpressionEffects | None]:
+        """Materialize required builders before capturing the expression's immutable environment."""
         for builder_name in builder_ops.read_names(expr, active):
             builder_ops.ensure_current(active, builder_name, statement_sink)
         expression_inputs = self.input_effects.expression() if self.input_effects is not None else None
@@ -285,6 +295,17 @@ class BodyLowerer:
             lexical_owned_names=self.entry.lexical_owned_names,
             lexical_callable_aliases=self.entry.lexical_callable_aliases,
             root_input_effects=expression_inputs,
+        )
+        return environment, expression_inputs
+
+    def analyze_runtime_expression(
+        self, expr: ast.expr, active: _BodySemanticState, active_compile_time: CompileTimeState,
+        statement_sink: list[IRBodyStatement],
+    ) -> _AnalyzedBodyExpression:
+        """Analyze and lower an expression against the current active state."""
+        extension_registry = self.services.extension_registry
+        environment, expression_inputs = self._runtime_expression_environment(
+            expr, active, active_compile_time, statement_sink, extension_registry,
         )
         analysis = analyze_expression(expr, environment)
         if analysis.object_semantics is None:
@@ -321,11 +342,34 @@ class BodyLowerer:
             analysis,
         )
 
+    def _persist_dependency_bindings(
+        self, payload: ExtensionSemanticPayload, carrier_values: tuple[IRValue, ...],
+    ) -> tuple[ExtensionSemanticPayload, list[IRLeafBinding]]:
+        """Allocate hidden bindings only for transient dependencies in their original order."""
+        transient_values = iter(carrier_values)
+        normalized: list[ExtensionDependencySource] = []
+        leaf_bindings: list[IRLeafBinding] = []
+        for dependency in payload.dependencies:
+            if dependency.is_persistent:
+                normalized.append(dependency)
+                continue
+            source_value = next(transient_values)
+            binding_id = self.identities.allocate_binding_id()
+            normalized.append(ExtensionDependencySource(binding_id, dependency.typ))
+            leaf_bindings.append(IRLeafBinding(source_value, binding_id, dependency.typ))
+
+        persistent_payload = ExtensionSemanticPayload(
+            payload.type_spec,
+            payload.value,
+            tuple(normalized),
+        )
+        return persistent_payload, leaf_bindings
+
     def persist_extension_payload(
         self,
         analyzed: _AnalyzedBodyExpression,
         active: _BodySemanticState,
-        statements: list,
+        statements: list[IRBodyStatement],
     ) -> tuple[ExtensionSemanticPayload, IRBindLeaves | None]:
         """Snapshot live transient semantic dependencies into fresh hidden body bindings."""
         payload = analyzed.semantic_payload
@@ -353,23 +397,7 @@ class BodyLowerer:
             if carrier is not None:
                 used.update(op.binding_id for op in carrier.operations if isinstance(op, IRBinding))
             analyzed.root_input_effects.commit(used, statements, accepted_nodes)
-        transient_values = iter(carrier_values)
-        normalized: list[ExtensionDependencySource] = []
-        leaf_bindings: list[IRLeafBinding] = []
-        for dependency in payload.dependencies:
-            if dependency.is_persistent:
-                normalized.append(dependency)
-                continue
-            source_value = next(transient_values)
-            binding_id = self.identities.allocate_binding_id()
-            normalized.append(ExtensionDependencySource(binding_id, dependency.typ))
-            leaf_bindings.append(IRLeafBinding(source_value, binding_id, dependency.typ))
-
-        persistent_payload = ExtensionSemanticPayload(
-            payload.type_spec,
-            payload.value,
-            tuple(normalized),
-        )
+        persistent_payload, leaf_bindings = self._persist_dependency_bindings(payload, carrier_values)
         statement = None
         if leaf_bindings:
             if carrier is None:
@@ -385,11 +413,54 @@ class BodyLowerer:
         active.adopt_object_snapshot(analyzed.object_semantics)
         return analyzed
 
-    def build_contextual_call_program(self, call, active, active_compile_time, statement_sink, *, builtin_name):
-        """Build one contextual geometry statement from existing typed builtin semantics."""
-        runtime_sources = []
+    def _contextual_geometry_program(
+        self, semantics: BuiltinCallSemantics, runtime_sources: list[IRProgram | None], builtin_name: str,
+    ) -> IRProgram:
+        """Rebase accepted operands before emitting the contextual read, call and write."""
+        operations = []
+        arguments = []
+        next_id = 0
+        for operand_meta, source in zip(semantics.operands, runtime_sources):
+            if source is None:
+                value = IRValue(next_id, NFType.GEOMETRY)
+                next_id += 1
+                operations.append(IRContextRead(value, 1, GroupContextSlot.CURRENT_GEOMETRY))
+            else:
+                # Dataclass rebasing preserves the admitted IRProgram record type.
+                rebased = cast(IRProgram, _rebase_ir_data(source, next_id))
+                operations.extend(rebased.operations)
+                value = rebased.result
+                if not isinstance(value, IRValue):
+                    raise InternalCompilerError("Internal error: contextual builtin operand lowered to structural result")
+                next_id += _program_value_extent(source)
+            if value.typ != operand_meta.typ:
+                raise InternalCompilerError("Internal error: contextual builtin operand type changed during lowering")
+            arguments.append(IRCallArgument(operand_meta.parameter_name, value))
+        if not hasattr(semantics.result, "typ") or semantics.result.typ is not NFType.GEOMETRY:
+            raise InternalCompilerError("Internal error: contextual geometry builtin must return Geometry")
+        result = IRValue(next_id, NFType.GEOMETRY)
+        operations.append(
+            IRCall(
+                (result,),
+                0,
+                IRCallableTarget(IRCallableKind.BUILTIN, builtin_name),
+                tuple(arguments),
+                tuple(semantics.options),
+            )
+        )
+        operations.append(IRContextWrite(0, GroupContextSlot.CURRENT_GEOMETRY, result))
+        return IRProgram(tuple(operations), result)
 
-        def add_runtime(child, parameter_name, context):
+
+    def build_contextual_call_program(
+        self, call: ast.Call, active: _BodySemanticState, active_compile_time: CompileTimeState,
+        statement_sink: list[IRBodyStatement], *, builtin_name: str,
+    ) -> IRProgram:
+        """Build one contextual geometry statement from existing typed builtin semantics."""
+        runtime_sources: list[IRProgram | None] = []
+
+        def add_runtime(child: ast.expr, parameter_name: str | None, context: str) -> RuntimeType:
+            """Acquire each contextual operand once, including the implicit Geometry source."""
             if isinstance(child, ast.Name) and child.id == "__nodeforge_current_geometry__":
                 runtime_sources.append(None)
                 return NFType.GEOMETRY
@@ -413,38 +484,7 @@ class BodyLowerer:
             semantics = analyze_contextual_store_call(call, active_compile_time.values, add_runtime)
         else:
             semantics = analyze_contextual_set_position_call(call, active_compile_time.values, add_runtime)
-        operations = []
-        arguments = []
-        next_id = 0
-        for operand_meta, source in zip(semantics.operands, runtime_sources):
-            if source is None:
-                value = IRValue(next_id, NFType.GEOMETRY)
-                next_id += 1
-                operations.append(IRContextRead(value, 1, GroupContextSlot.CURRENT_GEOMETRY))
-            else:
-                rebased = _rebase_ir_data(source, next_id)
-                operations.extend(rebased.operations)
-                value = rebased.result
-                if not isinstance(value, IRValue):
-                    raise InternalCompilerError("Internal error: contextual builtin operand lowered to structural result")
-                next_id += _program_value_extent(source)
-            if value.typ != operand_meta.typ:
-                raise InternalCompilerError("Internal error: contextual builtin operand type changed during lowering")
-            arguments.append(IRCallArgument(operand_meta.parameter_name, value))
-        if not hasattr(semantics.result, "typ") or semantics.result.typ is not NFType.GEOMETRY:
-            raise InternalCompilerError("Internal error: contextual geometry builtin must return Geometry")
-        result = IRValue(next_id, NFType.GEOMETRY)
-        operations.append(
-            IRCall(
-                (result,),
-                0,
-                IRCallableTarget(IRCallableKind.BUILTIN, builtin_name),
-                tuple(arguments),
-                tuple(semantics.options),
-            )
-        )
-        operations.append(IRContextWrite(0, GroupContextSlot.CURRENT_GEOMETRY, result))
-        return IRProgram(tuple(operations), result)
+        return self._contextual_geometry_program(semantics, runtime_sources, builtin_name)
 
     def lower_statements(
         self, source_stmts, active: _BodySemanticState, active_compile_time: CompileTimeState, *,
