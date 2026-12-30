@@ -12,6 +12,11 @@ import hashlib
 import math
 from dataclasses import dataclass
 from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from bpy.types import (Attribute, DepsgraphUpdate, Mesh, Modifier, NodeSocket, NodeTree, Object, Scene, bpy_prop_collection)
+    from ..generated_resources import GeneratedResourceTransaction
 
 from ...mesh_compute import (
     MeshInputs, MeshComputeResult, normalize_mesh_result, fingerprint_mesh_inputs,
@@ -96,14 +101,10 @@ def evaluate_mesh_callback(
     return EvaluatedMeshCompute(inputs, normalized)
 
 
-def prefix_from_geometry_socket(group, socket, parameters: Mapping[str, object], transaction):
-    """Copy a partial GN graph into a transaction-owned private prefix NodeTree.
-
-    `parameters` contains the already-resolved ExtensionBackendValue scalar sockets.
-    Their values are baked to private POINT attributes in the *prefix only* and
-    must never be published as user attributes.
-    """
-
+def _validate_prefix_parameters(
+    group: NodeTree, socket: NodeSocket | None, parameters: Mapping[str, object],
+) -> dict[str, object]:
+    """Validate Geometry ownership and every finite scalar/socket before copying the prefix."""
     if socket is None or not getattr(socket, "is_output", False) or socket.type != "GEOMETRY":
         raise ValueError("Mesh Compute prefix requires an output Geometry socket")
     if socket.node.id_data.as_pointer() != group.as_pointer():
@@ -122,7 +123,11 @@ def prefix_from_geometry_socket(group, socket, parameters: Mapping[str, object],
         elif type(value) not in {float, int, bool} or type(value) is float and not math.isfinite(value):
             raise ValueError(f"Mesh Compute parameter {name!r} needs a finite typed scalar")
         parameter_sockets[name] = value
+    return parameter_sockets
 
+
+def _copy_private_prefix(group: NodeTree, transaction: GeneratedResourceTransaction) -> NodeTree:
+    """Own the exact copied ID before private tagging, owner removal or manifest mutation."""
     prefix = group.copy()
     # A private evaluated-prefix NodeTree is never a second authoritative root.
     # Blender copies custom properties with ID.copy(), including root-owner
@@ -138,36 +143,54 @@ def prefix_from_geometry_socket(group, socket, parameters: Mapping[str, object],
         del prefix[FUNCTION_ROOT_OWNER_ID_PROP]
     clear_group_manifest(prefix)
     prefix.name = "NodeForge.MeshComputePrefix"
+    return prefix
+
+
+def _prefix_geometry_output(prefix: NodeTree, socket: NodeSocket) -> NodeSocket:
+    """Resolve the copied Geometry endpoint by the existing native node name and socket identifier."""
     source_node = prefix.nodes.get(socket.node.name)
     if source_node is None:
         raise ValueError("Mesh Compute source node did not survive prefix copy")
     source_output = next((s for s in source_node.outputs if s.identifier == socket.identifier), None)
     if source_output is None:
         raise ValueError("Mesh Compute source socket did not survive prefix copy")
+    return source_output
+
+
+def _prefix_scalar_output(prefix: NodeTree, name: str, value: object) -> tuple[NodeSocket, NFType]:
+    """Resolve copied scalar sockets or build the same native typed scalar constants."""
+    if hasattr(value, "socket"):
+        node = prefix.nodes.get(value.socket.node.name)
+        source_param = next((s for s in node.outputs if s.identifier == value.socket.identifier), None) if node else None
+        if source_param is None:
+            raise ValueError(f"Mesh Compute scalar socket {name!r} did not survive prefix copy")
+        typ = value.typ
+    else:
+        typ = {float: NFType.FLOAT, int: NFType.INT, bool: NFType.BOOL}[type(value)]
+        if typ is NFType.FLOAT:
+            constant = prefix.nodes.new("ShaderNodeValue")
+            constant.outputs["Value"].default_value = value
+            source_param = constant.outputs["Value"]
+        elif typ is NFType.INT:
+            constant = prefix.nodes.new("FunctionNodeInputInt")
+            constant.integer = value
+            source_param = constant.outputs[0]
+        else:
+            constant = prefix.nodes.new("FunctionNodeInputBool")
+            constant.boolean = value
+            source_param = constant.outputs[0]
+    return source_param, typ
+
+
+def _bake_prefix_parameters(
+    prefix: NodeTree, source_output: NodeSocket, parameter_sockets: Mapping[str, object],
+) -> tuple[NodeSocket, dict[str, tuple[str, NFType]]]:
+    """Bake private POINT scalar attributes in source parameter order without publishing them to users."""
     current = source_output
     names = {}
     for name, value in parameter_sockets.items():
         internal = ".nf_mesh_compute_param_" + name
-        if hasattr(value, "socket"):
-            node = prefix.nodes.get(value.socket.node.name)
-            source_param = next((s for s in node.outputs if s.identifier == value.socket.identifier), None) if node else None
-            if source_param is None:
-                raise ValueError(f"Mesh Compute scalar socket {name!r} did not survive prefix copy")
-            typ = value.typ
-        else:
-            typ = {float: NFType.FLOAT, int: NFType.INT, bool: NFType.BOOL}[type(value)]
-            if typ is NFType.FLOAT:
-                constant = prefix.nodes.new("ShaderNodeValue")
-                constant.outputs["Value"].default_value = value
-                source_param = constant.outputs["Value"]
-            elif typ is NFType.INT:
-                constant = prefix.nodes.new("FunctionNodeInputInt")
-                constant.integer = value
-                source_param = constant.outputs[0]
-            else:
-                constant = prefix.nodes.new("FunctionNodeInputBool")
-                constant.boolean = value
-                source_param = constant.outputs[0]
+        source_param, typ = _prefix_scalar_output(prefix, name, value)
         store = prefix.nodes.new("GeometryNodeStoreNamedAttribute")
         store.domain = "POINT"
         store.data_type = {NFType.FLOAT: "FLOAT", NFType.INT: "INT", NFType.BOOL: "BOOLEAN"}[typ]
@@ -176,7 +199,11 @@ def prefix_from_geometry_socket(group, socket, parameters: Mapping[str, object],
         prefix.links.new(source_param, store.inputs["Value"])
         current = store.outputs["Geometry"]
         names[name] = (internal, typ)
+    return current, names
 
+
+def _finish_prefix_output(prefix: NodeTree, current: NodeSocket) -> None:
+    """Replace copied outputs with the sole evaluated Geometry endpoint after scalar baking."""
     for output in list(prefix.nodes):
         if output.bl_idname == "NodeGroupOutput":
             prefix.nodes.remove(output)
@@ -187,6 +214,23 @@ def prefix_from_geometry_socket(group, socket, parameters: Mapping[str, object],
     group_output = prefix.nodes.new("NodeGroupOutput")
     group_output.is_active_output = True
     prefix.links.new(current, group_output.inputs["Geometry"])
+
+
+def prefix_from_geometry_socket(
+    group: NodeTree, socket: NodeSocket | None, parameters: Mapping[str, object],
+    transaction: GeneratedResourceTransaction,
+) -> tuple[NodeTree, dict[str, tuple[str, NFType]]]:
+    """Copy a partial GN graph into a transaction-owned private prefix NodeTree.
+
+    `parameters` contains the already-resolved ExtensionBackendValue scalar sockets.
+    Their values are baked to private POINT attributes in the *prefix only* and
+    must never be published as user attributes.
+    """
+    parameter_sockets = _validate_prefix_parameters(group, socket, parameters)
+    prefix = _copy_private_prefix(group, transaction)
+    source_output = _prefix_geometry_output(prefix, socket)
+    current, names = _bake_prefix_parameters(prefix, source_output, parameter_sockets)
+    _finish_prefix_output(prefix, current)
     return prefix, names
 
 
@@ -426,7 +470,88 @@ def shutdown_runtime_bindings():
 
 
 
-def _can_skip_foreign_depsgraph_updates(scene) -> bool:
+def _binding_owner_is_local(binding: RuntimeModifierBinding, owner: Object) -> bool:
+    """Reject owner topology, drivers and modifier placement not modeled by the foreign-event shortcut."""
+    if (owner.type != 'MESH' or owner.data is None or owner.parent is not None or
+            len(owner.constraints) or
+            (owner.animation_data is not None and len(owner.animation_data.drivers)) or
+            (owner.data.animation_data is not None and
+             len(owner.data.animation_data.drivers))):
+        return False
+    if (not owner.modifiers or owner.modifiers[0].as_pointer() != binding.modifier.as_pointer() or
+            binding.modifier.node_group is None or
+            binding.modifier.node_group.as_pointer() != binding.group.as_pointer()):
+        return False
+    return True
+
+
+def _prefix_is_local(tree: NodeTree, seen: set[int]) -> bool:
+    """Reject undeclared external IDs while retaining per-binding recursive prefix visitation."""
+    import bpy
+    pointer = tree.as_pointer()
+    if pointer in seen:
+        return True
+    seen.add(pointer)
+    for node in tree.nodes:
+        if node.bl_idname in {'GeometryNodeObjectInfo', 'GeometryNodeCollectionInfo',
+                              'GeometryNodeInputSelfObject', 'GeometryNodeInputSceneTime'}:
+            return False
+        for socket in node.inputs:
+            value = getattr(socket, 'default_value', None)
+            if isinstance(value, bpy.types.ID):
+                return False
+        sub_tree = getattr(node, 'node_tree', None)
+        if sub_tree is not None and not _prefix_is_local(sub_tree, seen):
+            return False
+    return True
+
+
+def _relevant_stage_ids(scene: Scene) -> set[int] | None:
+    """Capture relevant physical IDs only when every live stage satisfies the conservative locality guards."""
+    relevant = set()
+    for binding in tuple(_ACTIVE_BINDINGS.values()):
+        if (binding.status != 'READY' or
+                (binding.prepared.source_origin is not None and
+                 not runtime_source_active(binding.prepared.source_namespace,
+                                           binding.prepared.source_origin,
+                                           binding.prepared.source_package_id))):
+            return None
+        owner = binding.owner
+        if not any(item.as_pointer() == owner.as_pointer() for item in scene.objects):
+            continue
+        if not _binding_owner_is_local(binding, owner):
+            return None
+        seen = set()
+        if not _prefix_is_local(binding.prepared.prefix, seen):
+            return None
+        for item in (owner, owner.data, binding.group, binding.prepared.prefix,
+                     binding.source_object, binding.source_scene,
+                     binding.prepared.result_proxy, binding.prepared.result_proxy.data):
+            if item is not None:
+                relevant.add(item.as_pointer())
+    return relevant
+
+
+def _updates_are_foreign(updates: tuple[DepsgraphUpdate, ...], relevant: set[int]) -> bool:
+    """Classify captured updates without allowing unknown IDs or shared source Meshes to bypass validation."""
+    import bpy
+    for update in updates:
+        raw = update.id
+        original = getattr(raw, 'original', None)
+        if original is None:
+            return False
+        if not isinstance(original, (bpy.types.Object, bpy.types.Mesh)):
+            return False
+        if original.as_pointer() in relevant:
+            return False
+        # Another Object sharing the source Mesh is not safely unrelated.
+        if isinstance(original, bpy.types.Object) and original.data is not None:
+            if original.data.as_pointer() in relevant:
+                return False
+    return True
+
+
+def _can_skip_foreign_depsgraph_updates(scene: Scene | None) -> bool:
     """Prove a PRE event irrelevant to *all* live stages in the active scene.
 
     Blender 5.2 does not always supply the depsgraph argument to PRE hooks.
@@ -444,74 +569,10 @@ def _can_skip_foreign_depsgraph_updates(scene) -> bool:
     updates = tuple(layer.depsgraph.updates)
     if not updates:
         return False
-
-    relevant = set()
-    for binding in tuple(_ACTIVE_BINDINGS.values()):
-        # Source-owner removal is invisible to the depsgraph and must invalidate outputs.
-        if (binding.status != 'READY' or
-                (binding.prepared.source_origin is not None and
-                 not runtime_source_active(binding.prepared.source_namespace,
-                                           binding.prepared.source_origin,
-                                           binding.prepared.source_package_id))):
-            return False
-        owner = binding.owner
-        if not any(item.as_pointer() == owner.as_pointer() for item in scene.objects):
-            continue
-        if (owner.type != 'MESH' or owner.data is None or owner.parent is not None or
-                len(owner.constraints) or
-                (owner.animation_data is not None and len(owner.animation_data.drivers)) or
-                (owner.data.animation_data is not None and
-                 len(owner.data.animation_data.drivers))):
-            return False
-        if (not owner.modifiers or owner.modifiers[0].as_pointer() != binding.modifier.as_pointer() or
-                binding.modifier.node_group is None or
-                binding.modifier.node_group.as_pointer() != binding.group.as_pointer()):
-            return False
-        # v1 forbids arbitrary Object Info/Collection Info as inputs. Reject
-        # modified or nested GN graphs that introduce undeclared external IDs.
-        seen = set()
-        def prefix_is_local(tree):
-            """Reject node dependencies that may originate outside this stage."""
-            pointer = tree.as_pointer()
-            if pointer in seen:
-                return True
-            seen.add(pointer)
-            for node in tree.nodes:
-                if node.bl_idname in {'GeometryNodeObjectInfo', 'GeometryNodeCollectionInfo',
-                                      'GeometryNodeInputSelfObject', 'GeometryNodeInputSceneTime'}:
-                    return False
-                for socket in node.inputs:
-                    value = getattr(socket, 'default_value', None)
-                    if isinstance(value, bpy.types.ID):
-                        return False
-                sub_tree = getattr(node, 'node_tree', None)
-                if sub_tree is not None and not prefix_is_local(sub_tree):
-                    return False
-            return True
-        if not prefix_is_local(binding.prepared.prefix):
-            return False
-        for item in (owner, owner.data, binding.group, binding.prepared.prefix,
-                     binding.source_object, binding.source_scene,
-                     binding.prepared.result_proxy, binding.prepared.result_proxy.data):
-            if item is not None:
-                relevant.add(item.as_pointer())
-
+    relevant = _relevant_stage_ids(scene)
     if not relevant:
         return False
-    for update in updates:
-        raw = update.id
-        original = getattr(raw, 'original', None)
-        if original is None:
-            return False
-        if not isinstance(original, (bpy.types.Object, bpy.types.Mesh)):
-            return False
-        if original.as_pointer() in relevant:
-            return False
-        # Another Object sharing the source Mesh is not safely unrelated.
-        if isinstance(original, bpy.types.Object) and original.data is not None:
-            if original.data.as_pointer() in relevant:
-                return False
-    return True
+    return _updates_are_foreign(updates, relevant)
 
 
 def _handle_scene_update(scene) -> None:
@@ -779,45 +840,50 @@ def _tag_published_group(group) -> None:
     group.update_tag()
 
 
-def _publication_fingerprint(mesh) -> str:
-    """Fingerprint the *entire* evaluated source Mesh used by direct publication.
+class _MeshPublicationFingerprint:
+    """Own exact ordered native Mesh reads for one publication fingerprint."""
 
-    This is independent of the callback cache: a new edge, UV or material
-    must republish the native mesh even when Python observes the same buffers.
-    Unsupported exotic attributes use a conservative representation instead
-    of silently dropping them from the freshness test.
-    """
-    digest = hashlib.blake2b(digest_size=24)
+    def __init__(self, mesh: Mesh) -> None:
+        """Retain one source Mesh and the existing 24-byte publication digest."""
+        self.mesh = mesh
+        self.digest = hashlib.blake2b(digest_size=24)
 
-    def numeric(collection, property_name: str, typecode: str, width: int = 1):
+    def _numeric(
+        self, collection: bpy_prop_collection, property_name: str, typecode: str, width: int = 1,
+    ) -> None:
+        """Hash the same contiguous native numeric bytes without extra element traversal."""
         values = array(typecode, [0]) * (len(collection) * width)
         if len(values):
             collection.foreach_get(property_name, values)
-        digest.update(values.tobytes())
+        self.digest.update(values.tobytes())
 
-    for collection, fields in (
-        # Vertex count is included here. Coordinates are hashed through the
-        # Blender 5.2 built-in POINT FLOAT_VECTOR "position" attribute below,
-        # avoiding a second Mesh.vertices.foreach_get("co") traversal.
-        (mesh.vertices, ()),
-        # Blender 5.2 exposes edge endpoints as .edge_verts, loop endpoints as
-        # .corner_vert/.corner_edge, seam flags as uv_seam, sharp flags as
-        # sharp_edge/sharp_face. They are all included by the native attribute
-        # iteration below (even when a layer is absent and its default applies).
-        # Avoid expensive RNA per-element edge/loop/flag traversals that would
-        # hash the same native data a second time.
-        (mesh.edges, ()),
-        (mesh.loops, ()),
-        # Face boundaries have no guaranteed native-attribute equivalent.
-        # Material indices are handled below; where Blender exposes a FACE
-        # INT layer, reading the RNA polygon values again is redundant.
-        (mesh.polygons, (("loop_start", "i", 1), ("loop_total", "i", 1))),
-    ):
-        digest.update(str(len(collection)).encode())
-        for name, typecode, width in fields:
-            numeric(collection, name, typecode, width)
-    for attribute in mesh.attributes:
-        digest.update(repr((attribute.name, attribute.domain, attribute.data_type, len(attribute.data))).encode())
+    def _topology(self) -> None:
+        """Hash collection sizes and face boundaries before native attribute data."""
+        for collection, fields in (
+            # Vertex count is included here. Coordinates are hashed through the
+            # Blender 5.2 built-in POINT FLOAT_VECTOR "position" attribute below,
+            # avoiding a second Mesh.vertices.foreach_get("co") traversal.
+            (self.mesh.vertices, ()),
+            # Blender 5.2 exposes edge endpoints as .edge_verts, loop endpoints as
+            # .corner_vert/.corner_edge, seam flags as uv_seam, sharp flags as
+            # sharp_edge/sharp_face. They are all included by the native attribute
+            # iteration below (even when a layer is absent and its default applies).
+            # Avoid expensive RNA per-element edge/loop/flag traversals that would
+            # hash the same native data a second time.
+            (self.mesh.edges, ()),
+            (self.mesh.loops, ()),
+            # Face boundaries have no guaranteed native-attribute equivalent.
+            # Material indices are handled below; where Blender exposes a FACE
+            # INT layer, reading the RNA polygon values again is redundant.
+            (self.mesh.polygons, (("loop_start", "i", 1), ("loop_total", "i", 1))),
+        ):
+            self.digest.update(str(len(collection)).encode())
+            for name, typecode, width in fields:
+                self._numeric(collection, name, typecode, width)
+
+    def _attribute(self, attribute: Attribute) -> None:
+        """Hash one native attribute and retain the original conservative fallback read sequence."""
+        self.digest.update(repr((attribute.name, attribute.domain, attribute.data_type, len(attribute.data))).encode())
         kind = {
             "FLOAT": ("value", "f", 1), "INT": ("value", "i", 1),
             "BOOLEAN": ("value", "b", 1), "FLOAT_VECTOR": ("vector", "f", 3),
@@ -827,37 +893,232 @@ def _publication_fingerprint(mesh) -> str:
         }.get(attribute.data_type)
         if kind is not None:
             try:
-                numeric(attribute.data, *kind)
-                continue
+                self._numeric(attribute.data, *kind)
+                return
             except (TypeError, ValueError, AttributeError):
                 pass
         for datum in attribute.data:
             for field in ("value", "vector", "color"):
                 if hasattr(datum, field):
-                    digest.update(repr(getattr(datum, field)[:]
+                    self.digest.update(repr(getattr(datum, field)[:]
                                        if hasattr(getattr(datum, field), "__iter__")
                                        else getattr(datum, field)).encode())
-    material_index = mesh.attributes.get("material_index")
-    if (material_index is None or material_index.domain != "FACE" or
-            material_index.data_type != "INT" or len(material_index.data) != len(mesh.polygons)):
-        # Native FACE INT is not guaranteed for every evaluated Mesh. Keep
-        # the RNA path unless the same values were hashed as native data.
-        numeric(mesh.polygons, "material_index", "i", 1)
-    for layer in mesh.uv_layers:
-        digest.update(layer.name.encode())
-        native_uv = mesh.attributes.get(layer.name)
-        if (native_uv is None or native_uv.domain != "CORNER" or
-                native_uv.data_type != "FLOAT2" or len(native_uv.data) != len(layer.data)):
-            # Blender 5.2 exposes a CORNER FLOAT2 UV map through *both* APIs.
-            # The native-attribute loop already hashed its values. Fall back
-            # when evaluated geometry does not expose a matching layer.
-            numeric(layer.data, "uv", "f", 2)
-    for material in mesh.materials:
-        digest.update(str(material.as_pointer() if material else 0).encode())
-    return digest.hexdigest()
+
+    def _attributes(self) -> None:
+        """Visit native attributes in their existing order."""
+        for attribute in self.mesh.attributes:
+            self._attribute(attribute)
+
+    def _secondary_layers(self) -> None:
+        """Hash RNA material/UV fallbacks only when matching native data was not already hashed."""
+        material_index = self.mesh.attributes.get("material_index")
+        if (material_index is None or material_index.domain != "FACE" or
+                material_index.data_type != "INT" or len(material_index.data) != len(self.mesh.polygons)):
+            # Native FACE INT is not guaranteed for every evaluated Mesh. Keep
+            # the RNA path unless the same values were hashed as native data.
+            self._numeric(self.mesh.polygons, "material_index", "i", 1)
+        for layer in self.mesh.uv_layers:
+            self.digest.update(layer.name.encode())
+            native_uv = self.mesh.attributes.get(layer.name)
+            if (native_uv is None or native_uv.domain != "CORNER" or
+                    native_uv.data_type != "FLOAT2" or len(native_uv.data) != len(layer.data)):
+                # Blender 5.2 exposes a CORNER FLOAT2 UV map through *both* APIs.
+                # The native-attribute loop already hashed its values. Fall back
+                # when evaluated geometry does not expose a matching layer.
+                self._numeric(layer.data, "uv", "f", 2)
+        for material in self.mesh.materials:
+            self.digest.update(str(material.as_pointer() if material else 0).encode())
+
+    def hexdigest(self) -> str:
+        """Return the unchanged publication fingerprint for the complete source Mesh."""
+        self._topology()
+        self._attributes()
+        self._secondary_layers()
+        return self.digest.hexdigest()
 
 
-def evaluate_modifier_binding(owner, modifier=None, *, source_scene=None, skip_unchanged=False):
+def _publication_fingerprint(mesh: Mesh) -> str:
+    """Fingerprint the *entire* evaluated source Mesh used by direct publication.
+
+    This is independent of the callback cache: a new edge, UV or material
+    must republish the native mesh even when Python observes the same buffers.
+    Unsupported exotic attributes use a conservative representation instead
+    of silently dropping them from the freshness test.
+    """
+    return _MeshPublicationFingerprint(mesh).hexdigest()
+
+
+class _ModifierEvaluation:
+    """Own one synchronous evaluation without changing persistent runtime binding state."""
+
+    # Warning depths include run() and the public facade, preserving the caller location.
+    def __init__(
+        self, owner: Object, binding: RuntimeModifierBinding, scene: Scene, skip_unchanged: bool,
+    ) -> None:
+        """Borrow one binding and retain exact candidate/previous-publication ownership for this evaluation."""
+        self.owner = owner
+        self.binding = binding
+        self.scene = scene
+        self.skip_unchanged = skip_unchanged
+        self.new_mesh = None
+        self.previous_published = self.binding.last_published
+
+    def _validate_source(self) -> None:
+        """Validate source trust and exclusive root ownership before synchronizing the private source."""
+        import bpy
+        if self.binding.prepared.source_origin is not None:
+            if not runtime_source_active(self.binding.prepared.source_namespace,
+                                         self.binding.prepared.source_origin,
+                                         self.binding.prepared.source_package_id):
+                raise ValueError("Mesh Compute source owner is no longer active")
+        if any(other.as_pointer() != self.owner.as_pointer() and any(
+                mod.type == "NODES" and mod.node_group is not None and
+                mod.node_group.as_pointer() == self.binding.group.as_pointer()
+        for mod in other.modifiers) for other in bpy.data.objects):
+            raise ValueError("Mesh Compute root was shared across Objects")
+
+    def _synchronize_source(self) -> None:
+        """Mirror owner geometry, transform, frame and input values in their existing read/write order."""
+        self.binding.source_object.data = self.owner.data
+        self.binding.source_object.matrix_world = self.owner.matrix_world.copy()
+        self.binding.source_scene.frame_set(self.scene.frame_current, subframe=self.scene.frame_subframe)
+        _mirror_prefix_inputs(self.binding)
+        self.binding.source_object.update_tag(refresh={'OBJECT', 'DATA', 'TIME'})
+
+    def _numerical_result(self, temporary_mesh: Mesh) -> None:
+        """Capture detached numerical inputs and reuse or normalize the callback result exactly once."""
+        parameters = runtime_parameters_from_evaluated(temporary_mesh, self.binding.prepared.scalar_keys)
+        self.inputs = mesh_inputs_from_evaluated(temporary_mesh, self.binding.prepared.reads)
+        self.key = fingerprint_mesh_inputs(
+            self.inputs, declared_reads=self.binding.prepared.reads, parameters=parameters,
+            implementation_fingerprint=str(id(self.binding.prepared.kernel)),
+        )
+        if self.binding.numerical_key == self.key and self.binding.numerical_result is not None:
+            self.normalized = self.binding.numerical_result
+        else:
+            raw = self.binding.prepared.kernel(self.inputs, **parameters)
+            self.normalized = normalize_mesh_result(
+                raw, vertex_count=self.inputs.vertex_count, writes=self.binding.prepared.writes
+            )
+
+    def _prepare_candidate(self) -> bool:
+        """Prepare transport output or capture the unchanged result, always clearing the temporary evaluated Mesh."""
+        import bpy
+        with bpy.context.temp_override(scene=self.binding.source_scene, view_layer=self.binding.source_scene.view_layers[0]):
+            self.binding.source_scene.view_layers[0].update()
+            depsgraph = bpy.context.evaluated_depsgraph_get()
+            evaluated = self.binding.source_object.evaluated_get(depsgraph)
+            temporary_mesh = evaluated.to_mesh(preserve_all_data_layers=True, depsgraph=depsgraph)
+            try:
+                self._numerical_result(temporary_mesh)
+                self.publication_key = _publication_fingerprint(temporary_mesh)
+                if (self.skip_unchanged and self.binding.status == "READY" and
+                        self.binding.numerical_key == self.key and self.binding.publication_key == self.publication_key):
+                    self.unchanged_result = self.binding.prepared.result_proxy.data
+                    return True
+                candidate = EvaluatedMeshCompute(self.inputs, self.normalized)
+                self.new_mesh = direct_mesh_update.prepare_publication(
+                    evaluated, depsgraph, candidate,
+                    temporary_attribute_names=tuple(v[0] for v in self.binding.prepared.scalar_keys.values()),
+                )
+            finally:
+                evaluated.to_mesh_clear()
+        return False
+
+    def _publish(self) -> Mesh:
+        """Swap the proxy, require its group tag, commit cache/status and only then retire the prior Mesh."""
+        previous = self.binding.prepared.result_proxy.data
+        self.binding.prepared.result_proxy.data = self.new_mesh
+        # Blender must accept the group tag before the runtime records this
+        # generation as committed. A tagging exception is fail-closed and the
+        # just-installed candidate is then removed by exact physical identity.
+        _tag_published_group(self.binding.group)
+        self.binding.numerical_key = self.key
+        self.binding.publication_key = self.publication_key
+        self.binding.numerical_result = self.normalized
+        self.binding.last_published = self.new_mesh
+        self.binding.status = "READY"
+        self.binding.last_error = None
+        # Candidate initial empty Mesh is transaction-owned; retire separately
+        # when its group is safely destroyed, not by name/metadata here.
+        if previous is self.previous_published:
+            try:
+                _retire_previous_published(self.binding, previous)
+            except Exception as retire_error:
+                # Pointer publication has committed: an old-ID retirement
+                # warning must not invalidate the new authoritative result.
+                warnings.warn(f"Mesh Compute retained previous Mesh: {retire_error}",
+                              RuntimeWarning, stacklevel=4)
+        return self.new_mesh
+
+    def _gate_error_output(self, previous: Mesh | None) -> None:
+        """Install the empty fail-closed result and preserve the original secondary-tag warning behavior."""
+        import bpy
+        if previous is None or len(previous.vertices) != 0:
+            empty = bpy.data.meshes.new("NodeForge.MeshComputeInvalid")
+            try:
+                self.binding.prepared.result_proxy.data = empty
+            except BaseException:
+                if empty.users == 0:
+                    bpy.data.meshes.remove(empty)
+                raise
+            self.binding.last_published = empty
+            # The original error remains authoritative if Blender cannot
+            # also invalidate the consumer group.
+            try:
+                self.binding.group.update_tag()
+            except Exception as tag_error:
+                warnings.warn(f"Mesh Compute could not tag invalid output: {tag_error}",
+                              RuntimeWarning, stacklevel=5)
+
+    def _cleanup_candidate(self) -> None:
+        """Remove only this evaluation's unreferenced candidate by exact physical identity."""
+        import bpy
+        if (self.new_mesh is not None and self.binding.prepared.result_proxy.data is not self.new_mesh
+                and self.new_mesh.users == 0 and any(mesh is self.new_mesh for mesh in bpy.data.meshes)):
+            try:
+                bpy.data.meshes.remove(self.new_mesh)
+            except Exception as cleanup_error:
+                warnings.warn(f"Mesh Compute retained unreferenced candidate Mesh: {cleanup_error}",
+                              RuntimeWarning, stacklevel=5)
+
+    def _fail(self, exc: BaseException) -> None:
+        """Record the same failure state, empty the public gate and clean up without replacing the primary error."""
+        self.binding.status = "ERROR"
+        self.binding.last_error = str(exc)
+        self.binding.publication_key = None
+        # Fail closed even if a candidate Mesh was already installed. The
+        # proxy's physical ID, not a manifest label, determines what to change.
+        previous = self.binding.prepared.result_proxy.data
+        try:
+            self._gate_error_output(previous)
+            if (self.previous_published is not None and
+                    self.binding.prepared.result_proxy.data is not self.previous_published):
+                try:
+                    _retire_previous_published(self.binding, self.previous_published)
+                except Exception as retire_error:
+                    warnings.warn(f"Mesh Compute retained previous Mesh after error: {retire_error}",
+                                  RuntimeWarning, stacklevel=4)
+        finally:
+            self._cleanup_candidate()
+
+    def run(self) -> Mesh | None:
+        """Run capture and publication with the original fail-closed exception boundary."""
+        try:
+            self._validate_source()
+            self._synchronize_source()
+            if self._prepare_candidate():
+                return self.unchanged_result
+            return self._publish()
+        except BaseException as exc:
+            self._fail(exc)
+            raise
+
+
+def evaluate_modifier_binding(
+    owner: Object, modifier: Modifier | None = None, *, source_scene: Scene | None = None,
+    skip_unchanged: bool = False,
+) -> Mesh | None:
     """Synchronously evaluate a committed GN prefix, compute and publish its result.
 
     Registered handlers also invoke this synchronously, skipping publication
@@ -869,123 +1130,7 @@ def evaluate_modifier_binding(owner, modifier=None, *, source_scene=None, skip_u
     if _modifier_identity(binding.modifier) in _GUARDED_MODIFIERS:
         raise ValueError("Mesh Compute Reload has suspended this modifier")
     scene = source_scene or bpy.context.scene
-    new_mesh = None
-    previous_published = binding.last_published
-    try:
-        if binding.prepared.source_origin is not None:
-            if not runtime_source_active(binding.prepared.source_namespace,
-                                         binding.prepared.source_origin,
-                                         binding.prepared.source_package_id):
-                raise ValueError("Mesh Compute source owner is no longer active")
-        if any(other.as_pointer() != owner.as_pointer() and any(
-                mod.type == "NODES" and mod.node_group is not None and
-                mod.node_group.as_pointer() == binding.group.as_pointer()
-        for mod in other.modifiers) for other in bpy.data.objects):
-            raise ValueError("Mesh Compute root was shared across Objects")
-        binding.source_object.data = owner.data
-        binding.source_object.matrix_world = owner.matrix_world.copy()
-        binding.source_scene.frame_set(scene.frame_current, subframe=scene.frame_subframe)
-        _mirror_prefix_inputs(binding)
-        binding.source_object.update_tag(refresh={'OBJECT', 'DATA', 'TIME'})
-        with bpy.context.temp_override(scene=binding.source_scene, view_layer=binding.source_scene.view_layers[0]):
-            binding.source_scene.view_layers[0].update()
-            depsgraph = bpy.context.evaluated_depsgraph_get()
-            evaluated = binding.source_object.evaluated_get(depsgraph)
-            temporary_mesh = evaluated.to_mesh(preserve_all_data_layers=True, depsgraph=depsgraph)
-            try:
-                parameters = runtime_parameters_from_evaluated(temporary_mesh, binding.prepared.scalar_keys)
-                inputs = mesh_inputs_from_evaluated(temporary_mesh, binding.prepared.reads)
-                key = fingerprint_mesh_inputs(
-                    inputs, declared_reads=binding.prepared.reads, parameters=parameters,
-                    implementation_fingerprint=str(id(binding.prepared.kernel)),
-                )
-                if binding.numerical_key == key and binding.numerical_result is not None:
-                    normalized = binding.numerical_result
-                else:
-                    raw = binding.prepared.kernel(inputs, **parameters)
-                    normalized = normalize_mesh_result(
-                        raw, vertex_count=inputs.vertex_count, writes=binding.prepared.writes
-                    )
-                publication_key = _publication_fingerprint(temporary_mesh)
-                if (skip_unchanged and binding.status == "READY" and
-                        binding.numerical_key == key and binding.publication_key == publication_key):
-                    return binding.prepared.result_proxy.data
-                candidate = EvaluatedMeshCompute(inputs, normalized)
-                new_mesh = direct_mesh_update.prepare_publication(
-                    evaluated, depsgraph, candidate,
-                    temporary_attribute_names=tuple(v[0] for v in binding.prepared.scalar_keys.values()),
-                )
-            finally:
-                evaluated.to_mesh_clear()
-
-        # No Blender Object/Modifier has been mutated until validation succeeds.
-        previous = binding.prepared.result_proxy.data
-        binding.prepared.result_proxy.data = new_mesh
-        # Blender must accept the group tag before the runtime records this
-        # generation as committed. A tagging exception is fail-closed and the
-        # just-installed candidate is then removed by exact physical identity.
-        _tag_published_group(binding.group)
-        binding.numerical_key = key
-        binding.publication_key = publication_key
-        binding.numerical_result = normalized
-        binding.last_published = new_mesh
-        binding.status = "READY"
-        binding.last_error = None
-        # Candidate initial empty Mesh is transaction-owned; retire separately
-        # when its group is safely destroyed, not by name/metadata here.
-        if previous is previous_published:
-            try:
-                _retire_previous_published(binding, previous)
-            except Exception as retire_error:
-                # Pointer publication has committed: an old-ID retirement
-                # warning must not invalidate the new authoritative result.
-                warnings.warn(f"Mesh Compute retained previous Mesh: {retire_error}",
-                              RuntimeWarning, stacklevel=2)
-        return new_mesh
-    except BaseException as exc:
-        binding.status = "ERROR"
-        binding.last_error = str(exc)
-        binding.publication_key = None
-        # Fail closed even if a candidate Mesh was already installed. The
-        # proxy's physical ID, not a manifest label, determines what to change.
-        previous = binding.prepared.result_proxy.data
-        try:
-            if previous is None or len(previous.vertices) != 0:
-                empty = bpy.data.meshes.new("NodeForge.MeshComputeInvalid")
-                try:
-                    binding.prepared.result_proxy.data = empty
-                except BaseException:
-                    if empty.users == 0:
-                        bpy.data.meshes.remove(empty)
-                    raise
-                binding.last_published = empty
-                # The original error remains authoritative if Blender cannot
-                # also invalidate the consumer group.
-                try:
-                    binding.group.update_tag()
-                except Exception as tag_error:
-                    warnings.warn(f"Mesh Compute could not tag invalid output: {tag_error}",
-                                  RuntimeWarning, stacklevel=2)
-            # A previously committed Mesh may have been detached by either
-            # the successful empty gate or the failed candidate pointer swap.
-            if (previous_published is not None and
-                    binding.prepared.result_proxy.data is not previous_published):
-                try:
-                    _retire_previous_published(binding, previous_published)
-                except Exception as retire_error:
-                    warnings.warn(f"Mesh Compute retained previous Mesh after error: {retire_error}",
-                                  RuntimeWarning, stacklevel=2)
-        finally:
-            # Created in this evaluation, and possibly briefly assigned.
-            # Never delete a candidate still referenced by another user.
-            if (new_mesh is not None and binding.prepared.result_proxy.data is not new_mesh
-                    and new_mesh.users == 0 and any(mesh is new_mesh for mesh in bpy.data.meshes)):
-                try:
-                    bpy.data.meshes.remove(new_mesh)
-                except Exception as cleanup_error:
-                    warnings.warn(f"Mesh Compute retained unreferenced candidate Mesh: {cleanup_error}",
-                                  RuntimeWarning, stacklevel=2)
-        raise
+    return _ModifierEvaluation(owner, binding, scene, skip_unchanged).run()
 
 
 @dataclass

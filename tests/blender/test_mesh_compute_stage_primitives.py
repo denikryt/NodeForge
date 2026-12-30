@@ -441,3 +441,48 @@ def test_regular_group_compile_rejects_unbound_local_python_before_blender_mutat
     with pytest.raises(CompileError, match="root-only Mesh Compute"):
         create_expression_group(source)
     assert {group.as_pointer() for group in bpy.data.node_groups} == existing
+
+
+@pytest.mark.parametrize('phase', ['private_tag', 'manifest_clear'])
+def test_prefix_copy_is_transaction_owned_before_private_mutation(monkeypatch, phase):
+    """Either early private mutation can fail without leaking or modifying the source NodeTree."""
+    from NodeForge.blender import generated_resources, group_authority
+    from NodeForge.semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
+
+    group = bpy.data.node_groups.new('NFPrefixOwnedBeforeMutation', 'GeometryNodeTree')
+    group[FUNCTION_ROOT_OWNER_ID_PROP] = 'source-root-owner'
+    group[generated_resources.GROUP_MANIFEST_PROP] = 'copied manifest marker'
+    node = group.nodes.new('GeometryNodeMeshCube')
+    tx = GeneratedResourceTransaction('prefix-mutation-test')
+    copies = []
+    failure = RuntimeError('private prefix mutation failed')
+    module = group_authority if phase == 'private_tag' else generated_resources
+    target = 'mark_transaction_private' if phase == 'private_tag' else 'clear_group_manifest'
+
+    def fail(prefix):
+        """Observe exact ID ownership before the selected mutation is permitted to run."""
+        assert any(owned is prefix and kind == 'NODE_GROUP' for owned, kind in tx._owned_ids)
+        assert prefix.get(generated_resources.GROUP_MANIFEST_PROP) == 'copied manifest marker'
+        if phase == 'private_tag':
+            assert prefix.get(FUNCTION_ROOT_OWNER_ID_PROP) == 'source-root-owner'
+            assert not prefix.get(group_authority.TRANSACTION_PRIVATE_PROP)
+        else:
+            assert FUNCTION_ROOT_OWNER_ID_PROP not in prefix
+            assert prefix.get(group_authority.TRANSACTION_PRIVATE_PROP) is True
+        copies.append(prefix.as_pointer())
+        raise failure
+
+    monkeypatch.setattr(module, target, fail)
+    try:
+        with pytest.raises(RuntimeError) as caught:
+            prefix_from_geometry_socket(group, node.outputs['Mesh'], {'gain': 1.25}, tx)
+        assert caught.value is failure and len(copies) == 1
+        assert group.get(FUNCTION_ROOT_OWNER_ID_PROP) == 'source-root-owner'
+        assert not group.get(group_authority.TRANSACTION_PRIVATE_PROP)
+        assert group.get(generated_resources.GROUP_MANIFEST_PROP) == 'copied manifest marker'
+        assert len(group.nodes) == 1
+        tx.rollback()
+        assert not any(item.as_pointer() in copies for item in bpy.data.node_groups)
+    finally:
+        tx.rollback()
+        bpy.data.node_groups.remove(group)
