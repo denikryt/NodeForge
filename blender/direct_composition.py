@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from .generated_resources import GeneratedResourceTransaction
     from .ir_lowering import RootInputEndpoint, BodyLoweringResult
     from .values import BackendOperand
-    from .group_build_request import GroupPublicationBackend
+    from .group_backend import BlenderGroupBackend
 
 from dataclasses import dataclass
 
@@ -47,7 +47,7 @@ def validate_prepared_direct(prepared: SemanticGroupCompilation) -> None:
 def lower_prepared_root_body(
     prepared: SemanticGroupCompilation,
     target: NodeTree,
-    backend: GroupPublicationBackend,
+    backend: BlenderGroupBackend,
     session: SourceCallableSession,
     *,
     transaction: BlenderGroupBuildTransaction,

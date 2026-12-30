@@ -14,14 +14,14 @@ from typing import TYPE_CHECKING, Callable, Mapping, MutableMapping, cast
 
 if TYPE_CHECKING:
     from bpy.types import NodeTree
-    from .group_backend import BlenderGroupBuildTransaction
+    from .group_backend import BlenderGroupBuildTransaction, BlenderGroupBackend
     from ..semantic.function_instances import FunctionCompilationTrace
     from ..semantic.source_callable_session import SourceCallableSession
     from ..semantic.source_callables import PreparedSourceCallable
     from ..core.source_catalog import LibraryEntryRecord
 
 from ..core.errors import CompileError, InternalCompilerError
-from .group_build_request import BlenderGroupBuildRequest, FunctionGroupCache, GroupPublicationBackend
+from .group_build_request import BlenderGroupBuildRequest, FunctionGroupCache
 from ..core.compiler_identities import FunctionId, ModuleId
 from ..semantic.ir import IRFunctionMaterialization, IRFunctionMaterializationMode
 from ..semantic.group import SemanticGroupCompilation
@@ -126,7 +126,7 @@ class LibraryFunctionUpdateSpec:
 class FunctionMaterializer:
     """Materialize canonical reusable-function definitions as Blender node groups."""
 
-    def __init__(self, *, group_backend: GroupPublicationBackend) -> None:
+    def __init__(self, *, group_backend: BlenderGroupBackend) -> None:
         """Store the explicit physical GeometryNodeTree backend."""
         self._group_backend = group_backend
 

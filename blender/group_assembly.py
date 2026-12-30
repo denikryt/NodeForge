@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Iterable, cast
 
 if TYPE_CHECKING:
     from bpy.types import NodeTree, NodeGroupInput, NodeGroupOutput, NodeTreeInterfaceSocket, NodeSocket
-    from .group_build_request import GroupPublicationBackend
+    from .group_backend import BlenderGroupBackend
     from .generated_resources import GeneratedResourceTransaction
     from ..extensions.registry import ExtensionRegistry
     from ..semantic.function_instances import FunctionCompilationFrame
@@ -99,7 +99,7 @@ def _populate_group(
     request: BlenderGroupBuildRequest,
     *,
     generated_resource_transaction: GeneratedResourceTransaction | None = None,
-    group_backend: GroupPublicationBackend | None = None,
+    group_backend: BlenderGroupBackend | None = None,
 ) -> NodeTree:
     """Materialize one already-prepared group without parsing or semantic reanalysis."""
     if not isinstance(request, BlenderGroupBuildRequest):
@@ -144,7 +144,7 @@ def _populate_group(
         raise InternalCompilerError("Internal error: prepared Geometry input did not materialize")
 
     session = request.source_callable_session
-    materializer = FunctionMaterializer(group_backend=cast("GroupPublicationBackend", group_backend))
+    materializer = FunctionMaterializer(group_backend=cast("BlenderGroupBackend", group_backend))
     materialization_context = FunctionMaterializationContext(
         function_group_cache=request.function_group_cache if request.function_group_cache is not None else {},
         function_group_transaction=request.function_group_transaction,

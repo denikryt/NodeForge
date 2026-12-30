@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from ..semantic.group import SemanticGroupCompilation
     from ..semantic.source_callable_session import SourceCallableSession
     from .group_backend import BlenderGroupBuildTransaction
-    from .group_build_request import GroupPublicationBackend
+    from .group_backend import BlenderGroupBackend
     from .generated_resources import GeneratedResourceTransaction
     from .root_outputs import RootOutputPlan
     from .root_inputs import RootInputPlan
@@ -28,7 +28,7 @@ from .root_inputs import reconcile_root_inputs, bind_root_inputs, verify_root_in
 def build_working_root(
     prepared: SemanticGroupCompilation,
     original: NodeTree,
-    backend: GroupPublicationBackend,
+    backend: BlenderGroupBackend,
     session: SourceCallableSession,
     *,
     transaction: BlenderGroupBuildTransaction,

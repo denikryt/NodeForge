@@ -8,14 +8,11 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 import bpy
 
-from .group_build_request import GroupPublicationBackend
-
 if TYPE_CHECKING:
     from bpy.types import NodeTree, GeometryNodeGroup, NodeSocket
-    from ..semantic.group import SemanticGroupCompilation
     from ..semantic.source_callables import PreparedSourceCallable
     from ..semantic.source_callable_session import SourceCallableSession
-    from .group_backend import BlenderGroupBuildTransaction
+    from .group_backend import BlenderGroupBuildTransaction, BlenderGroupBackend
 
 from ..core.errors import CompileError, InternalCompilerError
 from .group_authority import is_authority_ineligible_group, find_unique_authoritative_group
@@ -59,21 +56,11 @@ class _ReloadEnvironment(Protocol):
         ...
 
 
-class _CatalogBackend(GroupPublicationBackend, Protocol):
-    """Borrow workflow's existing source preparation and physical publication API."""
+class _CatalogBackend(Protocol):
+    """Borrow the source-session factory supplied by workflow's bound backend."""
 
     def new_source_callable_session(self) -> SourceCallableSession:
         """Create a session bound to the captured resolved environment."""
-        ...
-
-    def prepare_source_compilation(
-        self,
-        source: str,
-        *,
-        compilation_identity: GroupCompilationIdentity,
-        **kwargs: object,
-    ) -> SemanticGroupCompilation:
-        """Prepare source through the orchestration-owned callback."""
         ...
 
 
@@ -290,10 +277,10 @@ def validate_reloadable_library_entry_record(group: NodeTree, record: LibraryEnt
 
 
 def update_materialized_library_entry_group(
-    namespace: str, name: str, group: NodeTree, group_backend: _CatalogBackend
+    namespace: str, name: str, group: NodeTree, group_backend: BlenderGroupBackend
 ) -> NodeTree:
     """Recompile the current editable catalog source into an existing root group."""
-    session = group_backend.new_source_callable_session()
+    session = cast(_CatalogBackend, group_backend).new_source_callable_session()
     record = resolve_reloadable_library_entry(
         group, namespace, name, resolved_environment=cast(_ReloadEnvironment, session.resolved_environment)
     )
@@ -305,7 +292,7 @@ def update_materialized_library_entry_group(
 def update_materialized_library_entry_group_for_record(
     record: LibraryEntryRecord,
     group: NodeTree,
-    group_backend: _CatalogBackend,
+    group_backend: BlenderGroupBackend,
     *,
     source_callable_session: SourceCallableSession | None = None,
 ) -> NodeTree:
@@ -318,7 +305,7 @@ def update_materialized_library_entry_group_for_record(
     function_id = library_function_id_for_record(record)
     instance_key = str(group.get(FUNCTION_INSTANCE_KEY_PROP) or "")
     identity = _direct_library_compilation_identity(function_id, instance_key=instance_key)
-    session = source_callable_session or group_backend.new_source_callable_session()
+    session = source_callable_session or cast(_CatalogBackend, group_backend).new_source_callable_session()
     prepared = group_backend.prepare_source_compilation(
         source,
         compilation_identity=identity,
@@ -482,7 +469,7 @@ def materialize_prepared_library_callable(
 
 def get_or_create_library_entry_group_for_record(
     record: LibraryEntryRecord,
-    group_backend: _CatalogBackend,
+    group_backend: BlenderGroupBackend,
     *,
     materialization: IRFunctionMaterialization | None = None,
     function_id: FunctionId | None = None,
@@ -512,7 +499,7 @@ def get_or_create_library_entry_group_for_record(
     function_id = library_function_id_for_record(record)
     source = load_library_entry_source_for_record(record)
     identity = _direct_library_compilation_identity(function_id)
-    session = group_backend.new_source_callable_session()
+    session = cast(_CatalogBackend, group_backend).new_source_callable_session()
     prepared = group_backend.prepare_source_compilation(
         source,
         compilation_identity=identity,
@@ -538,7 +525,7 @@ def get_or_create_library_entry_group_for_record(
 
 
 
-def materialize_library_entry_group_for_record(record: LibraryEntryRecord, group_backend: _CatalogBackend) -> NodeTree:
+def materialize_library_entry_group_for_record(record: LibraryEntryRecord, group_backend: BlenderGroupBackend) -> NodeTree:
     """Create/update a GeometryNodeTree from one exact resolved catalog record."""
     _validate_resolved_record(record)
     namespace = record.namespace
