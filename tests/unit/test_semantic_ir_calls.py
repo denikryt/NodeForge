@@ -11,7 +11,7 @@ from NodeForge.semantic.constants import (
     TYPE_OBJECT,
     TYPE_VECTOR,
 )
-from NodeForge.core.errors import CompileError
+from NodeForge.core.errors import CompileError, InternalCompilerError
 from NodeForge.blender import ir_lowering as blender_ir_lowering
 from NodeForge.blender import geometry as geometry_backend
 from NodeForge.blender.values import Value
@@ -646,3 +646,91 @@ def test_single_raw_names_fail_before_wrong_result_count():
                (("inputs", ()),), IRRawNodeOutputMode.SINGLE_OUTPUT,
                result_names=("first", "second"))
     assert str(caught.value) == "SINGLE_OUTPUT raw node IRCall cannot carry named results"
+
+
+def _root_input_raw_call(input_spec, arguments=()):
+    """Build one normalized Group Input read for endpoint lifecycle regression tests."""
+    return IRCall(
+        (IRValue(2, TYPE_FLOAT),), 0, IRCallableTarget(IRCallableKind.BUILTIN, "node"), arguments,
+        (("bl_idname", "NodeGroupInput"), ("props", ()), ("inputs", ((0, input_spec),)),
+         ("outputs", None), ("output", 0), ("typ", TYPE_FLOAT)),
+        IRRawNodeOutputMode.SINGLE_OUTPUT,
+    )
+
+
+def test_raw_group_input_reuses_one_endpoint_and_keeps_operand_identity(monkeypatch):
+    """Repeated authorized reads share one node and forward the original deferred operand."""
+    from NodeForge.blender.values import DeferredConstant
+
+    group = SimpleNamespace(nodes=[])
+    endpoint = blender_ir_lowering.RootInputEndpoint()
+    context = SimpleNamespace(group=group, root_input_endpoint=endpoint)
+    operand = DeferredConstant(TYPE_FLOAT, 3.0)
+    operation = _root_input_raw_call(("runtime", 0), (IRCallArgument(None, IRValue(1, TYPE_FLOAT)),))
+    node = SimpleNamespace(bl_idname="NodeGroupInput")
+    value = Value(SimpleNamespace(node=node), TYPE_FLOAT)
+    calls = []
+
+    def build(target, **kwargs):
+        """Record the sole node creation and its operand identity."""
+        assert target is group and kwargs["bl_idname"] == "NodeGroupInput"
+        assert kwargs["inputs"][0][1] is operand
+        calls.append("build")
+        group.nodes.append(node)
+        return value
+
+    def read(selected, **kwargs):
+        """Observe reuse of the captured endpoint without another node creation."""
+        assert selected is node and kwargs["inputs"][0][1] is operand
+        calls.append("read")
+        return value
+
+    monkeypatch.setattr(blender_ir_lowering, "build_materialized_raw_node", build)
+    monkeypatch.setattr(blender_ir_lowering, "read_existing_raw_group_input", read)
+    assert blender_ir_lowering._lower_builtin_call(context, operation, [operand], 10, 20) is value
+    assert blender_ir_lowering._lower_builtin_call(context, operation, [operand], 30, 40) is value
+    assert endpoint.node is node and endpoint.created_by_attempt is True
+    assert group.nodes == [node] and calls == ["build", "read"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "error", "message"),
+    [
+        ("invalid", InternalCompilerError, "Internal error: unknown raw-node input mode 'invalid'"),
+        ("literal", CompileError, "Root stage contains an unauthorized Group Input"),
+    ],
+)
+def test_raw_operands_fail_before_group_input_authorization(monkeypatch, mode, error, message):
+    """Operand normalization retains precedence over unauthorized endpoint adoption."""
+    group = SimpleNamespace(nodes=[SimpleNamespace(bl_idname="NodeGroupInput")])
+    endpoint = blender_ir_lowering.RootInputEndpoint()
+    context = SimpleNamespace(group=group, root_input_endpoint=endpoint)
+
+    def unexpected(*args, **kwargs):
+        """Reject any attempted mutation before raw input and authority validation."""
+        raise AssertionError("unauthorized Group Input reached construction")
+
+    monkeypatch.setattr(blender_ir_lowering, "build_materialized_raw_node", unexpected)
+    operation = _root_input_raw_call((mode, 1.0))
+    with pytest.raises(error) as caught:
+        blender_ir_lowering._lower_builtin_call(context, operation, [], 0, 0)
+    assert str(caught.value) == message
+    assert endpoint.node is None and endpoint.created_by_attempt is False
+    assert len(group.nodes) == 1
+
+
+def test_raw_group_input_build_failure_does_not_publish_endpoint(monkeypatch):
+    """A failed native creation leaves the endpoint unselected for outer rollback."""
+    endpoint = blender_ir_lowering.RootInputEndpoint()
+    context = SimpleNamespace(group=SimpleNamespace(nodes=[]), root_input_endpoint=endpoint)
+    failure = RuntimeError("native Group Input creation failed")
+
+    def fail(*args, **kwargs):
+        """Inject the physical failure before the endpoint publication point."""
+        raise failure
+
+    monkeypatch.setattr(blender_ir_lowering, "build_materialized_raw_node", fail)
+    with pytest.raises(RuntimeError) as caught:
+        blender_ir_lowering._lower_builtin_call(context, _root_input_raw_call(("literal", 1.0)), [], 0, 0)
+    assert caught.value is failure
+    assert endpoint.node is None and endpoint.created_by_attempt is False

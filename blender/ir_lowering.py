@@ -375,12 +375,8 @@ def _store_call_results(materialized, operation, backend_result):
         _store_result(materialized, result, value)
 
 
-def _lower_builtin_call(context, operation, operands, x, y):
-    """Materialize one AST-free compiler-owned builtin Call IR operation."""
-    name = operation.target.name
-    options = dict(operation.options)
-    group = context.group
-
+def _lower_field_call(name, group, x, y):
+    """Materialize direct field reads without changing their call precedence."""
     if name == "position":
         return _field_position(group, x, y)
     if name == "normal":
@@ -389,6 +385,11 @@ def _lower_builtin_call(context, operation, operands, x, y):
         return _field_index(group, x, y)
     if name == "id":
         return _field_id(group, x, y)
+
+
+def _lower_vector_call(operation, operands, options, group, x, y):
+    """Deliver vector components or vector-math operands with deferred identity intact."""
+    name = operation.target.name
     if name == "vector":
         components = [_slot_value(slot, operands) for slot in options["components"]]
         if vector_components_are_deferred(
@@ -403,6 +404,9 @@ def _lower_builtin_call(context, operation, operands, x, y):
         result_type = operation.results[0].typ
         return _vector_math(group, options["vector_operation"], operands, result_type, x, y)
 
+
+def _lower_primitive_call(name, operands, options, group, x, y):
+    """Materialize geometry primitives and validate the ordered grid result."""
     if name == "empty_geometry":
         return _empty_geometry(group, x, y)
     if name == "points":
@@ -420,6 +424,14 @@ def _lower_builtin_call(context, operation, operands, x, y):
         if result[0].typ is not TYPE_GEOMETRY or result[1].typ is not TYPE_VECTOR:
             raise InternalCompilerError("Internal error: grid backend result types do not match Call IR")
         return result
+    if name == "cube":
+        return _cube_geometry(group, _slot_value(options["size"], operands), x, y)
+    if name == "polyline":
+        return _polyline_geometry(group, [tuple(point) for point in options["points"]], x, y)
+
+
+def _lower_attribute_call(name, operands, options, group, x, y):
+    """Deliver attribute fields and optional selection operands in their established order."""
     if name == "set_position":
         selection = operands[2] if len(operands) > 2 else None
         return _set_position_geometry(group, operands[0], operands[1], selection=selection, x=x, y=y)
@@ -446,29 +458,14 @@ def _lower_builtin_call(context, operation, operands, x, y):
             x=x,
             y=y,
         )
-    if name == "store_named_attribute":
-        name_mode = options["name_mode"]
-        attr_name = _slot_value(name_mode, operands)
-        value_index = 2 if name_mode[0] == "runtime" else 1
-        value = operands[value_index]
-        selection = operands[value_index + 1] if len(operands) > value_index + 1 else None
-        if selection is not None:
-            selection = materialize_if_present(group, selection, context="store_named_attribute() selection")
-        return _store_named_attribute_geometry(
-            group,
-            operands[0],
-            attr_name,
-            value,
-            selection=selection,
-            domain=options["domain"],
-            data_type_override=options["data_type"],
-            x=x,
-            y=y,
-        )
+    return _lower_store_attribute_call(operands, options, group, x, y)
+
+
+def _lower_geometry_call(operation, operands, options, group, x, y):
+    """Materialize geometry edits and instances from already normalized call options."""
+    name = operation.target.name
     if name == "set_material":
         return _set_material_geometry(group, operands[0], _slot_value(options["material"], operands), x, y)
-    if name == "cube":
-        return _cube_geometry(group, _slot_value(options["size"], operands), x, y)
     if name == "join":
         return _join_geometry(group, operands, x, y)
     if name == "transform":
@@ -481,8 +478,6 @@ def _lower_builtin_call(context, operation, operands, x, y):
             x=x,
             y=y,
         )
-    if name == "polyline":
-        return _polyline_geometry(group, [tuple(point) for point in options["points"]], x, y)
     if name == "instance_on_points":
         selection = None
         for index, argument in enumerate(operation.arguments):
@@ -502,54 +497,109 @@ def _lower_builtin_call(context, operation, operands, x, y):
         )
     if name == "realize_instances":
         return _realize_instances(group, operands[0], x, y)
-    if name == "node":
-        raw_inputs = []
-        for selector, spec in options["inputs"]:
-            mode, payload = spec
-            if mode == "literal":
-                value_spec = payload
-            elif mode == "runtime":
-                value_spec = operands[payload]
-            elif mode == "multi":
-                value_spec = [operands[index] for index in payload]
-            else:
-                raise InternalCompilerError(f"Internal error: unknown raw-node input mode {mode!r}")
-            raw_inputs.append((selector, value_spec))
-        outputs = options["outputs"]
-        endpoint = getattr(context, 'root_input_endpoint', None)
-        if options["bl_idname"] == 'NodeGroupInput' and endpoint is not None:
-            if endpoint.node is None:
-                # Pre-existing stage inputs could only have been inserted by a
-                # backend without source authorization. Do not adopt them.
-                if any(item.bl_idname == 'NodeGroupInput' for item in group.nodes):
-                    raise CompileError('Root stage contains an unauthorized Group Input')
-                result = build_materialized_raw_node(
-                    group, bl_idname='NodeGroupInput', props=dict(options['props']),
-                    inputs=raw_inputs, output=options['output'], typ=options['typ'],
-                    outputs=list(outputs) if outputs is not None else None,
-                    x=x, y=y, context='node()',
-                )
-                endpoint.node = result[0].socket.node if isinstance(result, tuple) else result.socket.node
-                endpoint.created_by_attempt = True
-                return result
-            return read_existing_raw_group_input(
-                endpoint.node, props=dict(options['props']), inputs=raw_inputs,
-                output=options['output'], typ=options['typ'],
-                outputs=list(outputs) if outputs is not None else None,
-                context='node()',
-            )
-        return build_materialized_raw_node(
-            group,
-            bl_idname=options["bl_idname"],
-            props=dict(options["props"]),
-            inputs=raw_inputs,
-            output=options["output"],
-            typ=options["typ"],
+
+
+def _lower_store_attribute_call(operands, options, group, x, y):
+    """Deliver the selected named-attribute value and optional selection without re-inferring defaults."""
+    name_mode = options["name_mode"]
+    attr_name = _slot_value(name_mode, operands)
+    value_index = 2 if name_mode[0] == "runtime" else 1
+    value = operands[value_index]
+    selection = operands[value_index + 1] if len(operands) > value_index + 1 else None
+    if selection is not None:
+        selection = materialize_if_present(group, selection, context="store_named_attribute() selection")
+    return _store_named_attribute_geometry(
+        group,
+        operands[0],
+        attr_name,
+        value,
+        selection=selection,
+        domain=options["domain"],
+        data_type_override=options["data_type"],
+        x=x,
+        y=y,
+    )
+
+
+def _raw_call_inputs(options, operands):
+    """Resolve literal, runtime and multi-input raw operands before creating any node."""
+    raw_inputs = []
+    for selector, spec in options["inputs"]:
+        mode, payload = spec
+        if mode == "literal":
+            value_spec = payload
+        elif mode == "runtime":
+            value_spec = operands[payload]
+        elif mode == "multi":
+            value_spec = [operands[index] for index in payload]
+        else:
+            raise InternalCompilerError(f"Internal error: unknown raw-node input mode {mode!r}")
+        raw_inputs.append((selector, value_spec))
+    return raw_inputs
+
+
+def _lower_root_input_call(group, options, raw_inputs, outputs, endpoint, x, y):
+    """Authorize and reuse the single root Group Input endpoint for this attempt."""
+    if endpoint.node is None:
+        # Pre-existing stage inputs could only have been inserted by a
+        # backend without source authorization. Do not adopt them.
+        if any(item.bl_idname == 'NodeGroupInput' for item in group.nodes):
+            raise CompileError('Root stage contains an unauthorized Group Input')
+        result = build_materialized_raw_node(
+            group, bl_idname='NodeGroupInput', props=dict(options['props']),
+            inputs=raw_inputs, output=options['output'], typ=options['typ'],
             outputs=list(outputs) if outputs is not None else None,
-            x=x,
-            y=y,
-            context="node()",
+            x=x, y=y, context='node()',
         )
+        endpoint.node = result[0].socket.node if isinstance(result, tuple) else result.socket.node
+        endpoint.created_by_attempt = True
+        return result
+    return read_existing_raw_group_input(
+        endpoint.node, props=dict(options['props']), inputs=raw_inputs,
+        output=options['output'], typ=options['typ'],
+        outputs=list(outputs) if outputs is not None else None,
+        context='node()',
+    )
+
+
+def _lower_raw_call(context, operands, options, group, x, y):
+    """Build a raw node after operand construction, delegating root endpoint authorization separately."""
+    raw_inputs = _raw_call_inputs(options, operands)
+    outputs = options["outputs"]
+    endpoint = getattr(context, 'root_input_endpoint', None)
+    if options['bl_idname'] == 'NodeGroupInput' and endpoint is not None:
+        return _lower_root_input_call(group, options, raw_inputs, outputs, endpoint, x, y)
+    return build_materialized_raw_node(
+        group,
+        bl_idname=options["bl_idname"],
+        props=dict(options["props"]),
+        inputs=raw_inputs,
+        output=options["output"],
+        typ=options["typ"],
+        outputs=list(outputs) if outputs is not None else None,
+        x=x,
+        y=y,
+        context="node()",
+    )
+
+
+def _lower_builtin_call(context, operation, operands, x, y):
+    """Materialize one AST-free compiler-owned builtin Call IR operation."""
+    name = operation.target.name
+    options = dict(operation.options)
+    group = context.group
+    if name in {"position", "normal", "index", "id"}:
+        return _lower_field_call(name, group, x, y)
+    if name == "vector" or "vector_operation" in options:
+        return _lower_vector_call(operation, operands, options, group, x, y)
+    if name in {"empty_geometry", "points", "point", "line", "grid", "cube", "polyline"}:
+        return _lower_primitive_call(name, operands, options, group, x, y)
+    if name in {"set_position", "capture_attribute", "sample_index", "store_named_attribute"}:
+        return _lower_attribute_call(name, operands, options, group, x, y)
+    if name in {"set_material", "join", "transform", "instance_on_points", "realize_instances"}:
+        return _lower_geometry_call(operation, operands, options, group, x, y)
+    if name == "node":
+        return _lower_raw_call(context, operands, options, group, x, y)
     raise InternalCompilerError(f"Internal error: no Blender lowering for builtin Call IR {name!r}")
 
 
@@ -681,14 +731,8 @@ def _lower_inline_source_call(context, operation, operands, prepared, x, y):
     return tuple(values)
 
 
-def _lower_source_call(context, operation, operands, x, y):
-    """Materialize one prepared source callable and wire a GeometryNodeGroup by positions."""
-    session = context.source_callable_session
-    materializer = context.function_materializer
-    materialization_context = context.function_materialization_context
-    function_id = operation.target.function_id
-    if session is None or materializer is None or materialization_context is None or function_id is None:
-        raise InternalCompilerError("Internal error: source Call IR reached backend without source-call services")
+def _select_source_callable(operation, session, function_id):
+    """Select one captured source preparation and validate its identity and exact result contract."""
     inline = (operation.materialization is not None
               and operation.materialization.mode is IRFunctionMaterializationMode.INLINE)
     if inline:
@@ -711,17 +755,11 @@ def _lower_source_call(context, operation, operands, x, y):
     for result, output in zip(operation.results, contract.outputs):
         if result.typ != output.typ:
             raise InternalCompilerError("Internal error: source-call result type changed before Blender lowering")
+    return inline, prepared_callable, contract
 
-    if inline:
-        return _lower_inline_source_call(context, operation, operands, prepared_callable, x, y)
 
-    from .library_groups import (
-        _input_sockets as _group_node_inputs,
-        _output_sockets as _group_node_outputs,
-        apply_function_node_display_name,
-        materialize_prepared_library_callable,
-    )
-
+def _materialize_source_group(context, operation, function_id, prepared_callable, materializer, materialization_context, materialize_prepared_library_callable):
+    """Materialize the selected module, local or library group under its existing policy."""
     if function_id.kind == "MODULE_DEF":
         if operation.materialization is None:
             raise CompileError("Module definition call requires a shared/unique materialization policy")
@@ -750,16 +788,11 @@ def _lower_source_call(context, operation, operands, x, y):
             materialization=operation.materialization,
             materialization_context=materialization_context,
         )
+    return materialized_group
 
-    node = context.group.nodes.new("GeometryNodeGroup")
-    node.location = (x, y)
-    node.node_tree = materialized_group.group
-    apply_function_node_display_name(node, materialized_group.group)
-    if function_id.kind == "MODULE_DEF" and "." in function_id.name:
-        class_name, method = function_id.name.split(".")
-        node.label = ".".join((class_name, *(operation.receiver_path or ()), method))
-    physical_inputs = _group_node_inputs(node)
-    # Only current authored operands suppress manual override reconciliation.
+
+def _deliver_source_arguments(context, operation, operands, prepared_callable, physical_inputs):
+    """Deliver authored static/runtime inputs and preserve omitted-operand intent semantics."""
     supplied = {argument.parameter_index for argument in (*operation.static_arguments, *operation.arguments)}
     for static in operation.static_arguments:
         if static.parameter_index >= len(physical_inputs):
@@ -783,15 +816,54 @@ def _lower_source_call(context, operation, operands, x, y):
                           AbsentOperand(declaration.typ, context.group, context.input_intents),
                           context="omitted grouped argument")
 
-    physical_outputs = _group_node_outputs(node)
+
+def _source_output_values(operation, contract, physical_outputs):
+    """Project physical source outputs by their validated semantic positions and types."""
     values = []
     for result, output in zip(operation.results, contract.outputs):
         if output.index >= len(physical_outputs):
             raise InternalCompilerError("Internal error: source-call output position is out of range")
         values.append(make_value(physical_outputs[output.index], result.typ))
+    return values
+
+
+def _lower_grouped_source_call(context, operation, operands, prepared_callable, contract, function_id, materializer, materialization_context, x, y):
+    """Create and wire one grouped source call after the inline fast path has returned."""
+    from .library_groups import (
+        _input_sockets as _group_node_inputs,
+        _output_sockets as _group_node_outputs,
+        apply_function_node_display_name,
+        materialize_prepared_library_callable,
+    )
+    materialized_group = _materialize_source_group(context, operation, function_id, prepared_callable, materializer, materialization_context, materialize_prepared_library_callable)
+    node = context.group.nodes.new("GeometryNodeGroup")
+    node.location = (x, y)
+    node.node_tree = materialized_group.group
+    apply_function_node_display_name(node, materialized_group.group)
+    if function_id.kind == "MODULE_DEF" and "." in function_id.name:
+        class_name, method = function_id.name.split(".")
+        node.label = ".".join((class_name, *(operation.receiver_path or ()), method))
+    physical_inputs = _group_node_inputs(node)
+    _deliver_source_arguments(context, operation, operands, prepared_callable, physical_inputs)
+    physical_outputs = _group_node_outputs(node)
+    values = _source_output_values(operation, contract, physical_outputs)
     if operation.materialization is not None and operation.materialization.mode.value == "UNIQUE":
         node[FUNCTION_INSTANCE_KEY_PROP] = materialized_group.instance_key
     return tuple(values)
+
+
+def _lower_source_call(context, operation, operands, x, y):
+    """Materialize one prepared source callable and wire a GeometryNodeGroup by positions."""
+    session = context.source_callable_session
+    materializer = context.function_materializer
+    materialization_context = context.function_materialization_context
+    function_id = operation.target.function_id
+    if session is None or materializer is None or materialization_context is None or function_id is None:
+        raise InternalCompilerError("Internal error: source Call IR reached backend without source-call services")
+    inline, prepared_callable, contract = _select_source_callable(operation, session, function_id)
+    if inline:
+        return _lower_inline_source_call(context, operation, operands, prepared_callable, x, y)
+    return _lower_grouped_source_call(context, operation, operands, prepared_callable, contract, function_id, materializer, materialization_context, x, y)
 
 
 def _lower_call(context, operation, materialized, x, y):
@@ -931,6 +1003,232 @@ class BodyLoweringResult:
         object.__setattr__(self, "group_context_values", MappingProxyType(dict(self.group_context_values)))
 
 
+class _BodyLowerer:
+    """Own detached bindings, output selection and layout state for one physical body invocation."""
+
+    def __init__(self, context, body, runtime_bindings, base_depth, *, repeat_origin, control_depth, legacy_index_override):
+        """Capture one body invocation and copy its incoming binding map once."""
+        self.context = context
+        self.body = body
+        self.base_depth = base_depth
+        self.repeat_origin = repeat_origin
+        self.control_depth = control_depth
+        self.legacy_index_override = legacy_index_override
+        self.runtime_bindings = dict(runtime_bindings)
+        self.explicit_outputs = []
+        self.auto_output = None
+
+    def _input(self, statement):
+        """Validate a prebound input and retain its optional auto-output name."""
+        value = self.runtime_bindings.get(statement.target_binding_id)
+        if not isinstance(value, BackendOperand) or value.typ != statement.typ:
+            raise InternalCompilerError("Internal error: missing or incompatible prebound input")
+        if statement.target_name is not None:
+            self.auto_output = (statement.target_name, value)
+
+    def _assign(self, statement):
+        """Lower one assignment and preserve intentional named Vector producer identity."""
+        value = _require_body_value_type(
+            _lower_program_result(self.context, statement.value, self.runtime_bindings, self.base_depth),
+            statement.value.result.typ,
+        )
+        if isinstance(value, DeferredConstant) and named_vector_requires_output(statement.value):
+            # A named Vector constructor is an intentional source identity (#50).
+            value = require_output(self.context.group, value, context="named Vector")
+        self.runtime_bindings[statement.binding_id] = value
+        self.auto_output = (statement.source_name, value)
+
+    def _bind_leaves(self, statement):
+        """Bind materialized leaves in source order and clear automatic output selection."""
+        materialized = _lower_program_materialized(self.context, statement.value, self.runtime_bindings, self.base_depth)
+        for binding in statement.bindings:
+            value = _require_body_value_type(_materialized_value(materialized, binding.source), binding.typ)
+            self.runtime_bindings[binding.destination] = value
+        self.auto_output = None
+
+    def _discard(self, statement):
+        """Lower a dependency-only expression before clearing automatic output selection."""
+        _lower_program_materialized(self.context, statement.value, self.runtime_bindings, self.base_depth)
+        self.auto_output = None
+
+    def _output(self, statement):
+        """Append one explicit output after validating its physical semantic type."""
+        value = _require_body_value_type(
+            _lower_program_result(self.context, statement.value, self.runtime_bindings, self.base_depth),
+            statement.value.result.typ,
+        )
+        self.explicit_outputs.append((statement.name, value))
+        self.auto_output = None
+
+    def _final(self, statement):
+        """Select the final expression as the automatic output."""
+        value = _require_body_value_type(
+            _lower_program_result(self.context, statement.value, self.runtime_bindings, self.base_depth),
+            statement.value.result.typ,
+        )
+        self.auto_output = ("out", value)
+
+    def _merge_if_bindings(self, statement, condition, true_result, false_result, switch_x, switch_y):
+        """Merge validated branch values into the parent binding map at the captured switch position."""
+        for merge in statement.merges:
+            try:
+                true_value = true_result.runtime_bindings[merge.binding_id]
+                false_value = false_result.runtime_bindings[merge.binding_id]
+            except KeyError as exc:
+                raise InternalCompilerError("Internal error: IRIf merge binding missing from branch backend state") from exc
+            if true_value.typ != merge.typ or false_value.typ != merge.typ:
+                raise InternalCompilerError("Internal error: IRIf backend merge type does not match semantic contract")
+            merged = _switch(
+                self.context.group,
+                condition,
+                false_value,
+                true_value,
+                switch_x,
+                switch_y,
+            )
+            self.runtime_bindings[merge.binding_id] = merged
+            self.auto_output = (merge.source_name, merged)
+
+    def _if(self, statement):
+        """Lower both branch copies with the original control depth before merging their values."""
+        condition = _require_body_value_type(
+            _lower_program_result(self.context, statement.condition, self.runtime_bindings, self.base_depth),
+            TYPE_BOOL,
+        )
+        branch_kwargs = {
+            "repeat_origin": self.repeat_origin,
+            "control_depth": self.control_depth + 1 if self.repeat_origin is not None else self.control_depth,
+            "legacy_index_override": self.layout_index if self.repeat_origin is None else None,
+        }
+        true_result = _lower_body_internal(
+            self.context, statement.true_body, dict(self.runtime_bindings), self.base_depth + 1, **branch_kwargs
+        )
+        false_result = _lower_body_internal(
+            self.context, statement.false_body, dict(self.runtime_bindings), self.base_depth + 1, **branch_kwargs
+        )
+        if self.repeat_origin is None:
+            switch_x = 360 + self.layout_index * 160
+            switch_y = -220 - self.layout_index * 70
+        else:
+            switch_x = self.repeat_origin[0] + 680 + self.control_depth * 120
+            switch_y = self.repeat_origin[1] - 220
+        switch_x += self.context.layout_origin[0]
+        switch_y += self.context.layout_origin[1]
+        self._merge_if_bindings(statement, condition, true_result, false_result, switch_x, switch_y)
+
+    def _repeat_position(self):
+        """Compute Repeat coordinates from the captured parent origin and control depth."""
+        if self.repeat_origin is None:
+            repeat_x = 300 + self.layout_index * 160
+            repeat_y = -380 - self.layout_index * 70
+        else:
+            repeat_x = self.repeat_origin[0] + 360 + self.control_depth * 180
+            repeat_y = self.repeat_origin[1] - 500 - self.control_depth * 280
+        repeat_x += self.context.layout_origin[0]
+        repeat_y += self.context.layout_origin[1]
+        return repeat_x, repeat_y
+
+    def _repeat_entry(self, statement, ri):
+        """Validate and deliver Repeat entry values before constructing body bindings."""
+        for state in statement.states:
+            try:
+                initial = self.runtime_bindings[state.binding_id]
+            except KeyError as exc:
+                raise InternalCompilerError(f"Internal error: missing Repeat entry state {state.source_name!r}") from exc
+            if initial.typ != state.typ:
+                raise InternalCompilerError("Internal error: Repeat backend entry type does not match semantic input type")
+            initial = materialize_if_present(self.context.group, initial, context="Repeat entry state")
+            deliver_input(self.context.group, _socket_by_name(ri.inputs, state.source_name), initial, context="Repeat entry state")
+
+    def _repeat_bindings(self, statement, ri):
+        """Copy parent bindings and replace only the declared Repeat state and iteration slots."""
+        body_bindings = dict(self.runtime_bindings)
+        for state in statement.states:
+            body_bindings[state.binding_id] = Value(_socket_by_name(ri.outputs, state.source_name), state.typ)
+        body_bindings[statement.iteration_binding_id] = Value(ri.outputs[0], TYPE_INT)
+        return body_bindings
+
+    def _repeat_exit(self, statement, ro, body_result):
+        """Deliver Repeat exit values and publish only states admitted to the parent."""
+        for state in statement.states:
+            try:
+                final_value = body_result.runtime_bindings[state.binding_id]
+            except KeyError as exc:
+                raise InternalCompilerError(f"Internal error: missing Repeat exit state {state.source_name!r}") from exc
+            if final_value.typ != state.typ:
+                raise InternalCompilerError("Internal error: Repeat backend exit type violates semantic state contract")
+            final_value = materialize_if_present(self.context.group, final_value, context="Repeat exit state")
+            deliver_input(self.context.group, _socket_by_name(ro.inputs, state.source_name), final_value, context="Repeat exit state")
+            output_value = Value(_socket_by_name(ro.outputs, state.source_name), state.typ)
+            if state.publish_to_parent:
+                self.runtime_bindings[state.binding_id] = output_value
+                self.auto_output = (state.source_name, output_value)
+
+    def _repeat(self, statement):
+        """Lower the Repeat zone with unchanged entry, recursive body and exit publication order."""
+        iterations = _require_body_value_type(
+            _lower_program_result(self.context, statement.iterations, self.runtime_bindings, self.base_depth),
+            TYPE_INT,
+        )
+        state_specs = tuple((state.typ, state.source_name) for state in statement.states)
+        repeat_x, repeat_y = self._repeat_position()
+        ri, ro = _create_repeat_zone(
+            self.context.group,
+            state_specs,
+            statement.iteration_name,
+            repeat_x,
+            repeat_y,
+        )
+        iterations = materialize_if_present(self.context.group, iterations, context="Repeat iterations")
+        deliver_input(self.context.group, ri.inputs[0], iterations, context="Repeat iterations")
+        self._repeat_entry(statement, ri)
+        body_bindings = self._repeat_bindings(statement, ri)
+        body_result = _lower_body_internal(
+            self.context,
+            statement.body,
+            body_bindings,
+            self.base_depth + 1,
+            repeat_origin=(repeat_x, repeat_y),
+            control_depth=0,
+        )
+        self._repeat_exit(statement, ro, body_result)
+
+    def _statement(self, statement):
+        """Dispatch one validated IR statement without changing statement-family precedence."""
+        if isinstance(statement, IRInputDeclaration):
+            return self._input(statement)
+        if isinstance(statement, IRAssign):
+            return self._assign(statement)
+        if isinstance(statement, IRBindLeaves):
+            return self._bind_leaves(statement)
+        if isinstance(statement, IRDiscardExpression):
+            return self._discard(statement)
+        if isinstance(statement, IROutput):
+            return self._output(statement)
+        if isinstance(statement, IRFinalExpression):
+            return self._final(statement)
+        if isinstance(statement, IRPanelDeclaration):
+            self.auto_output = None
+            return
+        if isinstance(statement, IRIf):
+            return self._if(statement)
+        if isinstance(statement, IRRepeat):
+            return self._repeat(statement)
+        raise InternalCompilerError(f"Internal error: unsupported IRBody statement {type(statement).__name__}")
+
+    def lower(self):
+        """Lower source-ordered statements and freeze the final body output and binding snapshots."""
+        for index, statement in enumerate(self.body.statements):
+            self.layout_index = index if self.legacy_index_override is None else self.legacy_index_override
+            self._statement(statement)
+        return BodyLoweringResult(
+            tuple(self.explicit_outputs),
+            self.auto_output,
+            self.runtime_bindings,
+            self.context.group_context_values,
+        )
+
+
 def _lower_body_internal(
     context,
     body,
@@ -942,168 +1240,10 @@ def _lower_body_internal(
     legacy_index_override=None,
 ):
     """Recursively lower one validated structured IRBody against a detached binding map."""
-    runtime_bindings = dict(runtime_bindings)
-    explicit_outputs = []
-    auto_output = None
-    for index, statement in enumerate(body.statements):
-        layout_index = index if legacy_index_override is None else legacy_index_override
-        if isinstance(statement, IRInputDeclaration):
-            value = runtime_bindings.get(statement.target_binding_id)
-            if not isinstance(value, BackendOperand) or value.typ != statement.typ:
-                raise InternalCompilerError("Internal error: missing or incompatible prebound input")
-            if statement.target_name is not None:
-                auto_output = (statement.target_name, value)
-            continue
-        if isinstance(statement, IRAssign):
-            value = _require_body_value_type(
-                _lower_program_result(context, statement.value, runtime_bindings, base_depth),
-                statement.value.result.typ,
-            )
-            if isinstance(value, DeferredConstant) and named_vector_requires_output(statement.value):
-                # A named Vector constructor is an intentional source identity (#50).
-                value = require_output(context.group, value, context="named Vector")
-            runtime_bindings[statement.binding_id] = value
-            auto_output = (statement.source_name, value)
-            continue
-        if isinstance(statement, IRBindLeaves):
-            materialized = _lower_program_materialized(context, statement.value, runtime_bindings, base_depth)
-            for binding in statement.bindings:
-                value = _require_body_value_type(_materialized_value(materialized, binding.source), binding.typ)
-                runtime_bindings[binding.destination] = value
-            auto_output = None
-            continue
-        if isinstance(statement, IRDiscardExpression):
-            _lower_program_materialized(context, statement.value, runtime_bindings, base_depth)
-            auto_output = None
-            continue
-        if isinstance(statement, IROutput):
-            value = _require_body_value_type(
-                _lower_program_result(context, statement.value, runtime_bindings, base_depth),
-                statement.value.result.typ,
-            )
-            explicit_outputs.append((statement.name, value))
-            auto_output = None
-            continue
-        if isinstance(statement, IRFinalExpression):
-            value = _require_body_value_type(
-                _lower_program_result(context, statement.value, runtime_bindings, base_depth),
-                statement.value.result.typ,
-            )
-            auto_output = ("out", value)
-            continue
-        if isinstance(statement, IRPanelDeclaration):
-            # The physical interface was reconciled before body lowering.
-            auto_output = None
-            continue
-        if isinstance(statement, IRIf):
-            condition = _require_body_value_type(
-                _lower_program_result(context, statement.condition, runtime_bindings, base_depth),
-                TYPE_BOOL,
-            )
-            branch_kwargs = {
-                "repeat_origin": repeat_origin,
-                "control_depth": control_depth + 1 if repeat_origin is not None else control_depth,
-                "legacy_index_override": layout_index if repeat_origin is None else None,
-            }
-            true_result = _lower_body_internal(
-                context, statement.true_body, dict(runtime_bindings), base_depth + 1, **branch_kwargs
-            )
-            false_result = _lower_body_internal(
-                context, statement.false_body, dict(runtime_bindings), base_depth + 1, **branch_kwargs
-            )
-            if repeat_origin is None:
-                switch_x = 360 + layout_index * 160
-                switch_y = -220 - layout_index * 70
-            else:
-                switch_x = repeat_origin[0] + 680 + control_depth * 120
-                switch_y = repeat_origin[1] - 220
-            switch_x += context.layout_origin[0]
-            switch_y += context.layout_origin[1]
-            for merge in statement.merges:
-                try:
-                    true_value = true_result.runtime_bindings[merge.binding_id]
-                    false_value = false_result.runtime_bindings[merge.binding_id]
-                except KeyError as exc:
-                    raise InternalCompilerError("Internal error: IRIf merge binding missing from branch backend state") from exc
-                if true_value.typ != merge.typ or false_value.typ != merge.typ:
-                    raise InternalCompilerError("Internal error: IRIf backend merge type does not match semantic contract")
-                merged = _switch(
-                    context.group,
-                    condition,
-                    false_value,
-                    true_value,
-                    switch_x,
-                    switch_y,
-                )
-                runtime_bindings[merge.binding_id] = merged
-                auto_output = (merge.source_name, merged)
-            continue
-        if isinstance(statement, IRRepeat):
-            iterations = _require_body_value_type(
-                _lower_program_result(context, statement.iterations, runtime_bindings, base_depth),
-                TYPE_INT,
-            )
-            state_specs = tuple((state.typ, state.source_name) for state in statement.states)
-            if repeat_origin is None:
-                repeat_x = 300 + layout_index * 160
-                repeat_y = -380 - layout_index * 70
-            else:
-                repeat_x = repeat_origin[0] + 360 + control_depth * 180
-                repeat_y = repeat_origin[1] - 500 - control_depth * 280
-            repeat_x += context.layout_origin[0]
-            repeat_y += context.layout_origin[1]
-            ri, ro = _create_repeat_zone(
-                context.group,
-                state_specs,
-                statement.iteration_name,
-                repeat_x,
-                repeat_y,
-            )
-            iterations = materialize_if_present(context.group, iterations, context="Repeat iterations")
-            deliver_input(context.group, ri.inputs[0], iterations, context="Repeat iterations")
-            for state in statement.states:
-                try:
-                    initial = runtime_bindings[state.binding_id]
-                except KeyError as exc:
-                    raise InternalCompilerError(f"Internal error: missing Repeat entry state {state.source_name!r}") from exc
-                if initial.typ != state.typ:
-                    raise InternalCompilerError("Internal error: Repeat backend entry type does not match semantic input type")
-                initial = materialize_if_present(context.group, initial, context="Repeat entry state")
-                deliver_input(context.group, _socket_by_name(ri.inputs, state.source_name), initial, context="Repeat entry state")
-
-            body_bindings = dict(runtime_bindings)
-            for state in statement.states:
-                body_bindings[state.binding_id] = Value(_socket_by_name(ri.outputs, state.source_name), state.typ)
-            body_bindings[statement.iteration_binding_id] = Value(ri.outputs[0], TYPE_INT)
-            body_result = _lower_body_internal(
-                context,
-                statement.body,
-                body_bindings,
-                base_depth + 1,
-                repeat_origin=(repeat_x, repeat_y),
-                control_depth=0,
-            )
-            for state in statement.states:
-                try:
-                    final_value = body_result.runtime_bindings[state.binding_id]
-                except KeyError as exc:
-                    raise InternalCompilerError(f"Internal error: missing Repeat exit state {state.source_name!r}") from exc
-                if final_value.typ != state.typ:
-                    raise InternalCompilerError("Internal error: Repeat backend exit type violates semantic state contract")
-                final_value = materialize_if_present(context.group, final_value, context="Repeat exit state")
-                deliver_input(context.group, _socket_by_name(ro.inputs, state.source_name), final_value, context="Repeat exit state")
-                output_value = Value(_socket_by_name(ro.outputs, state.source_name), state.typ)
-                if state.publish_to_parent:
-                    runtime_bindings[state.binding_id] = output_value
-                    auto_output = (state.source_name, output_value)
-            continue
-        raise InternalCompilerError(f"Internal error: unsupported IRBody statement {type(statement).__name__}")
-    return BodyLoweringResult(
-        tuple(explicit_outputs),
-        auto_output,
-        runtime_bindings,
-        context.group_context_values,
-    )
+    return _BodyLowerer(
+        context, body, runtime_bindings, base_depth, repeat_origin=repeat_origin,
+        control_depth=control_depth, legacy_index_override=legacy_index_override,
+    ).lower()
 
 
 def lower_body(context, body, initial_runtime_bindings, base_depth=1, *, physical_outputs=True):
