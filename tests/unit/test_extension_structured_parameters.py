@@ -127,3 +127,50 @@ def test_wrong_selected_static_metadata_is_rejected(tmp_path):
     call = _call(env, "foo({'weight': 1.0})")
     with pytest.raises(ValueError, match='selected NFType'):
         replace(call, static_arguments=(replace(call.static_arguments[0],static_type=None),*call.static_arguments[1:]))
+
+
+@pytest.mark.parametrize('duplicate', [False, True])
+def test_structured_keys_precede_single_leaf_acquisition(tmp_path, monkeypatch, duplicate):
+    """Validate all keys before acquiring each leaf once or invoking the result resolver."""
+    from NodeForge.semantic import extension_calls
+    from NodeForge.semantic.analysis import ExpressionAnalyzer
+
+    owner, env = _environment(tmp_path)
+    events, analyzed = [], []
+    evaluate_key = extension_calls._const_eval
+    acquire = extension_calls.resolve_argument_evaluation
+    analyze = ExpressionAnalyzer.analyze
+
+    def record_key(expression, constants):
+        """Track key validation independently of scalar operand evaluation."""
+        events.append(('key', ast.unparse(expression)))
+        return evaluate_key(expression, constants)
+
+    def record_operand(expression, constants, mode):
+        """Track the unique evaluation-mode selection for each source leaf."""
+        events.append(('leaf', ast.unparse(expression)))
+        return acquire(expression, constants, mode)
+
+    def record_analysis(self, expression):
+        """Track runtime leaf analysis across packing and result construction."""
+        analyzed.append(expression)
+        return analyze(self, expression)
+
+    monkeypatch.setattr(extension_calls, '_const_eval', record_key)
+    monkeypatch.setattr(extension_calls, 'resolve_argument_evaluation', record_operand)
+    monkeypatch.setattr(ExpressionAnalyzer, 'analyze', record_analysis)
+    second_key = 'one' if duplicate else 'two'
+    source = f"foo({{'one': f, '{second_key}': 0.5}}, labels=['L', 'H'])"
+    if duplicate:
+        with pytest.raises(CompileError, match="Duplicate structured dictionary key 'one'"):
+            _call(env, source)
+        assert events == [('key', "'one'"), ('key', "'one'")]
+        assert not any(isinstance(node, ast.Name) and node.id == 'f' for node in analyzed)
+        assert owner._phase_modules['SEMANTIC']['semantic'].calls == []
+    else:
+        call = _call(env, source)
+        assert events == [('key', "'one'"), ('key', "'two'"), ('leaf', 'f'),
+                          ('leaf', '0.5'), ('leaf', "'L'"), ('leaf', "'H'")]
+        assert sum(isinstance(node, ast.Name) and node.id == 'f' for node in analyzed) == 1
+        assert call.structured_arguments == ((0, ('one', 'two')), (1, (0, 1)))
+        assert len(owner._phase_modules['SEMANTIC']['semantic'].calls) == 1
