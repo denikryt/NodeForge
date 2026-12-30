@@ -124,3 +124,40 @@ def test_ordinary_animated_node_does_not_reject_compilation():
     assert result.outcome == 'ROOT_REPLACEMENT'
     assert len(result.published_tree.nodes) == 1
     assert result.published_tree.nodes[0].bl_idname == 'GeometryNodeMeshCube'
+
+
+def test_rebound_manual_multi_input_links_keep_native_order_and_muting():
+    """Replayed links retain their original order after both child groups rebind."""
+    from NodeForge.workflow.root_update import reconcile_working_root
+
+    child = bpy.data.node_groups.new('Manual multi child', 'GeometryNodeTree')
+    child.interface.new_socket(name='Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    original = bpy.data.node_groups.new('Manual multi root', 'GeometryNodeTree')
+    join = original.nodes.new('GeometryNodeJoinGeometry')
+    for name in ('First', 'Second'):
+        node = original.nodes.new('GeometryNodeGroup')
+        node.name = name
+        node.node_tree = child
+        original.links.new(node.outputs[0], join.inputs[0])
+    original.links[0].is_muted = True
+    original.links[0].swap_multi_input_sort_id(original.links[1])
+    expected = [(edge.from_node.name, edge.is_muted) for edge in
+                sorted(join.inputs[0].links, key=lambda edge: edge.multi_input_sort_id)]
+    replacement = child.copy()
+    working = original.copy()
+    try:
+        for node in working.nodes:
+            if node.bl_idname == 'GeometryNodeGroup':
+                node.node_tree = replacement
+        working.links.clear()
+        assert reconcile_working_root(original, working, 'GROUPS_ONLY', {}, []) == 0
+        actual = [(edge.from_node.name, edge.is_muted) for edge in sorted(
+            working.nodes[join.name].inputs[0].links, key=lambda edge: edge.multi_input_sort_id,
+        )]
+        assert actual == expected
+        assert [(edge.from_node.name, edge.is_muted) for edge in sorted(
+            join.inputs[0].links, key=lambda edge: edge.multi_input_sort_id,
+        )] == expected
+    finally:
+        for tree in (working, original, replacement, child):
+            bpy.data.node_groups.remove(tree)

@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from bpy.types import NodeTree
 
 from .root_update import publish_prepared_root
 
@@ -24,7 +28,7 @@ from ..blender.direct_composition import (
     PreparedDefinitionEntry, validate_prepared_direct, prepare_definition_entries,
 )
 from ..core.compiler_identities import (
-    ModuleId, module_definition_function_id, GroupCompilationIdentity, TEXT_MODULE_CONTEXT_PROP,
+    FunctionId, ModuleId, module_definition_function_id, GroupCompilationIdentity, TEXT_MODULE_CONTEXT_PROP,
     parse_module_definition_function_id,
 )
 from ..blender.group_assembly import _populate_group
@@ -35,7 +39,7 @@ from ..environment.environment_resolution import resolve_environment, _make_comp
 
 from ..semantic.function_signatures import compile_function_signature
 from ..semantic.source_callables import (
-    serialize_local_signature, deserialize_module_parameter_signature,
+    PreparedSourceCallable, serialize_local_signature, deserialize_module_parameter_signature,
 )
 from ..semantic.runtime_capabilities import RuntimeRole
 from ..core.nf_types import NFType
@@ -557,11 +561,8 @@ def _read_selected_text_source(module: ModuleId) -> str | None:
     return matches[0].as_string()
 
 
-def _reload_selected_module_definition(
-    group, backend, *, explicit_source=None, module_context=None,
-):
-    """Reload an exact MODULE_DEF specialization into its selected datablock."""
-
+def _selected_module_authority(group: NodeTree) -> tuple[FunctionId, str]:
+    """Validate selected metadata and unique physical authority before source capture."""
     if getattr(group, 'bl_idname', None) != 'GeometryNodeTree':
         raise CompileError('Select an existing GeometryNodeTree function')
     stored_definition = str(group.get('nodeforge_module_definition') or '')
@@ -583,7 +584,14 @@ def _reload_selected_module_definition(
         selected=group,
     )
 
-    session = backend.new_source_callable_session()
+    return function_id, instance_key
+
+
+def _prepare_selected_module_definition(
+    session: SourceCallableSession, function_id: FunctionId, instance_key: str, *,
+    explicit_source: str | None, module_context: str | None,
+) -> tuple[PreparedSourceCallable, str]:
+    """Prepare the exact revision after verifying its saved specialization signature."""
     snapshot = session.snapshot_for_selected_definition(
         function_id, explicit_source=explicit_source, module_context=module_context,
         reader=_read_selected_text_source,
@@ -611,6 +619,20 @@ def _reload_selected_module_definition(
         callable_environment=environment,
         compile_time_values=compile_time, source_module=snapshot,
         helper_namespace=fn.name,
+    )
+    return prepared, owner_scope
+
+
+def _reload_selected_module_definition(
+    group: NodeTree, backend: BlenderGroupBackend, *,
+    explicit_source: str | None = None, module_context: str | None = None,
+) -> NodeTree:
+    """Reload an exact MODULE_DEF specialization into its selected datablock."""
+    function_id, instance_key = _selected_module_authority(group)
+    session = backend.new_source_callable_session()
+    prepared, owner_scope = _prepare_selected_module_definition(
+        session, function_id, instance_key,
+        explicit_source=explicit_source, module_context=module_context,
     )
     transaction = BlenderGroupBuildTransaction()
     context = FunctionMaterializationContext(

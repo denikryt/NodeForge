@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Mapping, Sequence
+
+if TYPE_CHECKING:
+    from bpy.types import Node, NodeSocket, NodeTree
 
 
 from ..core.errors import CompileError, CompileRecoveryError
@@ -35,6 +39,7 @@ from ..blender.root_outputs import bind_root_outputs, verify_root_outputs
 from ..blender.root_inputs import verify_root_input_schema
 
 
+_InputIntents = Mapping[tuple[int, str, str, int | None], str]
 _IO_TYPES = frozenset({'NodeGroupInput', 'NodeGroupOutput'})
 
 
@@ -266,11 +271,11 @@ def _reconcile_local_defaults(old, new, input_intents):
             raise CompileError("Could not reconcile compatible local function input")
 
 
-def reconcile_working_root(original, working, mode, input_intents, created_entries, *, authored_output=False, obsolete_input_ids=frozenset()):
-    """Reconcile only eligible local state from the intact original before remap."""
-
-    matched = _root_correspondence(original, working, mode)
-    created_entry_ids = {node.as_pointer() for node in created_entries}
+def _reconcile_captured_nodes(
+    original: NodeTree, matched: Mapping[int, Node], mode: str,
+    input_intents: _InputIntents, created_entry_ids: set[int],
+) -> set[int]:
+    """Restore compatible positions and defaults before replaying manual links."""
     surviving = set()
     for previous in original.nodes:
         current = matched.get(previous.as_pointer())
@@ -285,6 +290,15 @@ def reconcile_working_root(original, working, mode, input_intents, created_entri
                                           and previous.node_tree != current.node_tree):
             _reconcile_local_defaults(previous, current, input_intents)
 
+    return surviving
+
+
+def _reconcile_manual_links(
+    original: NodeTree, working: NodeTree, matched: Mapping[int, Node], mode: str,
+    input_intents: _InputIntents, *, authored_output: bool,
+    obsolete_input_ids: frozenset[str],
+) -> tuple[int, dict[int, tuple[NodeSocket, NodeSocket]]]:
+    """Replay eligible boundary links without overriding authored delivery."""
     # Current executable wiring and explicitly authored delivery intent suppress replay.
     supplied = {link.to_socket.as_pointer() for link in working.links} if mode == "ROOT_REPLACEMENT" else set()
     skipped = 0
@@ -322,6 +336,14 @@ def reconcile_working_root(original, working, mode, input_intents, created_entri
         restored.is_muted = link.is_muted
         if input_.is_multi_input:
             restored_multi[input_.as_pointer()] = (link.to_socket, input_)
+    return skipped, restored_multi
+
+
+def _reconcile_multi_input_order(
+    restored_multi: Mapping[int, tuple[NodeSocket, NodeSocket]],
+    matched: Mapping[int, Node], obsolete_input_ids: frozenset[str],
+) -> None:
+    """Restore native edge order only when the entire eligible set matches."""
     # Native copies already preserve order. If rebinding required missing
     # multi-input edges to be restored, reorder only an exact eligible set.
     for old_input, new_input in restored_multi.values():
@@ -343,6 +365,12 @@ def reconcile_working_root(original, working, mode, input_intents, created_entri
             if wanted != ordered[index]:
                 wanted.swap_multi_input_sort_id(ordered[index])
 
+
+def _place_reconciled_entries(
+    original: NodeTree, working: NodeTree, mode: str, created_entries: Sequence[Node],
+    created_entry_ids: set[int], *, authored_output: bool,
+) -> None:
+    """Place a new authored output and definition entries after link reconciliation."""
     if authored_output and not any(node.bl_idname == "NodeGroupOutput" for node in original.nodes):
         output = next(node for node in working.nodes if node.bl_idname == "NodeGroupOutput")
         output.location = (
@@ -361,6 +389,24 @@ def reconcile_working_root(original, working, mode, input_intents, created_entri
             node.location = (x, 0)
             x += node.width + 80
 
+
+def reconcile_working_root(
+    original: NodeTree, working: NodeTree, mode: str, input_intents: _InputIntents,
+    created_entries: Sequence[Node], *, authored_output: bool = False,
+    obsolete_input_ids: frozenset[str] = frozenset(),
+) -> int:
+    """Reconcile only eligible local state from the intact original before remap."""
+    matched = _root_correspondence(original, working, mode)
+    created_entry_ids = {node.as_pointer() for node in created_entries}
+    surviving = _reconcile_captured_nodes(original, matched, mode, input_intents, created_entry_ids)
+    skipped, restored_multi = _reconcile_manual_links(
+        original, working, matched, mode, input_intents,
+        authored_output=authored_output, obsolete_input_ids=obsolete_input_ids,
+    )
+    _reconcile_multi_input_order(restored_multi, matched, obsolete_input_ids)
+    _place_reconciled_entries(
+        original, working, mode, created_entries, created_entry_ids, authored_output=authored_output,
+    )
     select_new_nodes(working, [node for node in working.nodes if node.as_pointer() not in surviving])
     return skipped
 
