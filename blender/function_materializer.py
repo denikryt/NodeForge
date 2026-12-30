@@ -14,10 +14,13 @@ from typing import TYPE_CHECKING, Callable, Mapping, MutableMapping
 
 if TYPE_CHECKING:
     from bpy.types import NodeTree
+    from .group_backend import BlenderGroupBuildTransaction
+    from ..semantic.function_instances import FunctionCompilationTrace
+    from ..semantic.source_callable_session import SourceCallableSession
     from ..semantic.source_callables import PreparedSourceCallable
 
 from ..core.errors import CompileError, InternalCompilerError
-from .group_build_request import BlenderGroupBuildRequest
+from .group_build_request import BlenderGroupBuildRequest, FunctionGroupCache
 from ..core.compiler_identities import FunctionId
 from ..semantic.ir import IRFunctionMaterialization, IRFunctionMaterializationMode
 from ..semantic.group import SemanticGroupCompilation
@@ -40,10 +43,10 @@ def _frozen_mapping(value: Mapping | None) -> Mapping:
 class FunctionMaterializationContext:
     """Borrow active compilation state for one nested materialization operation."""
 
-    function_group_cache: MutableMapping
-    function_group_transaction: object | None
-    function_compilation_trace: object | None
-    source_callable_session: object | None = None
+    function_group_cache: FunctionGroupCache
+    function_group_transaction: BlenderGroupBuildTransaction | None
+    function_compilation_trace: FunctionCompilationTrace | None
+    source_callable_session: SourceCallableSession | None = None
 
 
 @dataclass(frozen=True)

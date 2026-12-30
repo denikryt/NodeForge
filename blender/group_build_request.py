@@ -4,7 +4,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping, MutableMapping, TypeAlias
+
+from ..core.compiler_identities import FunctionId
+
+if TYPE_CHECKING:
+    from ..semantic.function_instances import FunctionCompilationTrace
+    from ..semantic.source_callable_session import SourceCallableSession
+    from bpy.types import NodeTree, Object
+    from .group_backend import BlenderGroupBuildTransaction
+
+FunctionGroupCacheKey: TypeAlias = tuple[str, FunctionId, str] | tuple[str, FunctionId] | tuple[str, str]
+FunctionGroupCache: TypeAlias = MutableMapping[FunctionGroupCacheKey, "NodeTree"]
 
 from ..semantic.group import SemanticGroupCompilation
 
@@ -15,17 +26,17 @@ class BlenderGroupBuildRequest:
 
     prepared_compilation: SemanticGroupCompilation
     name: str
-    existing_group: object | None = None
+    existing_group: NodeTree | None = None
     helper_namespace: str | None = None
-    function_group_cache: object | None = None
-    function_group_transaction: object | None = None
-    function_compilation_trace: object | None = None
+    function_group_cache: FunctionGroupCache | None = None
+    function_group_transaction: BlenderGroupBuildTransaction | None = None
+    function_compilation_trace: FunctionCompilationTrace | None = None
     function_compilation_inputs: Mapping[str, object] | None = None
     function_instance_key: str | None = None
-    source_callable_session: object | None = None
+    source_callable_session: SourceCallableSession | None = None
     preserve_if_equivalent: bool = False
-    mesh_compute_modifier_target: object | None = None
-    mesh_compute_replaced_group: object | None = None
+    mesh_compute_modifier_target: Object | None = None
+    mesh_compute_replaced_group: NodeTree | None = None
 
     def __post_init__(self) -> None:
         """Freeze detached mapping data and validate the prepared artifact boundary."""

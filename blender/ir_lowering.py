@@ -4,7 +4,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping
+
+if TYPE_CHECKING:
+    from bpy.types import NodeTree, NodeSocket, NodeGroupInput
+    from ..core.class_types import ClassType
+    from ..semantic.source_callable_session import SourceCallableSession
+    from ..extensions.registry import ExtensionRegistry
+    from .generated_resources import GeneratedResourceTransaction
+
+from .values import InputIntents
 
 from ..semantic.constants import TYPE_BOOL, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT, TYPE_OBJECT, TYPE_STRING, TYPE_VECTOR
 from ..core.class_types import RuntimeType, physical_type, source_argument_type_matches
@@ -116,7 +125,7 @@ def _create_repeat_zone(group, state_specs, index_name, x=0, y=0):
 class RootInputEndpoint:
     """One mutable root-only Group Input selection for a compilation attempt."""
 
-    node: object | None = None
+    node: NodeGroupInput | None = None
     created_by_attempt: bool = False
 
 
@@ -129,21 +138,21 @@ class BlenderIRLoweringContext:
     to realize a validated Semantic IR program in Blender.
     """
 
-    group: object
+    group: NodeTree
     runtime_bindings: Mapping[BindingId, BackendOperand]
-    group_context_values: Mapping[GroupContextSlot, BackendOperand] = None
-    source_callable_session: object | None = None
+    group_context_values: Mapping[GroupContextSlot, Value | AbsentOperand] | None = None
+    source_callable_session: SourceCallableSession | None = None
     function_materializer: FunctionMaterializer | None = None
     function_materialization_context: FunctionMaterializationContext | None = None
     helper_namespace: str = "Group"
-    extension_registry: object | None = None
-    generated_resource_transaction: object | None = None
+    extension_registry: ExtensionRegistry | None = None
+    generated_resource_transaction: GeneratedResourceTransaction | None = None
     layout_origin: tuple[float, float] = (0.0, 0.0)
     root_input_endpoint: RootInputEndpoint | None = None
-    input_intents: dict | None = None
-    class_projections: dict | None = None
+    input_intents: InputIntents | None = None
+    class_projections: dict[tuple[int, ClassType], dict[str, NodeSocket]] | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Freeze value bindings while retaining explicit mutable backend-owned maps."""
         object.__setattr__(self, "runtime_bindings", MappingProxyType(dict(self.runtime_bindings)))
         initial = {} if self.group_context_values is None else dict(self.group_context_values)

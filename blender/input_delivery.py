@@ -8,6 +8,10 @@ explicit producers and links rather than assuming Blender's unconnected state.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Iterable, Protocol, Sequence, cast
+
+if TYPE_CHECKING:
+    from bpy.types import Node, NodeSocket, NodeTree
 
 from ..core.errors import CompileError
 from ..core.nf_types import NFType
@@ -15,11 +19,17 @@ from ..core.class_types import RuntimeType, physical_type
 from ..core.value_defaults import canonicalize_group_input_default, normalize_float_constant
 from ..semantic.constants import TYPE_VECTOR
 from .socket_types import runtime_socket_nf_type, runtime_socket_owner_tree, validate_runtime_value_socket
-from .values import AbsentOperand, BackendOperand, ConstantPayload, DeferredConstant, Value
+from .values import AbsentOperand, BackendOperand, ConstantPayload, DeferredConstant, Value, InputIntentKey
 from .constant_nodes import (
     _new_node, _is_number_type, _bool_value, _color_value, _int_value, _rotation_value,
     _string_value, _value,
 )
+
+
+class _WritableDefaultSocket(Protocol):
+    """Borrow the heterogeneous RNA default property after input/type/default preflight."""
+
+    default_value: object
 
 
 @dataclass(frozen=True)
@@ -38,11 +48,11 @@ class InputRealization:
     links: int = 0
 
 
-def _same_value(expected, actual) -> bool:
+def _same_value(expected: object, actual: object) -> bool:
     """Compare a canonical numeric/tuple default with Blender's RNA readback."""
     if isinstance(expected, tuple):
         try:
-            actual_parts = tuple(actual)
+            actual_parts = tuple(cast(Iterable[object], actual))
         except TypeError:
             return False
         return len(expected) == len(actual_parts) and all(
@@ -53,16 +63,16 @@ def _same_value(expected, actual) -> bool:
     if type(expected) is int:
         return type(actual) is int and expected == actual
     if type(expected) is float:
-        return type(actual) in {int, float} and abs(float(actual) - expected) <= 1e-6
+        return type(actual) in {int, float} and abs(float(cast(int | float, actual)) - expected) <= 1e-6
     return expected == actual
 
 
-def _input_type(socket):
+def _input_type(socket: NodeSocket) -> NFType | None:
     """Return the physical input type without guessing from display labels."""
     return runtime_socket_nf_type(socket)
 
 
-def _interface_has_contextual_fallback(socket) -> bool:
+def _interface_has_contextual_fallback(socket: NodeSocket) -> bool:
     """Detect non-VALUE defaults of a physical GeometryNodeGroup call input."""
     node = getattr(socket, "node", None)
     if getattr(node, "bl_idname", None) != "GeometryNodeGroup":
@@ -83,7 +93,7 @@ def _interface_has_contextual_fallback(socket) -> bool:
     return True
 
 
-def _is_safe_default(socket) -> bool:
+def _is_safe_default(socket: NodeSocket) -> bool:
     """Conservatively recognize ordinary visible writable scalar input defaults."""
     if bool(getattr(socket, "is_multi_input", False)):
         return False
@@ -94,7 +104,7 @@ def _is_safe_default(socket) -> bool:
     return hasattr(socket, "default_value")
 
 
-def _constant_from(operand, socket, context: str) -> DeferredConstant:
+def _constant_from(operand: object, socket: NodeSocket, context: str) -> DeferredConstant:
     """Normalize a deferred carrier or raw literal against one resolved input."""
     if isinstance(operand, DeferredConstant):
         return operand
@@ -106,7 +116,7 @@ def _constant_from(operand, socket, context: str) -> DeferredConstant:
     return DeferredConstant(typ, operand)
 
 
-def _validate_type(socket, typ: RuntimeType, context: str):
+def _validate_type(socket: NodeSocket, typ: RuntimeType, context: str) -> None:
     """Require exact typing except for the preexisting Int→Float widening."""
     typ = physical_type(typ)
     physical = _input_type(socket)
@@ -116,14 +126,17 @@ def _validate_type(socket, typ: RuntimeType, context: str):
         raise CompileError(f"{context}: input expects {physical.value}, got {typ.value}")
 
 
-def input_intent_key(socket):
+def input_intent_key(socket: NodeSocket) -> InputIntentKey:
     """Identify a working destination; group sockets survive native child rebinds."""
-    node = socket.node
+    # Intent is recorded only for bound inputs validated by delivery or created by lowering.
+    node = cast("Node", socket.node)
     return (node.as_pointer(), socket.identifier, socket.bl_idname,
             None if node.bl_idname == "GeometryNodeGroup" else socket.as_pointer())
 
 
-def validate_input(group, socket, operand, *, context: str = "node input"):
+def validate_input(
+    group: NodeTree, socket: NodeSocket, operand: object, *, context: str = "node input",
+) -> Value | DeferredConstant | AbsentOperand | MenuLiteral:
     """Preflight a resolved socket/operand without adding links or default values."""
     if getattr(socket, "is_output", False):
         raise CompileError(f"{context}: destination must be an input socket")
@@ -156,7 +169,7 @@ def validate_input(group, socket, operand, *, context: str = "node input"):
             raise CompileError(f"{context}: Menu input requires a non-empty enum literal")
         if not hasattr(socket, "default_value"):
             raise CompileError(f"{context}: Menu input has no supported literal default")
-        return MenuLiteral(literal)
+        return MenuLiteral(cast(str, literal))
     if isinstance(operand, Value):
         _validate_type(socket, operand.typ, context)
         validate_runtime_value_socket(operand.socket, operand.typ, group, context=context)
@@ -169,7 +182,7 @@ def validate_input(group, socket, operand, *, context: str = "node input"):
     return constant
 
 
-def require_output(group, operand, *, context: str = "constant", allow_native_conversion: bool = False) -> Value:
+def require_output(group: NodeTree, operand: BackendOperand, *, context: str = "constant", allow_native_conversion: bool = False) -> Value:
     """Return a physical output, allocating one typed producer per deferred owner."""
     if isinstance(operand, Value):
         if allow_native_conversion:
@@ -216,7 +229,7 @@ def require_output(group, operand, *, context: str = "constant", allow_native_co
 
 
 def materialize_if_present(
-    group, operand, *, context: str = "constant", allow_native_conversion: bool = False,
+    group: NodeTree, operand: BackendOperand, *, context: str = "constant", allow_native_conversion: bool = False,
 ) -> Value | AbsentOperand:
     """Materialize a present operand and preserve absence for the eventual consumer."""
     if isinstance(operand, AbsentOperand):
@@ -225,18 +238,20 @@ def materialize_if_present(
                           allow_native_conversion=allow_native_conversion)
 
 
-def deliver_input(group, socket, operand, *, context: str = "node input") -> InputRealization:
+def deliver_input(group: NodeTree, socket: NodeSocket, operand: object, *, context: str = "node input") -> InputRealization:
     """Write an eligible default or connect a validated physical producer to an input."""
     checked = validate_input(group, socket, operand, context=context)
     if isinstance(checked, AbsentOperand):
         checked.input_intents[input_intent_key(socket)] = "absent"
         return InputRealization("unconnected")
     if isinstance(checked, MenuLiteral):
+        # validate_input has checked the Menu type and default property.
+        default_socket = cast(_WritableDefaultSocket, socket)
         try:
-            socket.default_value = checked.value
+            default_socket.default_value = checked.value
         except Exception as exc:
             raise CompileError(f"{context}: failed to assign Menu input: {exc}") from exc
-        if socket.default_value != checked.value:
+        if default_socket.default_value != checked.value:
             raise CompileError(f"{context}: Menu input did not store the requested literal")
         return InputRealization("literal_default", default=checked.value)
     if isinstance(checked, Value):
@@ -247,14 +262,16 @@ def deliver_input(group, socket, operand, *, context: str = "node input") -> Inp
         return InputRealization("single_link", links=1)
     checked.bind_group(group)
     if _is_safe_default(socket) and not checked._shared_runtime:
+        # Safe-default preflight has checked this RNA property; its value type depends on the socket.
+        default_socket = cast(_WritableDefaultSocket, socket)
         default = checked.value
         if checked.typ is NFType.INT and _input_type(socket) is NFType.FLOAT:
             default = canonicalize_group_input_default(NFType.FLOAT, default)
         try:
-            socket.default_value = default
+            default_socket.default_value = default
         except Exception as exc:
             raise CompileError(f"{context}: failed to assign socket default: {exc}") from exc
-        actual = socket.default_value
+        actual = default_socket.default_value
         if not _same_value(default, actual):
             raise CompileError(f"{context}: Blender did not store an equivalent socket default")
         return InputRealization("literal_default", default=default)
@@ -266,14 +283,16 @@ def deliver_input(group, socket, operand, *, context: str = "node input") -> Inp
     return InputRealization("single_link", links=1)
 
 
-def _vector_value(group, components, x=0, y=0):
+def _vector_value(group: NodeTree, components: object, x: float = 0, y: float = 0) -> Value:
     """Create a native Vector value with canonical component defaults."""
 
-    values = canonicalize_group_input_default(TYPE_VECTOR, components)
+    values = cast(tuple[float, float, float], canonicalize_group_input_default(TYPE_VECTOR, components))
     return _combine_xyz_mixed(group, list(values), x, y)
 
 
-def _combine_xyz_mixed(group, comps, x=0, y=0):
+def _combine_xyz_mixed(
+    group: NodeTree, comps: Sequence[BackendOperand | int | float], x: float = 0, y: float = 0,
+) -> Value:
     """Create a vector from numeric Values and/or compile-time numeric constants.
 
     Static components are written into the Combine XYZ socket defaults instead of

@@ -367,3 +367,24 @@ def test_builtin_inventory_is_shared_by_analysis_and_namespace_registration():
         builtin_registry.CALLABLE_BUILTIN_NAMES | builtin_registry.RUNTIME_BUILTIN_NAMES
     )
     assert isinstance(builtin_registry.BUILTIN_NAMES, frozenset)
+
+
+@pytest.mark.parametrize('module', [
+    'values', 'socket_types', 'input_delivery', 'group_build_request', 'mesh_compute.contracts',
+])
+def test_physical_operand_contracts_import_without_runtime_bpy(module):
+    """Installed typing stubs keep cold operand/build contracts independent of runtime bpy and backend startup."""
+    root = Path(__file__).resolve().parents[2]
+    code = f"""
+import importlib
+import importlib.util
+import sys
+assert importlib.util.find_spec('bpy') is None
+importlib.import_module('NodeForge.blender.{module}')
+assert 'bpy' not in sys.modules
+assert 'bpy.types' not in sys.modules
+assert 'NodeForge.blender.group_backend' not in sys.modules
+assert importlib.util.find_spec('bpy') is None
+"""
+    env = dict(os.environ, PYTHONPATH=str(root.parent))
+    subprocess.run([sys.executable, '-c', code], cwd=root, env=env, check=True)

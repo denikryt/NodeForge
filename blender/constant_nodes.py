@@ -1,5 +1,12 @@
 """Primitive native node allocation and typed scalar constant producers."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from bpy.types import Node, NodeTree
+
 from ..core.errors import CompileError
 from ..core.value_defaults import (
     normalize_float_constant, normalize_int_constant, canonicalize_color_components,
@@ -9,7 +16,7 @@ from .values import Value
 
 
 
-def _new_node(group, bl_idname, x=0, y=0):
+def _new_node(group: NodeTree, bl_idname: str, x: float = 0, y: float = 0) -> Node:
     """Allocate a native node at the requested editor coordinates."""
     node = group.nodes.new(bl_idname)
     node.location = (x, y)

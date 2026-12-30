@@ -7,9 +7,16 @@ select = ["E9", "F"]
 ignore = ["F401", "F402", "F403", "F405", "F811", "F821", "F841"]
 
 [tool.basedpyright]
-include = ["semantic", "core/errors.py", "core/nf_types.py", "core/compiler_identities.py", "core/class_types.py", "core/value_defaults.py", "core/source_catalog.py"]
+include = ["semantic", "core/errors.py", "core/nf_types.py", "core/compiler_identities.py", "core/class_types.py", "core/value_defaults.py", "core/source_catalog.py", "blender/values.py", "blender/socket_types.py", "blender/input_delivery.py", "blender/group_build_request.py", "blender/mesh_compute/contracts.py"]
 pythonVersion = "3.13"
 typeCheckingMode = "basic"
+
+[[tool.basedpyright.executionEnvironments]]
+root = "blender"
+reportMissingModuleSource = false
+
+[[tool.basedpyright.executionEnvironments]]
+root = "."
 
 [tool.importlinter]
 root_package = "NodeForge"
