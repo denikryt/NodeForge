@@ -282,3 +282,122 @@ def nf_fixture(x: Float['X']):
     panel([x], name="Late")
     return x
 ''', "panel()", "NFTest_panel_after_repeat")
+
+
+def test_reconciliation_rejects_ambiguous_native_fallback_without_guessing_ids():
+    """Duplicate old name/type matches are replaced by one newly allocated native socket."""
+    from NodeForge.blender.interface import reconcile_group_interface
+    from NodeForge.core.nf_types import NFType
+    from NodeForge.semantic.callable_contracts import GroupInputContract
+
+    group = bpy.data.node_groups.new('NFInterfaceAmbiguousFallback', 'GeometryNodeTree')
+    try:
+        first = group.interface.new_socket(name='Value', in_out='INPUT', socket_type='NodeSocketFloat')
+        second = group.interface.new_socket(name='Value', in_out='INPUT', socket_type='NodeSocketFloat')
+        old_ids = {first.identifier, second.identifier}
+        inputs, outputs = reconcile_group_interface(
+            group, (GroupInputContract(None, 'Value', NFType.FLOAT, None, False, None),), (),
+        )
+        assert isinstance(inputs, tuple) and isinstance(outputs, tuple)
+        assert len(inputs) == 1 and outputs == ()
+        assert inputs[0].identifier not in old_ids
+        assert [(item.identifier, item.name) for item in group.interface.items_tree] == [(inputs[0].identifier, 'Value')]
+    finally:
+        bpy.data.node_groups.remove(group)
+
+
+def test_reconciliation_retains_declaration_ids_across_rename_reorder_and_panel_defaults():
+    """Logical provenance retains physical IDs while final panel positions receive fresh metadata."""
+    from NodeForge.blender import interface
+    from NodeForge.core.compiler_identities import InputDeclarationId
+    from NodeForge.core.nf_types import NFType
+    from NodeForge.semantic.callable_contracts import GroupInputContract, GroupOutputContract
+    from NodeForge.semantic.ir import IRPanelDeclaration
+
+    group = bpy.data.node_groups.new('NFInterfaceDeclarationOrder', 'GeometryNodeTree')
+    left = InputDeclarationId('interface:test', 'left', 0)
+    right = InputDeclarationId('interface:test', 'right', 0)
+    try:
+        original = (GroupInputContract('left', 'Left', NFType.FLOAT, 1.0, True, left),
+                    GroupInputContract('right', 'Right', NFType.FLOAT, 2.0, True, right))
+        result = (GroupOutputContract(0, 'Result', NFType.FLOAT),)
+        inputs, outputs = interface.reconcile_group_interface(group, original, result)
+        ids = (inputs[0].identifier, inputs[1].identifier, outputs[0].identifier)
+        changed = (GroupInputContract('right', 'Right renamed', NFType.FLOAT, 4.0, True, right),
+                   GroupInputContract('left', 'Left renamed', NFType.FLOAT, 3.0, True, left))
+        inputs, outputs = interface.reconcile_group_interface(
+            group, changed, result, panels=(IRPanelDeclaration((left,), 'Moved', True),),
+        )
+        assert (inputs[0].identifier, inputs[1].identifier, outputs[0].identifier) == (ids[1], ids[0], ids[2])
+        assert [item.name for item in inputs] == ['Right renamed', 'Left renamed']
+        assert [item.default_value for item in inputs] == [4.0, 3.0]
+        assert _parent_name(inputs[0]) == '' and _parent_name(inputs[1]) == 'Moved'
+        assert _interface_panels(group)[0].default_closed is True
+        records = interface._get_group_input_declarations(group)
+        assert set(records) == {left.stable_key(), right.stable_key()}
+        for declaration, item, default in ((right, inputs[0], 4.0), (left, inputs[1], 3.0)):
+            record = records[declaration.stable_key()]
+            assert record['declaration_id'] == declaration
+            assert record['display_name'] == item.name and record['default'] == default
+            assert record['socket_type'] == 'NodeSocketFloat' and record['occurrence'] == 0
+    finally:
+        bpy.data.node_groups.remove(group)
+
+
+@pytest.mark.parametrize('phase', ['panels', 'metadata'])
+def test_interface_reconciliation_failure_preserves_published_schema_and_external_users(monkeypatch, phase):
+    """Mutation failures in the working interface cannot alter the published tree or its users."""
+    from NodeForge.blender import interface
+
+    source = '''def nf_fixture(left: Float["Left"] = 1.0, right: Float["Right"] = 2.0) -> Float:
+    panel([left], name="First")
+    return left + right
+'''
+    changed = '''def nf_fixture(left: Float["Left renamed"] = 3.0, right: Float["Right"] = 4.0) -> Float:
+    panel([right], name="Moved", collapsed=True)
+    return left + right
+'''
+    group = compile_group(source, 'NFInterfaceFailedReconcile')
+    consumer = bpy.data.node_groups.new('NFInterfaceFailedReconcileUser', 'GeometryNodeTree')
+    try:
+        call = consumer.nodes.new('GeometryNodeGroup')
+        call.node_tree = group
+        call.inputs[0].default_value = 9.0
+        sink = consumer.nodes.new('ShaderNodeMath')
+        consumer.links.new(call.outputs[0], sink.inputs[0])
+        pointer = group.as_pointer()
+        before = interface._interface_signature(group)
+        declarations = interface._get_group_input_declarations(group)
+        defaults = interface._get_group_input_defaults(group)
+        groups_before = {item.as_pointer() for item in bpy.data.node_groups}
+        failure = RuntimeError('interface reconciliation mutation failed')
+        target = '_create_interface_panel' if phase == 'panels' else 'write_class_socket_contracts'
+        original = getattr(interface, target)
+        candidates = []
+
+        def fail(candidate, *args, **kwargs):
+            """Fail after native changes at the selected existing transaction boundary."""
+            original(candidate, *args, **kwargs)
+            assert candidate.as_pointer() != pointer
+            if phase == 'metadata':
+                values = [item.default_value for item in candidate.interface.items_tree
+                          if item.item_type == 'SOCKET' and item.in_out == 'INPUT']
+                assert sorted(values) == [3.0, 4.0]
+            candidates.append(candidate.as_pointer())
+            raise failure
+
+        monkeypatch.setattr(interface, target, fail)
+        with pytest.raises(RuntimeError) as caught:
+            compiler.update_expression_group(group, changed)
+        assert caught.value is failure and len(candidates) == 1
+        assert group.as_pointer() == call.node_tree.as_pointer() == pointer
+        assert interface._interface_signature(group) == before
+        assert interface._get_group_input_declarations(group) == declarations
+        assert interface._get_group_input_defaults(group) == defaults
+        assert call.inputs[0].default_value == 9.0
+        assert len(consumer.links) == 1
+        assert consumer.links[0].from_socket == call.outputs[0] and consumer.links[0].to_socket == sink.inputs[0]
+        assert {item.as_pointer() for item in bpy.data.node_groups} == groups_before
+    finally:
+        bpy.data.node_groups.remove(consumer)
+        bpy.data.node_groups.remove(group)

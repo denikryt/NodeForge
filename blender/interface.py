@@ -1,19 +1,24 @@
 """Group interface socket creation, defaults, and persistence helpers."""
 
 from ..semantic.class_socket_contracts import read_class_socket_contracts, write_class_socket_contracts
-from ..core.class_types import ClassType, physical_type
+from ..core.class_types import ClassType, RuntimeType, physical_type
 
 INPUT_DEFAULTS_PROP = "nf_input_defaults"
 INPUT_DECLARATIONS_PROP = "nf_input_declarations"
 INPUT_DECLARATIONS_SCHEMA_VERSION = 1
 NAMED_RESULTS_PROP = "nodeforge_named_results_v1"
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from bpy.types import NodeTree, NodeTreeInterfaceSocket
 
 from ..core.errors import CompileError, InternalCompilerError
 from .socket_types import socket_type_for_nf_type
 from ..core.compiler_identities import InputDeclarationId
 from ..core.nf_types import NFType, serialize_nf_type
 from ..semantic.callable_contracts import GroupInputContract, GroupOutputContract
+from ..semantic.ir import IRPanelDeclaration
 from ..core.value_defaults import canonicalize_color_components
 
 
@@ -426,63 +431,76 @@ def _runtime_output_for_interface_item(group_input, group, interface_item):
     raise InternalCompilerError("Internal error: newly created input socket has no Group Input output")
 
 
-def reconcile_group_interface(group, inputs: Sequence[GroupInputContract],
-                              outputs: Sequence[GroupOutputContract], *, panels=(), class_schemas=()):
-    """Reconcile a function's declared interface in its native working tree.
+class _InterfaceSocketSelection:
+    """Own saved provenance and retained native socket selection for one reconciliation."""
 
-    Consume GroupInputContract and GroupOutputContract records directly.
-    Preserve unambiguous native socket IDs, then resolve panel layout and
-    record fresh provenance from the final schema.
-    """
-    previous_classes = read_class_socket_contracts(group, verify_saved=True)
-    schemas = dict(class_schemas)
-    def compatible(item, typ):
-        desired = (typ, schemas[typ]) if isinstance(typ, ClassType) else None
-        return previous_classes.get((item.in_out, item.identifier)) == desired
-    old = [item for item in group.interface.items_tree if item.item_type == "SOCKET"]
-    provenance = _get_group_input_declarations(group)
-    by_locator = {_interface_socket_key(group, item): item for item in old if item.in_out == "INPUT"}
-    by_declaration = {
-        key: by_locator.get((record["display_name"], record["socket_type"], record["occurrence"]))
-        for key, record in provenance.items()
-    }
-    declared_old = {item.identifier for item in by_declaration.values() if item is not None}
-    used = set()
+    def __init__(
+        self, group: "NodeTree",
+        class_schemas: Mapping[ClassType, str] | Iterable[tuple[ClassType, str]],
+    ) -> None:
+        """Capture saved class contracts and existing declaration provenance before any native mutation."""
+        self.group = group
+        self.previous_classes = read_class_socket_contracts(self.group, verify_saved=True)
+        self.schemas = dict(class_schemas)
+        self.old = [item for item in self.group.interface.items_tree if item.item_type == "SOCKET"]
+        self.provenance = _get_group_input_declarations(self.group)
+        self.by_locator = {_interface_socket_key(self.group, item): item for item in self.old if item.in_out == "INPUT"}
+        self.by_declaration = {
+            key: self.by_locator.get((record["display_name"], record["socket_type"], record["occurrence"]))
+            for key, record in self.provenance.items()
+        }
+        self.declared_old = {item.identifier for item in self.by_declaration.values() if item is not None}
+        self.used = set()
 
-    def choose(direction, label, typ, declaration=None):
-        """Prefer existing logical provenance; use unique exact physical fallback."""
+    def _compatible(self, item: "NodeTreeInterfaceSocket", typ: RuntimeType) -> bool:
+        """Require the saved nominal class identity and schema to match the requested socket."""
+        desired = (typ, self.schemas[typ]) if isinstance(typ, ClassType) else None
+        return self.previous_classes.get((item.in_out, item.identifier)) == desired
+
+    def _choose(
+        self, direction: str, label: str, typ: RuntimeType,
+        declaration: InputDeclarationId | None = None,
+    ) -> "NodeTreeInterfaceSocket | None":
+        """Prefer exact declaration provenance, then one unambiguous compatible physical fallback."""
         native_type = socket_type_for_nf_type(typ)
         key = declaration.stable_key() if declaration is not None else None
-        prior = by_declaration.get(key)
+        prior = self.by_declaration.get(key)
         if prior is not None:
-            if _interface_socket_type_name(prior) == native_type and prior.identifier not in used and compatible(prior, typ):
+            if _interface_socket_type_name(prior) == native_type and prior.identifier not in self.used and self._compatible(prior, typ):
                 return prior
             return None
-        matches = [item for item in old if item.in_out == direction
+        matches = [item for item in self.old if item.in_out == direction
                    and item.name == label and _interface_socket_type_name(item) == native_type
-                   and item.identifier not in used and item.identifier not in declared_old and compatible(item, typ)]
+                   and item.identifier not in self.used and item.identifier not in self.declared_old and self._compatible(item, typ)]
         return matches[0] if len(matches) == 1 else None
 
-    def socket(direction, label, typ, declaration=None):
-        """Select or allocate one final interface item, never predict an ID."""
-        item = choose(direction, label, typ, declaration)
+    def socket(
+        self, direction: str, label: str, typ: RuntimeType,
+        declaration: InputDeclarationId | None = None,
+    ) -> "NodeTreeInterfaceSocket":
+        """Retain or allocate a real native interface item without predicting its identifier."""
+        item = self._choose(direction, label, typ, declaration)
         if item is None:
-            item = group.interface.new_socket(
+            item = self.group.interface.new_socket(
                 name=label, in_out=direction, socket_type=socket_type_for_nf_type(typ),
             )
         item.name = label
-        used.add(item.identifier)
+        self.used.add(item.identifier)
         return item
 
-    in_items = [socket("INPUT", contract.display_name, contract.typ,
-                       contract.interface_origin if isinstance(contract.interface_origin, InputDeclarationId) else None)
-                for contract in inputs]
-    out_items = [socket("OUTPUT", contract.display_name, contract.typ) for contract in outputs]
-    for item in old:
-        if item.identifier not in used:
-            group.interface.remove(item)
+    def remove_unused(self) -> None:
+        """Remove only old sockets not selected for the final input and output contracts."""
+        for item in self.old:
+            if item.identifier not in self.used:
+                self.group.interface.remove(item)
 
-    # Flatten retained sockets before applying the source-ordered panel layout.
+
+def _layout_group_interface(
+    group: "NodeTree", inputs: Sequence[GroupInputContract],
+    in_items: list["NodeTreeInterfaceSocket"], out_items: list["NodeTreeInterfaceSocket"],
+    panels: Sequence[IRPanelDeclaration],
+) -> None:
+    """Flatten retained sockets, restore output/input order and apply the source-ordered panel layout."""
     for item in tuple(group.interface.items_tree):
         if item.item_type == "PANEL":
             group.interface.remove(item, move_content_to_parent=True)
@@ -494,6 +512,11 @@ def reconcile_group_interface(group, inputs: Sequence[GroupInputContract],
         _create_interface_panel(group, [by_origin[origin] for origin in panel.member_origins],
                                 panel.name, collapsed=panel.collapsed)
 
+
+def _apply_interface_input_defaults(
+    group: "NodeTree", inputs: Sequence[GroupInputContract], in_items: list["NodeTreeInterfaceSocket"],
+) -> None:
+    """Reset declaration metadata and apply defaults against the final realized socket positions."""
     group[INPUT_DEFAULTS_PROP] = {}
     if INPUT_DECLARATIONS_PROP in group:
         del group[INPUT_DECLARATIONS_PROP]
@@ -516,8 +539,29 @@ def reconcile_group_interface(group, inputs: Sequence[GroupInputContract],
             _record_group_input_declaration(group, decl, label, physical_type(typ), default, interface_item=item)
         elif default is not None:
             _record_group_input_default(group, label, typ, default, interface_item=item)
+
+
+def reconcile_group_interface(
+    group: "NodeTree", inputs: Sequence[GroupInputContract], outputs: Sequence[GroupOutputContract], *,
+    panels: Sequence[IRPanelDeclaration] = (),
+    class_schemas: Mapping[ClassType, str] | Iterable[tuple[ClassType, str]] = (),
+) -> "tuple[tuple[NodeTreeInterfaceSocket, ...], tuple[NodeTreeInterfaceSocket, ...]]":
+    """Reconcile a function's declared interface in its native working tree.
+
+    Consume GroupInputContract and GroupOutputContract records directly.
+    Preserve unambiguous native socket IDs, then resolve panel layout and
+    record fresh provenance from the final schema.
+    """
+    selection = _InterfaceSocketSelection(group, class_schemas)
+    in_items = [selection.socket("INPUT", contract.display_name, contract.typ,
+                       contract.interface_origin if isinstance(contract.interface_origin, InputDeclarationId) else None)
+                for contract in inputs]
+    out_items = [selection.socket("OUTPUT", contract.display_name, contract.typ) for contract in outputs]
+    selection.remove_unused()
+    _layout_group_interface(group, inputs, in_items, out_items, panels)
+    _apply_interface_input_defaults(group, inputs, in_items)
     write_class_socket_contracts(group, [
-        (item, contract.typ, schemas[contract.typ])
+        (item, contract.typ, selection.schemas[contract.typ])
         for contracts, items in ((inputs, in_items), (outputs, out_items))
         for contract, item in zip(contracts, items) if isinstance(contract.typ, ClassType)
     ])
