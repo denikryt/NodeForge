@@ -53,7 +53,7 @@ class FunctionMaterializationContext:
 class MaterializedFunctionGroup:
     """Return one materialized group together with its derived physical identity."""
 
-    group: object
+    group: NodeTree
     instance_key: str
     owner_scope: str | None
 

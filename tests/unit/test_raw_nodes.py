@@ -113,6 +113,17 @@ def _write_v2_metadata(node, *, inputs=(), outputs=(), mode=None):
     )
 
 
+@pytest.mark.parametrize("typ", [TYPE_BOOL, TYPE_VECTOR, TYPE_GEOMETRY])
+def test_float_input_type_mismatch_reports_allowed_types(typ):
+    """Report both legal Float input types instead of comparing enum members."""
+    socket = _FakeSocket("Value", "Value")
+    with pytest.raises(CompileError) as error:
+        raw_nodes._validate_runtime_socket_type(
+            socket, typ, direction="input", context="node()", socket_name="Value",
+        )
+    assert str(error.value) == f"node(): input socket 'Value' expects FLOAT or INT, got {typ}"
+
+
 def test_type_token_names_are_authoritative_runtime_types():
     assert TYPE_TOKEN_NAMES == {
         "Float": TYPE_FLOAT,

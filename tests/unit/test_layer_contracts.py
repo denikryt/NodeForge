@@ -371,9 +371,11 @@ def test_builtin_inventory_is_shared_by_analysis_and_namespace_registration():
 
 @pytest.mark.parametrize('module', [
     'values', 'socket_types', 'input_delivery', 'group_build_request', 'mesh_compute.contracts',
+    'constant_nodes', 'nodes', 'geometry', 'class_bundles', 'object_info', 'raw_nodes',
+    'interface', 'root_inputs', 'root_outputs', 'ir_lowering', 'node_selection',
 ])
 def test_physical_operand_contracts_import_without_runtime_bpy(module):
-    """Installed typing stubs keep cold operand/build contracts independent of runtime bpy and backend startup."""
+    """Typed physical modules import cold without runtime bpy or backend startup."""
     root = Path(__file__).resolve().parents[2]
     code = f"""
 import importlib

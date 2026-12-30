@@ -1,5 +1,20 @@
 """Group interface socket creation, defaults, and persistence helpers."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Literal, Protocol, TypeGuard, TypedDict, MutableSequence, cast
+
+if TYPE_CHECKING:
+    from bpy.types import (
+        NodeTree,
+        NodeTreeInterface,
+        NodeTreeInterfaceItem,
+        NodeTreeInterfaceSocket,
+        NodeTreeInterfacePanel,
+        NodeSocket,
+        NodeGroupInput,
+    )
+
 from ..semantic.class_socket_contracts import read_class_socket_contracts, write_class_socket_contracts
 from ..core.class_types import ClassType, RuntimeType, physical_type
 
@@ -8,11 +23,8 @@ INPUT_DECLARATIONS_PROP = "nf_input_declarations"
 INPUT_DECLARATIONS_SCHEMA_VERSION = 1
 NAMED_RESULTS_PROP = "nodeforge_named_results_v1"
 from collections.abc import Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from bpy.types import NodeTree, NodeTreeInterfaceSocket
-
+from .input_delivery import _WritableDefaultSocket
+from .socket_types import node_inputs, node_outputs
 from ..core.errors import CompileError, InternalCompilerError
 from .socket_types import socket_type_for_nf_type
 from ..core.compiler_identities import InputDeclarationId
@@ -22,28 +34,78 @@ from ..semantic.ir import IRPanelDeclaration
 from ..core.value_defaults import canonicalize_color_components
 
 
-def _interface_signature(tree):
+class _IDPropertyItems(Protocol):
+    """Borrow the IDProperty group's items operation during best-effort conversion."""
+
+    def items(self) -> Iterable[tuple[object, object]]:
+        """Iterate the original IDProperty key/value pairs."""
+        ...
+
+
+class _InterfaceSocketFactory(Protocol):
+    """Describe the RNA socket constructor's dynamic registered socket type names."""
+
+    def __call__(self, *, name: str, in_out: Literal["INPUT", "OUTPUT"], socket_type: str) -> NodeTreeInterfaceSocket:
+        """Create a socket using a registered idname, including types absent from stub enums."""
+        ...
+
+
+def _tree_interface(tree: NodeTree) -> NodeTreeInterface:
+    """Return the interface owned by the validated Geometry Nodes target."""
+    return cast("NodeTreeInterface", tree.interface)
+
+
+def _is_socket_item(item: NodeTreeInterfaceItem) -> TypeGuard[NodeTreeInterfaceSocket]:
+    """Narrow the existing native SOCKET kind check without requiring RNA isinstance."""
+    return item.item_type == "SOCKET"
+
+
+def _new_interface_socket(
+    tree: NodeTree,
+    *,
+    name: str,
+    in_out: Literal["INPUT", "OUTPUT"],
+    socket_type: str,
+) -> NodeTreeInterfaceSocket:
+    """Call the real RNA constructor with its supported registered socket idname."""
+    constructor = cast(_InterfaceSocketFactory, _tree_interface(tree).new_socket)
+    return constructor(name=name, in_out=in_out, socket_type=socket_type)
+
+
+class _InputDeclarationRecord(TypedDict):
+    """Validated declaration metadata consumed by native interface reconciliation."""
+
+    declaration_id: InputDeclarationId
+    display_name: str
+    nf_type: str
+    socket_type: str
+    occurrence: int
+    has_default: bool
+    default: object
+
+
+def _interface_signature(tree: NodeTree) -> tuple[tuple[object, ...], ...]:
     """Capture immutable interface ordering, identities and defaults for validation."""
     signature = []
-    for item in tree.interface.items_tree:
+    for item in _tree_interface(tree).items_tree:
         default = getattr(item, 'default_value', None)
         if default is not None and not isinstance(default, (int, float, bool, str)):
             try:
                 default = tuple(default)
             except TypeError:
                 default = repr(default)
-        signature.append((item.item_type, item.name, getattr(item, 'identifier', None),
+        signature.append((item.item_type, cast("NodeTreeInterfaceSocket | NodeTreeInterfacePanel", item).name, getattr(item, 'identifier', None),
                           getattr(item, 'in_out', None), getattr(item, 'socket_type', None),
                           default))
     return tuple(signature)
 
 
-def has_named_results(group):
+def has_named_results(group: NodeTree) -> bool:
     """Read the persistent result carrier; legacy groups are positional."""
     return bool(group.get(NAMED_RESULTS_PROP, False))
 
 
-def set_named_results(group, named):
+def set_named_results(group: NodeTree, named: bool) -> None:
     """Persist named shape or remove the marker for positional results."""
     if named:
         group[NAMED_RESULTS_PROP] = True
@@ -51,7 +113,7 @@ def set_named_results(group, named):
         del group[NAMED_RESULTS_PROP]
 
 
-def _json_safe_default(value):
+def _json_safe_default(value: object) -> object:
     """Return an IDProperty-safe representation of one script default."""
     if value is None:
         return None
@@ -68,42 +130,43 @@ def _json_safe_default(value):
     return value
 
 
-def _set_socket_default(socket, value):
+def _set_socket_default(socket: NodeSocket | NodeTreeInterfaceSocket | None, value: object) -> bool:
     """Set a Blender socket/interface default robustly across socket classes."""
     if socket is None or value is None:
         return False
+    native = cast(_WritableDefaultSocket, socket)
     socket_type = _interface_socket_type_name(socket)
     if socket_type in {"NodeSocketColor", "NodeTreeInterfaceSocketColor"}:
         rgba = canonicalize_color_components(value)
         try:
-            socket.default_value = rgba
+            native.default_value = rgba
         except Exception as exc:
             raise CompileError(f"Failed to assign Color group input default: {exc}") from exc
-        if tuple(socket.default_value) != rgba:
+        if tuple(cast(Iterable[float], native.default_value)) != rgba:
             raise CompileError("Blender altered the Color group input default")
         return True
     try:
         if isinstance(value, (tuple, list)):
             try:
-                socket.default_value = (float(value[0]), float(value[1]), float(value[2]))
+                native.default_value = (float(value[0]), float(value[1]), float(value[2]))
             except Exception:
-                socket.default_value[0] = float(value[0])
-                socket.default_value[1] = float(value[1])
-                socket.default_value[2] = float(value[2])
+                cast(MutableSequence[float], native.default_value)[0] = float(value[0])
+                cast(MutableSequence[float], native.default_value)[1] = float(value[1])
+                cast(MutableSequence[float], native.default_value)[2] = float(value[2])
         elif isinstance(value, str):
-            socket.default_value = value
+            native.default_value = value
         elif isinstance(value, bool):
-            socket.default_value = bool(value)
+            native.default_value = bool(value)
         elif isinstance(value, int):
-            socket.default_value = int(value)
+            native.default_value = int(value)
         else:
-            socket.default_value = float(value)
+            native.default_value = float(cast(float, value))
         return True
     except Exception:
         return False
 
 
-def _interface_socket_type_name(item, typ: NFType | None = None) -> str:
+def _interface_socket_type_name(item: NodeTreeInterfaceItem | NodeSocket | None, typ: NFType | None = None) -> str:
     """Return the physical Blender socket-class token for an interface item."""
     for attr in ("bl_socket_idname", "socket_type"):
         value = getattr(item, attr, None)
@@ -114,7 +177,7 @@ def _interface_socket_type_name(item, typ: NFType | None = None) -> str:
     return ""
 
 
-def _same_interface_item(candidate, item) -> bool:
+def _same_interface_item(candidate: NodeTreeInterfaceItem, item: NodeTreeInterfaceItem) -> bool:
     """Return whether two Blender RNA proxies identify the same interface item."""
     candidate_identifier = getattr(candidate, "identifier", None)
     item_identifier = getattr(item, "identifier", None)
@@ -126,12 +189,14 @@ def _same_interface_item(candidate, item) -> bool:
         return candidate is item
 
 
-def _interface_socket_key(group, item, typ: NFType | None = None):
+def _interface_socket_key(
+    group: NodeTree, item: NodeTreeInterfaceItem, typ: NFType | None = None
+) -> tuple[str, str, int]:
     """Return ``(name, socket_type, occurrence)`` for one input interface item."""
     name = str(getattr(item, "name", ""))
     socket_type = _interface_socket_type_name(item, typ)
     occurrence = 0
-    for candidate in getattr(group.interface, "items_tree", []):
+    for candidate in getattr(_tree_interface(group), "items_tree", []):
         if getattr(candidate, "item_type", None) != "SOCKET" or getattr(candidate, "in_out", None) != "INPUT":
             continue
         same_item = _same_interface_item(candidate, item)
@@ -144,7 +209,9 @@ def _interface_socket_key(group, item, typ: NFType | None = None):
     raise InternalCompilerError(f'Internal error: input interface item {name!r} is not attached to the group')
 
 
-def _record_group_input_default(group, name, typ: NFType, default, *, interface_item=None):
+def _record_group_input_default(
+    group: NodeTree, name: str, typ: NFType, default: object, *, interface_item: NodeTreeInterfaceSocket | None = None
+) -> None:
     """Persist one exact input default using occurrence-aware physical identity."""
     if not isinstance(typ, NFType):
         raise TypeError("typ must be an NFType")
@@ -190,7 +257,7 @@ def _record_group_input_default(group, name, typ: NFType, default, *, interface_
     group[INPUT_DEFAULTS_PROP] = data
 
 
-def _idprop_to_plain(value):
+def _idprop_to_plain(value: object) -> object:
     """Convert Blender IDProperty groups/arrays into ordinary Python values."""
     if value is None:
         return None
@@ -200,16 +267,16 @@ def _idprop_to_plain(value):
         return [_idprop_to_plain(v) for v in value]
     try:
         if not hasattr(value, "items"):
-            return [_idprop_to_plain(v) for v in value]
+            return [_idprop_to_plain(v) for v in cast(Iterable[object], value)]
     except Exception:
         pass
     try:
-        return {str(k): _idprop_to_plain(v) for k, v in value.items()}
+        return {str(k): _idprop_to_plain(v) for k, v in cast(_IDPropertyItems, value).items()}
     except Exception:
         return value
 
 
-def _serialize_input_declaration_id(declaration_id: InputDeclarationId) -> dict:
+def _serialize_input_declaration_id(declaration_id: InputDeclarationId) -> dict[str, str | int]:
     """Return one deterministic IDProperty-safe declaration identity record."""
     if not isinstance(declaration_id, InputDeclarationId):
         raise TypeError("declaration_id must be an InputDeclarationId")
@@ -220,7 +287,7 @@ def _serialize_input_declaration_id(declaration_id: InputDeclarationId) -> dict:
     }
 
 
-def _deserialize_input_declaration_id(value) -> InputDeclarationId:
+def _deserialize_input_declaration_id(value: object) -> InputDeclarationId:
     """Parse one persisted declaration identity or raise a controlled metadata error."""
     value = _idprop_to_plain(value)
     if not isinstance(value, dict):
@@ -235,7 +302,7 @@ def _deserialize_input_declaration_id(value) -> InputDeclarationId:
         raise CompileError("Malformed NodeForge input declaration identity metadata") from exc
 
 
-def _write_group_input_declarations(group, records) -> None:
+def _write_group_input_declarations(group: NodeTree, records: Sequence[_InputDeclarationRecord]) -> None:
     """Persist deterministic versioned explicit-input declaration metadata."""
     ordered = sorted(records, key=lambda record: record["declaration_id"].stable_key())
     payload = {
@@ -259,7 +326,7 @@ def _write_group_input_declarations(group, records) -> None:
         raise CompileError("Failed to persist NodeForge input declaration metadata") from exc
 
 
-def _get_group_input_declarations(group):
+def _get_group_input_declarations(group: NodeTree | None) -> dict[str, _InputDeclarationRecord]:
     """Return validated declaration records keyed by stable declaration identity."""
     if group is None:
         return {}
@@ -315,13 +382,13 @@ def _get_group_input_declarations(group):
 
 
 def _record_group_input_declaration(
-    group,
+    group: NodeTree,
     declaration_id: InputDeclarationId,
     display_name: str,
     typ: NFType,
-    default,
+    default: object,
     *,
-    interface_item,
+    interface_item: NodeTreeInterfaceSocket,
 ) -> None:
     """Persist one explicit input's durable identity and current physical locator."""
     if not isinstance(declaration_id, InputDeclarationId):
@@ -354,7 +421,7 @@ def _legacy_socket_type(token: str) -> str:
     return socket_type_for_nf_type(typ)
 
 
-def _get_group_input_defaults(group):
+def _get_group_input_defaults(group: NodeTree) -> dict[tuple[str, str, int], dict[str, object]]:
     """Return merged implicit and explicit defaults keyed by physical socket identity."""
     if group is None:
         return {}
@@ -408,7 +475,9 @@ def _get_group_input_defaults(group):
         }
     return normalized
 
-def _runtime_output_for_interface_item(group_input, group, interface_item):
+def _runtime_output_for_interface_item(
+    group_input: NodeGroupInput, group: NodeTree, interface_item: NodeTreeInterfaceSocket
+) -> NodeSocket:
     """Resolve the Group Input output for one newly created interface item without name matching."""
     identifier = getattr(interface_item, "identifier", None)
     if identifier:
@@ -418,7 +487,7 @@ def _runtime_output_for_interface_item(group_input, group, interface_item):
 
     input_items = [
         item
-        for item in getattr(group.interface, "items_tree", [])
+        for item in getattr(_tree_interface(group), "items_tree", [])
         if getattr(item, "item_type", None) == "SOCKET" and getattr(item, "in_out", None) == "INPUT"
     ]
     try:
@@ -435,17 +504,18 @@ class _InterfaceSocketSelection:
     """Own saved provenance and retained native socket selection for one reconciliation."""
 
     def __init__(
-        self, group: "NodeTree",
+        self,
+        group: "NodeTree",
         class_schemas: Mapping[ClassType, str] | Iterable[tuple[ClassType, str]],
     ) -> None:
         """Capture saved class contracts and existing declaration provenance before any native mutation."""
         self.group = group
         self.previous_classes = read_class_socket_contracts(self.group, verify_saved=True)
         self.schemas = dict(class_schemas)
-        self.old = [item for item in self.group.interface.items_tree if item.item_type == "SOCKET"]
+        self.old = [item for item in _tree_interface(self.group).items_tree if _is_socket_item(item)]
         self.provenance = _get_group_input_declarations(self.group)
         self.by_locator = {_interface_socket_key(self.group, item): item for item in self.old if item.in_out == "INPUT"}
-        self.by_declaration = {
+        self.by_declaration: dict[str | None, NodeTreeInterfaceSocket | None] = {
             key: self.by_locator.get((record["display_name"], record["socket_type"], record["occurrence"]))
             for key, record in self.provenance.items()
         }
@@ -458,7 +528,10 @@ class _InterfaceSocketSelection:
         return self.previous_classes.get((item.in_out, item.identifier)) == desired
 
     def _choose(
-        self, direction: str, label: str, typ: RuntimeType,
+        self,
+        direction: Literal["INPUT", "OUTPUT"],
+        label: str,
+        typ: RuntimeType,
         declaration: InputDeclarationId | None = None,
     ) -> "NodeTreeInterfaceSocket | None":
         """Prefer exact declaration provenance, then one unambiguous compatible physical fallback."""
@@ -475,13 +548,16 @@ class _InterfaceSocketSelection:
         return matches[0] if len(matches) == 1 else None
 
     def socket(
-        self, direction: str, label: str, typ: RuntimeType,
+        self,
+        direction: Literal["INPUT", "OUTPUT"],
+        label: str,
+        typ: RuntimeType,
         declaration: InputDeclarationId | None = None,
     ) -> "NodeTreeInterfaceSocket":
         """Retain or allocate a real native interface item without predicting its identifier."""
         item = self._choose(direction, label, typ, declaration)
         if item is None:
-            item = self.group.interface.new_socket(
+            item = _new_interface_socket(self.group,
                 name=label, in_out=direction, socket_type=socket_type_for_nf_type(typ),
             )
         item.name = label
@@ -492,20 +568,22 @@ class _InterfaceSocketSelection:
         """Remove only old sockets not selected for the final input and output contracts."""
         for item in self.old:
             if item.identifier not in self.used:
-                self.group.interface.remove(item)
+                _tree_interface(self.group).remove(item)
 
 
 def _layout_group_interface(
-    group: "NodeTree", inputs: Sequence[GroupInputContract],
-    in_items: list["NodeTreeInterfaceSocket"], out_items: list["NodeTreeInterfaceSocket"],
+    group: "NodeTree",
+    inputs: Sequence[GroupInputContract],
+    in_items: list["NodeTreeInterfaceSocket"],
+    out_items: list["NodeTreeInterfaceSocket"],
     panels: Sequence[IRPanelDeclaration],
 ) -> None:
     """Flatten retained sockets, restore output/input order and apply the source-ordered panel layout."""
-    for item in tuple(group.interface.items_tree):
+    for item in tuple(_tree_interface(group).items_tree):
         if item.item_type == "PANEL":
-            group.interface.remove(item, move_content_to_parent=True)
+            _tree_interface(group).remove(item, move_content_to_parent=True)
     for index, item in enumerate(out_items + in_items):
-        group.interface.move(item, index)
+        _tree_interface(group).move(item, index)
     by_origin = {contract.interface_origin: item for contract, item in zip(inputs, in_items)
                  if contract.interface_origin is not None}
     for panel in panels:
@@ -514,7 +592,9 @@ def _layout_group_interface(
 
 
 def _apply_interface_input_defaults(
-    group: "NodeTree", inputs: Sequence[GroupInputContract], in_items: list["NodeTreeInterfaceSocket"],
+    group: "NodeTree",
+    inputs: Sequence[GroupInputContract],
+    in_items: list["NodeTreeInterfaceSocket"],
 ) -> None:
     """Reset declaration metadata and apply defaults against the final realized socket positions."""
     group[INPUT_DEFAULTS_PROP] = {}
@@ -529,20 +609,23 @@ def _apply_interface_input_defaults(
         label, typ = contract.display_name, contract.typ
         default = contract.default if contract.has_default else None
         decl = contract.interface_origin
-        physical_default = default if default is not None else native_defaults.get(typ)
+        physical_default = default if default is not None else cast(Mapping[RuntimeType, object], native_defaults).get(typ)
         if physical_default is not None:
             if not _set_socket_default(item, physical_default):
-                raise CompileError(f"Failed to apply {typ.value} interface default")
+                raise CompileError(f"Failed to apply {cast(NFType, typ).value} interface default")
         elif typ in {NFType.OBJECT, NFType.MATERIAL}:
-            item.default_value = None
+            cast(_WritableDefaultSocket, item).default_value = None
         if isinstance(decl, InputDeclarationId):
             _record_group_input_declaration(group, decl, label, physical_type(typ), default, interface_item=item)
         elif default is not None:
-            _record_group_input_default(group, label, typ, default, interface_item=item)
+            _record_group_input_default(group, label, cast(NFType, typ), default, interface_item=item)
 
 
 def reconcile_group_interface(
-    group: "NodeTree", inputs: Sequence[GroupInputContract], outputs: Sequence[GroupOutputContract], *,
+    group: "NodeTree",
+    inputs: Sequence[GroupInputContract],
+    outputs: Sequence[GroupOutputContract],
+    *,
     panels: Sequence[IRPanelDeclaration] = (),
     class_schemas: Mapping[ClassType, str] | Iterable[tuple[ClassType, str]] = (),
 ) -> "tuple[tuple[NodeTreeInterfaceSocket, ...], tuple[NodeTreeInterfaceSocket, ...]]":
@@ -568,7 +651,7 @@ def reconcile_group_interface(
     return tuple(in_items), tuple(out_items)
 
 
-def _is_root_interface_item(item):
+def _is_root_interface_item(item: NodeTreeInterfaceItem) -> bool:
     """Return whether a Blender interface item is attached to the implicit root panel."""
     parent = getattr(item, "parent", None)
     if parent is None:
@@ -576,7 +659,9 @@ def _is_root_interface_item(item):
     return getattr(parent, "name", "") == ""
 
 
-def _create_interface_panel(group, sockets, name, *, collapsed):
+def _create_interface_panel(
+    group: NodeTree, sockets: Sequence[NodeTreeInterfaceSocket], name: str, *, collapsed: bool
+) -> NodeTreeInterfacePanel:
     """Create one root native interface panel and move validated input sockets into it."""
     sockets = list(sockets)
     if not sockets:
@@ -584,7 +669,7 @@ def _create_interface_panel(group, sockets, name, *, collapsed):
     if not isinstance(name, str) or not name:
         raise CompileError("panel() name must be a non-empty string")
 
-    for item in getattr(group.interface, "items_tree", []):
+    for item in getattr(_tree_interface(group), "items_tree", []):
         if (
             getattr(item, "item_type", None) == "PANEL"
             and _is_root_interface_item(item)
@@ -598,9 +683,9 @@ def _create_interface_panel(group, sockets, name, *, collapsed):
         if not _is_root_interface_item(socket):
             raise CompileError(f'panel() input {getattr(socket, "name", "<unnamed>")} already belongs to a panel')
 
-    panel = group.interface.new_panel(name=name, description="", default_closed=bool(collapsed))
+    panel = _tree_interface(group).new_panel(name=name, description="", default_closed=bool(collapsed))
     for index, socket in enumerate(sockets):
-        group.interface.move_to_parent(socket, panel, index)
+        _tree_interface(group).move_to_parent(socket, panel, index)
     return panel
 
 

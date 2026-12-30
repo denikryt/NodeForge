@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from bpy.types import NodeSocket, NodeTree
+    from bpy.types import Node, NodeInputs, NodeOutputs, NodeSocket, NodeTree
 
 from ..core.errors import CompileError
 from ..core.nf_types import NFType
@@ -74,6 +74,23 @@ def validate_runtime_value_socket(
         raise CompileError(f"{context}: runtime socket does not belong to the current Geometry Nodes group")
     # The existing type/output/owner guards above reject missing sockets.
     return cast("NodeSocket", socket)
+
+
+
+
+
+def node_inputs(node: Node) -> NodeInputs:
+    """Return the live input collection owned by a constructed native node.
+
+    Specialized generated stubs mark it optional and restrict dynamic indices;
+    the RNA Node contract always exposes its live NodeInputs collection.
+    """
+    return cast("NodeInputs", node.inputs)
+
+
+def node_outputs(node: Node) -> NodeOutputs:
+    """Return the live output collection owned by a constructed native node."""
+    return cast("NodeOutputs", node.outputs)
 
 
 __all__ = [

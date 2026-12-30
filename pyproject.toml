@@ -7,7 +7,7 @@ select = ["E9", "F"]
 ignore = ["F401", "F402", "F403", "F405", "F811", "F821", "F841"]
 
 [tool.basedpyright]
-include = ["semantic", "core/errors.py", "core/nf_types.py", "core/compiler_identities.py", "core/class_types.py", "core/value_defaults.py", "core/source_catalog.py", "blender/values.py", "blender/socket_types.py", "blender/input_delivery.py", "blender/group_build_request.py", "blender/mesh_compute/contracts.py"]
+include = ["semantic", "core/errors.py", "core/nf_types.py", "core/compiler_identities.py", "core/class_types.py", "core/value_defaults.py", "core/source_catalog.py", "blender/values.py", "blender/socket_types.py", "blender/input_delivery.py", "blender/group_build_request.py", "blender/mesh_compute/contracts.py", "blender/constant_nodes.py", "blender/nodes.py", "blender/geometry.py", "blender/class_bundles.py", "blender/object_info.py", "blender/raw_nodes.py", "blender/interface.py", "blender/root_inputs.py", "blender/root_outputs.py", "blender/ir_lowering.py", "blender/node_selection.py"]
 pythonVersion = "3.13"
 typeCheckingMode = "basic"
 
