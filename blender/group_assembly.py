@@ -1,6 +1,17 @@
 """Physical Blender group assembly for prepared semantic compilations."""
 
-from contextlib import nullcontext
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Iterable, cast
+
+if TYPE_CHECKING:
+    from bpy.types import NodeTree, NodeGroupInput, NodeGroupOutput, NodeTreeInterfaceSocket, NodeSocket
+    from .group_build_request import GroupPublicationBackend
+    from .generated_resources import GeneratedResourceTransaction
+    from ..extensions.registry import ExtensionRegistry
+    from ..semantic.function_instances import FunctionCompilationFrame
+
+from contextlib import AbstractContextManager, nullcontext
 import hashlib
 import logging
 
@@ -9,7 +20,9 @@ from ..core.nf_types import NFType
 from ..core.errors import InternalCompilerError
 from ..core.compiler_identities import BindingId
 from .values import Value, AbsentOperand, make_value
-from .input_delivery import deliver_input
+from .input_delivery import deliver_input, _WritableDefaultSocket
+from .socket_types import node_inputs, node_outputs
+from .interface import _tree_interface
 from .constant_nodes import _new_node
 from .nodes import _socket_type_for
 from .storage import _store_group_source
@@ -35,14 +48,14 @@ from ..core.class_types import ClassType, runtime_type_payload
 
 _logger = logging.getLogger(__name__)
 
-def _assert_prepared_interface_parity(group, prepared: SemanticGroupCompilation) -> None:
+def _assert_prepared_interface_parity(group: NodeTree, prepared: SemanticGroupCompilation) -> None:
     """Assert realized public sockets match the frontend-owned final callable contract."""
     physical_inputs = [
-        item for item in group.interface.items_tree
+        cast("NodeTreeInterfaceSocket", item) for item in _tree_interface(group).items_tree
         if getattr(item, "item_type", None) == "SOCKET" and getattr(item, "in_out", None) == "INPUT"
     ]
     physical_outputs = [
-        item for item in group.interface.items_tree
+        cast("NodeTreeInterfaceSocket", item) for item in _tree_interface(group).items_tree
         if getattr(item, "item_type", None) == "SOCKET" and getattr(item, "in_out", None) == "OUTPUT"
     ]
     if len(physical_inputs) != len(prepared.interface.inputs):
@@ -66,10 +79,10 @@ def _assert_prepared_interface_parity(group, prepared: SemanticGroupCompilation)
                 raise InternalCompilerError("Internal error: semantic input default has no physical default")
             # Blender reads Rotation defaults as Euler; semantic defaults are numeric triples.
             physical_default = canonicalize_group_input_default(
-                contract.typ,
-                tuple(physical.default_value)
+                cast(NFType, contract.typ),
+                tuple(cast(Iterable[float], cast(_WritableDefaultSocket, physical).default_value))
                 if contract.typ in {NFType.COLOR, NFType.ROTATION}
-                else physical.default_value,
+                else cast(_WritableDefaultSocket, physical).default_value,
             )
             if physical_default != contract.default:
                 raise InternalCompilerError("Internal error: physical input default disagrees with semantic interface")
@@ -82,12 +95,12 @@ def _assert_prepared_interface_parity(group, prepared: SemanticGroupCompilation)
 
 
 def _populate_group(
-    group,
+    group: NodeTree,
     request: BlenderGroupBuildRequest,
     *,
-    generated_resource_transaction=None,
-    group_backend=None,
-):
+    generated_resource_transaction: GeneratedResourceTransaction | None = None,
+    group_backend: GroupPublicationBackend | None = None,
+) -> NodeTree:
     """Materialize one already-prepared group without parsing or semantic reanalysis."""
     if not isinstance(request, BlenderGroupBuildRequest):
         raise TypeError("request must be BlenderGroupBuildRequest")
@@ -111,8 +124,8 @@ def _populate_group(
         group, prepared.interface.inputs, prepared.interface.outputs,
         panels=panels, class_schemas=prepared.interface.class_schemas,
     )
-    group_input = _new_node(group, "NodeGroupInput", -1100, 0)
-    group_output = _new_node(group, "NodeGroupOutput", 1100, 0)
+    group_input = cast("NodeGroupInput", _new_node(group, "NodeGroupInput", -1100, 0))
+    group_output = cast("NodeGroupOutput", _new_node(group, "NodeGroupOutput", 1100, 0))
     group_output.is_active_output = True
     runtime_values = {}
     geometry_value = None
@@ -131,7 +144,7 @@ def _populate_group(
         raise InternalCompilerError("Internal error: prepared Geometry input did not materialize")
 
     session = request.source_callable_session
-    materializer = FunctionMaterializer(group_backend=group_backend)
+    materializer = FunctionMaterializer(group_backend=cast("GroupPublicationBackend", group_backend))
     materialization_context = FunctionMaterializationContext(
         function_group_cache=request.function_group_cache if request.function_group_cache is not None else {},
         function_group_transaction=request.function_group_transaction,
@@ -150,14 +163,14 @@ def _populate_group(
         function_materialization_context=materialization_context,
         helper_namespace=request.helper_namespace or request.name,
         extension_registry=(
-            session.resolved_environment.extension_registry
+            cast("ExtensionRegistry", session.resolved_environment.extension_registry)
             if session is not None
             else None
         ),
         generated_resource_transaction=generated_resource_transaction,
     )
 
-    trace_context = nullcontext(None)
+    trace_context: AbstractContextManager[FunctionCompilationFrame | None] = nullcontext(None)
     if request.function_compilation_inputs is not None and request.function_compilation_trace is not None:
         own_inputs = dict(request.function_compilation_inputs)
         own_inputs["named_results"] = named
@@ -190,7 +203,7 @@ def _populate_group(
             current_geometry = body_result.group_context_values.get(GroupContextSlot.CURRENT_GEOMETRY)
             if not isinstance(current_geometry, (Value, AbsentOperand)) or current_geometry.typ is not TYPE_GEOMETRY:
                 raise InternalCompilerError("Internal error: prepared geometry body lost current Geometry value")
-            socket = next(s for s in group_output.inputs if s.identifier == outputs[0].identifier)
+            socket = next(s for s in node_inputs(group_output) if s.identifier == outputs[0].identifier)
             if isinstance(current_geometry, AbsentOperand):
                 deliver_input(group, socket, current_geometry, context="Group Output")
             else:
@@ -208,11 +221,11 @@ def _populate_group(
         for (_source_name, value), contract, item in zip(body_outputs, expected_outputs, out_items):
             if value.typ != contract.typ:
                 raise InternalCompilerError("Internal error: physical output type disagrees with semantic output contract")
-            socket = next(s for s in group_output.inputs if s.identifier == item.identifier)
+            socket = next(s for s in node_inputs(group_output) if s.identifier == item.identifier)
             if isinstance(value, AbsentOperand):
                 deliver_input(group, socket, value, context="Group Output")
             else:
-                group.links.new(value.socket, socket)
+                group.links.new(cast(Value, value).socket, socket)
 
         _assert_prepared_interface_parity(group, prepared)
         # Detached class-aware groups also need a published interface snapshot.

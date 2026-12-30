@@ -3,13 +3,27 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable, Protocol, TypeVar, cast
 
 from .socket_types import validate_runtime_value_socket
 from ..core.nf_types import NFType
 
 if TYPE_CHECKING:
     import bpy
+    from .generated_resources import GeneratedResourceTransaction
+    from .mesh_compute.runtime import PreparedMeshComputeStage
+
+    class _MeshComputeStageSlot(Protocol):
+        """Describe the stage slot attached to a transaction after preparation.
+
+        It stays outside the transaction dataclass fields so ordinary resource
+        transactions retain their original construction and serialization shape.
+        """
+
+        mesh_compute_stage: PreparedMeshComputeStage
+
+
+_ResourceID = TypeVar("_ResourceID", bound="bpy.types.ID")
 
 
 def _safe_name_part(value: str) -> str:
@@ -21,7 +35,7 @@ def _safe_name_part(value: str) -> str:
 class ExtensionBackendValue:
     """Package-facing typed wrapper around one physical Blender runtime socket."""
 
-    socket: object
+    socket: bpy.types.NodeSocket
     typ: NFType
 
     def __post_init__(self) -> None:
@@ -33,7 +47,15 @@ class ExtensionBackendValue:
 class ExtensionBackendContext:
     """Expose the minimal physical realization surface to one extension invocation."""
 
-    def __init__(self, *, group, location, generated_resource_transaction, result_types=(), result_names=None):
+    def __init__(
+        self,
+        *,
+        group: bpy.types.NodeTree,
+        location: tuple[float, float],
+        generated_resource_transaction: GeneratedResourceTransaction,
+        result_types: tuple[NFType, ...] = (),
+        result_names: tuple[str, ...] | None = None,
+    ) -> None:
         """Bind one invocation to the candidate group and immutable typed output contract."""
         if group is None:
             raise ValueError("ExtensionBackendContext requires a target node group")
@@ -71,14 +93,14 @@ class ExtensionBackendContext:
     @property
     def group(self) -> "bpy.types.GeometryNodeTree":
         """Return the exact current candidate Geometry Nodes group."""
-        return self._group
+        return cast("bpy.types.GeometryNodeTree", self._group)
 
     @property
     def location(self) -> tuple[float, float]:
         """Return the ordinary Call IR layout anchor for this invocation."""
         return self._location
 
-    def value(self, socket: object, typ: NFType) -> ExtensionBackendValue:
+    def value(self, socket: bpy.types.NodeSocket, typ: NFType) -> ExtensionBackendValue:
         """Validate and wrap one current-group output socket as a runtime value."""
         if not isinstance(typ, NFType):
             raise TypeError("context.value() typ must be an NFType")
@@ -101,13 +123,23 @@ class ExtensionBackendContext:
         hint = _safe_name_part(name_hint or role or "NodeForge") or "NodeForge"
         return f"NodeForge.{hint}.{tx.owner_group_uuid[:8]}.{tx.generation_uuid[:8]}.{suffix}"
 
-    def _own_and_publish(self, id_obj, kind: str, role: str):
+    def _own_and_publish(self, id_obj: _ResourceID, kind: str, role: str) -> _ResourceID:
         """Own one new exact ID before publishing persistent generated-resource metadata."""
         self._generated_resource_transaction.add(id_obj, kind, role)
         return id_obj
 
-    def mesh_compute(self, geometry, *, kernel, parameters, reads=(), writes=(),
-                     source_origin=None, source_namespace="local", source_package_id=""):
+    def mesh_compute(
+        self,
+        geometry: ExtensionBackendValue,
+        *,
+        kernel: Callable[..., object],
+        parameters: dict[str, object],
+        reads: tuple[str, ...] = (),
+        writes: tuple[str, ...] = (),
+        source_origin: str | None = None,
+        source_namespace: str = "local",
+        source_package_id: str = "",
+    ) -> ExtensionBackendValue:
         """Stage a Local Mesh Compute boundary in this build's resource transaction.
 
         The stage is *not* active here. Its owning root-modifier cutover must
@@ -140,7 +172,7 @@ class ExtensionBackendContext:
                                          reads=tuple(reads), writes=tuple(writes), kernel=kernel,
                                          source_origin=source_origin, source_namespace=source_namespace,
                                          source_package_id=source_package_id)
-        tx.mesh_compute_stage = stage
+        cast("_MeshComputeStageSlot", tx).mesh_compute_stage = stage
         self._group["nodeforge_mesh_compute_stage_v1"] = tx.generation_uuid
         return self.value(output, NFType.GEOMETRY)
 

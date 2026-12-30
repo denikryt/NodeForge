@@ -149,3 +149,54 @@ v = v
     assert len(groups) == 1
     assert _nested_groups(root)[0].node_tree is groups[0]
     assert not any(node.bl_idname == 'GeometryNodeMeshCube' for node in root.nodes)
+
+
+def test_prepared_catalog_call_uses_materializer_without_reading_source(tmp_path, monkeypatch):
+    """Hand a captured callable to its physical materializer without re-preparation."""
+    from NodeForge.blender import library_groups
+    from NodeForge.blender.function_materializer import (
+        FunctionMaterializationContext, FunctionMaterializer, MaterializedFunctionGroup,
+    )
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity, library_function_id_for_record
+    from NodeForge.core.source_catalog import LibraryEntryRecord
+    from NodeForge.semantic.callable_contracts import GroupInterfaceContract, SourceCallableContract
+    from NodeForge.semantic.function_instances import direct_library_owner_scope_for_id
+    from NodeForge.semantic.group import SemanticGroupCompilation
+    from NodeForge.semantic.ir import IRBody
+    from NodeForge.semantic.source_callables import PreparedSourceCallable
+
+    path = tmp_path / 'captured.nf'
+    record = LibraryEntryRecord('local', 'captured', 'source', path, source_path=path, source_origin=str(path))
+    function_id = library_function_id_for_record(record)
+    owner = direct_library_owner_scope_for_id(function_id)
+    prepared = PreparedSourceCallable(
+        SourceCallableContract(function_id, (), ()),
+        SemanticGroupCompilation(
+            source='', identity=GroupCompilationIdentity(None, owner, function_id.stable_key(), function_id.stable_key()),
+            normalized_lowered_source='', body=IRBody(()), interface=GroupInterfaceContract((), ()),
+            geometry_mode=False,
+        ),
+        source_record=record,
+    )
+    backend = object()
+    context = FunctionMaterializationContext({}, None, None)
+    group = bpy.data.node_groups.new('NFTest_prepared_catalog_handoff', 'GeometryNodeTree')
+    expected = MaterializedFunctionGroup(group, '', owner)
+    calls = []
+
+    def materialize(materializer, spec, *, context):
+        """Observe the physical owner and exact captured compilation/context."""
+        calls.append((materializer._group_backend, spec, context))
+        return expected
+
+    monkeypatch.setattr(FunctionMaterializer, 'materialize_library', materialize)
+    result = library_groups.get_or_create_library_entry_group_for_record(
+        record, backend, prepared_callable=prepared, materialization_context=context,
+    )
+    assert result is expected
+    assert len(calls) == 1
+    assert calls[0][0] is backend
+    assert calls[0][1].prepared_compilation is prepared.group
+    assert calls[0][1].function_id is function_id
+    assert calls[0][2] is context
+    assert not path.exists()

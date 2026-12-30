@@ -2,6 +2,22 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Mapping, Iterable, cast
+
+if TYPE_CHECKING:
+    from bpy.types import NodeTree, Node, GeometryNodeGroup, GeometryNodeTree
+    from ..semantic.group import SemanticGroupCompilation
+    from ..semantic.source_callable_session import SourceCallableSession
+    from ..semantic.source_snapshots import SourceModuleSnapshot
+    from ..core.compiler_identities import BindingId
+    from ..core.class_types import RuntimeType
+    from ..extensions.registry import ExtensionRegistry
+    from .group_backend import BlenderGroupBuildTransaction
+    from .generated_resources import GeneratedResourceTransaction
+    from .ir_lowering import RootInputEndpoint, BodyLoweringResult
+    from .values import BackendOperand
+    from .group_build_request import GroupPublicationBackend
+
 from dataclasses import dataclass
 
 from ..core.errors import CompileError
@@ -18,7 +34,7 @@ from ..semantic.function_signatures import compile_function_signature
 from ..semantic.source_modules import uninvoked_entries
 
 
-def validate_prepared_direct(prepared):
+def validate_prepared_direct(prepared: SemanticGroupCompilation) -> None:
     """Reject unsupported direct-root contracts before any node/group mutation."""
     if prepared.geometry_mode or prepared.interface.inputs or prepared.interface.outputs:
         raise CompileError('Direct composition may not declare a base tree interface')
@@ -28,9 +44,17 @@ def validate_prepared_direct(prepared):
                            'direct base-tree installation is unavailable; use Install Mesh Compute')
 
 
-def lower_prepared_root_body(prepared, target, backend, session, *,
-                             transaction, root_input_endpoint,
-                             generated_resource_transaction=None, prebound_inputs=None):
+def lower_prepared_root_body(
+    prepared: SemanticGroupCompilation,
+    target: NodeTree,
+    backend: GroupPublicationBackend,
+    session: SourceCallableSession,
+    *,
+    transaction: BlenderGroupBuildTransaction,
+    root_input_endpoint: RootInputEndpoint | None,
+    generated_resource_transaction: GeneratedResourceTransaction | None = None,
+    prebound_inputs: Mapping[BindingId, BackendOperand] | None = None,
+) -> tuple[BodyLoweringResult, BlenderIRLoweringContext]:
     """Lower only prepared root IR; the calling updater owns the attempt.
 
     The transaction and canonical input endpoint belong to the same outer root
@@ -53,7 +77,7 @@ def lower_prepared_root_body(prepared, target, backend, session, *,
             source_callable_session=session,
         ),
         helper_namespace=target.name,
-        extension_registry=session.resolved_environment.extension_registry,
+        extension_registry=cast("ExtensionRegistry", session.resolved_environment.extension_registry),
         root_input_endpoint=root_input_endpoint,
         generated_resource_transaction=generated_resource_transaction,
     )
@@ -68,7 +92,9 @@ class PreparedDefinitionEntry:
     materialization: IRFunctionMaterialization
 
 
-def prepare_definition_entries(prepared, session, snapshot):
+def prepare_definition_entries(
+    prepared: SemanticGroupCompilation, session: SourceCallableSession, snapshot: SourceModuleSnapshot
+) -> tuple[PreparedDefinitionEntry, ...]:
     """Prepare independent module definitions without allocating Blender data."""
 
 
@@ -88,9 +114,9 @@ def prepare_definition_entries(prepared, session, snapshot):
             compile_time_values=compile_time_values,
             type_resolver=session.type_resolver(env),
         )
-        types = {item.target_name: item.typ for item in signature.declarations}
+        types = {cast(str, item.target_name): item.typ for item in signature.declarations}
         function_id = module_definition_function_id(
-            reference, serialize_local_signature(tuple(item.target_name for item in signature.declarations), types)
+            reference, serialize_local_signature(tuple(cast(str, item.target_name) for item in signature.declarations), types)
         )
         materialization = IRFunctionMaterialization(function_id, IRFunctionMaterializationMode.SHARED)
         owner_scope = function_materialization_owner_scope(materialization)
@@ -105,28 +131,32 @@ def prepare_definition_entries(prepared, session, snapshot):
     return tuple(records)
 
 
-def materialize_definition_entries(entries, materializer, materialization_context):
+def materialize_definition_entries(
+    entries: Iterable[PreparedDefinitionEntry],
+    materializer: FunctionMaterializer,
+    materialization_context: FunctionMaterializationContext,
+) -> tuple[NodeTree, ...]:
     """Materialize prepared entries in order under the caller-owned transaction."""
     return tuple(materializer.materialize_module(
         entry.callable, entry.materialization, materialization_context,
     ).group for entry in entries)
 
 
-def create_definition_entries(target, groups, created_nodes):
+def create_definition_entries(target: NodeTree, groups: Iterable[NodeTree], created_nodes: list[Node]) -> None:
     """Create missing independent entries; root reconciliation owns placement."""
     from .library_groups import apply_function_node_display_name
 
     existing = {
-        node.node_tree.as_pointer() for node in target.nodes
-        if node.bl_idname == 'GeometryNodeGroup' and node.node_tree is not None
+        cast('NodeTree', cast('GeometryNodeGroup', node).node_tree).as_pointer() for node in target.nodes
+        if node.bl_idname == 'GeometryNodeGroup' and cast('GeometryNodeGroup', node).node_tree is not None
     }
     missing = [group for group in groups if group.as_pointer() not in existing]
     if not missing:
         return
 
     for group in missing:
-        node = target.nodes.new('GeometryNodeGroup')
+        node = cast('GeometryNodeGroup', target.nodes.new('GeometryNodeGroup'))
         created_nodes.append(node)
-        node.node_tree = group
+        node.node_tree = cast("GeometryNodeTree", group)
         apply_function_node_display_name(node, group)
         node.select = False

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Mapping, MutableMapping, TypeAlias
+from typing import TYPE_CHECKING, Mapping, MutableMapping, TypeAlias, Protocol, Callable
 
 from ..core.compiler_identities import FunctionId
 
@@ -13,11 +13,39 @@ if TYPE_CHECKING:
     from ..semantic.source_callable_session import SourceCallableSession
     from bpy.types import NodeTree, Object
     from .group_backend import BlenderGroupBuildTransaction
+    from .generated_resources import GeneratedResourceTransaction
 
 FunctionGroupCacheKey: TypeAlias = tuple[str, FunctionId, str] | tuple[str, FunctionId] | tuple[str, str]
 FunctionGroupCache: TypeAlias = MutableMapping[FunctionGroupCacheKey, "NodeTree"]
 
 from ..semantic.group import SemanticGroupCompilation
+
+
+class GroupPublicationBackend(Protocol):
+    """Expose the two physical publication operations borrowed by materializers."""
+
+    def create_or_update(
+        self,
+        request: BlenderGroupBuildRequest,
+        *,
+        finalize_before_commit: Callable[[NodeTree], None] | None = None,
+    ) -> NodeTree:
+        """Publish one prepared source group in its existing transaction."""
+        ...
+
+    def publish_candidate(
+        self,
+        *,
+        name: str,
+        existing_group: NodeTree | None,
+        build_tx: BlenderGroupBuildTransaction,
+        populate: Callable[[NodeTree, GeneratedResourceTransaction], object],
+        preserve_if_equivalent: bool = False,
+        outermost: bool = False,
+        finalize_before_commit: Callable[[NodeTree], None] | None = None,
+    ) -> NodeTree:
+        """Publish one callback-populated candidate through the same lifecycle."""
+        ...
 
 
 @dataclass(frozen=True)

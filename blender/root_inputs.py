@@ -156,7 +156,7 @@ def verify_root_input_schema(tree: NodeTree, plan: RootInputPlan, *, output_auth
         raise CompileError("input(): changed untouched interface direction or panels")
 
 
-def bind_root_inputs(tree: NodeTree, plan: RootInputPlan, endpoint: RootInputEndpoint) -> dict[BindingId, Value]:
+def bind_root_inputs(tree: NodeTree, plan: RootInputPlan | None, endpoint: RootInputEndpoint) -> dict[BindingId, Value]:
     """Prebind exact final native socket IDs on the canonical working Group Input."""
     if plan is None or not plan.bindings:
         return {}

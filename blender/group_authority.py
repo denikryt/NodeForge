@@ -7,6 +7,12 @@ exact published extension groups for automatic retirement.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Callable, Iterable
+
+if TYPE_CHECKING:
+    from bpy.types import NodeTree
+    from .group_backend import BlenderGroupBuildTransaction
+
 import bpy
 
 from ..core.errors import CompileError
@@ -20,7 +26,7 @@ TRANSACTION_PRIVATE_PROP = "nodeforge_transaction_private_v1"
 SESSION_PUBLISHED_GROUPS_KEY = "nodeforge.blender_group_backend.session_published_groups.v1"
 
 
-def _pointer(group) -> int:
+def _pointer(group: NodeTree) -> int:
     """Return one process-local lookup key for a Blender datablock."""
     try:
         return int(group.as_pointer())
@@ -28,7 +34,7 @@ def _pointer(group) -> int:
         return id(group)
 
 
-def _is_live_exact(group) -> bool:
+def _is_live_exact(group: NodeTree) -> bool:
     """Return whether the exact RNA object still exists in node_groups."""
     if group is None:
         return False
@@ -38,17 +44,17 @@ def _is_live_exact(group) -> bool:
         return False
 
 
-def mark_transaction_private(group) -> None:
+def mark_transaction_private(group: NodeTree) -> None:
     """Persistently mark a replacement/rollback group as authority-ineligible."""
     group[TRANSACTION_PRIVATE_PROP] = True
 
 
-def is_transaction_private(group) -> bool:
+def is_transaction_private(group: NodeTree) -> bool:
     """Return the private-artifact marker; a failed read cannot establish authority."""
     return bool(group.get(TRANSACTION_PRIVATE_PROP))
 
 
-def validate_base_target(target):
+def validate_base_target(target: NodeTree) -> NodeTree:
     """Reject ineligible roots at the earliest boundary shared by UI/API."""
     if getattr(target, 'bl_idname', None) != 'GeometryNodeTree':
         raise CompileError('Open a base Geometry Nodes tree in the Node Editor')
@@ -65,7 +71,7 @@ def validate_base_target(target):
     return target
 
 
-def _validate_composition_root_owner_id(target, root_id: str) -> None:
+def _validate_composition_root_owner_id(target: NodeTree, root_id: str) -> None:
     """Reject a copied live composition ID before any root-producing publication."""
     root_id = validate_root_owner_id(root_id)
     for candidate in bpy.data.node_groups:
@@ -76,7 +82,7 @@ def _validate_composition_root_owner_id(target, root_id: str) -> None:
             raise CompileError(f"Multiple root node groups share NodeForge composition ID {root_id}")
 
 
-def _session_published_registry() -> dict[int, object]:
+def _session_published_registry() -> dict[int, NodeTree]:
     """Track exact groups created and committed during the current Blender session."""
     namespace = bpy.app.driver_namespace
     registry = namespace.get(SESSION_PUBLISHED_GROUPS_KEY)
@@ -86,7 +92,7 @@ def _session_published_registry() -> dict[int, object]:
     return registry
 
 
-def session_published_groups() -> tuple:
+def session_published_groups() -> tuple[NodeTree, ...]:
     """Return only still-live, exact groups published from fresh candidates."""
     registry = _session_published_registry()
     for key, group in tuple(registry.items()):
@@ -95,7 +101,7 @@ def session_published_groups() -> tuple:
     return tuple(registry.values())
 
 
-def record_session_published_groups(groups) -> None:
+def record_session_published_groups(groups: Iterable[NodeTree]) -> None:
     """Record exact committed extension groups eligible for session-local retirement."""
     for group in groups:
         # Ordinary source groups have a separate lifecycle.
@@ -103,7 +109,7 @@ def record_session_published_groups(groups) -> None:
             _session_published_registry()[_pointer(group)] = group
 
 
-def forget(group) -> None:
+def forget(group: NodeTree) -> None:
     """Forget one exact session-published group after physical removal."""
     published = _session_published_registry()
     key = _pointer(group)
@@ -111,18 +117,18 @@ def forget(group) -> None:
         published.pop(key, None)
 
 
-def is_authority_ineligible_group(group) -> bool:
+def is_authority_ineligible_group(group: NodeTree) -> bool:
     """Return whether group metadata must not be accepted as ownership authority."""
     return is_transaction_private(group)
 
 
 def find_unique_authoritative_group(
-    matches_identity,
+    matches_identity: Callable[[NodeTree], bool],
     *,
     description: str,
-    selected=None,
-    transaction=None,
-):
+    selected: NodeTree | None = None,
+    transaction: BlenderGroupBuildTransaction | None = None,
+) -> NodeTree | None:
     """Find exactly one eligible Blender owner for a complete canonical identity.
 
     This boundary is shared by automatic lookup and user-selected Reload. A
@@ -155,7 +161,7 @@ def find_unique_authoritative_group(
     return canonical
 
 
-def detach_selected_source_owner(group) -> None:
+def detach_selected_source_owner(group: NodeTree) -> None:
     """Detach an explicitly selected copied group from canonical source lookup.
 
     This operation never chooses which duplicate is the user-owned copy. It
