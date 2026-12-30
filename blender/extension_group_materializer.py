@@ -7,16 +7,23 @@ import json
 import re
 import bpy
 from dataclasses import replace
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from bpy.types import Node, NodeSocket, NodeTree
+    from .ir_lowering import BlenderIRLoweringContext
+    from .generated_resources import GeneratedResourceTransaction
 
 from ..core.errors import CompileError, InternalCompilerError
-from ..semantic.ir import IRExtensionMaterializationMode
+from ..semantic.ir import IRCall, IRExtensionMaterializationMode
 from .extension_backend import _selected_spec, lower_extension_call, _validate_argument_transport
 from .group_authority import (
     find_unique_authoritative_group, forget, is_authority_ineligible_group,
     session_published_groups,
 )
 from .socket_types import socket_type_for_nf_type, validate_runtime_value_socket
-from .values import AbsentOperand, make_value
+from .values import AbsentOperand, BackendOperand, Value, make_value
 from .input_delivery import deliver_input
 from .interface import set_named_results, reconcile_group_interface
 from ..semantic.callable_contracts import GroupInputContract, GroupOutputContract
@@ -91,117 +98,178 @@ def _socket_at(sockets, position, expected_type, group, *, output):
     return socket
 
 
-def materialize_extension_call(context, operation, operands, x, y):
+class _ExtensionCallMaterializer:
+    """Own one grouped extension occurrence through selection, publication and caller wiring."""
+
+    def __init__(self, context: BlenderIRLoweringContext, operation: IRCall, operands: Sequence[BackendOperand], x: float, y: float) -> None:
+        """Borrow one physical call occurrence and its operands without cloning caller state."""
+        self.context = context
+        self.operation = operation
+        self.operands = operands
+        self.x = x
+        self.y = y
+
+    def _select_call(self) -> None:
+        """Validate the grouped occurrence and select its exact spec, interface names and authority identity."""
+        self.materialization = self.operation.extension_materialization
+        if self.materialization is None or self.materialization.mode is not IRExtensionMaterializationMode.GROUPED:
+            raise InternalCompilerError('Internal error: grouped extension has no grouped materialization')
+        self.site = self.materialization.call_site
+        if self.site is None:
+            raise CompileError('Grouped extension requires a canonical physical call-site')
+        self.fc = self.context.function_materialization_context
+        self.fm = self.context.function_materializer
+        if self.fc is None or self.fm is None or self.fc.function_group_transaction is None:
+            raise CompileError('Grouped extension requires a shared group publication transaction')
+        self.registry = self.context.extension_registry
+        if self.registry is None:
+            raise CompileError('Grouped extension requires a resolved extension registry')
+        self.spec = _selected_spec(self.registry, self.operation)
+        self._validate_operands()
+        self.input_names = _input_names(self.operation, self.spec)
+        self.output_names = _output_names(self.operation, self.spec)
+        self.identity = self.site.owner_scope + ':' + repr((self.site.callee.owner, self.site.callee.name, self.site.ordinal))
+
+    def _validate_operands(self) -> None:
+        """Validate backend or semantic-state operands before authority lookup or graph mutation."""
+        if self.operation.extension_state_type is None:
+            _validate_argument_transport(self.spec, self.operation, self.operands, self.context.group, allow_absent=True)
+        else:
+            if len(self.operation.arguments) != len(self.operands):
+                raise CompileError("Extension caller operand count does not match Call IR")
+            for argument, operand in zip(self.operation.arguments, self.operands):
+                if operand.typ is not argument.value.typ:
+                    raise CompileError("Extension caller operand type does not match Call IR")
+                if isinstance(operand, AbsentOperand):
+                    operand.bind_group(self.context.group)
+
+    def _input_contracts(self, layout: dict[int, tuple[str | int, ...]]) -> list[GroupInputContract]:
+        """Build ordered physical input contracts with unchanged structured declaration identities."""
+        inputs = []
+        for name, argument in zip(self.input_names, self.operation.arguments):
+            declaration = None
+            if argument.parameter_index in layout:
+                key = layout[argument.parameter_index][argument.variadic_index]
+                parameter = self.spec.parameters[argument.parameter_index].name
+                declaration = InputDeclarationId(self.identity, json.dumps((parameter, key), ensure_ascii=False, separators=(',', ':')), 0)
+            inputs.append(GroupInputContract(None, name, argument.value.typ, None, False, declaration))
+        return inputs
+
+    def _output_contracts(self) -> list[GroupOutputContract]:
+        """Build output contracts from the selected result carrier and exact semantic order."""
+        outputs = [GroupOutputContract(index, name, result.typ,
+                                       name if self.operation.result_names is not None else None)
+                   for index, (name, result) in enumerate(zip(self.output_names, self.operation.results))]
+        return outputs
+
+    def _bound_operands(self, candidate: NodeTree, entry: Node) -> list[Value]:
+        """Bind the validated child input sockets without invoking caller input delivery."""
+        bound = []
+        for index, argument in enumerate(self.operation.arguments):
+            socket = _socket_at(entry.outputs, index, argument.value.typ, candidate, output=True)
+            if socket.name != self.input_names[index]:
+                raise CompileError('Extension group input order has changed')
+            bound.append(make_value(socket, argument.value.typ))
+        return bound
+
+    def _connect_child_results(self, candidate: NodeTree, outlet: Node, result: Value | tuple[Value, ...]) -> None:
+        """Validate every backend result and connect it before publishing authority metadata."""
+        result_values = result if isinstance(result, tuple) else (result,)
+        if len(result_values) != len(self.output_names):
+            raise CompileError('Extension backend returned unexpected output arity')
+        for index, (value, expected) in enumerate(zip(result_values, self.operation.results)):
+            validate_runtime_value_socket(value.socket, expected.typ, candidate,
+                                          context='extension grouped result', require_output=True)
+            socket = _socket_at(outlet.inputs, index, expected.typ, candidate, output=False)
+            if socket.name != self.output_names[index]:
+                raise CompileError('Extension group output order has changed')
+            candidate.links.new(value.socket, socket)
+
+    def _populate(self, candidate: NodeTree, resources: GeneratedResourceTransaction) -> None:
+        """Populate one transaction-owned candidate and publish its authority only after successful wiring."""
+        set_named_results(candidate, self.operation.result_names is not None)
+        layout = dict(self.operation.structured_arguments)
+        candidate.nodes.clear()
+        inputs = self._input_contracts(layout)
+        outputs = self._output_contracts()
+        reconcile_group_interface(candidate, inputs, outputs)
+        entry = candidate.nodes.new('NodeGroupInput')
+        outlet = candidate.nodes.new('NodeGroupOutput')
+        outlet.is_active_output = True
+        if len(entry.outputs) < len(self.operands) or len(outlet.inputs) < len(self.output_names):
+            raise CompileError('Extension group interface is incomplete')
+        bound = self._bound_operands(candidate, entry)
+        sub_context = replace(self.context, group=candidate, generated_resource_transaction=resources,
+                              root_input_endpoint=None, input_intents={})
+        result = lower_extension_call(sub_context, self.operation, bound, 0, -300)
+        self._connect_child_results(candidate, outlet, result)
+        candidate[EXTENSION_AUTHORITY_PROP] = self.identity
+        candidate[EXTENSION_FINGERPRINT_PROP] = self.fingerprint
+
+    def _prepare_group(self) -> None:
+        """Publish one canonical child on a cache miss and cache it only after the backend returns."""
+        self.cache = self.fc.function_group_cache
+        self.cache_key = ('extension', self.identity)
+        self.group = self.cache.get(self.cache_key)
+        if self.group is None:
+            self.existing = find_unique_authoritative_group(
+                lambda candidate: candidate.get(EXTENSION_AUTHORITY_PROP) == self.identity,
+                description=f'extension {self.site.callee.owner}::{self.site.callee.name} occurrence {self.site.ordinal}',
+                transaction=self.fc.function_group_transaction,
+            )
+            self.fingerprint = _fingerprint(self.operation, self.spec, self.registry)
+            label = re.sub(r'[^A-Za-z0-9_.-]', '_', '.'.join((*self.site.callee.owner[-1:], self.site.callee.name)))
+            self.group = self.fm._group_backend.publish_candidate(
+                name=f'NodeForge.ext.{label}', existing_group=self.existing,
+                build_tx=self.fc.function_group_transaction, populate=self._populate,
+            )
+            self.cache[self.cache_key] = self.group
+
+    def _deliver_caller_inputs(self, inputs: list[NodeSocket]) -> None:
+        """Validate physical caller input order and types before delivering the borrowed operands."""
+        for index, (operand, argument) in enumerate(zip(self.operands, self.operation.arguments)):
+            if inputs[index].name != self.input_names[index] or inputs[index].is_output:
+                raise CompileError('Extension group caller input layout does not match IR')
+            if inputs[index].bl_idname != socket_type_for_nf_type(argument.value.typ):
+                raise CompileError('Extension group caller input has wrong physical type')
+            deliver_input(self.context.group, inputs[index], operand, context="extension caller input")
+
+    def _project_caller_outputs(self, outputs: list[NodeSocket]) -> Value | tuple[Value, ...]:
+        """Project caller outputs with unchanged scalar, tuple and named result transport."""
+        results = []
+        for index, expected in enumerate(self.operation.results):
+            socket = validate_runtime_value_socket(outputs[index], expected.typ, self.context.group,
+                                                   context='extension caller output', require_output=True)
+            if socket.name != self.output_names[index]:
+                raise CompileError('Extension group caller output layout does not match IR')
+            results.append(make_value(socket, expected.typ))
+        return results[0] if self.spec.result.kind == 'NF_SET' else tuple(results)
+
+    def _create_caller(self) -> Value | tuple[Value, ...]:
+        """Create one calling group node, then deliver operands and project validated result sockets."""
+        node = self.context.group.nodes.new('GeometryNodeGroup')
+        node.location = (self.x, self.y)
+        node.node_tree = self.group
+        inputs = [s for s in node.inputs if getattr(s, 'enabled', True) and not getattr(s, 'hide', False)]
+        outputs = [s for s in node.outputs if getattr(s, 'enabled', True) and not getattr(s, 'hide', False)]
+        if len(inputs) != len(self.operands) or len(outputs) != len(self.operation.results):
+            raise CompileError('Extension group physical interface has changed')
+        self._deliver_caller_inputs(inputs)
+        return self._project_caller_outputs(outputs)
+
+    def materialize(self) -> Value | tuple[Value, ...]:
+        """Run selection, transactional child preparation and caller realization in order."""
+        self._select_call()
+        self._prepare_group()
+        return self._create_caller()
+
+
+def materialize_extension_call(
+    context: BlenderIRLoweringContext, operation: IRCall, operands: Sequence[BackendOperand],
+    x: float, y: float,
+) -> Value | tuple[Value, ...]:
     """Publish the canonical child and create its single calling GeometryNodeGroup."""
-    materialization = operation.extension_materialization
-    if materialization is None or materialization.mode is not IRExtensionMaterializationMode.GROUPED:
-        raise InternalCompilerError('Internal error: grouped extension has no grouped materialization')
-    site = materialization.call_site
-    if site is None:
-        raise CompileError('Grouped extension requires a canonical physical call-site')
-    fc = context.function_materialization_context
-    fm = context.function_materializer
-    if fc is None or fm is None or fc.function_group_transaction is None:
-        raise CompileError('Grouped extension requires a shared group publication transaction')
-    registry = context.extension_registry
-    if registry is None:
-        raise CompileError('Grouped extension requires a resolved extension registry')
-    spec = _selected_spec(registry, operation)
-    if operation.extension_state_type is None:
-        _validate_argument_transport(spec, operation, operands, context.group, allow_absent=True)
-    else:
-        if len(operation.arguments) != len(operands):
-            raise CompileError("Extension caller operand count does not match Call IR")
-        for argument, operand in zip(operation.arguments, operands):
-            if operand.typ is not argument.value.typ:
-                raise CompileError("Extension caller operand type does not match Call IR")
-            if isinstance(operand, AbsentOperand):
-                operand.bind_group(context.group)
-    input_names = _input_names(operation, spec)
-    output_names = _output_names(operation, spec)
-    identity = site.owner_scope + ':' + repr((site.callee.owner, site.callee.name, site.ordinal))
-    cache = fc.function_group_cache
-    cache_key = ('extension', identity)
-    group = cache.get(cache_key)
-    if group is None:
-        existing = find_unique_authoritative_group(
-            lambda candidate: candidate.get(EXTENSION_AUTHORITY_PROP) == identity,
-            description=f'extension {site.callee.owner}::{site.callee.name} occurrence {site.ordinal}',
-            transaction=fc.function_group_transaction,
-        )
-        fingerprint = _fingerprint(operation, spec, registry)
-
-        def populate(candidate, resources):
-            set_named_results(candidate, operation.result_names is not None)
-            layout = dict(operation.structured_arguments)
-            candidate.nodes.clear()
-            inputs = []
-            for name, argument in zip(input_names, operation.arguments):
-                declaration = None
-                if argument.parameter_index in layout:
-                    key = layout[argument.parameter_index][argument.variadic_index]
-                    parameter = spec.parameters[argument.parameter_index].name
-                    declaration = InputDeclarationId(identity, json.dumps((parameter, key), ensure_ascii=False, separators=(',', ':')), 0)
-                inputs.append(GroupInputContract(None, name, argument.value.typ, None, False, declaration))
-            outputs = [GroupOutputContract(index, name, result.typ,
-                                           name if operation.result_names is not None else None)
-                       for index, (name, result) in enumerate(zip(output_names, operation.results))]
-            reconcile_group_interface(candidate, inputs, outputs)
-            entry = candidate.nodes.new('NodeGroupInput')
-            outlet = candidate.nodes.new('NodeGroupOutput')
-            outlet.is_active_output = True
-            if len(entry.outputs) < len(operands) or len(outlet.inputs) < len(output_names):
-                raise CompileError('Extension group interface is incomplete')
-            bound = []
-            for index, argument in enumerate(operation.arguments):
-                socket = _socket_at(entry.outputs, index, argument.value.typ, candidate, output=True)
-                if socket.name != input_names[index]:
-                    raise CompileError('Extension group input order has changed')
-                bound.append(make_value(socket, argument.value.typ))
-            sub_context = replace(context, group=candidate, generated_resource_transaction=resources,
-                                  root_input_endpoint=None, input_intents={})
-            result = lower_extension_call(sub_context, operation, bound, 0, -300)
-            result_values = result if isinstance(result, tuple) else (result,)
-            if len(result_values) != len(output_names):
-                raise CompileError('Extension backend returned unexpected output arity')
-            for index, (value, expected) in enumerate(zip(result_values, operation.results)):
-                validate_runtime_value_socket(value.socket, expected.typ, candidate,
-                                              context='extension grouped result', require_output=True)
-                socket = _socket_at(outlet.inputs, index, expected.typ, candidate, output=False)
-                if socket.name != output_names[index]:
-                    raise CompileError('Extension group output order has changed')
-                candidate.links.new(value.socket, socket)
-            candidate[EXTENSION_AUTHORITY_PROP] = identity
-            candidate[EXTENSION_FINGERPRINT_PROP] = fingerprint
-
-        label = re.sub(r'[^A-Za-z0-9_.-]', '_', '.'.join((*site.callee.owner[-1:], site.callee.name)))
-        group = fm._group_backend.publish_candidate(
-            name=f'NodeForge.ext.{label}', existing_group=existing,
-            build_tx=fc.function_group_transaction, populate=populate,
-        )
-        cache[cache_key] = group
-
-    node = context.group.nodes.new('GeometryNodeGroup')
-    node.location = (x, y)
-    node.node_tree = group
-    inputs = [s for s in node.inputs if getattr(s, 'enabled', True) and not getattr(s, 'hide', False)]
-    outputs = [s for s in node.outputs if getattr(s, 'enabled', True) and not getattr(s, 'hide', False)]
-    if len(inputs) != len(operands) or len(outputs) != len(operation.results):
-        raise CompileError('Extension group physical interface has changed')
-    for index, (operand, argument) in enumerate(zip(operands, operation.arguments)):
-        if inputs[index].name != input_names[index] or inputs[index].is_output:
-            raise CompileError('Extension group caller input layout does not match IR')
-        if inputs[index].bl_idname != socket_type_for_nf_type(argument.value.typ):
-            raise CompileError('Extension group caller input has wrong physical type')
-        deliver_input(context.group, inputs[index], operand, context="extension caller input")
-    results = []
-    for index, expected in enumerate(operation.results):
-        socket = validate_runtime_value_socket(outputs[index], expected.typ, context.group,
-                                               context='extension caller output', require_output=True)
-        if socket.name != output_names[index]:
-            raise CompileError('Extension group caller output layout does not match IR')
-        results.append(make_value(socket, expected.typ))
-    return results[0] if spec.result.kind == 'NF_SET' else tuple(results)
+    return _ExtensionCallMaterializer(context, operation, operands, x, y).materialize()
 
 
 def retire_unused_extension_groups():

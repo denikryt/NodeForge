@@ -572,3 +572,48 @@ def test_raw_input_precedence_follows_runtime_name_in_expression():
         runtime_binding_names={"size"},
     )
     assert dict(result.options)["inputs"] == (("Size", ("runtime", 0)),)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"bl_idname": "", "props": []}, "test: bl_idname must be a non-empty string"),
+        ({"props": [], "inputs": None}, "test: props must be normalized mapping data"),
+    ],
+)
+def test_raw_preflight_first_failure_precedes_allocation(monkeypatch, changes, message):
+    """Multiple invalid declaration fields retain their original first diagnostic before mutation."""
+    def unexpected(*args, **kwargs):
+        """Reject native allocation before the declaration has passed preflight."""
+        raise AssertionError('invalid raw declaration reached native creation')
+
+    monkeypatch.setattr(raw_nodes, '_new_node', unexpected)
+    fields = dict(bl_idname='ShaderNodeValue', props={}, inputs=[], output=0,
+                  typ=TYPE_FLOAT, outputs=None, context='test')
+    fields.update(changes)
+    with pytest.raises(CompileError) as caught:
+        raw_nodes.build_materialized_raw_node(_FakeGroup(), **fields)
+    assert str(caught.value) == message
+
+
+def test_raw_delivery_failure_does_not_publish_metadata(monkeypatch):
+    """Physical delivery failures propagate before schema metadata publication."""
+    input_socket = _FakeSocket('Value', 'ValueIn')
+    node = _FakeNode('ShaderNodeValue', inputs=[input_socket],
+                     outputs=[_FakeSocket('Value', 'ValueOut', is_output=True)])
+    group = _FakeGroup()
+    node.id_data = group
+    failure = RuntimeError('raw input delivery failed')
+    monkeypatch.setattr(raw_nodes, '_new_node', lambda *args, **kwargs: node)
+
+    def fail(*args, **kwargs):
+        """Inject the native delivery failure after all socket contracts have passed."""
+        raise failure
+
+    monkeypatch.setattr(raw_nodes, 'deliver_input', fail)
+    with pytest.raises(RuntimeError) as caught:
+        raw_nodes.build_materialized_raw_node(group, bl_idname='ShaderNodeValue', props={},
+                                             inputs=[(0, 3.0)], output=0, typ=TYPE_FLOAT, outputs=None)
+    assert caught.value is failure
+    assert raw_nodes.RAW_NODE_PROP not in node and raw_nodes.RAW_SCHEMA_VERSION_PROP not in node
+    assert input_socket.default_value == 0.0 and group.links == []

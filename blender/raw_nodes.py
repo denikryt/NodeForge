@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, TypeAlias
+
+from ..core.nf_types import NFType
+
+if TYPE_CHECKING:
+    from bpy.types import Node, NodeSocket, NodeTree
 
 from ..semantic.constants import (
     TYPE_BOOL,
@@ -77,26 +83,14 @@ class RawPhysicalSocketRef:
             raise ValueError("raw physical socket type must be a non-empty string")
 
 
-def build_materialized_raw_node(
-    group,
-    *,
-    bl_idname,
-    props,
-    inputs,
-    output,
-    typ,
-    outputs,
-    x=0,
-    y=0,
-    context="raw node",
-):
-    """Build a raw Blender node after full selector/contract preflight.
+_RawInputs: TypeAlias = list[tuple[object, object]] | tuple[tuple[object, object], ...]
+_RawOutputs: TypeAlias = list[tuple[str, object, NFType]] | tuple[tuple[str, object, NFType], ...]
+_PreparedRawInput: TypeAlias = tuple["NodeSocket", RawPhysicalSocketRef, str | None, object]
+_PreparedRawOutput: TypeAlias = tuple[str | None, "NodeSocket", RawPhysicalSocketRef, NFType]
 
-    ``inputs`` is an ordered iterable of ``(selector, value_spec)`` pairs.
-    ``outputs`` is ``None`` for single-output mode or an ordered iterable of
-    ``(alias, selector, NFType)`` triples. Source selectors never become
-    persisted physical identity.
-    """
+
+def _preflight_raw_call(bl_idname: str, props: dict[str, object], inputs: _RawInputs, output: object, typ: NFType | None, outputs: _RawOutputs | None, context: str) -> None:
+    """Validate the complete normalized declaration before allocating a Blender node."""
     if not isinstance(bl_idname, str) or not bl_idname:
         raise CompileError(f"{context}: bl_idname must be a non-empty string")
     if not isinstance(props, dict):
@@ -122,6 +116,9 @@ def build_materialized_raw_node(
         if any(isinstance(getattr(value, "typ", None), ClassType) for value in values):
             raise CompileError(f"{context}: raw node inputs cannot accept class values")
 
+
+def _create_raw_node(group: NodeTree, bl_idname: str, props: dict[str, object], x: float, y: float, context: str) -> Node:
+    """Create the node and apply properties before resolving its physical socket schema."""
     try:
         node = _new_node(group, bl_idname, x, y)
     except Exception as exc:
@@ -129,9 +126,11 @@ def build_materialized_raw_node(
 
     for prop_name, prop_value in props.items():
         _set_node_property(node, prop_name, prop_value, context)
+    return node
 
-    # Phase B: resolve every declared socket and validate every contract before
-    # any defaults or links are applied to the graph.
+
+def _prepare_raw_inputs(group: NodeTree, node: Node, inputs: _RawInputs, context: str) -> list[_PreparedRawInput]:
+    """Resolve and validate every raw input without applying defaults or graph links."""
     prepared_inputs = []
     resolved_input_sockets = []
     for selector, value_spec in inputs:
@@ -164,38 +163,19 @@ def build_materialized_raw_node(
                 payload = _normalize_input_literal(value_spec, context, selector_label, socket=socket)
             validate_input(group, socket, payload, context=f"{context}: input {selector_label}")
             prepared_inputs.append((socket, socket_ref, None, payload))
+    return prepared_inputs
 
+
+def _prepare_named_raw_outputs(node: Node, outputs: _RawOutputs, context: str) -> list[_PreparedRawOutput]:
+    """Resolve ordered named outputs and reject duplicate physical socket targets."""
     prepared_outputs = []
     resolved_output_sockets = []
-    if outputs is not None:
-        for alias, selector, out_typ in outputs:
-            selector_label = _selector_label(selector)
-            socket = resolve_socket(node.outputs, selector, direction="output", context=context)
-            _validate_runtime_socket_type(
-                socket,
-                out_typ,
-                direction="output",
-                context=context,
-                socket_name=selector_label,
-            )
-            socket_ref = _capture_physical_socket_ref(
-                socket,
-                direction="output",
-                context=f"{context}: output {alias!r}",
-            )
-            _reject_duplicate_physical_socket(
-                resolved_output_sockets,
-                socket,
-                context=f"{context}: two output selectors resolve to the same physical socket",
-            )
-            resolved_output_sockets.append(socket)
-            prepared_outputs.append((alias, socket, socket_ref, out_typ))
-    else:
-        selector_label = _selector_label(output)
-        socket = resolve_socket(node.outputs, output, direction="output", context=context)
+    for alias, selector, out_typ in outputs:
+        selector_label = _selector_label(selector)
+        socket = resolve_socket(node.outputs, selector, direction="output", context=context)
         _validate_runtime_socket_type(
             socket,
-            typ,
+            out_typ,
             direction="output",
             context=context,
             socket_name=selector_label,
@@ -203,13 +183,39 @@ def build_materialized_raw_node(
         socket_ref = _capture_physical_socket_ref(
             socket,
             direction="output",
-            context=f"{context}: output {selector_label}",
+            context=f"{context}: output {alias!r}",
         )
-        prepared_outputs.append((None, socket, socket_ref, typ))
+        _reject_duplicate_physical_socket(
+            resolved_output_sockets,
+            socket,
+            context=f"{context}: two output selectors resolve to the same physical socket",
+        )
+        resolved_output_sockets.append(socket)
+        prepared_outputs.append((alias, socket, socket_ref, out_typ))
+    return prepared_outputs
 
-    # Phase C: all semantic/socket contracts are known valid. Blender mutation
-    # may still fail physically; the existing generated-group transaction owns
-    # rollback for such failures.
+
+def _prepare_single_raw_output(node: Node, output: object, typ: NFType | None, context: str) -> _PreparedRawOutput:
+    """Validate the selected single output and capture its durable schema-v2 socket reference."""
+    selector_label = _selector_label(output)
+    socket = resolve_socket(node.outputs, output, direction="output", context=context)
+    _validate_runtime_socket_type(
+        socket,
+        typ,
+        direction="output",
+        context=context,
+        socket_name=selector_label,
+    )
+    socket_ref = _capture_physical_socket_ref(
+        socket,
+        direction="output",
+        context=f"{context}: output {selector_label}",
+    )
+    return None, socket, socket_ref, typ
+
+
+def _deliver_raw_inputs(group: NodeTree, prepared_inputs: list[_PreparedRawInput], context: str) -> list[dict[str, object]]:
+    """Realize the preflighted inputs and retain only connected or authored default contracts."""
     input_contracts = []
     for socket, socket_ref, mode, payload in prepared_inputs:
         input_context = f"{context}: input {socket_ref.identifier}"
@@ -234,7 +240,11 @@ def build_materialized_raw_node(
             else:
                 contract["default"] = _normalize_socket_default(socket.default_value, input_context)
             input_contracts.append(contract)
+    return input_contracts
 
+
+def _publish_raw_results(node: Node, bl_idname: str, props: dict[str, object], input_contracts: list[dict[str, object]], prepared_outputs: list[_PreparedRawOutput], outputs: _RawOutputs | None) -> Value | tuple[Value, ...]:
+    """Write unchanged schema-v2 metadata after delivery and project the selected result carrier."""
     output_refs = tuple(item[2] for item in prepared_outputs)
     mode = RAW_MULTI_MODE if outputs is not None else RAW_SINGLE_MODE
     _write_raw_metadata(node, bl_idname, props, input_contracts, output_refs, mode)
@@ -243,6 +253,39 @@ def build_materialized_raw_node(
         return tuple(make_value(socket, out_typ) for _alias, socket, _ref, out_typ in prepared_outputs)
     _alias, socket, _ref, out_typ = prepared_outputs[0]
     return make_value(socket, out_typ)
+
+
+def build_materialized_raw_node(
+    group: NodeTree,
+    *,
+    bl_idname: str,
+    props: dict[str, object],
+    inputs: _RawInputs,
+    output: object,
+    typ: NFType | None,
+    outputs: _RawOutputs | None,
+    x: float = 0,
+    y: float = 0,
+    context: str = "raw node",
+) -> Value | tuple[Value, ...]:
+    """Build a raw Blender node after full selector/contract preflight.
+
+    ``inputs`` is an ordered iterable of ``(selector, value_spec)`` pairs.
+    ``outputs`` is ``None`` for single-output mode or an ordered iterable of
+    ``(alias, selector, NFType)`` triples. Source selectors never become
+    persisted physical identity.
+    """
+    _preflight_raw_call(bl_idname, props, inputs, output, typ, outputs, context)
+    node = _create_raw_node(group, bl_idname, props, x, y, context)
+    # Resolve all sockets before applying any defaults or links.
+    prepared_inputs = _prepare_raw_inputs(group, node, inputs, context)
+    if outputs is not None:
+        prepared_outputs = _prepare_named_raw_outputs(node, outputs, context)
+    else:
+        prepared_outputs = [_prepare_single_raw_output(node, output, typ, context)]
+    # Physical failures remain owned by the existing generated-group transaction.
+    input_contracts = _deliver_raw_inputs(group, prepared_inputs, context)
+    return _publish_raw_results(node, bl_idname, props, input_contracts, prepared_outputs, outputs)
 
 
 def read_existing_raw_group_input(node, *, props, inputs, output, typ, outputs,
