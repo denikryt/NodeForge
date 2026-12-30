@@ -10,7 +10,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Callable, Mapping, MutableMapping
+from typing import TYPE_CHECKING, Callable, Mapping, MutableMapping
+
+if TYPE_CHECKING:
+    from bpy.types import NodeTree
+    from ..semantic.source_callables import PreparedSourceCallable
 
 from ..core.errors import CompileError, InternalCompilerError
 from .group_build_request import BlenderGroupBuildRequest
@@ -123,23 +127,11 @@ class FunctionMaterializer:
         self._group_backend = group_backend
 
 
-    def materialize_module(
-        self,
-        prepared_callable,
-        materialization: IRFunctionMaterialization,
-        context: FunctionMaterializationContext,
-        *,
-        selected_group=None,
-        selected_instance_key: str | None = None,
-    ) -> MaterializedFunctionGroup:
-        """Materialize a source-module definition through the native working backend.
-
-        A definition has one canonical source identity and one inferred type
-        specialization. Its physical owner additionally includes the optional
-        unique occurrence key; no module-specific backing generation is made.
-        """
-        from .group_authority import find_unique_authoritative_group
-
+    def _module_identity(
+        self, prepared_callable: PreparedSourceCallable, materialization: IRFunctionMaterialization,
+        selected_group: NodeTree | None, selected_instance_key: str | None,
+    ) -> tuple[FunctionId, str, str, SemanticGroupCompilation]:
+        """Validate module identity and retain the selected or derived physical instance owner."""
         function_id = materialization.callee
         if function_id.kind != "MODULE_DEF" or prepared_callable.contract.function_id != function_id:
             raise CompileError("Module definition materialization identity mismatch")
@@ -154,12 +146,14 @@ class FunctionMaterializer:
         prepared = prepared_callable.group
         if prepared.identity.owner_scope != owner_scope:
             raise CompileError("Prepared module definition has a different physical owner")
-        cache_key = ("module-def", function_id, instance_key or "SHARED")
-        cache = context.function_group_cache
-        group = cache.get(cache_key)
-        if group is not None and selected_group is None:
-            self._record_dependency(context.function_compilation_trace, materialization, group)
-            return MaterializedFunctionGroup(group, instance_key, owner_scope)
+        return function_id, instance_key, owner_scope, prepared
+
+    def _find_module_group(
+        self, function_id: FunctionId, instance_key: str, selected_group: NodeTree | None,
+        context: FunctionMaterializationContext,
+        find_unique_authoritative_group: Callable[..., NodeTree | None],
+    ) -> NodeTree | None:
+        """Resolve the exact authoritative module instance through the active publication transaction."""
         existing = find_unique_authoritative_group(
             lambda candidate: (
                 candidate.get(FUNCTION_DEFINITION_OWNER_PROP) == function_id.stable_key()
@@ -172,30 +166,37 @@ class FunctionMaterializer:
         )
         if selected_group is not None and existing is None:
             raise CompileError("Selected module definition is not an authoritative source owner")
-        own_inputs = {
-            "kind": "module-def", "definition": function_id.stable_key(),
-            "source": normalized_source(prepared.source),
-        }
+        return existing
 
-        def finalize(group):
-            stamp_function_metadata(
-                group, instance_key=instance_key,
-                definition_owner=function_id.stable_key(),
-                fingerprint=stored_fingerprint(group),
-            )
-            group["nodeforge_module_definition"] = function_id.stable_key()
-            group["nodeforge_module_name"] = function_id.name
-            group["nodeforge_module_origin"] = function_id.module.stable_key()
-            group["nodeforge_library_source"] = prepared.source
-            if selected_group is not None:
-                if (group.get(FUNCTION_DEFINITION_OWNER_PROP) != function_id.stable_key()
-                        or group.get("nodeforge_module_definition") != function_id.stable_key()
-                        or str(group.get(FUNCTION_INSTANCE_KEY_PROP) or "") != instance_key
-                        or prepared.identity.owner_scope != module_definition_owner_scope(
-                            function_id, instance_key=instance_key)):
-                    raise CompileError("Selected module Reload changed its canonical owner identity")
+    def _finalize_module_group(
+        self, group: NodeTree, function_id: FunctionId, instance_key: str,
+        prepared: SemanticGroupCompilation, selected_group: NodeTree | None,
+    ) -> None:
+        """Stamp module metadata and revalidate the selected Reload identity before commit."""
+        stamp_function_metadata(
+            group, instance_key=instance_key,
+            definition_owner=function_id.stable_key(),
+            fingerprint=stored_fingerprint(group),
+        )
+        group["nodeforge_module_definition"] = function_id.stable_key()
+        group["nodeforge_module_name"] = function_id.name
+        group["nodeforge_module_origin"] = function_id.module.stable_key()
+        group["nodeforge_library_source"] = prepared.source
+        if selected_group is not None:
+            if (group.get(FUNCTION_DEFINITION_OWNER_PROP) != function_id.stable_key()
+                    or group.get("nodeforge_module_definition") != function_id.stable_key()
+                    or str(group.get(FUNCTION_INSTANCE_KEY_PROP) or "") != instance_key
+                    or prepared.identity.owner_scope != module_definition_owner_scope(
+                        function_id, instance_key=instance_key)):
+                raise CompileError("Selected module Reload changed its canonical owner identity")
 
-        request = BlenderGroupBuildRequest(
+    def _module_build_request(
+        self, prepared: SemanticGroupCompilation, function_id: FunctionId, existing: NodeTree | None,
+        cache: MutableMapping[object, object], context: FunctionMaterializationContext,
+        own_inputs: Mapping[str, object], instance_key: str,
+    ) -> BlenderGroupBuildRequest:
+        """Capture module build inputs and borrowed services without changing backend request fields."""
+        return BlenderGroupBuildRequest(
             prepared_compilation=prepared,
             name=function_id.name if "." in function_id.name else f"NodeForge.fn.{function_id.name}", existing_group=existing,
             function_group_cache=cache,
@@ -205,6 +206,46 @@ class FunctionMaterializer:
             function_instance_key=instance_key,
             source_callable_session=context.source_callable_session,
             preserve_if_equivalent=existing is not None,
+        )
+
+    def materialize_module(
+        self,
+        prepared_callable: PreparedSourceCallable,
+        materialization: IRFunctionMaterialization,
+        context: FunctionMaterializationContext,
+        *,
+        selected_group: NodeTree | None = None,
+        selected_instance_key: str | None = None,
+    ) -> MaterializedFunctionGroup:
+        """Materialize a source-module definition through the native working backend.
+
+        A definition has one canonical source identity and one inferred type
+        specialization. Its physical owner additionally includes the optional
+        unique occurrence key; no module-specific backing generation is made.
+        """
+        from .group_authority import find_unique_authoritative_group
+        function_id, instance_key, owner_scope, prepared = self._module_identity(
+            prepared_callable, materialization, selected_group, selected_instance_key,
+        )
+        cache_key = ("module-def", function_id, instance_key or "SHARED")
+        cache = context.function_group_cache
+        group = cache.get(cache_key)
+        if group is not None and selected_group is None:
+            self._record_dependency(context.function_compilation_trace, materialization, group)
+            return MaterializedFunctionGroup(group, instance_key, owner_scope)
+        existing = self._find_module_group(
+            function_id, instance_key, selected_group, context, find_unique_authoritative_group,
+        )
+        own_inputs = {
+            "kind": "module-def", "definition": function_id.stable_key(),
+            "source": normalized_source(prepared.source),
+        }
+        def finalize(group: NodeTree) -> None:
+            """Finalize metadata inside the backend's before-commit callback."""
+            self._finalize_module_group(group, function_id, instance_key, prepared, selected_group)
+
+        request = self._module_build_request(
+            prepared, function_id, existing, cache, context, own_inputs, instance_key,
         )
         group = self._group_backend.create_or_update(request, finalize_before_commit=finalize)
         cache[cache_key] = group
@@ -269,25 +310,11 @@ class FunctionMaterializer:
         )
         return MaterializedFunctionGroup(function_group, instance_key, owner_scope)
 
-    def materialize_library(
-        self,
-        spec: LibraryFunctionMaterializationSpec,
-        context: FunctionMaterializationContext | None = None,
-    ) -> MaterializedFunctionGroup:
-        """Create or reuse one editable catalog group while preserving path semantics."""
-        namespace = spec.namespace
-        materialization = spec.materialization
-
-        if (
-            namespace == "local"
-            and materialization is not None
-            and materialization.mode is not IRFunctionMaterializationMode.UNIQUE
-        ):
-            raise InternalCompilerError("Internal error: Local reusable materialization must be unique")
-        if namespace == "local" and materialization is None:
-            group = self._materialize_local_catalog(spec, context)
-            return MaterializedFunctionGroup(group, "", None)
-
+    def _library_identity(
+        self, spec: LibraryFunctionMaterializationSpec, context: FunctionMaterializationContext | None,
+        materialization: IRFunctionMaterialization | None,
+    ) -> tuple[str, bool, FunctionId, str, tuple[str, FunctionId, str]]:
+        """Validate reusable-call context and choose the exact library owner and cache identity."""
         if materialization is not None:
             if context is None:
                 raise InternalCompilerError("Internal error: reusable library materialization requires compilation context")
@@ -307,13 +334,49 @@ class FunctionMaterializer:
         if spec.prepared_compilation.identity.owner_scope != owner_scope:
             raise InternalCompilerError("Internal error: prepared library callable owner does not match materialization")
         cache_key = ("library", function_id, instance_key or "SHARED")
-        if use_reusable_cache and cache_key in context.function_group_cache:
-            group = context.function_group_cache[cache_key]
-            self._record_dependency(
-                context.function_compilation_trace, materialization, group
-            )
-            return MaterializedFunctionGroup(group, instance_key, owner_scope)
+        return instance_key, use_reusable_cache, function_id, owner_scope, cache_key
 
+    def _finalize_library_group(
+        self, group: NodeTree, spec: LibraryFunctionMaterializationSpec, instance_key: str,
+    ) -> None:
+        """Write package metadata before canonical function metadata and source finalization."""
+        spec.write_package_metadata(group, spec.record)
+        stamp_function_metadata(
+            group,
+            instance_key=instance_key,
+            definition_owner=spec.function_id.stable_key(),
+            fingerprint=stored_fingerprint(group),
+        )
+        group["nodeforge_library_source"] = spec.prepared_compilation.source
+
+    def _library_build_request(
+        self, spec: LibraryFunctionMaterializationSpec, context: FunctionMaterializationContext | None,
+        transaction: object | None, trace: object | None, cache: MutableMapping[object, object] | None,
+        own_inputs: Mapping[str, object], instance_key: str, existing: NodeTree | None,
+    ) -> BlenderGroupBuildRequest:
+        """Capture library provenance and borrowed publication services in the prepared build request."""
+        return BlenderGroupBuildRequest(
+            prepared_compilation=spec.prepared_compilation,
+            name=spec.group_name,
+            existing_group=existing,
+            function_group_cache=cache,
+            function_group_transaction=transaction,
+            function_compilation_trace=trace,
+            function_compilation_inputs=own_inputs,
+            function_instance_key=instance_key,
+            source_callable_session=(
+                context.source_callable_session if context is not None else spec.source_callable_session
+            ),
+            preserve_if_equivalent=existing is not None,
+        )
+
+    def _build_library_group(
+        self, spec: LibraryFunctionMaterializationSpec, context: FunctionMaterializationContext | None,
+        namespace: str, materialization: IRFunctionMaterialization | None, instance_key: str,
+        use_reusable_cache: bool, function_id: FunctionId, owner_scope: str,
+        cache_key: tuple[str, FunctionId, str],
+    ) -> MaterializedFunctionGroup:
+        """Find the exact record, finalize the working group and publish cache/trace only after success."""
         transaction = context.function_group_transaction if context is not None else None
         trace = context.function_compilation_trace if context is not None else None
         cache = context.function_group_cache if use_reusable_cache else None
@@ -328,29 +391,12 @@ class FunctionMaterializer:
         if namespace == "local":
             own_inputs["source_origin"] = function_id.source_origin
         existing = spec.find_existing(spec.record, instance_key=instance_key, transaction=transaction)
-        def finalize_before_commit(group):
-            spec.write_package_metadata(group, spec.record)
-            stamp_function_metadata(
-                group,
-                instance_key=instance_key,
-                definition_owner=spec.function_id.stable_key(),
-                fingerprint=stored_fingerprint(group),
-            )
-            group["nodeforge_library_source"] = spec.prepared_compilation.source
+        def finalize_before_commit(group: NodeTree) -> None:
+            """Keep required package finalization inside the backend commit boundary."""
+            self._finalize_library_group(group, spec, instance_key)
 
-        request = BlenderGroupBuildRequest(
-            prepared_compilation=spec.prepared_compilation,
-            name=spec.group_name,
-            existing_group=existing,
-            function_group_cache=cache,
-            function_group_transaction=transaction,
-            function_compilation_trace=trace,
-            function_compilation_inputs=own_inputs,
-            function_instance_key=instance_key,
-            source_callable_session=(
-                context.source_callable_session if context is not None else spec.source_callable_session
-            ),
-            preserve_if_equivalent=existing is not None,
+        request = self._library_build_request(
+            spec, context, transaction, trace, cache, own_inputs, instance_key, existing,
         )
         group = self._group_backend.create_or_update(
             request,
@@ -361,6 +407,38 @@ class FunctionMaterializer:
         if materialization is not None:
             self._record_dependency(trace, materialization, group)
         return MaterializedFunctionGroup(group, instance_key, owner_scope)
+
+    def materialize_library(
+        self,
+        spec: LibraryFunctionMaterializationSpec,
+        context: FunctionMaterializationContext | None = None,
+    ) -> MaterializedFunctionGroup:
+        """Create or reuse one editable catalog group while preserving path semantics."""
+        namespace = spec.namespace
+        materialization = spec.materialization
+
+        if (
+            namespace == "local"
+            and materialization is not None
+            and materialization.mode is not IRFunctionMaterializationMode.UNIQUE
+        ):
+            raise InternalCompilerError("Internal error: Local reusable materialization must be unique")
+        if namespace == "local" and materialization is None:
+            group = self._materialize_local_catalog(spec, context)
+            return MaterializedFunctionGroup(group, "", None)
+        instance_key, use_reusable_cache, function_id, owner_scope, cache_key = self._library_identity(
+            spec, context, materialization,
+        )
+        if use_reusable_cache and cache_key in context.function_group_cache:
+            group = context.function_group_cache[cache_key]
+            self._record_dependency(
+                context.function_compilation_trace, materialization, group
+            )
+            return MaterializedFunctionGroup(group, instance_key, owner_scope)
+        return self._build_library_group(
+            spec, context, namespace, materialization, instance_key, use_reusable_cache,
+            function_id, owner_scope, cache_key,
+        )
 
     def _materialize_local_catalog(
         self,

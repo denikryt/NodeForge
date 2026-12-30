@@ -211,3 +211,33 @@ def test_selected_module_reload_reads_only_unique_live_text(binding):
             bpy.data.texts.remove(duplicate)
         if text is not None:
             bpy.data.texts.remove(text)
+
+
+def test_selected_module_metadata_failure_preserves_all_authorities_and_users(monkeypatch):
+    """A finalization failure leaves the selected source and all external instances untouched."""
+    from NodeForge.blender import function_materializer
+
+    target, groups = _materialized()
+    shared, first, second = groups
+    before = [_identity(group) for group in groups]
+    sources = [str(group['nodeforge_library_source']) for group in groups]
+    users = [node.node_tree.as_pointer() for node in target.nodes if node.bl_idname == 'GeometryNodeGroup']
+    all_groups = {group.as_pointer() for group in bpy.data.node_groups}
+    original = function_materializer.stamp_function_metadata
+    failure = RuntimeError('selected module metadata failure')
+    stamped = []
+
+    def fail(group, **kwargs):
+        """Fail after metadata stamping inside the existing backend finalization callback."""
+        original(group, **kwargs)
+        stamped.append(group.as_pointer())
+        raise failure
+
+    monkeypatch.setattr(function_materializer, 'stamp_function_metadata', fail)
+    with pytest.raises(RuntimeError) as caught:
+        compiler.update_library_catalog_group(first, source=_SOURCE.replace('x + 1', 'x + 17'), module_context=_CONTEXT)
+    assert caught.value is failure and len(stamped) == 1
+    assert [_identity(group) for group in (shared, first, second)] == before
+    assert [str(group['nodeforge_library_source']) for group in groups] == sources
+    assert [node.node_tree.as_pointer() for node in target.nodes if node.bl_idname == 'GeometryNodeGroup'] == users
+    assert {group.as_pointer() for group in bpy.data.node_groups} == all_groups

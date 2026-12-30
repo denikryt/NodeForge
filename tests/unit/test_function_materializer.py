@@ -733,3 +733,144 @@ def test_selected_unique_reload_rejects_owner_mismatch_before_backend_mutation()
     with pytest.raises(CompileError, match='instance identity changed'):
         materializer.update_library_group(spec)
     assert materializer._group_backend.calls == []
+
+
+def _module_prepared(*, selected_instance_key=None):
+    """Build a real module contract/artifact with the selected or shared physical owner."""
+    from NodeForge.core.compiler_identities import ModuleId, SourceDefinitionRef, module_definition_function_id
+    from NodeForge.semantic.callable_contracts import SourceCallableContract
+    from NodeForge.semantic.function_instances import module_definition_owner_scope
+    from NodeForge.semantic.source_callables import PreparedSourceCallable
+
+    function_id = module_definition_function_id(SourceDefinitionRef(ModuleId('ROOT_TEXT', 'unit:module'), 'move'), '[]')
+    policy = IRFunctionMaterialization(function_id, IRFunctionMaterializationMode.SHARED)
+    owner_scope = (module_definition_owner_scope(function_id, instance_key=selected_instance_key)
+                   if selected_instance_key is not None else function_materialization_owner_scope(policy))
+    prepared = _prepared('def move():\n    return 1\n', owner_scope=owner_scope,
+                         definition_owner=function_id.stable_key(), declaration_owner=function_id.stable_key())
+    return PreparedSourceCallable(SourceCallableContract(function_id, (), ()), prepared), policy
+
+
+def _module_authority(monkeypatch, callback):
+    """Replace only native authority discovery while keeping materialization host-independent."""
+    import sys
+    from types import ModuleType
+    from NodeForge import blender
+
+    module = ModuleType('NodeForge.blender.group_authority')
+    module.find_unique_authoritative_group = callback
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    monkeypatch.setattr(blender, 'group_authority', module, raising=False)
+
+
+def test_module_cache_hit_records_each_dependency_once_without_lookup_or_build(monkeypatch):
+    """Repeated cache access preserves one canonical trace event per physical use."""
+    prepared, policy = _module_prepared()
+    cached = FakeGroup('Cached module')
+    cache = {('module-def', policy.callee, 'SHARED'): cached}
+    frame = Frame()
+
+    def unexpected(*args, **kwargs):
+        """Reject either authority discovery or backend work on an ordinary cache hit."""
+        pytest.fail('module cache hit attempted lookup or build')
+
+    _module_authority(monkeypatch, unexpected)
+    materializer = make_materializer(unexpected)
+    context = FunctionMaterializationContext(cache, object(), Trace(frame))
+    for count in (1, 2):
+        result = materializer.materialize_module(prepared, policy, context)
+        assert result.group is cached and result.instance_key == ''
+        assert result.owner_scope == prepared.group.identity.owner_scope
+        assert frame.children == [(policy, 'fingerprint')] * count
+    assert materializer._group_backend.calls == []
+
+
+def test_selected_module_bypasses_cache_and_preserves_working_group_and_context(monkeypatch):
+    """Selected Reload keeps its old key, exact working target and all borrowed services."""
+    from NodeForge.semantic.function_instances import FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP
+
+    key = 'preserved-unique-instance'
+    prepared, policy = _module_prepared(selected_instance_key=key)
+    selected, working, candidate, cached = (FakeGroup(name) for name in ('Selected', 'Working', 'Candidate', 'Cached'))
+    working[FUNCTION_DEFINITION_OWNER_PROP] = policy.callee.stable_key()
+    working[FUNCTION_INSTANCE_KEY_PROP] = key
+    cache_key = ('module-def', policy.callee, key)
+    cache = {cache_key: cached}
+    transaction, session = object(), object()
+    frame = Frame()
+    trace = Trace(frame)
+    events = []
+
+    def find(predicate, **kwargs):
+        """Resolve the selected ID to its transaction-owned working group."""
+        assert kwargs['selected'] is selected and kwargs['transaction'] is transaction
+        assert predicate(working)
+        events.append('lookup')
+        return working
+
+    def build(source, name, **kwargs):
+        """Inspect the captured request before required metadata finalization."""
+        assert kwargs['existing_group'] is working
+        assert kwargs['function_group_transaction'] is transaction
+        assert kwargs['function_group_cache'] is cache
+        assert kwargs['function_compilation_trace'] is trace
+        assert kwargs['source_callable_session'] is session
+        assert kwargs['function_instance_key'] == key and kwargs['preserve_if_equivalent'] is True
+        assert kwargs['function_compilation_inputs']['definition'] == policy.callee.stable_key()
+        assert cache[cache_key] is cached and frame.children == []
+        assert 'nodeforge_module_definition' not in candidate
+        events.append('build')
+        return candidate
+
+    _module_authority(monkeypatch, find)
+    result = make_materializer(build).materialize_module(
+        prepared, policy, FunctionMaterializationContext(cache, transaction, trace, session),
+        selected_group=selected, selected_instance_key=key,
+    )
+    assert events == ['lookup', 'build'] and frame.children == []
+    assert result.group is candidate and result.instance_key == key
+    assert result.owner_scope == prepared.group.identity.owner_scope
+    assert cache[cache_key] is candidate
+    assert candidate['nodeforge_module_definition'] == policy.callee.stable_key()
+    assert candidate['nodeforge_module_origin'] == policy.callee.module.stable_key()
+    assert candidate['nodeforge_library_source'] == prepared.group.source
+    assert candidate[FUNCTION_INSTANCE_KEY_PROP] == key
+
+
+def test_module_finalize_failure_prevents_commit_cache_and_dependency_trace(monkeypatch):
+    """Metadata failure propagates through the before-commit callback without publishing state."""
+    prepared, policy = _module_prepared()
+    failure = RuntimeError('module metadata failed')
+    events = []
+
+    class RejectingGroup(FakeGroup):
+        """Fail one metadata write after initial canonical stamping has completed."""
+
+        def __setitem__(self, key, value):
+            """Inject the metadata failure before publication can complete."""
+            if key == 'nodeforge_module_origin':
+                events.append('metadata failure')
+                raise failure
+            super().__setitem__(key, value)
+
+    candidate = RejectingGroup('Candidate')
+
+    class PublicationBackend:
+        """Expose the real callback-before-commit ordering to the host-only test."""
+
+        def create_or_update(self, request, *, finalize_before_commit):
+            """Publish only after the required callback returns successfully."""
+            events.append('build')
+            finalize_before_commit(candidate)
+            events.append('commit')
+            return candidate
+
+    _module_authority(monkeypatch, lambda *args, **kwargs: None)
+    cache, frame = {}, Frame()
+    with pytest.raises(RuntimeError) as caught:
+        FunctionMaterializer(group_backend=PublicationBackend()).materialize_module(
+            prepared, policy, FunctionMaterializationContext(cache, object(), Trace(frame)),
+        )
+    assert caught.value is failure
+    assert events == ['build', 'metadata failure']
+    assert cache == {} and frame.children == []
