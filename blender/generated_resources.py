@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from typing import TYPE_CHECKING, Iterable, TypeAlias, TypedDict, cast
 
 if TYPE_CHECKING:
@@ -18,6 +20,9 @@ from dataclasses import dataclass, field
 import bpy
 
 from .group_authority import is_authority_ineligible_group
+
+
+_logger = logging.getLogger(__name__)
 
 
 class ResourceManifest(TypedDict):
@@ -509,7 +514,7 @@ def cleanup_restart_orphans_deferred() -> None:
     try:
         bpy.app.timers.register(_run_when_unrestricted, first_interval=0.0)
     except Exception:
-        pass
+        _logger.warning("Could not register deferred generated-resource restart cleanup", exc_info=True)
     return None
 
 def cleanup_restart_orphans() -> None:

@@ -59,7 +59,7 @@ def display_name_for_group(group: NodeTree) -> str:
         if isinstance(module_name, str) and "." in module_name:
             return module_name
     except Exception:
-        pass
+        _logger.debug("Could not read nodeforge_module_name for function-group display; trying fallback names", exc_info=True)
     try:
         local_name = group.get("nodeforge_local_function_name")
     except Exception:

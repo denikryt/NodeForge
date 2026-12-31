@@ -365,7 +365,8 @@ def test_package_function_reload_uses_persisted_owner_and_never_substitutes_same
     )
     monkeypatch.setitem(sys.modules, "bpy", fake_bpy)
     import NodeForge.blender.library_groups as library_groups
-    from NodeForge.environment import catalog
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
+    from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedCatalog, ResolvedPackageNamespace
     library_groups = importlib.reload(library_groups)
 
     def record(package_id: str, name: str) -> LibraryEntryRecord:
@@ -383,9 +384,23 @@ def test_package_function_reload_uses_persisted_owner_and_never_substitutes_same
             package_version="1.0.0",
         )
 
+    def environment_for_records(*records: LibraryEntryRecord) -> ResolvedEnvironment:
+        """Select concrete package exports through the current resolved-environment contract."""
+        namespaces = {
+            entry.package_id: ResolvedPackageNamespace(
+                entry.package_id, entry.package_id.rsplit(".", 1)[-1], entry.package_name, entry.package_version,
+                {entry.name: PackageCallableExport(entry.package_id, entry.name, record=entry)},
+            )
+            for entry in records
+        }
+        return ResolvedEnvironment(
+            {namespace: ResolvedCatalog(namespace, {}) for namespace in ("functions", "examples", "local")},
+            package_namespaces=namespaces,
+        )
+
     owner_a = record("vendor.a", "foo")
     owner_b = record("vendor.b", "foo")
-    environment = types.SimpleNamespace(package_function_record=lambda package_id, name: owner_a if package_id == "vendor.a" else owner_b if package_id == "vendor.b" else None)
+    environment = environment_for_records(owner_a, owner_b)
     group = {
         "nodeforge_library_namespace": "functions",
         "nodeforge_library_name": "foo",
@@ -393,15 +408,40 @@ def test_package_function_reload_uses_persisted_owner_and_never_substitutes_same
     }
     assert library_groups.resolve_reloadable_library_entry(group, resolved_environment=environment) is owner_a
 
-    environment = types.SimpleNamespace(package_function_record=lambda package_id, name: owner_b if package_id == "vendor.b" else None)
+    environment = environment_for_records(owner_b)
     with pytest.raises(CompileError, match=r"Current source.*'foo'.*vendor\.a.*unavailable"):
         library_groups.resolve_reloadable_library_entry(group, resolved_environment=environment)
 
     core_spelled = record("nodeforge.lsystem", "points")
-    environment = types.SimpleNamespace(package_function_record=lambda package_id, name: core_spelled if package_id == "nodeforge.lsystem" else None)
+    environment = environment_for_records(core_spelled)
     points_group = {
         "nodeforge_library_namespace": "functions",
         "nodeforge_library_name": "points",
         "nodeforge_package_id": "nodeforge.lsystem",
     }
     assert library_groups.resolve_reloadable_library_entry(points_group, resolved_environment=environment) is core_spelled
+
+
+def test_invalid_package_enrichment_failure_preserves_primary_diagnostic(package_inventory, monkeypatch, caplog):
+    """Secondary manifest failure keeps the primary activation message and state details."""
+    import logging
+
+    error = RuntimeError('secondary manifest sentinel')
+
+    def unreadable_manifest(*args, **kwargs):
+        """Fail only while enriching the already invalid package record."""
+        raise error
+
+    monkeypatch.setattr(packages, 'validate_package_root', unreadable_manifest)
+    record = {'installed_path': 'installed/vendor.broken/install_test',
+              'installed_version': '1.2.3', 'origin': 'user'}
+    with caplog.at_level(logging.DEBUG, logger=packages.__name__):
+        result = packages._package_diagnostic_from_state('vendor.broken', record, 'primary activation failure')
+    assert result.package_id == result.name == 'vendor.broken'
+    assert result.message == 'primary activation failure'
+    assert result.version == '1.2.3' and result.origin == 'user'
+    assert result.path == record['installed_path']
+    logged, = caplog.records
+    assert logged.levelno == logging.DEBUG
+    assert 'vendor.broken' in logged.getMessage() and record['installed_path'] in logged.getMessage()
+    assert logged.exc_info[1] is error

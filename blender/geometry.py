@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import typing
 from typing import TYPE_CHECKING, Sequence, Iterable, Mapping, MutableSequence, cast
 
@@ -61,6 +63,9 @@ _ALLOWED_STORE_TYPES = {
     "BOOL": "BOOLEAN",
     "BOOLEAN": "BOOLEAN",
 }
+_logger = logging.getLogger(__name__)
+
+
 def _attribute_data_type(typ: RuntimeType) -> str | None:
     """Map one supported NodeForge field type to Blender attribute data type."""
     return cast(Mapping[RuntimeType, str], ATTRIBUTE_DATA_TYPES).get(typ)
@@ -350,7 +355,7 @@ def _line_geometry(group: NodeTree, start: object, end: object, x: float = 0, y:
         try:
             node.mode = "POINTS"
         except Exception:
-            pass
+            _logger.debug("Could not set Curve Primitive Line mode to POINTS; using current mode", exc_info=True)
     start_socket = _socket_by_name_or_index(node, "Start", 0)
     end_socket = _socket_by_name_or_index(node, "End", 1)
     _set_vector_socket_value(group, start_socket, start, label="line() start")

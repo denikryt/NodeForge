@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Iterable, TypeAlias, cast
@@ -31,6 +33,9 @@ from .socket_types import runtime_socket_nf_type, node_inputs, node_outputs
 from .constant_nodes import _new_node
 from .values import Value, DeferredConstant, AbsentOperand, make_value
 from .input_delivery import deliver_input, validate_input, _WritableDefaultSocket
+
+
+_logger = logging.getLogger(__name__)
 
 
 RAW_NODE_PROP = "nodeforge_raw_node"
@@ -617,7 +622,8 @@ def _normalize_json_value(value: object, context: str = "value") -> object:
         if not isinstance(value, (str, bytes)):
             return [_normalize_json_value(v, context) for v in cast(Iterable[object], value)]
     except Exception:
-        pass
+        _logger.debug("%s: could not normalize %s as a raw metadata sequence",
+                      context, type(value).__name__, exc_info=True)
     raise CompileError(f"{context}: value is not supported by raw-node metadata")
 
 
@@ -784,7 +790,7 @@ def _same_blender_ref(left: bpy_struct, right: bpy_struct) -> bool:
         if left == right:
             return True
     except Exception:
-        pass
+        _logger.debug("Could not compare Blender references by equality; trying native pointers", exc_info=True)
     try:
         return left.as_pointer() == right.as_pointer()
     except Exception:

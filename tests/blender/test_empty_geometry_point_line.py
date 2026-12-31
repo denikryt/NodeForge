@@ -415,3 +415,54 @@ def nf_fixture():
     ]
     for index, source in enumerate(error_sources):
         expect_compile_error(source, f"NFTest_empty_point_line_error_{index}")
+
+
+def test_line_mode_failure_preserves_endpoints_and_primary_delivery_error(monkeypatch, caplog):
+    """A rejected optional mode assignment keeps endpoint delivery and its failures intact."""
+    import logging
+    import pytest
+    from NodeForge.blender import geometry
+
+    group = bpy.data.node_groups.new('NFTest_line_mode_failure', 'GeometryNodeTree')
+    native = group.nodes.new('GeometryNodeCurvePrimitiveLine')
+    mode_error = RuntimeError('line mode sentinel')
+
+    class RejectedMode:
+        """Delegate native sockets while rejecting only the optional mode setter."""
+
+        def __getattr__(self, name):
+            """Read unmodified node fields from the live Blender node."""
+            return getattr(native, name)
+
+        @property
+        def mode(self):
+            """Keep mode discovery available to the geometry helper."""
+            return native.mode
+
+        @mode.setter
+        def mode(self, value):
+            """Simulate a Blender version rejecting the requested mode."""
+            raise mode_error
+
+    monkeypatch.setattr(geometry, '_new_node', lambda *args: RejectedMode())
+    try:
+        with caplog.at_level(logging.DEBUG, logger=geometry.__name__):
+            result = geometry._line_geometry(group, (0, 1, 2), (3, 4, 5))
+        assert result.typ == geometry.TYPE_GEOMETRY
+        assert tuple(native.inputs['Start'].default_value) == (0, 1, 2)
+        assert tuple(native.inputs['End'].default_value) == (3, 4, 5)
+        record, = caplog.records
+        assert record.levelno == logging.DEBUG and 'Curve Primitive Line mode to POINTS' in record.getMessage()
+        assert record.exc_info[1] is mode_error
+        primary_error = CompileError('endpoint delivery sentinel')
+
+        def fail_delivery(*args, **kwargs):
+            """Raise the primary endpoint failure after the optional setter fallback."""
+            raise primary_error
+
+        monkeypatch.setattr(geometry, '_set_vector_socket_value', fail_delivery)
+        with pytest.raises(CompileError) as caught:
+            geometry._line_geometry(group, (0, 1, 2), (3, 4, 5))
+        assert caught.value is primary_error
+    finally:
+        bpy.data.node_groups.remove(group)

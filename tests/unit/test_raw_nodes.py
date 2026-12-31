@@ -628,3 +628,54 @@ def test_raw_delivery_failure_does_not_publish_metadata(monkeypatch):
     assert caught.value is failure
     assert raw_nodes.RAW_NODE_PROP not in node and raw_nodes.RAW_SCHEMA_VERSION_PROP not in node
     assert input_socket.default_value == 0.0 and group.links == []
+
+
+def test_raw_metadata_iteration_failure_keeps_compile_diagnostic(caplog):
+    """Trace the failed conversion while preserving the existing public CompileError."""
+    import logging
+
+    error = RuntimeError('raw metadata iterator sentinel')
+
+    class UnreadableSequence:
+        """Stand in for an RNA sequence whose data is no longer readable."""
+
+        def __iter__(self):
+            """Raise the original native conversion failure."""
+            raise error
+
+    with caplog.at_level(logging.DEBUG, logger=raw_nodes.__name__):
+        with pytest.raises(CompileError, match='Raw props: value is not supported by raw-node metadata') as caught:
+            raw_nodes._normalize_json_value(UnreadableSequence(), 'Raw props')
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
+    record, = caplog.records
+    assert record.levelno == logging.DEBUG
+    assert 'Raw props' in record.getMessage() and 'UnreadableSequence' in record.getMessage()
+    assert record.exc_info[1] is error
+
+
+@pytest.mark.parametrize('right_pointer', [101, 202, None])
+def test_blender_reference_equality_failure_keeps_pointer_fallback(caplog, right_pointer):
+    """Native pointer comparison still decides identity when Python equality raises."""
+    import logging
+
+    error = RuntimeError('proxy equality sentinel')
+
+    class UnreadableEquality(_FakeSocket):
+        """Keep a native pointer available independently of Python equality."""
+
+        def __eq__(self, other):
+            """Simulate an RNA proxy comparison failure."""
+            raise error
+
+    left = UnreadableEquality('A', 'A', pointer=101)
+    right = _FakeSocket('A', 'A', pointer=right_pointer)
+    if right_pointer is None:
+        def unavailable_pointer():
+            """Retain the existing false fallback when both comparisons fail."""
+            raise RuntimeError('pointer sentinel')
+        right.as_pointer = unavailable_pointer
+    with caplog.at_level(logging.DEBUG, logger=raw_nodes.__name__):
+        assert raw_nodes._same_blender_ref(left, right) is (right_pointer == 101)
+    record, = caplog.records
+    assert record.levelno == logging.DEBUG and 'trying native pointers' in record.getMessage()
+    assert record.exc_info[1] is error

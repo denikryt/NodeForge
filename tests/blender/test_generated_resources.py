@@ -164,3 +164,77 @@ def test_native_resource_removal_rejects_a_different_id_kind(kind):
     finally:
         bpy.data.objects.remove(obj, do_unlink=True)
         bpy.data.meshes.remove(mesh, do_unlink=True)
+
+
+def test_deferred_restart_cleanup_retries_without_running_while_restricted(monkeypatch):
+    """The deferred callback waits for native collections and then runs cleanup once."""
+    from types import SimpleNamespace
+
+    accessible = [False]
+    registered = []
+    cleaned = []
+
+    def register(callback, *, first_interval):
+        """Capture the timer without scheduling work in the native event loop."""
+        registered.append((callback, first_interval))
+
+    monkeypatch.setattr(generated_resources, 'bpy', SimpleNamespace(app=SimpleNamespace(
+        timers=SimpleNamespace(register=register),
+    )))
+    monkeypatch.setattr(generated_resources, '_can_access_blender_id_collections', lambda: accessible[0])
+    monkeypatch.setattr(generated_resources, 'cleanup_restart_orphans', lambda: cleaned.append(True))
+    assert generated_resources.cleanup_restart_orphans_deferred() is None
+    callback, interval = registered[0]
+    assert interval == 0.0 and cleaned == []
+    assert callback() == 0.1 and cleaned == []
+    accessible[0] = True
+    assert callback() is None and cleaned == [True]
+
+
+def test_deferred_restart_cleanup_timer_failure_warns_with_original_error(monkeypatch, caplog):
+    """A registration failure remains nonfatal and reports why cleanup was not scheduled."""
+    import logging
+    from types import SimpleNamespace
+
+    error = RuntimeError('cleanup timer sentinel')
+
+    def register(*args, **kwargs):
+        """Simulate failure before native timer registration succeeds."""
+        raise error
+
+    monkeypatch.setattr(generated_resources, 'bpy', SimpleNamespace(app=SimpleNamespace(
+        timers=SimpleNamespace(register=register),
+    )))
+    monkeypatch.setattr(generated_resources, '_can_access_blender_id_collections', lambda: False)
+    monkeypatch.setattr(generated_resources, 'cleanup_restart_orphans', lambda: pytest.fail('cleanup ran while restricted'))
+    with caplog.at_level(logging.WARNING, logger=generated_resources.__name__):
+        assert generated_resources.cleanup_restart_orphans_deferred() is None
+    record, = caplog.records
+    assert record.levelno == logging.WARNING
+    assert 'deferred generated-resource restart cleanup' in record.getMessage()
+    assert record.exc_info[1] is error
+
+
+@pytest.mark.parametrize('deferred', [False, True])
+def test_deferred_restart_cleanup_preserves_cleanup_failure(monkeypatch, deferred):
+    """The timer-registration fallback does not swallow the cleanup operation's error."""
+    from types import SimpleNamespace
+
+    error = RuntimeError('restart cleanup sentinel')
+    registered = []
+
+    def cleanup():
+        """Fail in cleanup itself, independently of timer installation."""
+        raise error
+
+    monkeypatch.setattr(generated_resources, '_can_access_blender_id_collections', lambda: not deferred)
+    monkeypatch.setattr(generated_resources, 'cleanup_restart_orphans', cleanup)
+    monkeypatch.setattr(generated_resources, 'bpy', SimpleNamespace(app=SimpleNamespace(
+        timers=SimpleNamespace(register=lambda callback, **kwargs: registered.append(callback)),
+    )))
+    if deferred:
+        generated_resources.cleanup_restart_orphans_deferred()
+        monkeypatch.setattr(generated_resources, '_can_access_blender_id_collections', lambda: True)
+    with pytest.raises(RuntimeError) as caught:
+        registered[0]() if deferred else generated_resources.cleanup_restart_orphans_deferred()
+    assert caught.value is error

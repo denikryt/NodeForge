@@ -401,3 +401,43 @@ def test_interface_reconciliation_failure_preserves_published_schema_and_externa
     finally:
         bpy.data.node_groups.remove(consumer)
         bpy.data.node_groups.remove(group)
+
+
+def test_idproperty_conversion_failure_keeps_mapping_and_identity_fallbacks(caplog):
+    """Failed sequence detection still tries mapping conversion, then the original value."""
+    import logging
+    from NodeForge.blender import interface
+
+    error = RuntimeError('IDProperty probe sentinel')
+
+    class FlakyItems:
+        """Emulate a transient IDProperty access failure followed by an items lookup."""
+
+        def __init__(self, mapping_available):
+            """Choose whether the existing mapping fallback can read the value."""
+            self.reads = 0
+            self.mapping_available = mapping_available
+
+        @property
+        def items(self):
+            """Fail sequence detection and optionally expose mapping data on retry."""
+            self.reads += 1
+            if self.reads == 1:
+                raise error
+            if not self.mapping_available:
+                raise RuntimeError('IDProperty mapping sentinel')
+            return lambda: [('nested', (1, 2))]
+
+    for mapping_available in (True, False):
+        value = FlakyItems(mapping_available)
+        caplog.clear()
+        with caplog.at_level(logging.DEBUG, logger=interface.__name__):
+            result = interface._idprop_to_plain(value)
+        if mapping_available:
+            assert result == {'nested': [1, 2]}
+        else:
+            assert result is value
+        record, = caplog.records
+        assert record.levelno == logging.DEBUG
+        assert 'FlakyItems' in record.getMessage() and 'IDProperty sequence' in record.getMessage()
+        assert record.exc_info[1] is error

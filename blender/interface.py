@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from typing import TYPE_CHECKING, Literal, Protocol, TypeGuard, TypedDict, MutableSequence, cast
 
 if TYPE_CHECKING:
@@ -32,6 +34,9 @@ from ..core.nf_types import NFType, serialize_nf_type
 from ..semantic.callable_contracts import GroupInputContract, GroupOutputContract
 from ..semantic.ir import IRPanelDeclaration
 from ..core.value_defaults import canonicalize_color_components
+
+
+_logger = logging.getLogger(__name__)
 
 
 class _IDPropertyItems(Protocol):
@@ -269,7 +274,7 @@ def _idprop_to_plain(value: object) -> object:
         if not hasattr(value, "items"):
             return [_idprop_to_plain(v) for v in cast(Iterable[object], value)]
     except Exception:
-        pass
+        _logger.debug("Could not convert %s as an IDProperty sequence; trying items", type(value).__name__, exc_info=True)
     try:
         return {str(k): _idprop_to_plain(v) for k, v in cast(_IDPropertyItems, value).items()}
     except Exception:
