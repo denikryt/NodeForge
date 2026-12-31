@@ -375,6 +375,7 @@ def test_builtin_inventory_is_shared_by_analysis_and_namespace_registration():
     'interface', 'root_inputs', 'root_outputs', 'ir_lowering', 'node_selection',
     'function_materializer', 'extension_backend', 'extension_context', 'direct_composition',
     'root_candidate', 'storage', 'update',
+    'mesh_compute.runtime', 'mesh_compute.transports.direct_mesh_update',
 ])
 def test_physical_operand_contracts_import_without_runtime_bpy(module):
     """Typed physical modules import cold without runtime bpy or backend startup."""
