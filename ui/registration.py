@@ -1,5 +1,7 @@
 """Register and unregister the add-on UI and its startup catalog refresh."""
 
+from __future__ import annotations
+
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -78,7 +80,7 @@ from .panels import (
 _logger = logging.getLogger(__name__)
 
 
-def menu_func(self: "Menu", context: "Context") -> None:
+def menu_func(self: Menu, context: Context) -> None:
     """Function `menu_func` used by the NodeForge addon."""
     space = getattr(context, "space_data", None)
     tree = _base_gn_tree(context)

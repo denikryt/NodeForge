@@ -1,5 +1,7 @@
 """Catalog and package UI lists and their Scene collection projections."""
 
+from __future__ import annotations
+
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -29,8 +31,8 @@ class NF_UL_function_library(UIList):
     """Draw available function-library entries in the N-panel."""
 
     def draw_item(
-        self, context: "Context", layout: "UILayout", data: "NF_Properties", item: "NF_FunctionItem", icon: int,
-        active_data: "NF_Properties", active_propname: str, index: int,
+        self, context: Context, layout: UILayout, data: NF_Properties, item: NF_FunctionItem, icon: int,
+        active_data: NF_Properties, active_propname: str, index: int,
     ) -> None:
         """Draw one catalog entry while keeping Local folders selectable."""
         row = layout.row(align=True)
@@ -65,8 +67,8 @@ class NF_UL_packages(UIList):
     """Draw installed NodeForge packages."""
 
     def draw_item(
-        self, context: "Context", layout: "UILayout", data: "NF_Properties", item: "NF_PackageItem", icon: int,
-        active_data: "NF_Properties", active_propname: str, index: int,
+        self, context: Context, layout: UILayout, data: NF_Properties, item: NF_PackageItem, icon: int,
+        active_data: NF_Properties, active_propname: str, index: int,
     ) -> None:
         """Draw one installed package or invalid package diagnostic."""
         row = layout.row(align=True)
@@ -78,7 +80,7 @@ class NF_UL_packages(UIList):
         right.label(text=item.version)
 
 
-def _refresh_package_items(props: "NF_Properties") -> int:
+def _refresh_package_items(props: NF_Properties) -> int:
     """Reload active and invalid package records into the Scene collection."""
     old_index = getattr(props, "package_index", 0)
     old_id = ""
@@ -117,7 +119,7 @@ def _refresh_package_items(props: "NF_Properties") -> int:
     return len(props.package_items)
 
 
-def _selected_package_item(props: "NF_Properties | None") -> "NF_PackageItem | None":
+def _selected_package_item(props: NF_Properties | None) -> NF_PackageItem | None:
     """Return the selected installed package row, or None."""
     if props is None:
         return None
@@ -127,7 +129,7 @@ def _selected_package_item(props: "NF_Properties | None") -> "NF_PackageItem | N
     return None
 
 
-def _items_for_namespace(props: "NF_Properties", namespace: str) -> "tuple[bpy_prop_collection[NF_FunctionItem], str]":
+def _items_for_namespace(props: NF_Properties, namespace: str) -> tuple[bpy_prop_collection[NF_FunctionItem], str]:
     """Return the UI collection/index pair for a library namespace."""
     if namespace == "examples":
         return props.example_items, "example_index"
@@ -136,7 +138,7 @@ def _items_for_namespace(props: "NF_Properties", namespace: str) -> "tuple[bpy_p
     raise ValueError(f"Unknown library namespace: {namespace}")
 
 
-def _managed_local_browser_directory(props: "NF_Properties | None") -> Path | None:
+def _managed_local_browser_directory(props: NF_Properties | None) -> Path | None:
     """Return the current managed Local directory, or None inside an external source."""
     root = ensure_local_catalog_dir().resolve()
     raw = getattr(props, "local_browser_path", "") if props is not None else ""
@@ -150,7 +152,7 @@ def _managed_local_browser_directory(props: "NF_Properties | None") -> Path | No
     return current if current.is_dir() else root
 
 
-def _refresh_catalog_items(props: "NF_Properties", namespace: str) -> int:
+def _refresh_catalog_items(props: NF_Properties, namespace: str) -> int:
     """Reload one catalog folder into its Scene collection property."""
     items, index_prop = _items_for_namespace(props, namespace)
     old_index = getattr(props, index_prop)
@@ -201,7 +203,7 @@ def _refresh_catalog_items(props: "NF_Properties", namespace: str) -> int:
     return len(records)
 
 
-def _selected_catalog_item(props: "NF_Properties | None", namespace: str) -> "NF_FunctionItem | None":
+def _selected_catalog_item(props: NF_Properties | None, namespace: str) -> NF_FunctionItem | None:
     """Return the selected catalog-library item, or None."""
     if props is None:
         return None
