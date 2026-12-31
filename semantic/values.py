@@ -194,7 +194,7 @@ class StructuralLeafBinding:
             raise ValueError("unsupported structural projection kind")
 
 
-def _contains_class_result(shape):
+def _contains_class_result(shape: SemanticResultShape) -> bool:
     """Identify class leaves including fixed callable results inside arrays."""
     if isinstance(shape, RuntimeResultShape):
         return isinstance(shape.typ, ClassType)

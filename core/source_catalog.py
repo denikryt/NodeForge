@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import keyword
 import os
 import re
@@ -67,7 +69,9 @@ def is_public_local_name(name: str) -> bool:
     return _is_public_function_name(name) and name.isidentifier() and not keyword.iskeyword(name)
 
 
-def ambiguous_callable_error(name, labels, suggestions=(), *, package=False):
+def ambiguous_callable_error(
+    name: str, labels: Iterable[str], suggestions: Iterable[str] = (), *, package: bool = False,
+) -> CompileError:
     """Format candidate ambiguity at the shared Local/package resolution boundary."""
     if package:
         return CompileError(

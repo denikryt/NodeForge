@@ -278,12 +278,9 @@ def restore_lexical_name(active: _BodySemanticState, active_compile_time: Compil
 
 
 def _bind_loop_runtime_leaf(
-    active: _BodySemanticState,
-    active_compile_time: CompileTimeState,
-    name: str,
-    item: StructuralRuntimeLeaf,
+    active: _BodySemanticState, active_compile_time: CompileTimeState, name: str, item: StructuralRuntimeLeaf,
     temp_binding_id: BindingId,
-):
+) -> IRBindLeaves:
     """Bind one runtime structural leaf to a lexical loop-target slot without Blender work."""
     _clear_name_runtime_structural(active, name)
     active.array_bindings.pop(name, None)

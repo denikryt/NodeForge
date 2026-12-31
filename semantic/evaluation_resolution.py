@@ -27,7 +27,7 @@ class RuntimeRequired:
 
 
 def resolve_argument_evaluation(
-    expr: ast.expr,
+    expr: ast.AST | None,
     consts: Mapping[str, object],
     mode: EvaluationMode,
 ) -> CompileTimeSelection | RuntimeRequired:

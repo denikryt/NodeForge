@@ -77,7 +77,8 @@ def resolve_visible_class(path, class_types, local_namespaces, package_namespace
             if not isinstance(record, LocalDirectoryCandidate):
                 return None
             record = binding.index_snapshot.resolve_member(record, name)
-        if getattr(record, "source_path", None) is None or record.source_path.suffix != ".nf":
+        source_path = getattr(record, "source_path", None)
+        if source_path is None or source_path.suffix != ".nf":
             return None
         snapshot = session.capture_source_module(record)
         decl = snapshot.classes.get(rest[-1])
@@ -101,7 +102,7 @@ class ClassStoreExpression(ast.expr):
     """Internal expression for one transactionally analyzed functional field store."""
     _fields = ("root", "value")
 
-    def __init__(self, target, value):
+    def __init__(self, target: ast.Attribute, value: ast.expr) -> None:
         name, self.path = class_store_target(target)
         self.root = ast.copy_location(ast.Name(id=name, ctx=ast.Load()), target)
         self.value = value

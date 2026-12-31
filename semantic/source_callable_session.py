@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 from .source_snapshots import SourceModuleSnapshot
 from ..core.source_catalog import LibraryEntryRecord
 
-from .callable_contracts import SourceCallableContract, SourceCallableParameter, normalize_callable_keyword
+from .callable_contracts import SourceCallableContract, SourceCallableParameter, GroupInputContract, GroupOutputContract, normalize_callable_keyword
 from ..core.compiler_identities import (
     FunctionId, GroupCompilationIdentity, ModuleId, library_function_id_for_record,
     inline_expansion_owner_scope,
@@ -41,17 +41,17 @@ class SourceCallableSession:
         """Share one eager environment or compiler demand view through recursive preparation."""
         self.resolved_environment = resolved_environment
         self.source_snapshots: dict[FunctionId, str] = {}
-        self.module_snapshots = {}
-        self.module_environments = {}
-        self.module_final_compile_time = {}
-        self.validated_module_contracts = set()
-        self.class_layouts = {}
-        self.class_schema_ids = {}
-        self._active_class_layouts = []
+        self.module_snapshots: dict[ModuleId, SourceModuleSnapshot] = {}
+        self.module_environments: dict[ModuleId, tuple[CallableEnvironment, Mapping[str, object]]] = {}
+        self.module_final_compile_time: dict[ModuleId, Mapping[str, object]] = {}
+        self.validated_module_contracts: set[ModuleId] = set()
+        self.class_layouts: dict[ClassType, ClassLayout] = {}
+        self.class_schema_ids: dict[ClassType, str] = {}
+        self._active_class_layouts: list[tuple[ClassType, str | None]] = []
         self.prepared: dict[SourceCallablePreparationKey, PreparedSourceCallable] = {}
         self._active_stack: list[FunctionId] = []
 
-    def capture_source_module(self, record):
+    def capture_source_module(self, record: LibraryEntryRecord) -> SourceModuleSnapshot:
         """Freeze a selected Local or Examples .nf module within this attempt."""
         if (record.namespace not in {"local", "examples"}
                 or record.source_path is None or record.source_path.suffix != ".nf"):
@@ -63,7 +63,7 @@ class SourceCallableSession:
             self.module_snapshots[module_id] = snapshot
         return snapshot
 
-    def capture_local_module(self, record):
+    def capture_local_module(self, record: LibraryEntryRecord) -> SourceModuleSnapshot:
         """Retain the Local-specific entry point for source-module callers."""
         if record.namespace != "local":
             raise CompileError("Selected Local module must be a Local .nf source file")
@@ -133,7 +133,9 @@ class SourceCallableSession:
             raise CompileError('Source revision changed during selected Reload')
         return snapshot
 
-    def callable_environment_for_module(self, snapshot):
+    def callable_environment_for_module(
+        self, snapshot: SourceModuleSnapshot,
+    ) -> tuple[CallableEnvironment, Mapping[str, object]]:
         """Resolve an imported module's own names once, without executing its body."""
         from .group import resolve_module_callable_environment
         stored = self.module_snapshots.setdefault(snapshot.module_id, snapshot)
@@ -148,7 +150,9 @@ class SourceCallableSession:
             self.module_environments[snapshot.module_id] = result
         return result
 
-    def remember_module_final_compile_time(self, snapshot, values):
+    def remember_module_final_compile_time(
+        self, snapshot: SourceModuleSnapshot, values: Mapping[str, object],
+    ) -> Mapping[str, object]:
         """Freeze one defining module's final CT bindings for this source revision.
 
         This is not the caller's lexical state at any invocation point. Imported
@@ -163,7 +167,9 @@ class SourceCallableSession:
             self.module_final_compile_time[snapshot.module_id] = existing
         return existing
 
-    def preflight_module_contracts(self, snapshot, final_values=None):
+    def preflight_module_contracts(
+        self, snapshot: SourceModuleSnapshot, final_values: Mapping[str, object] | None = None,
+    ) -> Mapping[str, object]:
         """Validate every selected declaration once, before physical publication.
 
         Only source-level signature/shape restrictions are eager. Runtime body
@@ -176,10 +182,10 @@ class SourceCallableSession:
             return values
         for declaration in snapshot.classes.values():
             self.resolve_class_layout(declaration.typ)
-        definitions = [(name, fn, None) for name, fn in snapshot.definitions.items()]
+        definitions: list[tuple[str, ast.FunctionDef, ClassType | None]] = [(name, fn, None) for name, fn in snapshot.definitions.items()]
         definitions.extend((f"{decl.typ.name}.{name}", fn, decl.typ)
                            for decl in snapshot.classes.values() for name, fn in decl.methods.items())
-        def resolve_type(token):
+        def resolve_type(token: ast.expr) -> ClassType:
             typ = self.resolve_class_annotation(snapshot, token)
             self.resolve_class_layout(typ)
             return typ
@@ -196,7 +202,7 @@ class SourceCallableSession:
         self.validated_module_contracts.add(snapshot.module_id)
         return values
 
-    def resolve_class_annotation(self, snapshot, token):
+    def resolve_class_annotation(self, snapshot: SourceModuleSnapshot, token: ast.expr) -> ClassType:
         """Resolve only the import named by this type reference, without preflight recursion."""
         from .group import _validate_import_bindings, _validate_package_import_bindings
         path = annotation_path(token)
@@ -224,7 +230,7 @@ class SourceCallableSession:
             return typ
         raise CompileError(f"Unsupported function parameter annotation: {'.'.join(path)} (unknown class)")
 
-    def resolve_class_layout(self, typ, *, incoming_field=None):
+    def resolve_class_layout(self, typ: ClassType, *, incoming_field: str | None = None) -> ClassLayout:
         """Resolve the finite field graph and memoize transitive layout identities."""
         if typ in self.class_layouts:
             return self.class_layouts[typ]
@@ -246,25 +252,27 @@ class SourceCallableSession:
         try:
             fields = []
             for field in declaration.fields:
+                # Source snapshot capture already validated simple annotated targets.
+                target = cast(ast.Name, field.target)
                 token = field.annotation
                 field_type = TYPE_TOKEN_NAMES.get(token.id) if isinstance(token, ast.Name) else None
                 if field_type is None:
                     field_type = self.resolve_class_annotation(snapshot, token)
                 if isinstance(field_type, ClassType):
-                    self.resolve_class_layout(field_type, incoming_field=field.target.id)
+                    self.resolve_class_layout(field_type, incoming_field=target.id)
                 has_default = field.value is not None
                 default = None
                 if has_default:
                     if isinstance(field_type, ClassType):
-                        raise CompileError(f"Class field {typ.name}.{field.target.id} cannot have a class default")
+                        raise CompileError(f"Class field {typ.name}.{target.id} cannot have a class default")
                     try:
                         default = _const_eval(field.value, values)
                     except ConstEvalUnavailable as exc:
-                        raise CompileError(f"Field {typ.name}.{field.target.id} requires a compile-time default") from exc
+                        raise CompileError(f"Field {typ.name}.{target.id} requires a compile-time default") from exc
                 try:
-                    fields.append(ClassField(field.target.id, field_type, has_default, default))
+                    fields.append(ClassField(target.id, field_type, has_default, default))
                 except (ValueError, TypeError, CompileError) as exc:
-                    raise CompileError(f"Invalid field {typ.name}.{field.target.id}: {exc}") from exc
+                    raise CompileError(f"Invalid field {typ.name}.{target.id}: {exc}") from exc
             layout = ClassLayout(typ, tuple(fields))
             self.class_schema_ids[typ] = class_schema_id(layout, self.class_schema_ids)
             self.class_layouts[typ] = layout
@@ -273,16 +281,16 @@ class SourceCallableSession:
             self._active_class_layouts.pop()
 
     @staticmethod
-    def method_self_type(snapshot, name):
+    def method_self_type(snapshot: SourceModuleSnapshot, name: str) -> ClassType | None:
         """Resolve a private declaration's implicit receiver without exposing it publicly."""
         if "." not in name:
             return None
         snapshot.definition_ref(name)
         return snapshot.classes[name.split(".")[0]].typ
 
-    def type_resolver(self, environment):
+    def type_resolver(self, environment: CallableEnvironment) -> Callable[[ast.expr], ClassType]:
         """Create a type resolver using the defining lexical namespace."""
-        def resolve(token):
+        def resolve(token: ast.expr) -> ClassType:
             path = annotation_path(token)
             typ = resolve_visible_class(path, environment.class_types, environment.local_namespaces,
                                         environment.package_namespaces, self)
@@ -292,7 +300,9 @@ class SourceCallableSession:
             return typ
         return resolve
 
-    def interface_class_schemas(self, inputs, outputs):
+    def interface_class_schemas(
+        self, inputs: tuple[GroupInputContract, ...], outputs: tuple[GroupOutputContract, ...],
+    ) -> tuple[tuple[ClassType, str], ...]:
         """Detach the unique transitive schema IDs needed by the prepared interface."""
         types = {item.typ for item in (*inputs, *outputs) if isinstance(item.typ, ClassType)}
         for typ in types:

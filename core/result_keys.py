@@ -3,7 +3,7 @@
 import ast
 
 
-def validate_named_result_key(key):
+def validate_named_result_key(key: object) -> None:
     """Require a nonempty exact UTF-8 key that fits a physical socket label."""
     if not isinstance(key, str) or not key:
         raise ValueError("named result key must be a non-empty string")
@@ -17,7 +17,7 @@ def validate_named_result_key(key):
         raise ValueError("named result key exceeds the 63-byte UTF-8 limit")
 
 
-def is_exact_attribute_key(key):
+def is_exact_attribute_key(key: object) -> bool:
     """Return whether Python dot syntax preserves the exact spelling of a key."""
     if not isinstance(key, str) or not key:
         return False

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Never
+
 from .core.nf_types import NFType
 
 
 class _NFAnnotationMeta(type):
     """Prevent annotation markers from becoming runtime DSL values."""
 
-    def __call__(cls, *args, **kwargs):
+    def __call__(cls, *args: object, **kwargs: object) -> Never:
         """Reject runtime construction of annotation-only marker classes."""
         raise TypeError("NodeForge annotation markers are not runtime values")
 

@@ -43,7 +43,7 @@ def require_repeat_state_assignment(name: str, expected_type: RuntimeType, assig
 
 
 
-def parse_repeat_range_for(stmt: ast.For):
+def parse_repeat_range_for(stmt: ast.For) -> tuple[ast.expr, list[ast.stmt], str] | None:
     """Return one validated runtime Repeat header or ``None`` for a non-Repeat loop."""
     call = stmt.iter
     if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "repeat_range"):

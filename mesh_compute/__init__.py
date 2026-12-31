@@ -100,7 +100,9 @@ class MeshComputeResult:
     point_attributes: Mapping[str, array]
 
 
-def mesh_compute(*, reads: tuple[str, ...] = (), writes: tuple[str, ...] = ()):
+def mesh_compute[**P, R](
+    *, reads: tuple[str, ...] = (), writes: tuple[str, ...] = (),
+) -> Callable[[Callable[P, R]], Callable[P, R]]:
     """Declare a pure, deterministic Mesh → Mesh processing function.
 
     The callback receives private float32 mesh buffers; returned coordinates and
@@ -109,7 +111,7 @@ def mesh_compute(*, reads: tuple[str, ...] = (), writes: tuple[str, ...] = ()):
     _validate_names(reads, "reads")
     _validate_names(writes, "writes")
 
-    def decorate(callback: Callable):
+    def decorate(callback: Callable[P, R]) -> Callable[P, R]:
         """Attach immutable authoring metadata without invoking the callback."""
         if not inspect.isfunction(callback):
             raise TypeError("@mesh_compute must decorate a Python function")

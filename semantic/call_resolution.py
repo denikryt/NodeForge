@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from types import MappingProxyType
-from typing import Mapping, TYPE_CHECKING
+from typing import Mapping, TYPE_CHECKING, cast
 
 from ..core.compiler_identities import (
     FunctionId,
@@ -13,7 +13,7 @@ from ..core.compiler_identities import (
     library_function_id,
     library_function_id_for_record,
 )
-from ..core.source_catalog import ambiguous_callable_error
+from ..core.source_catalog import LibraryEntryRecord, ambiguous_callable_error
 from ..core.errors import CompileError
 from .group_context import GROUP_CONTEXT_SPECS, GroupContextSlot
 from ..core.extension_contracts import (
@@ -28,7 +28,7 @@ from .ir import IRFunctionMaterialization, IRExtensionMaterialization
 
 from .source_bindings import (
     SourceDefinitionBinding, LocalDirectoryNamespaceBinding, SourceModuleNamespaceBinding,
-    LibraryBinding,
+    LibraryBinding, PackageNamespaceBinding,
 )
 from ..core.local_index import LocalDirectoryCandidate
 
@@ -84,9 +84,9 @@ class CallableEnvironment:
 
     callable_builtins: frozenset[str]
     local_functions: Mapping[str, object]
-    imported_functions: Mapping[str, object]
-    package_namespaces: Mapping[str, object] = field(default_factory=dict)
-    local_namespaces: Mapping[str, object] = field(default_factory=dict)
+    imported_functions: Mapping[str, LibraryBinding | SourceDefinitionBinding]
+    package_namespaces: Mapping[str, PackageNamespaceBinding] = field(default_factory=dict)
+    local_namespaces: Mapping[str, LocalDirectoryNamespaceBinding | SourceModuleNamespaceBinding] = field(default_factory=dict)
     local_definition_refs: Mapping[str, SourceDefinitionRef] = field(default_factory=dict)
 
     class_types: Mapping[str, ClassType] = field(default_factory=dict)
@@ -251,7 +251,7 @@ class ContextReadCallResult:
 class NamedOutputsCallResult:
     """Describe structural named results in declared source order."""
 
-    items: tuple[tuple[str, NFType], ...]
+    items: tuple[tuple[str, RuntimeType], ...]
 
     def __post_init__(self) -> None:
         """Require one or more unique named typed outputs."""
@@ -449,9 +449,10 @@ def qualified_package_spellings(name: str, environment: CallableEnvironment) -> 
     return tuple(f"{alias}.{name}" for alias, _ in package_candidates_for_unqualified(name, environment))
 
 
-def _local_candidate_spelling(alias, binding, environment):
+def _local_candidate_spelling(alias: str, binding: LibraryBinding, environment: CallableEnvironment) -> str | None:
     """Offer a qualification only when ordinary lookup selects the same source."""
-    namespace = environment.local_namespaces[alias]
+    # Only directory candidates reach this qualification check.
+    namespace = cast(LocalDirectoryNamespaceBinding, environment.local_namespaces[alias])
     try:
         selected = namespace.index_snapshot.resolve_member(namespace.directory, binding.canonical_name)
     except CompileError:
@@ -459,7 +460,9 @@ def _local_candidate_spelling(alias, binding, environment):
     return f"{alias}.{binding.canonical_name}" if selected is binding.record else None
 
 
-def local_directory_candidates_for_unqualified(name, environment):
+def local_directory_candidates_for_unqualified(
+    name: str, environment: CallableEnvironment,
+) -> tuple[tuple[str, LibraryBinding], ...]:
     """Select canonical .nf candidates from opted-in frozen directory namespaces."""
 
     if name in environment.callable_builtins or name in {"output", "store", "panel"}:
@@ -468,6 +471,7 @@ def local_directory_candidates_for_unqualified(name, environment):
     for alias, namespace in sorted(environment.local_namespaces.items()):
         if not getattr(namespace, "expose_unqualified", False):
             continue
+        namespace = cast(LocalDirectoryNamespaceBinding, namespace)
         record = namespace.index_snapshot.resolve_member(
             namespace.directory, name, source_extensions=(".nf",),
         )
@@ -485,7 +489,7 @@ def local_directory_candidates_for_unqualified(name, environment):
     return tuple(candidates.values())
 
 
-def _qualified_local_spellings(name, environment):
+def _qualified_local_spellings(name: str, environment: CallableEnvironment) -> tuple[str, ...]:
     """Return verified Local qualifications for a value-bound or ambiguous name."""
     return tuple(spelling for alias, binding in local_directory_candidates_for_unqualified(name, environment)
                  if (spelling := _local_candidate_spelling(alias, binding, environment)) is not None)
@@ -545,7 +549,7 @@ def resolve_package_callable(
     return _resolved_from_package_export(f"{package_alias}.{member}", export)
 
 
-def resolve_local_callable(alias, member, environment):
+def resolve_local_callable(alias: str, member: str, environment: CallableEnvironment) -> ResolvedCallable:
     """Resolve one frontend-only directory alias to an existing library call target."""
 
     binding = environment.local_namespaces[alias]
@@ -556,12 +560,13 @@ def resolve_local_callable(alias, member, environment):
         raise CompileError(f"{binding.namespace.title()} directory {binding.directory.physical_directory_origin!r} has no callable member {member!r}")
     if isinstance(record, LocalDirectoryCandidate):
         raise CompileError(f"{binding.namespace.title()} directory {member!r} is not callable; import a specific .nf file and function")
-    if getattr(record, "source_path", None) is not None and record.source_path.suffix == ".nf":
+    source_path = getattr(record, "source_path", None)
+    if source_path is not None and source_path.suffix == ".nf":
         raise CompileError(f"{binding.namespace.title()} file {member!r} is a module, not a callable; import a function from that file")
     return _resolved_from_library_binding(f"{alias}.{member}", LibraryBinding(binding.namespace, record.name, record))
 
 
-def resolve_simple_callable(name: str, environment: CallableEnvironment):
+def resolve_simple_callable(name: str, environment: CallableEnvironment) -> ResolvedCallable | _UnresolvedCallable:
     """Resolve one bare callable with core reservation and candidate ambiguity rules."""
     if name in environment.callable_builtins:
         return ResolvedCallable(CallableKind.BUILTIN, name, target=name)
@@ -575,9 +580,9 @@ def resolve_simple_callable(name: str, environment: CallableEnvironment):
     if binding is not None and binding.namespace in {"local", "examples"}:
         # Runtime owners are extension targets, not .nf library FunctionIds.
         # Deduplicate against directory candidates by their exact source owner.
-        def owner_identity(record):
+        def owner_identity(record: LibraryEntryRecord | None) -> FunctionId | tuple[str, str, str, str]:
             """Identify the selected runtime or DSL owner for candidate deduplication."""
-            if getattr(record, "kind", None) == "runtime":
+            if record is not None and getattr(record, "kind", None) == "runtime":
                 return ("runtime", record.namespace, record.package_id, record.source_origin)
             return library_function_id_for_record(record)
         identity = owner_identity(binding.record)

@@ -335,7 +335,7 @@ class FunctionCompilationFrame:
 class FunctionCompilationTrace:
     """Build-local actual-compilation trace for reusable function groups."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._stack: list[FunctionCompilationFrame] = []
 
     @property

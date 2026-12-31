@@ -254,6 +254,7 @@ class ResolvedPackageNamespace:
         object.__setattr__(self, "source_modules", MappingProxyType(modules))
         prefixes = {".".join(parts[:length]) for path in (*qualified, *classes)
                     for parts in [path.split(".")] for length in range(1, len(parts))}
+        self.namespace_prefixes: frozenset[str]
         object.__setattr__(self, "namespace_prefixes", frozenset(prefixes))
 
     def find(self, name: str) -> PackageCallableExport | None:

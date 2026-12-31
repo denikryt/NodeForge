@@ -1,5 +1,9 @@
 """AST parsing and lightweight script inspection helpers."""
 
+from __future__ import annotations
+
+from collections.abc import Collection, Iterable, Iterator, Mapping
+
 import ast
 from dataclasses import dataclass
 
@@ -28,7 +32,7 @@ class PackageImport:
     exposed_name: str
 
 
-def annotation_path(annotation):
+def annotation_path(annotation: ast.AST | None) -> tuple[str, ...] | None:
     """Return the qualified identifier path of a type annotation, or None."""
     if isinstance(annotation, ast.Name):
         return (annotation.id,)
@@ -39,7 +43,7 @@ def annotation_path(annotation):
     return None
 
 
-def class_store_target(target):
+def class_store_target(target: ast.expr) -> tuple[str, tuple[str, ...]]:
     """Extract the existing root name and nonempty field path of a store target."""
     path = annotation_path(target)
     if path is None or len(path) < 2:
@@ -47,7 +51,7 @@ def class_store_target(target):
     return path[0], path[1:]
 
 
-def _target_binding_names(target):
+def _target_binding_names(target: ast.expr) -> Iterator[str]:
     """Yield simple names bound by a supported assignment/loop target."""
     if isinstance(target, ast.Name):
         yield target.id
@@ -60,14 +64,14 @@ def _target_binding_names(target):
             yield from _target_binding_names(item)
 
 
-def _reject_type_token_binding(name, context):
+def _reject_type_token_binding(name: str, context: str) -> None:
     if name in TYPE_TOKEN_NAMES:
         raise CompileError(f"Type token {name} is reserved and may only be used in node(...) type declarations")
 
 
-def _validate_no_type_token_bindings(stmts):
+def _validate_no_type_token_bindings(stmts: Iterable[ast.stmt]) -> None:
     """Reject bindings that would shadow raw-node type tokens."""
-    def visit_stmt(stmt):
+    def visit_stmt(stmt: ast.stmt) -> None:
         if isinstance(stmt, ast.Assign):
             for target in stmt.targets:
                 for name in _target_binding_names(target):
@@ -175,12 +179,14 @@ def _parse_source_tree(source: str) -> ast.Module:
     return tree
 
 
-def _parse_source(source: str):
+def _parse_source(source: str) -> list[ast.stmt]:
     """Return validated top-level statements with original source locations."""
     return _parse_source_tree(source).body
 
 
-def _extract_function_imports(stmts):
+def _extract_function_imports(
+    stmts: Iterable[ast.stmt],
+) -> tuple[list[ast.stmt], list[FunctionImport], list[PackageImport]]:
     """Return residual statements, catalog imports, and package namespace imports."""
     body = []
     imports = []
@@ -204,7 +210,7 @@ def _extract_function_imports(stmts):
     return body, imports, package_imports
 
 
-def _assigned_names(stmts):
+def _assigned_names(stmts: Iterable[ast.stmt]) -> set[str]:
     """Return names assigned by statements, including if/for bodies.
 
     This is used only to avoid treating local variables as implicit group
@@ -213,7 +219,7 @@ def _assigned_names(stmts):
     """
     names = set()
 
-    def visit_stmt(stmt):
+    def visit_stmt(stmt: ast.stmt) -> None:
         if isinstance(stmt, ast.Assign):
             for target in stmt.targets:
                 names.update(_target_binding_names(target))
@@ -248,11 +254,11 @@ def _assigned_names(stmts):
     return names
 
 
-def _binding_names(stmts):
+def _binding_names(stmts: Iterable[ast.stmt]) -> set[str]:
     """Return source-level local bindings that cannot share import names."""
     names = set()
 
-    def visit_stmt(stmt):
+    def visit_stmt(stmt: ast.stmt) -> None:
         if isinstance(stmt, ast.Assign):
             for target in stmt.targets:
                 names.update(_target_binding_names(target))
@@ -294,12 +300,15 @@ def _binding_names(stmts):
     return names
 
 
-def _builtin_names():
+def _builtin_names() -> set[str]:
     return set(builtin_registry.BUILTIN_NAMES) | {"output", "store", "panel"}
 
 
 
-def _collect_external_names(node, assigned, names, extra_builtin_names=None, consts=None):
+def _collect_external_names(
+    node: ast.AST, assigned: Collection[str], names: set[str], extra_builtin_names: Collection[str] | None = None,
+    consts: Mapping[str, object] | None = None,
+) -> None:
     """Collect names that should become implicit numeric inputs.
 
     User library import aliases are passed in as extra builtins so calls such as
@@ -339,7 +348,10 @@ def _collect_external_names(node, assigned, names, extra_builtin_names=None, con
         _collect_external_names(child, assigned, names, extra_builtin_names, consts)
 
 
-def _collect_inputs(stmts, extra_builtin_names=None, consts=None):
+def _collect_inputs(
+    stmts: Iterable[ast.stmt], extra_builtin_names: Collection[str] | None = None,
+    consts: Mapping[str, object] | None = None,
+) -> list[str]:
     """Return implicit external numeric input names used by the script."""
     assigned = _assigned_names(stmts)
     names = set()
@@ -348,7 +360,7 @@ def _collect_inputs(stmts, extra_builtin_names=None, consts=None):
     return sorted(names)
 
 
-def _literal_string(expr, context="argument", consts=None):
+def _literal_string(expr: ast.expr, context: str = "argument", consts: Mapping[str, object] | None = None) -> str:
     """Return a non-empty string from a supported compile-time expression."""
     try:
         value = _const_eval(expr, consts or {})
@@ -359,7 +371,7 @@ def _literal_string(expr, context="argument", consts=None):
     raise CompileError(f"Expected a non-empty compile-time string for {context}")
 
 
-def _is_top_level_call(stmt, names=None):
+def _is_top_level_call(stmt: ast.stmt, names: Collection[str] | None = None) -> ast.Call | None:
     """Function `_is_top_level_call` used by the NodeForge addon."""
     if not isinstance(stmt, ast.Expr):
         return None
@@ -371,13 +383,13 @@ def _is_top_level_call(stmt, names=None):
     return call
 
 
-def _top_level_call_name(stmt):
+def _top_level_call_name(stmt: ast.stmt) -> str | None:
     """Function `_top_level_call_name` used by the NodeForge addon."""
     call = _is_top_level_call(stmt)
     return call.func.id if call else None
 
 
-def _needs_geometry_io(stmts):
+def _needs_geometry_io(stmts: Iterable[ast.stmt]) -> bool:
     """Function `_needs_geometry_io` used by the NodeForge addon."""
     return any(_top_level_call_name(stmt) in {"set_position", "store"} for stmt in stmts)
 

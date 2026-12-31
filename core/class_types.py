@@ -20,12 +20,12 @@ class ClassType:
     module: ModuleId
     name: str
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Require a canonical source owner and one declaration identifier."""
         if not isinstance(self.module, ModuleId) or not isinstance(self.name, str) or not self.name.isidentifier():
             raise ValueError("ClassType requires a ModuleId and class identifier")
 
-    def __str__(self):
+    def __str__(self) -> str:
         """Identify the declaration unambiguously in compiler diagnostics."""
         origin = f"{self.module.package_id}:{self.module.origin}" if self.module.package_id else self.module.origin
         return f"{self.name} ({self.module.kind}:{origin})"
@@ -43,7 +43,7 @@ class ClassField:
     has_default: bool = False
     default: object | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Reject impossible field names, types and default shapes."""
         validate_named_result_key(self.name)
         if not self.name.isidentifier() or self.name == "Type":
@@ -68,7 +68,7 @@ class ClassLayout:
     fields: tuple[ClassField, ...]
     type_marker: str = field(init=False, repr=False)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Require an ordered nonempty set of distinct fields."""
         object.__setattr__(self, "fields", tuple(self.fields))
         if not isinstance(self.typ, ClassType) or not self.fields or not all(isinstance(x, ClassField) for x in self.fields):

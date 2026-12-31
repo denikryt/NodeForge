@@ -20,7 +20,7 @@ class ClassDeclaration:
     fields: tuple[ast.AnnAssign, ...]
     methods: Mapping[str, ast.FunctionDef]
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Freeze source members without copying or executing their ASTs."""
         object.__setattr__(self, "fields", tuple(self.fields))
         object.__setattr__(self, "methods", MappingProxyType(dict(self.methods)))

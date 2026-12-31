@@ -29,6 +29,7 @@ from .values import (
 )
 from .ir import (
     IRArray,
+    IRResult,
     IRCall,
     IRCallArgument,
     IRCallOperandRef,
@@ -76,11 +77,11 @@ def _detach_extension_state(value, runtime_operands):
 class _IRBuilder:
     """Allocate program-local values and append operations in semantic order."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._next_value_id = 0
         self._operations = []
 
-    def new_value(self, typ: RuntimeType):
+    def new_value(self, typ: RuntimeType) -> IRValue:
         """Allocate the next deterministic value identity for *typ*."""
         if not isinstance(typ, RuntimeType):
             raise TypeError("typ must be an NFType")
@@ -97,7 +98,7 @@ class _IRBuilder:
         """Append an operation whose public result is structural or multi-valued."""
         self._operations.append(operation)
 
-    def finish(self, result):
+    def finish(self, result: IRResult) -> IRProgram:
         """Freeze the emitted operations and final result into one IR program."""
         return IRProgram(tuple(self._operations), result)
 
@@ -105,13 +106,13 @@ class _IRBuilder:
 class _ExpressionLowerer:
     """Emit one expression using invocation-local facts, allocation and acceptance state."""
 
-    def __init__(self, analysis: ExpressionAnalysis, accepted_nodes):
+    def __init__(self, analysis: ExpressionAnalysis, accepted_nodes: set[ast.AST] | None) -> None:
         """Own one emission attempt and borrow its caller-owned acceptance set."""
         self.analysis = analysis
         self.accepted_nodes = accepted_nodes
         self.builder = _IRBuilder()
 
-    def _fact(self, node):
+    def _fact(self, node: ast.AST) -> ExpressionFact:
         """Recover the original fact or report a missing semantic occurrence."""
         try:
             return self.analysis.facts[node]
@@ -120,7 +121,7 @@ class _ExpressionLowerer:
                 f"Internal error: missing semantic fact for {type(node).__name__}"
             ) from exc
 
-    def _runtime_type(self, node_fact: ExpressionFact):
+    def _runtime_type(self, node_fact: ExpressionFact) -> RuntimeType:
         """Require a scalar result shape for a runtime operation."""
         shape = node_fact.result_shape
         if not isinstance(shape, RuntimeResultShape):

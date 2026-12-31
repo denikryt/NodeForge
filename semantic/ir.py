@@ -153,7 +153,7 @@ class IRFunctionMaterialization:
     mode: IRFunctionMaterializationMode
     call_site: CallSiteId | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Validate the semantic materialization invariants."""
         if not isinstance(self.callee, FunctionId):
             raise TypeError("callee must be a FunctionId")
@@ -177,7 +177,7 @@ class IRValue:
     id: int
     typ: RuntimeType
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Reject non-canonical semantic type identities."""
         if not isinstance(self.typ, RuntimeType):
             raise TypeError("typ must be an NFType or ClassType")
@@ -189,9 +189,9 @@ class IRArray:
 
     items: tuple["IRResult", ...]
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Reject class-valued leaves inside structural arrays."""
-        def contains_class(item):
+        def contains_class(item: IRResult) -> bool:
             if isinstance(item, IRValue):
                 return isinstance(item.typ, ClassType)
             if isinstance(item, (IRArray, IRTuple)):
@@ -720,7 +720,7 @@ class IRLiteral:
     depth: int
     value: object
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """A class is a runtime record rather than a literal."""
         if isinstance(self.result.typ, ClassType):
             raise TypeError("Class values cannot be runtime literals")
@@ -853,7 +853,7 @@ class IRClassConstruct:
     layout: ClassLayout
     operands: tuple[IRValue, ...]
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.result.typ != self.layout.typ or len(self.operands) != len(self.layout.fields):
             raise ValueError("Invalid class construction IR")
         if any(not source_argument_type_matches(field.typ, value.typ)
@@ -870,7 +870,7 @@ class IRClassField:
     value: IRValue
     name: str
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.value.typ != self.layout.typ or not any(
                 field.name == self.name and field.typ == self.result.typ for field in self.layout.fields):
             raise ValueError("Invalid class field IR")
@@ -886,7 +886,7 @@ class IRClassStore:
     path: tuple[str, ...]
     leaf_type: RuntimeType
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not isinstance(self.value.typ, ClassType) or self.result.typ != self.value.typ:
             raise ValueError("Invalid class store receiver")
         if not self.path or any(not name.isidentifier() or name == "Type" for name in self.path):

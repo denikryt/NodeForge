@@ -15,7 +15,7 @@ from ..core.compiler_identities import (
     inline_expansion_owner_scope,
 )
 from .call_resolution import (
-    CallableEnvironment, AnalyzedCall,
+    CallableEnvironment, AnalyzedCall, CallResultSpec,
     AnalyzedCallOperand,
     AnalyzedStaticCallOperand,
     CallableKind,
@@ -65,7 +65,7 @@ from ..core.value_defaults import INT_MIN, normalize_float_constant, normalize_i
 from .numeric_semantics import resolve_numeric_binary, resolve_numeric_unary_minus
 from .runtime_bindings import RuntimeBindingSymbol
 from .group_context import GroupContextSlot
-from .callable_contracts import bind_imported_source_arguments, SourceCallableParameter
+from .callable_contracts import bind_imported_source_arguments, SourceCallableParameter, SourceCallableContract
 from .ir import (
     IRFunctionMaterialization, IRFunctionMaterializationMode,
 )
@@ -123,17 +123,17 @@ _RESERVED_VALUE_LABELS = {
 }
 
 
-def _is_number_type(typ):
+def _is_number_type(typ: RuntimeType) -> bool:
     """Return whether *typ* follows the existing scalar Math-node contract."""
     return typ in NUMERIC_NF_TYPES
 
 
-def _is_array_result(fact):
+def _is_array_result(fact: ExpressionFact) -> bool:
     """Return whether one analyzed expression yields compiler-structural array data."""
     return isinstance(fact.result_shape, ArrayResultShape)
 
 
-def _validate_known_int_domain(expr, environment):
+def _validate_known_int_domain(expr: ast.expr, environment: SemanticEnvironment) -> None:
     """Reject hard Int-domain errors when one typed numeric expression is statically known.
 
     This is semantic validation only. A successful compile-time evaluation does not
@@ -167,7 +167,7 @@ def _validate_binary(op_type, left_typ, right_typ):
     raise CompileError(f"Unsupported operation between {left_typ} and {right_typ}")
 
 
-def _validate_compare(left_typ, right_typ):
+def _validate_compare(left_typ: RuntimeType, right_typ: RuntimeType) -> None:
     """Apply the current comparison type contract without backend materialization."""
     if _is_number_type(left_typ) and _is_number_type(right_typ):
         return
@@ -176,7 +176,7 @@ def _validate_compare(left_typ, right_typ):
     raise CompileError("Comparison inputs must both be numeric, both Bool, or both Vector")
 
 
-def _normalize_semantic_constant_inner(value, active):
+def _normalize_semantic_constant_inner(value: object, active: set[int]) -> tuple[SemanticConstant, bool]:
     """Return one semantic constant plus whether its container graph contains a cycle."""
     if type(value) is bool:
         return SemanticConstant("scalar", TYPE_BOOL, value), False
@@ -220,13 +220,15 @@ def _normalize_semantic_constant_inner(value, active):
     return SemanticConstant("unsupported"), False
 
 
-def _normalize_semantic_constant(value):
+def _normalize_semantic_constant(value: object) -> SemanticConstant:
     """Return the immutable semantic runtime view of one detached compile-time constant, cycle-safely."""
     constant, _ = _normalize_semantic_constant_inner(value, set())
     return constant
 
 
-def build_semantic_constant_snapshot(compile_time: CompileTimeSnapshot):
+def build_semantic_constant_snapshot(
+    compile_time: CompileTimeSnapshot,
+) -> tuple[Mapping[str, SemanticConstant], Mapping[str, object]]:
     """Build detached semantic and const-eval mappings from one compile-time snapshot."""
     if not isinstance(compile_time, CompileTimeSnapshot):
         raise TypeError("compile_time must be a CompileTimeSnapshot")
@@ -239,16 +241,16 @@ def build_semantic_constant_snapshot(compile_time: CompileTimeSnapshot):
     return MappingProxyType(semantic), MappingProxyType(const_eval_values)
 
 
-def _shape_for_constant(constant):
+def _shape_for_constant(constant: SemanticConstant) -> SemanticResultShape:
     """Return the recursive semantic result shape for one supported constant."""
     if constant.kind in {"scalar", "vector"}:
-        return RuntimeResultShape(constant.typ)
+        return RuntimeResultShape(cast(NFType, constant.typ))
     if constant.kind == "array":
         return ArrayResultShape(tuple(_shape_for_constant(item) for item in constant.items))
     raise CompileError("Unsupported compile-time value in runtime expression")
 
 
-def _call_result_types(result):
+def _call_result_types(result: CallResultSpec) -> tuple[RuntimeType, ...]:
     """Return runtime leaf types from one normalized call result contract."""
     if isinstance(result, RuntimeCallResult):
         return (result.typ,)
@@ -265,18 +267,18 @@ def _call_result_types(result):
 
 
 
-def _source_result_spec(contract):
+def _source_result_spec(contract: SourceCallableContract) -> CallResultSpec:
     """Preserve the explicit carrier and ordered leaves of a prepared source call."""
     outputs = contract.outputs
     if not outputs:
         raise CompileError(f"Source function {contract.function_id.name}() has no outputs")
     if outputs[0].result_name is not None:
-        return NamedOutputsCallResult(tuple((output.result_name, output.typ) for output in outputs))
+        return NamedOutputsCallResult(tuple((cast(str, output.result_name), output.typ) for output in outputs))
     types = tuple(output.typ for output in outputs)
     return RuntimeCallResult(types[0]) if len(types) == 1 else TupleCallResult(types)
 
 
-def _unregistered_keyword_error(name):
+def _unregistered_keyword_error(name: str) -> CompileError:
     """Create the established diagnostic for keywords on an unresolved call."""
     return CompileError(
         f"Keyword arguments are only supported for builtins, library functions, local functions or local backend helpers; {name} is not registered as one"

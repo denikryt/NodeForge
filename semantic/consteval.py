@@ -1,5 +1,8 @@
 """Compile-time value evaluation and conservative runtime-fold probing."""
 
+from collections.abc import Sequence
+from typing import TypeGuard
+
 import ast
 import operator
 from collections.abc import Callable
@@ -30,31 +33,31 @@ class ConstEvalUnavailable(Exception):
 NOT_FOLDABLE = object()
 
 
-def _const_len(value):
+def _const_len(value: object) -> int:
     """Return the signed-32 NodeForge Int length of a compile-time sequence."""
     if isinstance(value, (list, tuple, str)):
         return normalize_int_constant(len(value))
     raise CompileError("len() expects a compile-time list/tuple/string")
 
 
-def _is_compile_time_int(value):
+def _is_compile_time_int(value: object) -> TypeGuard[int]:
     """Return True for integer compile-time range bounds, excluding booleans."""
     return type(value) is int
 
 
-def _const_range(args):
+def _const_range(args: Sequence[object]) -> list[int]:
     """Evaluate range() for compile-time integer arguments only."""
     if len(args) not in {1, 2, 3}:
         raise CompileError("range() expects 1-3 arguments")
     if not all(_is_compile_time_int(arg) for arg in args):
         raise CompileError("range() arguments must be compile-time integers")
-    normalized = [normalize_int_constant(arg) for arg in args]
+    normalized = [normalize_int_constant(arg) for arg in cast(Sequence[int], args)]
     if len(normalized) == 3 and normalized[2] == 0:
         raise CompileError("range() step must not be zero")
     return list(range(*normalized))
 
 
-def _is_num(v):
+def _is_num(v: object) -> TypeGuard[int | float]:
     """Return True for compile-time scalar numbers, excluding booleans."""
     return type(v) in {int, float}
 
@@ -68,7 +71,7 @@ def _vec(v):
     return None
 
 
-def _numeric_type_for_value(value):
+def _numeric_type_for_value(value: object) -> NFType | None:
     """Return the semantic scalar numeric type encoded by one CT carrier."""
     if type(value) is int:
         return NFType.INT
@@ -77,7 +80,7 @@ def _numeric_type_for_value(value):
     return None
 
 
-def _float_result_or_unavailable(value, operation):
+def _float_result_or_unavailable(value: float | None, operation: str) -> float:
     """Return one finite target-equivalent Float result or signal CTFE unavailability."""
     if value is None:
         raise ConstEvalUnavailable(f"Compile-time {operation} overflow is unavailable")
@@ -250,7 +253,7 @@ def _is_compile_time_owned_assignment_rhs(expr: ast.AST) -> bool:
     )
 
 
-def is_negative_numeric_literal(expr):
+def is_negative_numeric_literal(expr: ast.AST) -> bool:
     """Recognize a signed numeric leaf, excluding Float -0.0 (0 - 0 is +0)."""
     return (
         isinstance(expr, ast.UnaryOp)

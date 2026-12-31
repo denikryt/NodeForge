@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Iterable, Mapping
 
 from ..core.compiler_identities import SourceDefinitionRef
+from ..core.source_catalog import LibraryEntryRecord
 from ..core.errors import CompileError
 
 from ..core.extension_contracts import ExtensionCallableId
@@ -25,7 +26,7 @@ class LibraryBinding:
 
     namespace: str
     canonical_name: str
-    record: object
+    record: LibraryEntryRecord
     extension_callable_id: ExtensionCallableId | None = None
 
     def __post_init__(self) -> None:
@@ -41,8 +42,8 @@ class SourceModuleNamespaceBinding:
     """Bind one selected physical .nf file as an importable definition namespace."""
 
     source_name: str
-    record: object
-    snapshot: object
+    record: LibraryEntryRecord
+    snapshot: SourceModuleSnapshot
     namespace: str = "local"
 
     def __post_init__(self) -> None:
@@ -63,9 +64,9 @@ class SourceDefinitionBinding:
 
     namespace: str
     canonical_name: str
-    record: object
+    record: LibraryEntryRecord | None
     definition: SourceDefinitionRef
-    snapshot: object
+    snapshot: SourceModuleSnapshot
 
     def __post_init__(self) -> None:
         """Ensure the source member and physical module snapshot agree."""
@@ -85,7 +86,7 @@ class PackageNamespaceBinding:
     """Bind one source-local alias to an exact resolved package namespace."""
 
     source_name: str
-    namespace: object
+    namespace: ResolvedPackageNamespace
 
     def __post_init__(self) -> None:
         """Require a source alias and canonical resolved package namespace."""
@@ -105,12 +106,12 @@ class LocalDirectoryNamespaceBinding:
     """Bind a source alias to a directory selected from one frozen Local index."""
 
     source_name: str
-    index_snapshot: object
-    directory: object
+    index_snapshot: DirectorySourceIndex
+    directory: LocalDirectoryCandidate
     expose_unqualified: bool = False
     namespace: str = "local"
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Reject descriptors from a different or ambiguous snapshot at binding time."""
         if type(self.expose_unqualified) is not bool:
             raise TypeError("Directory namespace bare-call capability must be Bool")
@@ -141,7 +142,7 @@ class FunctionLexicalInventory:
     loop_targets: Mapping[int, frozenset[str]]
     source_aliases: Mapping[str, SourceDefinitionRef]
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         object.__setattr__(self, "loop_targets", MappingProxyType(dict(self.loop_targets)))
         object.__setattr__(self, "source_aliases", MappingProxyType(dict(self.source_aliases)))
 

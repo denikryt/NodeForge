@@ -10,7 +10,7 @@ class RuntimeRef:
 
     __slots__ = ("_token", "_typ")
 
-    def __init__(self, token: object, typ: NFType):
+    def __init__(self, token: object, typ: NFType) -> None:
         """Create one compiler-issued runtime reference token."""
         if not isinstance(typ, NFType):
             raise TypeError("RuntimeRef typ must be an NFType")
