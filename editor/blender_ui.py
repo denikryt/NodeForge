@@ -7,6 +7,13 @@ text.insert keymaps remain untouched, unlike some third-party completers.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+from collections.abc import Sequence
+
+if TYPE_CHECKING:
+    from bpy.types import Text, Area, Event, Context, Header, Menu
+    from gpu.types import GPUShader
+
 import logging
 from dataclasses import dataclass
 from math import ceil
@@ -29,7 +36,7 @@ _logger = logging.getLogger(__name__)
 class _EditorState:
     """Track the last cursor snapshot and popup selection for one editor area."""
 
-    key: tuple | None = None
+    key: tuple[int, str, int, int, int, int] | None = None
     help: Assistance = Assistance()
     selection: int = 0
     pending_edit: bool = False
@@ -46,13 +53,13 @@ _HEADER_REGISTERED = False
 _PROPERTY_REGISTERED = False
 
 
-def _snapshot(text):
+def _snapshot(text: Text) -> tuple[int, str, int, int, int, int]:
     """Capture the text, caret and selection used by a visible suggestion."""
     return (text.as_pointer(), text.as_string(), text.current_line_index, text.current_character,
             text.select_end_line_index, text.select_end_character)
 
 
-def _dismiss(state, key):
+def _dismiss(state: _EditorState, key: tuple[int, str, int, int, int, int] | None) -> None:
     """Hide both kinds of assistance and consume pending automatic triggers."""
     state.key = key
     state.help = Assistance()
@@ -61,7 +68,7 @@ def _dismiss(state, key):
     state.error = ""
 
 
-def _refresh_state(area, *, manual=False) -> None:
+def _refresh_state(area: Area, *, manual: bool = False) -> None:
     """Show assistance after actual editor edits or an explicit request, never caret movement."""
     space = area.spaces.active
     if space.type != 'TEXT_EDITOR' or not bpy.context.window_manager.nodeforge_assist_enabled or space.text is None:
@@ -91,7 +98,7 @@ def _refresh_state(area, *, manual=False) -> None:
             region.tag_redraw()
 
 
-def _editor_tick():
+def _editor_tick() -> float | None:
     """Poll opt-in Text Editors without modifying Blender's insertion keymap."""
     if not _ENABLED:
         return None
@@ -120,7 +127,9 @@ def _editor_tick():
     return 0.10
 
 
-def _rect(shader, x, y, width, height, color):
+def _rect(
+    shader: GPUShader, x: float, y: float, width: float, height: float, color: tuple[float, float, float, float],
+) -> None:
     """Draw one GPU rectangle in Text Editor region coordinates."""
     coords = ((x, y), (x + width, y), (x + width, y + height), (x, y + height))
     batch = batch_for_shader(shader, 'TRIS', {'pos': coords}, indices=((0, 1, 2), (0, 2, 3)))
@@ -129,7 +138,7 @@ def _rect(shader, x, y, width, height, color):
     batch.draw(shader)
 
 
-def _popup_rows(hint: Assistance, selection: int, region_height: int):
+def _popup_rows(hint: Assistance, selection: int, region_height: int) -> list[tuple[str, bool, str]]:
     """Build compact, scroll-windowed rows without duplicating keyword parameters."""
     rows = []
     parameter_candidates = hint.candidates and all(item.kind == "parameter" for item in hint.candidates)
@@ -234,13 +243,13 @@ def _fit_text(label: str, max_width: float) -> str:
     return label[:low] + ellipsis
 
 
-def _popup_width(rows, region_width):
+def _popup_width(rows: Sequence[tuple[str, bool, str]], region_width: int) -> int:
     """Size the popup to its rendered rows, bounded by the available editor width."""
     content = ceil(max((blf.dimensions(0, label)[0] for label, _, _ in rows), default=0)) + 18
     return min(520, max(1, region_width - 12), max(80, content))
 
 
-def _draw_overlay():
+def _draw_overlay() -> None:
     """Draw parameter rows and typed results beside the Blender text cursor."""
     context = bpy.context
     area = context.area
@@ -296,7 +305,7 @@ def _draw_overlay():
         gpu.state.blend_set('NONE')
 
 
-def _editing_event(event):
+def _editing_event(event: Event) -> bool:
     """Recognize native text changes without taking over Blender's insertion keymap."""
     if event.type == 'TEXTINPUT':
         return True
@@ -323,7 +332,7 @@ class NF_OT_editor_session(bpy.types.Operator):
     bl_label = 'NodeForge Completion Session'
     bl_options = {'INTERNAL'}
 
-    def invoke(self, context, event):
+    def invoke(self, context: Context, event: Event) -> set[str]:
         """Start one modal listener per Text Editor area."""
         self.area_pointer = context.area.as_pointer()
         if self.area_pointer in _RUNNING_AREAS:
@@ -332,7 +341,7 @@ class NF_OT_editor_session(bpy.types.Operator):
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
 
-    def modal(self, context, event):
+    def modal(self, context: Context, event: Event) -> set[str]:
         """Accept fresh completions, navigate suggestions, and dismiss on Escape."""
         pointer = self.area_pointer
         if not _ENABLED or pointer not in _RUNNING_AREAS:
@@ -415,7 +424,7 @@ class NF_OT_refresh_editor_symbols(bpy.types.Operator):
     bl_idname = 'nf.refresh_editor_symbols'
     bl_label = 'Refresh NodeForge Completions'
 
-    def execute(self, context):
+    def execute(self, context: Context) -> set[str]:
         """Discard captured environment and cursor assistance snapshots."""
         global _SYMBOLS
         _SYMBOLS = None
@@ -424,7 +433,7 @@ class NF_OT_refresh_editor_symbols(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def _draw_header(self, context):
+def _draw_header(self: Header, context: Context) -> None:
     """Expose one window-manager toggle and explicit catalog refresh."""
     layout = self.layout
     layout.prop(context.window_manager, 'nodeforge_assist_enabled', text='NodeForge IntelliSense', toggle=True)
@@ -432,7 +441,7 @@ def _draw_header(self, context):
         layout.operator('nf.refresh_editor_symbols', text='', icon='FILE_REFRESH')
 
 
-def _draw_text_menu(self, context):
+def _draw_text_menu(self: Menu, context: Context) -> None:
     """Expose dedicated .nf file filters alongside native Text operations."""
     self.layout.operator('nf.open_nf_file', text='Open NodeForge Script...')
     self.layout.operator('nf.save_nf_file', text='Save NodeForge Script As...')
@@ -442,7 +451,7 @@ _TEXT_MENU_REGISTERED = False
 _COMPILE_KEYMAP_ITEMS = []
 
 
-def register():
+def register() -> None:
     """Register only NodeForge-owned editor UI, rolling back partial setups."""
     global _ENABLED, _DRAW_HANDLE, _HEADER_REGISTERED, _PROPERTY_REGISTERED, _TEXT_MENU_REGISTERED
     if _ENABLED:
@@ -481,7 +490,7 @@ def register():
         raise
 
 
-def unregister():
+def unregister() -> None:
     """Undo only the editor registrations this module successfully owns."""
     global _ENABLED, _DRAW_HANDLE, _SYMBOLS, _HEADER_REGISTERED, _PROPERTY_REGISTERED, _TEXT_MENU_REGISTERED
     _ENABLED = False

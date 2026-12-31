@@ -1,5 +1,10 @@
 """Blender preferences and Scene-owned UI property declarations."""
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from bpy.types import Context, Event
+
 from bpy.types import AddonPreferences, PropertyGroup
 from bpy.props import StringProperty, CollectionProperty, IntProperty, BoolProperty
 
@@ -8,7 +13,7 @@ class NF_AddonPreferences(AddonPreferences):
     """Preferences shown under Edit > Preferences > Add-ons > NodeForge."""
     bl_idname = __package__.rsplit(".", 1)[0]
 
-    def draw(self, context):
+    def draw(self, context: "Context") -> None:
         layout = self.layout
         layout.label(text="Development")
         layout.operator("nf.reload_addon", text="Reload NodeForge", icon='FILE_REFRESH')

@@ -1,5 +1,11 @@
 """Compilation, selected-group, and Mesh Compute operators."""
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from bpy.types import Context, Event, NodeTree
+    from ..workflow.compile_workflow import CompileOutcome
+
 import logging
 
 import bpy
@@ -29,7 +35,7 @@ from ..blender.group_authority import detach_selected_source_owner
 _logger = logging.getLogger(__name__)
 
 
-def _log_compile_exception(exc):
+def _log_compile_exception(exc: Exception) -> None:
     """Log unexpected compiler failures, including exceptions retained by an outcome."""
     if isinstance(exc, InternalCompilerError) or not isinstance(exc, CompileError):
         _logger.error("Compilation failed: %s", exc, exc_info=(type(exc), exc, exc.__traceback__))
@@ -42,7 +48,7 @@ class NF_OT_reload_addon(Operator):
     bl_description = "Reload Blender scripts/addons from disk. Use this with a symlinked NodeForge folder."
     bl_options = {'REGISTER'}
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Use Blender's built-in script reload instead of manually unloading this addon."""
         try:
             bpy.ops.script.reload()
@@ -63,14 +69,14 @@ class NF_OT_compile_expression(Operator):
     expression: StringProperty(default="")
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: "Context") -> bool:
         """Provide a precise target diagnostic during execute."""
         space = getattr(context, 'space_data', None)
         return (getattr(space, 'type', None) == 'TEXT_EDITOR'
                 or (getattr(space, 'type', None) == 'NODE_EDITOR'
                     and getattr(space, 'tree_type', None) == 'GeometryNodeTree'))
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Compile through the one prepare/provision/publish service."""
         try:
             target = resolve_compile_target(context)
@@ -88,7 +94,7 @@ class NF_OT_compile_expression(Operator):
         return _report_compile_outcome(self, outcome)
 
 
-def _report_compile_outcome(operator, outcome):
+def _report_compile_outcome(operator: "Operator", outcome: "CompileOutcome") -> set[str]:
     """Report the actual live Core result and retain Undo for durable failure state."""
     if outcome.error is not None:
         if outcome.exception is not None:
@@ -111,7 +117,7 @@ def _report_compile_outcome(operator, outcome):
     return {'FINISHED'}
 
 
-def _report_mesh_compute_evaluation(operator, context, group):
+def _report_mesh_compute_evaluation(operator: "Operator", context: "Context", group: "NodeTree") -> None:
     """Evaluate a committed runtime modifier and report nonfatal callback failure."""
 
     try:
@@ -131,12 +137,12 @@ class NF_OT_install_mesh_compute_modifier(Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: "Context") -> bool:
         owner = getattr(context, "active_object", None)
         return bool(owner is not None and owner.type == "MESH"
                     and current_text_or_none(context) is not None)
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
 
         try:
             group = create_mesh_compute_modifier(
@@ -159,7 +165,7 @@ class NF_OT_reload_mesh_compute_modifier(Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: "Context") -> bool:
         """Offer Reload only when the exact active Object has a runtime binding."""
 
         owner = getattr(context, "active_object", None)
@@ -172,7 +178,7 @@ class NF_OT_reload_mesh_compute_modifier(Operator):
         except (ValueError, ReferenceError):
             return False
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Attempt one committed runtime generation without accepting partial Reload."""
 
         owner = context.active_object
@@ -199,11 +205,11 @@ class NF_OT_detach_selected_source_owner(Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: "Context") -> bool:
         """Only a selected Group Node can nominate the exact copy to detach."""
         return _selected_group_node(context) is not None
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Fail closed if the selected datablock is not an eligible user copy."""
 
         node = _selected_group_node(context)
@@ -227,7 +233,7 @@ class NF_OT_reload_selected_library_group(Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: "Context") -> bool:
         """Enable for a selected group that carries NodeForge library provenance.
 
         Keep catalog/source resolution out of this UI hot path. Blender may call
@@ -247,7 +253,7 @@ class NF_OT_reload_selected_library_group(Operator):
             return False
         return bool(namespace and name)
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Reload the selected logical group using its returned authoritative tree."""
         node = _selected_group_node(context)
         if node is None:
@@ -271,12 +277,12 @@ class NF_OT_load_selected_group_source(Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: "Context") -> bool:
         """Function `poll` used by the NodeForge addon."""
         node = _selected_group_node(context)
         return node is not None and bool(_extract_group_source(node.node_tree))
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Function `execute` used by the NodeForge addon."""
         node = _selected_group_node(context)
         if node is None:

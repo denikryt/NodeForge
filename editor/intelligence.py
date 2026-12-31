@@ -16,8 +16,15 @@ import logging
 import re
 import tokenize
 from dataclasses import dataclass, field, replace
-from collections.abc import Callable, Iterator, Sequence
-from typing import TypeAlias, cast
+from collections.abc import Callable, Iterator, Sequence, Collection, Iterable
+from typing import TypeAlias, cast, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..environment.resolved_environment import ResolvedEnvironment
+    from ..core.extension_contracts import TypeSpec, ExtensionParameterSpec, ExtensionCallableSpec
+    from ..core.local_index import DirectorySourceIndex
+    from ..core.source_catalog import LibraryEntryRecord
+    from ..semantic.source_environment import PackageCallableExport, ResolvedPackageNamespace
 from pathlib import Path
 
 from ..semantic.builtin_registry import BUILTIN_NAMES
@@ -37,8 +44,8 @@ from ..semantic.group import resolve_module_callable_environment, analyze_group_
 from ..semantic.parsing import annotation_path
 from ..semantic.source_bindings import collect_function_lexical_inventory
 from ..semantic.ir import IRAssign, IRBindLeaves, IRNamedOutputs, IRValue, IRResult
-from ..semantic.source_snapshots import ClassDeclaration
-from ..core.class_types import ClassType, ClassLayout
+from ..semantic.source_snapshots import ClassDeclaration, SourceModuleSnapshot
+from ..core.class_types import ClassType, ClassLayout, RuntimeType
 
 _logger = logging.getLogger(__name__)
 
@@ -145,7 +152,7 @@ def _core_signature(name: str) -> Signature:
     return Signature(name, tuple(params), outputs)
 
 
-def _root_output_signatures():
+def _root_output_signatures() -> tuple[Signature, ...]:
     """Expose the three root directive forms, never ordinary return values."""
     return (
         Signature("output", (Parameter("geometry", "Geometry"),), result_kind="root_output"),
@@ -154,7 +161,7 @@ def _root_output_signatures():
     )
 
 
-def _root_input_signatures():
+def _root_input_signatures() -> tuple[Signature, ...]:
     """Describe root input declarations, incoming geometry, and typed promotion."""
     return (
         Signature("input", (Parameter("value", "Compile-time value or type token"),
@@ -354,7 +361,7 @@ def _definition_signature(fn: ast.FunctionDef, display_name: str) -> Signature:
     return Signature(display_name, tuple(parameters), outputs, result_kind=result_kind)
 
 
-def _class_source_snapshot(source, session):
+def _class_source_snapshot(source: str, session: SourceCallableSession) -> SourceModuleSnapshot | None:
     """Parse recoverable module declarations with the compiler's class parser.
 
     A broken expression at the caret must not hide earlier class declarations.
@@ -385,7 +392,7 @@ def _class_source_snapshot(source, session):
     return snapshot
 
 
-def _class_signature(session, typ, name):
+def _class_signature(session: SourceCallableSession, typ: ClassType, name: str) -> tuple[Signature, ...]:
     """Project the compiler-resolved ordered constructor fields and defaults."""
     try:
         layout = session.resolve_class_layout(typ)
@@ -402,7 +409,7 @@ def _class_signature(session, typ, name):
     return (Signature(name, parameters, (Output("Value", typ.name),), result_kind="class"),)
 
 
-def _method_signature(fn, name):
+def _method_signature(fn: ast.FunctionDef, name: str) -> Signature:
     """Use the ordinary source signature projection without the implicit self."""
     signature = _definition_signature(fn, name)
     return replace(signature, parameters=signature.parameters[1:])
@@ -444,7 +451,7 @@ def _def_signatures(source: str) -> dict[str, tuple[Signature, ...]]:
     return {fn.name: (_definition_signature(fn, fn.name),) for fn in _source_definitions(source)}
 
 
-def _source_imports(source: str):
+def _source_imports(source: str) -> Iterator[ast.ImportFrom]:
     """Recover complete module imports independently of incomplete expressions."""
     for line in source.splitlines():
         if not line.startswith('from '):
@@ -457,7 +464,7 @@ def _source_imports(source: str):
             yield statement
 
 
-def _typespec_label(spec) -> str:
+def _typespec_label(spec: TypeSpec) -> str:
     """Convert an extension's frozen TypeSpec to a concise display label."""
     if spec.kind == "NF_SET":
         return " | ".join(sorted(t.value.title() for t in spec.nf_types))
@@ -469,7 +476,7 @@ def _typespec_label(spec) -> str:
     return spec.kind.title()
 
 
-def _extension_default_label(parameter) -> str | None:
+def _extension_default_label(parameter: ExtensionParameterSpec) -> str | None:
     """Display frozen structured defaults as the public list or dictionary."""
     if parameter.default is inspect.Parameter.empty:
         return None
@@ -480,7 +487,7 @@ def _extension_default_label(parameter) -> str | None:
     return repr(parameter.default)
 
 
-def _extension_signatures(name: str, specs) -> tuple[Signature, ...]:
+def _extension_signatures(name: str, specs: Iterable[ExtensionCallableSpec]) -> tuple[Signature, ...]:
     """Project all overloads of an Extension API callable without importing backends."""
     result = []
     for spec in specs:
@@ -522,16 +529,16 @@ def _return_preview(signature: Signature) -> str:
 class SymbolIndex:
     """Expose names and signatures selected by a compiler environment snapshot."""
 
-    def __init__(self, environment):
+    def __init__(self, environment: ResolvedEnvironment) -> None:
         """Retain one immutable environment; resolve imported names on demand."""
         self.environment = environment
         self._source_cache: dict[tuple[Path, str], tuple[int, Signature]] = {}
 
-    def _class_session(self):
+    def _class_session(self) -> SourceCallableSession:
         """Create one detached compiler session for an editor declaration query."""
         return SourceCallableSession(resolved_environment=self.environment)
 
-    def _record_classes(self, record):
+    def _record_classes(self, record: LibraryEntryRecord | None) -> dict[str, tuple[Signature, ...]]:
         """Resolve class-only source files through the captured compiler owner."""
         if getattr(getattr(record, "source_path", None), "suffix", None) != ".nf":
             return {}
@@ -545,8 +552,10 @@ class SymbolIndex:
         return {name: signatures for name, declaration in snapshot.classes.items()
                 if (signatures := _class_signature(session, declaration.typ, name))}
 
-    def _record_signatures(self, record, name: str, *, definition: str | None = None,
-                           snapshot=None) -> tuple[Signature, ...]:
+    def _record_signatures(
+        self, record: LibraryEntryRecord | None, name: str, *, definition: str | None = None,
+        snapshot: SourceModuleSnapshot | None = None,
+    ) -> tuple[Signature, ...]:
         """Expose a selected `.nf` module definition, never a callable file."""
         path = getattr(record, 'source_path', None)
         if path is None or path.suffix != '.nf':
@@ -576,7 +585,7 @@ class SymbolIndex:
             return ()
         return (signature,)
 
-    def _module_members(self, record) -> dict[str, tuple[Signature, ...]]:
+    def _module_members(self, record: LibraryEntryRecord | None) -> dict[str, tuple[Signature, ...]]:
         """Expose only real definitions in the explicitly selected `.nf` file."""
         path = getattr(record, 'source_path', None)
         if path is None or path.suffix != '.nf':
@@ -589,7 +598,7 @@ class SymbolIndex:
         members.update(self._record_classes(record))
         return members
 
-    def _export_signatures(self, export, name: str) -> tuple[Signature, ...]:
+    def _export_signatures(self, export: PackageCallableExport, name: str) -> tuple[Signature, ...]:
         """Read source-backed or Extension API signatures of a selected export."""
         if export.extension_callable_id is not None:
             specs = self.environment.extension_registry.callable_specs(export.extension_callable_id)
@@ -600,7 +609,7 @@ class SymbolIndex:
                                            snapshot=export.source_snapshot)
         return ()
 
-    def _package_members(self, namespace, alias, namespaces):
+    def _package_members(self, namespace: ResolvedPackageNamespace, alias: str, namespaces: _SymbolTables) -> None:
         """Project a frozen canonical package tree into editor qualifier tables.
 
         Every namespace prefix is offered as a navigable member. Unique short
@@ -637,7 +646,10 @@ class SymbolIndex:
                 if typ in constructors:
                     root[name] = constructors[typ]
 
-    def _directory_members(self, index, directory, alias, namespaces):
+    def _directory_members(
+        self, index: DirectorySourceIndex, directory: LocalDirectoryCandidate, alias: str,
+        namespaces: _SymbolTables,
+    ) -> None:
         """Expose module and directory members without treating files as callables."""
 
         members = {}
@@ -657,13 +669,13 @@ class SymbolIndex:
                 namespaces[f'{alias}.{name}'] = self._module_members(selected)
         namespaces[alias] = members
 
-    def _source_index(self, module):
+    def _source_index(self, module: str) -> DirectorySourceIndex | None:
         """Select the compiler's captured Local or Examples directory index."""
         base = module.split('.')[0]
         catalog = self.environment.catalog(base)
         return catalog.local_index if base == 'local' else catalog.examples_index
 
-    def _source_parent(self, module):
+    def _source_parent(self, module: str) -> LibraryEntryRecord | LocalDirectoryCandidate | None:
         """Resolve a qualified module using the same directory precedence as compilation."""
         base, *path = module.split('.')
         index = self._source_index(module)
@@ -676,7 +688,9 @@ class SymbolIndex:
                 pass
         return index.resolve_path(tuple(path))
 
-    def _source_import(self, module, name):
+    def _source_import(
+        self, module: str, name: str,
+    ) -> tuple[LibraryEntryRecord | LocalDirectoryCandidate | None, str | None]:
         """Resolve an imported module/directory or a definition inside a file."""
         base, *path = module.split('.')
         catalog = self.environment.catalog(base)
@@ -700,7 +714,7 @@ class SymbolIndex:
             return index.resolve_member(parent, name), None
         return index.resolve_path(tuple(path) + (name,)), None
 
-    def import_names(self, module):
+    def import_names(self, module: str) -> set[str]:
         """Offer actual importable members of a root, directory, or source module."""
         if module == 'packages':
             return {ns.import_name for ns in self.environment.package_namespaces.values()
@@ -727,7 +741,7 @@ class SymbolIndex:
                 continue
         return result
 
-    def import_paths(self, module):
+    def import_paths(self, module: str) -> set[str]:
         """Complete only physical path components after 'from local/examples.'."""
         base, *path = module.split('.')
         index = self._source_index(module)
@@ -796,7 +810,9 @@ class SymbolIndex:
         return namespaces
 
 
-def _call_result_signature(call, names, shadowed, bare_signatures):
+def _call_result_signature(
+    call: ast.expr, names: _SymbolTables, shadowed: Collection[str], bare_signatures: _SignatureLookup,
+) -> Signature | None:
     """Select only an unambiguous declared result schema for a simple callable path."""
     if not isinstance(call, ast.Call):
         return None
@@ -884,7 +900,7 @@ def _receiver_context(
     return None
 
 
-def _bare_signature_lookup(source, names, index):
+def _bare_signature_lookup(source: str, names: _SymbolTables, index: SymbolIndex) -> _SignatureLookup:
     """Select bare signatures through the compiler's declaration-only name resolution."""
     imports = tuple(_source_imports(source))
     if not any(statement.module == 'packages' for statement in imports):
@@ -908,7 +924,7 @@ def _bare_signature_lookup(source, names, index):
     except (CompileError, SyntaxError, ValueError, TypeError):
         return lambda name: ()
 
-    def signatures(name):
+    def signatures(name: str) -> tuple[Signature, ...]:
         """Project only the callable selected by the compiler's namespace rules."""
         if name in environment.package_namespaces or name in environment.local_namespaces:
             return ()
@@ -933,7 +949,7 @@ def _bare_signature_lookup(source, names, index):
     return signatures
 
 
-def _receiver_owns_namespace_name(context):
+def _receiver_owns_namespace_name(context: _ReceiverContext) -> bool:
     """A lexical receiver binding takes precedence over an imported qualifier."""
     receiver, _, _, function, _, _ = context
     path = annotation_path(receiver)
@@ -941,14 +957,16 @@ def _receiver_owns_namespace_name(context):
                 path[0] in collect_function_lexical_inventory(function).owned_names)
 
 
-def _straight_line_result(context, names, bare_signatures):
+def _straight_line_result(
+    context: _ReceiverContext, names: _SymbolTables, bare_signatures: _SignatureLookup,
+) -> Signature | None:
     """Track only definite named bindings, invalidating ambiguous assignments."""
     receiver, _, _, function, prior, _ = context
     bindings = {}
     shadowed = set()
     if function is not None:
         shadowed.update(collect_function_lexical_inventory(function).owned_names)
-    def schema(expr):
+    def schema(expr: ast.expr) -> Signature | None:
         """Look up a definite local binding or a declared call schema."""
         if isinstance(expr, ast.Name):
             return bindings.get(expr.id)
@@ -973,7 +991,7 @@ def _straight_line_result(context, names, bare_signatures):
     return schema(receiver)
 
 
-def _resolved_receiver(context, index):
+def _resolved_receiver(context: _ReceiverContext, index: SymbolIndex) -> _ResolvedReceiver | None:
     """Use the existing pure compiler on a complete, straight-line receiver fragment."""
     receiver, _, module_prior, function, prior, owner = context
     allowed = (ast.ImportFrom, ast.FunctionDef, ast.ClassDef, ast.Assign, ast.Pass)
@@ -1027,12 +1045,12 @@ def _resolved_receiver(context, index):
         return None
 
 
-def _resolved_dynamic_outputs(resolved):
+def _resolved_dynamic_outputs(resolved: _ResolvedReceiver | None) -> tuple[Output, ...]:
     """Display dynamic result types without treating classes as raw Bundle sockets."""
     if not resolved:
         return ()
     result, _ = resolved
-    def label(typ):
+    def label(typ: RuntimeType) -> str:
         """Display a nominal name or an ordinary runtime type token."""
         return typ.name if isinstance(typ, ClassType) else typ.value.title()
     if isinstance(result, IRValue):
@@ -1042,7 +1060,7 @@ def _resolved_dynamic_outputs(resolved):
     return ()
 
 
-def _resolved_class_members(resolved):
+def _resolved_class_members(resolved: _ResolvedReceiver | None) -> tuple[ClassLayout, ClassDeclaration] | None:
     """Return fields and private instance methods of a known nominal receiver."""
     if not resolved:
         return None
