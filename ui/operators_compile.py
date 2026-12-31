@@ -25,7 +25,7 @@ from ..workflow.source_workflow import (
 from ..workflow.compile_workflow import compile_to_target, resolve_compile_target
 from .context import _selected_group_node
 
-from ..blender.editor_history import remember_compiled_root
+from ..blender.editor_history import capture_compile_history, remember_failed_compile, remember_compiled_root
 from ..blender.mesh_compute.runtime import (
     evaluate_modifier_binding, get_modifier_binding, saved_runtime_status,
 )
@@ -86,7 +86,10 @@ class NF_OT_compile_expression(Operator):
                 source = SourceInput(self.expression)
             else:
                 source = capture_editor_source(context)
+            history_rows = capture_compile_history(target.tree)
             outcome = compile_to_target(source, target)
+            if outcome.error is not None and outcome.may_have_mutated:
+                remember_failed_compile(history_rows)
         except Exception as exc:
             _log_compile_exception(exc)
             self.report({'ERROR'}, str(exc))

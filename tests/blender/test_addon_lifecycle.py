@@ -123,13 +123,13 @@ def test_addon_double_register_is_noop_for_owned_classes_and_handlers(timer_comp
         NodeForge.unregister()
     try:
         NodeForge.register()
-        assert hasattr(bpy.types.Scene, "nf_ui") and blender_ui._ENABLED
+        assert hasattr(bpy.types.Scene, "nf_ui") and blender_ui._runtime.enabled
         assert bpy.types.NF_PT_panel.bl_rna.identifier == 'NF_PT_panel'
         assert bpy.ops.nf.compile_expression.get_rna_type().identifier == 'NF_OT_compile_expression'
         assert bpy.ops.nf.load_selected_group_source.get_rna_type().identifier == 'NF_OT_load_selected_group_source'
         assert bpy.context.scene.nf_ui.bl_rna.identifier == 'NF_Properties'
         original_actions = tuple(ui_registration._ROLLBACK_ACTIONS)
-        original_editor = tuple(blender_ui._REGISTERED_CLASSES)
+        original_editor = tuple(blender_ui._runtime.registered_classes)
         assert all(cls.is_registered for cls in ui_registration.classes)
         assert bpy.app.timers.is_registered(ui_registration._refresh_startup_browser_items)
         assert len(original_editor) == 2
@@ -141,11 +141,11 @@ def test_addon_double_register_is_noop_for_owned_classes_and_handlers(timer_comp
                 assert getattr(bpy.ops.nf, name).get_rna_type().identifier == cls.__name__
         NodeForge.register()
         assert tuple(ui_registration._ROLLBACK_ACTIONS) == original_actions
-        assert tuple(blender_ui._REGISTERED_CLASSES) == original_editor
-        assert blender_ui._HEADER_REGISTERED and blender_ui._TEXT_MENU_REGISTERED
+        assert tuple(blender_ui._runtime.registered_classes) == original_editor
+        assert blender_ui._runtime.header_registered and blender_ui._runtime.text_menu_registered
         if bpy.context.window_manager.keyconfigs.addon is not None:
-            assert len(blender_ui._COMPILE_KEYMAP_ITEMS) == 1
-            keymap, item = blender_ui._COMPILE_KEYMAP_ITEMS[0]
+            assert len(blender_ui._runtime.compile_keymap_items) == 1
+            keymap, item = blender_ui._runtime.compile_keymap_items[0]
             assert keymap.space_type == "TEXT_EDITOR" and item.ctrl and item.shift and item.type == "RET"
             assert item.idname == "nf.compile_expression"
         if timer_completed:
@@ -153,11 +153,11 @@ def test_addon_double_register_is_noop_for_owned_classes_and_handlers(timer_comp
             bpy.app.timers.unregister(ui_registration._refresh_startup_browser_items)
         NodeForge.unregister()
         NodeForge.unregister()
-        assert not ui_registration._ROLLBACK_ACTIONS and not blender_ui._REGISTERED_CLASSES
-        assert not hasattr(bpy.types.Scene, "nf_ui") and not blender_ui._HEADER_REGISTERED
+        assert not ui_registration._ROLLBACK_ACTIONS and not blender_ui._runtime.registered_classes
+        assert not hasattr(bpy.types.Scene, "nf_ui") and not blender_ui._runtime.header_registered
         assert not any(cls.is_registered for cls in ui_registration.classes)
         assert not bpy.app.timers.is_registered(ui_registration._refresh_startup_browser_items)
-        assert not blender_ui._TEXT_MENU_REGISTERED and not blender_ui._COMPILE_KEYMAP_ITEMS
+        assert not blender_ui._runtime.text_menu_registered and not blender_ui._runtime.compile_keymap_items
     finally:
         NodeForge.unregister()
         if was_active:
@@ -186,9 +186,9 @@ def test_failed_class_registration_rolls_back_only_owned_ui(monkeypatch):
         assert not ui_registration._ROLLBACK_ACTIONS
         assert not hasattr(bpy.types.Scene, "nf_ui")
         assert not any(cls.is_registered for cls in ui_registration.classes)
-        assert not blender_ui._REGISTERED_CLASSES
+        assert not blender_ui._runtime.registered_classes
         NodeForge.register()
-        assert hasattr(bpy.types.Scene, "nf_ui") and blender_ui._ENABLED
+        assert hasattr(bpy.types.Scene, "nf_ui") and blender_ui._runtime.enabled
         NodeForge.unregister()
     finally:
         NodeForge.unregister()
@@ -219,8 +219,8 @@ def test_failed_editor_registration_cleans_header_and_partial_class_list(monkeyp
         assert not ui_registration._ROLLBACK_ACTIONS
         assert not hasattr(bpy.types.Scene, "nf_ui")
         assert not bpy.app.timers.is_registered(ui_registration._refresh_startup_browser_items)
-        assert not blender_ui._REGISTERED_CLASSES and not blender_ui._HEADER_REGISTERED
-        assert not blender_ui._PROPERTY_REGISTERED and blender_ui._DRAW_HANDLE is None
+        assert not blender_ui._runtime.registered_classes and not blender_ui._runtime.header_registered
+        assert not blender_ui._runtime.property_registered and blender_ui._runtime.draw_handle is None
         NodeForge.register()
         NodeForge.unregister()
     finally:
@@ -270,7 +270,7 @@ def test_failed_ui_timer_cleanup_retains_action_and_original_registration_error(
             assert mesh_compute_runtime.on_file_load_post not in bpy.app.handlers.load_post
 
         NodeForge.register()
-        assert hasattr(bpy.types.Scene, "nf_ui") and blender_ui._ENABLED
+        assert hasattr(bpy.types.Scene, "nf_ui") and blender_ui._runtime.enabled
         assert bpy.app.timers.is_registered(timer)
         NodeForge.unregister()
         assert not ui_registration._ROLLBACK_ACTIONS
@@ -279,3 +279,102 @@ def test_failed_ui_timer_cleanup_retains_action_and_original_registration_error(
         NodeForge.unregister()
         if was_active:
             NodeForge.register()
+
+
+@pytest.mark.parametrize('stage', [
+    'property', 'first-class', 'second-class', 'header', 'menu', 'keymap', 'draw', 'timer',
+])
+def test_editor_registration_failure_releases_only_acquired_state(monkeypatch, stage):
+    """Each failed acquisition unwinds completed steps in order and permits retry."""
+    from types import SimpleNamespace
+    from collections.abc import Callable
+    from NodeForge.editor import blender_ui as ui
+
+    acquired, released, live = [], [], set()
+    registered_timers = set()
+    failure = RuntimeError(f'injected {stage} acquisition failure')
+    failing = [stage]
+
+    def acquire(name: str) -> object:
+        """Fail before publishing a resource, or retain its successful acquisition."""
+        if name == failing[0]:
+            raise failure
+        acquired.append(name)
+        if name != 'property':
+            live.add(name)
+        return object()
+
+    def release(name: str) -> None:
+        """Reject cleanup of an unowned resource and retain its release order."""
+        assert name in live
+        live.remove(name)
+        released.append(name)
+
+    def register_timer(callback: Callable[[], float | None], **kwargs: object) -> None:
+        """Publish a timer only after its registration succeeds."""
+        acquire('timer')
+        registered_timers.add(callback)
+
+    def unregister_timer(callback: Callable[[], float | None]) -> None:
+        """Release only a successfully registered timer."""
+        release('timer')
+        registered_timers.remove(callback)
+
+    class_names = {
+        ui.NF_OT_editor_session: 'first-class', ui.NF_OT_refresh_editor_symbols: 'second-class',
+    }
+    keymap = SimpleNamespace(keymap_items=SimpleNamespace(
+        new=lambda *args, **kwargs: acquire('keymap'), remove=lambda item: release('keymap'),
+    ))
+    manager_type = SimpleNamespace()
+    fake_bpy = SimpleNamespace(
+        props=SimpleNamespace(BoolProperty=lambda **kwargs: acquire('property')),
+        utils=SimpleNamespace(register_class=lambda cls: acquire(class_names[cls]),
+                              unregister_class=lambda cls: release(class_names[cls])),
+        types=SimpleNamespace(
+            WindowManager=manager_type,
+            TEXT_HT_header=SimpleNamespace(append=lambda callback: acquire('header'),
+                                           remove=lambda callback: release('header')),
+            TEXT_MT_text=SimpleNamespace(append=lambda callback: acquire('menu'),
+                                         remove=lambda callback: release('menu')),
+            SpaceTextEditor=SimpleNamespace(draw_handler_add=lambda *args: acquire('draw'),
+                                            draw_handler_remove=lambda *args: release('draw')),
+        ),
+        context=SimpleNamespace(window_manager=SimpleNamespace(
+            keyconfigs=SimpleNamespace(addon=SimpleNamespace(
+                keymaps=SimpleNamespace(new=lambda **kwargs: keymap),
+            )),
+        )),
+        app=SimpleNamespace(background=False, timers=SimpleNamespace(
+            is_registered=lambda callback: callback in registered_timers,
+            register=register_timer, unregister=unregister_timer,
+        )),
+    )
+    monkeypatch.setattr(ui, 'bpy', fake_bpy)
+    monkeypatch.setattr(ui, '_runtime', ui._EditorRuntimeState())
+    release_order = ['timer', 'draw', 'keymap', 'menu', 'header', 'second-class', 'first-class']
+    with pytest.raises(RuntimeError) as caught:
+        ui.register()
+    assert caught.value is failure
+    assert released == [name for name in release_order if name in acquired]
+    assert not live and not registered_timers
+    assert not hasattr(manager_type, 'nodeforge_assist_enabled')
+    assert not ui._runtime.enabled and ui._runtime.draw_handle is None
+    assert not ui._runtime.registered_classes and not ui._runtime.compile_keymap_items
+    assert not ui._runtime.header_registered and not ui._runtime.text_menu_registered
+    assert not ui._runtime.property_registered
+    before = list(released)
+    ui.unregister()
+    assert released == before
+
+    failing[0] = None
+    ui.register()
+    assert ui._runtime.enabled and len(ui._runtime.registered_classes) == 2
+    assert len(ui._runtime.compile_keymap_items) == 1
+    count = len(acquired)
+    ui.register()
+    assert len(acquired) == count
+    ui.unregister()
+    assert released[len(before):] == release_order
+    assert not live and not registered_timers
+    assert not hasattr(manager_type, 'nodeforge_assist_enabled')

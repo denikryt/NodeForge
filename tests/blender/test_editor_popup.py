@@ -95,10 +95,10 @@ def popup_session(monkeypatch):
     monkeypatch.setattr(ui, 'bpy', SimpleNamespace(
         context=SimpleNamespace(window_manager=window_manager),
         ops=SimpleNamespace(text=SimpleNamespace(insert=text.insert))))
-    monkeypatch.setattr(ui, '_ENABLED', True)
-    monkeypatch.setattr(ui, '_SYMBOLS', object())
-    monkeypatch.setattr(ui, '_STATES', {})
-    monkeypatch.setattr(ui, '_RUNNING_AREAS', {17})
+    monkeypatch.setattr(ui._runtime, 'enabled', True)
+    monkeypatch.setattr(ui._runtime, 'symbols', object())
+    monkeypatch.setattr(ui._runtime, 'states', {})
+    monkeypatch.setattr(ui._runtime, 'running_areas', {17})
     candidates = (Suggestion('mesh', 'mesh', 'function'), Suggestion('curve', 'curve', 'function'))
     calls = []
 
@@ -122,7 +122,7 @@ def popup_session(monkeypatch):
 def test_open_and_caret_navigation_remain_passive(popup_session):
     """Opening, moving, or selecting text is not an automatic completion trigger."""
     ui, op, context, text, calls, event = popup_session
-    state = ui._STATES[17]
+    state = ui._runtime.states[17]
     assert not state.help.candidates and not calls
     for key in ('UP_ARROW', 'DOWN_ARROW', 'LEFT_ARROW', 'RIGHT_ARROW', 'HOME', 'END', 'LEFTMOUSE'):
         assert op.modal(context, event(key)) == {'PASS_THROUGH'}
@@ -137,7 +137,7 @@ def test_open_and_caret_navigation_remain_passive(popup_session):
 def test_actual_edit_opens_and_escape_keeps_hidden(popup_session):
     """A native edit, not a timer tick, opens assistance again after Escape."""
     ui, op, context, text, calls, event = popup_session
-    state = ui._STATES[17]
+    state = ui._runtime.states[17]
     assert op.modal(context, event('TEXTINPUT', unicode='m', value='ANY')) == {'PASS_THROUGH'}
     text.insert(text='m')
     ui._refresh_state(context.area)
@@ -158,7 +158,7 @@ def test_actual_edit_opens_and_escape_keeps_hidden(popup_session):
 def test_alt_arrows_open_and_navigate_current_suggestions(popup_session):
     """Only the exact Alt combinations operate the completion list."""
     ui, op, context, text, calls, event = popup_session
-    state = ui._STATES[17]
+    state = ui._runtime.states[17]
     assert op.modal(context, event('DOWN_ARROW', alt=True)) == {'RUNNING_MODAL'}
     assert state.selection == 0 and calls[-1][-1] is True
     assert op.modal(context, event('DOWN_ARROW', alt=True)) == {'RUNNING_MODAL'}
@@ -174,7 +174,7 @@ def test_alt_arrows_open_and_navigate_current_suggestions(popup_session):
 def test_escape_dismisses_signature_only_and_pending_edit(popup_session):
     """Signature-only and not-yet-calculated popups both respect Escape."""
     ui, op, context, text, calls, event = popup_session
-    state = ui._STATES[17]
+    state = ui._runtime.states[17]
     state.help = Assistance(signatures=(Signature('cube'),))
     assert op.modal(context, event('ESC')) == {'RUNNING_MODAL'}
     assert not state.help.signatures
@@ -190,7 +190,7 @@ def test_non_text_region_keys_do_not_change_popup_state(popup_session, region_ty
     """Only the text WINDOW region owns the popup shortcuts."""
     ui, op, context, text, calls, event = popup_session
     op.modal(context, event('DOWN_ARROW', alt=True))
-    state = ui._STATES[17]
+    state = ui._runtime.states[17]
     original = (state.key, state.help, state.selection, state.pending_edit)
     context.region = SimpleNamespace(type=region_type) if region_type else None
     for key in ('RET', 'NUMPAD_ENTER', 'TAB', 'UP_ARROW', 'DOWN_ARROW', 'ESC', 'LEFTMOUSE', 'TEXTINPUT'):
@@ -209,7 +209,7 @@ def test_tab_replaces_whole_identifier_once(popup_session):
     assert op.modal(context, event('TAB')) == {'PASS_THROUGH'}
     assert text.edits == ['mesh']
     ui._refresh_state(context.area)
-    assert not ui._STATES[17].help.candidates
+    assert not ui._runtime.states[17].help.candidates
 
 
 @pytest.mark.parametrize('key,modifiers', [
@@ -221,7 +221,7 @@ def test_native_keys_are_not_consumed(popup_session, key, modifiers):
     ui, op, context, text, calls, event = popup_session
     op.modal(context, event('DOWN_ARROW', alt=True))
     assert op.modal(context, event(key, **modifiers)) == {'PASS_THROUGH'}
-    assert not text.edits and not ui._STATES[17].help.candidates
+    assert not text.edits and not ui._runtime.states[17].help.candidates
 
 
 @pytest.mark.parametrize('mutation', ['caret', 'source', 'datablock', 'selection'])
@@ -241,7 +241,7 @@ def test_stale_completion_is_never_inserted(popup_session, mutation):
     assert op.modal(context, event('TAB')) == {'PASS_THROUGH'}
     assert not text.edits
     ui._refresh_state(context.area)
-    assert not ui._STATES[17].help.candidates
+    assert not ui._runtime.states[17].help.candidates
 
 
 def test_adaptive_popup_width(monkeypatch):
@@ -280,24 +280,24 @@ def test_real_blender_text_editor_completion_and_native_navigation():
     area = bpy.context.screen.areas[0]
     old_type = area.type
     manager = bpy.context.window_manager
-    initially_enabled = ui._ENABLED
+    initially_enabled = ui._runtime.enabled
     old_assist = getattr(manager, 'nodeforge_assist_enabled', False)
     before_groups = set(bpy.data.node_groups.keys())
     text = bpy.data.texts.new('NFTest_PopupRealEditor')
     other = bpy.data.texts.new('NFTest_PopupOtherText')
     pointer = area.as_pointer()
-    original_symbols = ui._SYMBOLS
+    original_symbols = ui._runtime.symbols
     try:
         if not initially_enabled:
             ui.register()
-        ui._SYMBOLS = SymbolIndex(ResolvedEnvironment({
+        ui._runtime.symbols = SymbolIndex(ResolvedEnvironment({
             name: ResolvedCatalog(name, {}) for name in ('functions', 'examples', 'local')}))
         manager.nodeforge_assist_enabled = True
         area.type = 'TEXT_EDITOR'
         area.spaces.active.text = text
         region = next(item for item in area.regions if item.type == 'WINDOW')
         operator = SimpleNamespace(area_pointer=pointer)
-        ui._RUNNING_AREAS.add(pointer)
+        ui._runtime.running_areas.add(pointer)
 
         def event(key, **modifiers):
             data = dict(type=key, value='PRESS', unicode='', ctrl=False,
@@ -312,7 +312,7 @@ def test_real_blender_text_editor_completion_and_native_navigation():
             text.from_string('x = cube(size=1)\ny = cu')
             text.cursor_set(0, character=6)
             ui._refresh_state(area)
-            state = ui._STATES[pointer]
+            state = ui._runtime.states[pointer]
             assert not state.help.candidates
             assert modal('DOWN_ARROW', alt=True) == {'RUNNING_MODAL'}
             assert any(item.insert == 'cube' for item in state.help.candidates)
@@ -357,15 +357,15 @@ def test_real_blender_text_editor_completion_and_native_navigation():
             ui._refresh_state(area)
             assert not state.help.candidates
     finally:
-        ui._STATES.pop(pointer, None)
-        ui._RUNNING_AREAS.discard(pointer)
+        ui._runtime.states.pop(pointer, None)
+        ui._runtime.running_areas.discard(pointer)
         manager.nodeforge_assist_enabled = old_assist
         area.type = old_type
         bpy.data.texts.remove(text)
         bpy.data.texts.remove(other)
         if not initially_enabled:
             ui.unregister()
-        ui._SYMBOLS = original_symbols
+        ui._runtime.symbols = original_symbols
     assert set(bpy.data.node_groups.keys()) == before_groups
 
 
@@ -419,7 +419,44 @@ def test_internal_assistance_failure_logs_traceback(popup_session, monkeypatch, 
 
     monkeypatch.setattr(ui, 'cursor_assistance', fail)
     ui._refresh_state(context.area, manual=True)
-    assert ui._STATES[17].error == str(error)
+    assert ui._runtime.states[17].error == str(error)
     records = [record for record in caplog.records if record.name == ui.__name__]
     assert len(records) == 1
     assert records[0].exc_info == (type(error), error, error.__traceback__)
+
+
+def test_refresh_discards_area_help_and_rebuilds_symbol_cache(popup_session, monkeypatch):
+    """Reuse one symbol snapshot until explicit refresh clears all area assistance."""
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+
+    ui, _op, context, text, _calls, _event = popup_session
+    environment = ResolvedEnvironment({
+        name: ResolvedCatalog(name, {}) for name in ("functions", "examples", "local")
+    })
+    captures = []
+
+    def capture_environment() -> ResolvedEnvironment:
+        """Count environment captures independently of cursor assistance calls."""
+        captures.append(environment)
+        return environment
+
+    monkeypatch.setattr(ui, 'resolve_environment', capture_environment)
+    ui._runtime.symbols = None
+    ui._refresh_state(context.area, manual=True)
+    first = ui._runtime.symbols
+    assert first is not None and first.environment is environment
+    ui._refresh_state(context.area, manual=True)
+    assert ui._runtime.symbols is first and captures == [environment]
+    ui._runtime.states[18] = ui._EditorState(
+        key=ui._snapshot(text), help=ui._runtime.states[17].help,
+        selection=1, pending_edit=True, error='stale diagnostic',
+    )
+    result = ui.NF_OT_refresh_editor_symbols.execute(SimpleNamespace(), context)
+    assert result == {'FINISHED'} and ui._runtime.symbols is None
+    for state in ui._runtime.states.values():
+        assert state.key is None and state.help == Assistance()
+        assert state.selection == 0 and not state.pending_edit and state.error == ''
+    ui._refresh_state(context.area, manual=True)
+    assert captures == [environment, environment]
+    assert ui._runtime.symbols is not first

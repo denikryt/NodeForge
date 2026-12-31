@@ -83,18 +83,23 @@ def _run_history():
             assert labels == (['size'] if count == 2 else ['Old'])
         assert area.spaces.active.node_tree == live
         assert second.spaces.active.node_tree == live
+        for editor in (area, second):
+            space = editor.spaces.active
+            assert space.pin and space.edit_tree == live
+            assert len(space.path) == 1 and space.path[0].node_tree == live
         assert unrelated.spaces.active.node_tree == bpy.data.node_groups['Unrelated pin']
         assert bpy.data.objects['NF_Root_Update_History_Owner'].modifiers[0].node_group == live
 
     with bpy.context.temp_override(area=area):
         assert bpy.ops.ed.undo_push(message='Before root Compile') == {'FINISHED'}
-        assert bpy.ops.nf.compile_expression() == {'FINISHED'}
+        # Explicit Python operator calls must request an Undo step.
+        assert bpy.ops.nf.compile_expression('EXEC_DEFAULT', True) == {'FINISHED'}
         assert_current(2)
         assert bpy.ops.ed.undo() == {'FINISHED'}
         assert_current(1)
         assert bpy.ops.ed.redo() == {'FINISHED'}
         assert_current(2)
-        assert bpy.ops.nf.compile_expression() == {'FINISHED'}
+        assert bpy.ops.nf.compile_expression('EXEC_DEFAULT', True) == {'FINISHED'}
         assert_current(2)
 
     # Preserve an actual partial publication for Blender Undo rather than reverse remap.
@@ -106,7 +111,7 @@ def _run_history():
     try:
         with bpy.context.temp_override(area=area):
             try:
-                bpy.ops.nf.compile_expression()
+                bpy.ops.nf.compile_expression('EXEC_DEFAULT', True)
             except RuntimeError as error:
                 assert 'injected partial publication' in str(error)
             else:

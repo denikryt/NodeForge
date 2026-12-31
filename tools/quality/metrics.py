@@ -13,7 +13,7 @@ FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 MAX_FUNCTION_LENGTH = 147
 TOTAL_LENGTH_EXCESS = 131
 EXCEPT_EXCEPTION_COUNT = 146
-GLOBAL_COUNT = 10
+GLOBAL_COUNT = 3
 
 
 def raise_error(error):
