@@ -45,7 +45,7 @@ jobs:
           export PYTHONPATH="$(dirname "$PWD")"
           "$work/venv/bin/python" -m pytest tests/unit --strict-markers -ra \
             --basetemp="$TMPDIR/pytest" --junitxml=quality-reports/unit.xml \
-            --cov=NodeForge.semantic --cov=NodeForge.core --cov-branch --cov-report=term-missing \
+            --cov=NodeForge.semantic --cov=NodeForge.core --cov=NodeForge.blender --cov-branch --cov-report=term-missing \
             --cov-report=xml:quality-reports/coverage-unit.xml
       - name: Check runtime quality
         run: |

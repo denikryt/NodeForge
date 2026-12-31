@@ -2,9 +2,12 @@
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["E9", "F"]
+select = ["E9", "F", "C901", "S110"]
 # Existing findings on the measured target; revisit when the debt is removed.
 ignore = ["F401", "F402", "F403", "F405", "F811", "F821", "F841"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 25
 
 [tool.basedpyright]
 include = ["semantic", "core/errors.py", "core/nf_types.py", "core/compiler_identities.py", "core/class_types.py", "core/value_defaults.py", "core/source_catalog.py", "blender", "workflow"]

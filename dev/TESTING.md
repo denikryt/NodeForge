@@ -23,7 +23,7 @@ mkdir -p quality-reports "$work/unit-home" "$work/unit-tmp"
 ## Unit tests and coverage
 
 Run the entire unit suite in ordinary CPython, without an installed `bpy`
-module. Coverage of `NodeForge.semantic` and `NodeForge.core` includes branches; it is a report,
+module. Coverage of `NodeForge.semantic`, `NodeForge.core` and `NodeForge.blender` includes branches; it is a report,
 not a pass/fail threshold.
 
 ```sh
@@ -32,7 +32,7 @@ not a pass/fail threshold.
     export TMPDIR="$work/unit-tmp" TMP="$work/unit-tmp" TEMP="$work/unit-tmp"
     "$python" -m pytest tests/unit --strict-markers -ra \
         --basetemp="$TMPDIR/pytest" --junitxml=quality-reports/unit.xml \
-        --cov=NodeForge.semantic --cov=NodeForge.core --cov-branch --cov-report=term-missing \
+        --cov=NodeForge.semantic --cov=NodeForge.core --cov=NodeForge.blender --cov-branch --cov-report=term-missing \
         --cov-report=xml:quality-reports/coverage-unit.xml
 )
 ```
@@ -109,21 +109,63 @@ import validation and checks against importing root public aliases from
 internal modules. Their production inventory matches Ruff and metrics;
 authoring examples, bundled packages, tests and tools have separate checks.
 
-Ruff checks the selected clean rules in `pyproject.toml`. Rules with
-pre-existing findings are excluded until addressed separately.
+Ruff enforces the configured E9/F rules, cyclomatic complexity C901 at 25,
+and S110 for silent exception handlers. Existing F-rule exclusions are listed
+in `pyproject.toml`.
 
-Basedpyright checks `semantic/` and the selected shared contracts in `core/`
-configured in `pyproject.toml` in basic mode. Existing diagnostics are tracked in
-`.basedpyright/baseline.json`. Run the checker locally and commit removed
-baseline entries with their fixes. CI rejects new type errors and stale
-baseline entries. Do not add new errors to the baseline.
+Basedpyright checks all of `semantic/`, `blender/` and `workflow/`, plus the
+selected shared contracts in `core/`, in basic mode. Physical annotations use
+`fake-bpy-module-5.2==20260730` from `requirements-test.txt`; the stubs describe
+RNA types for analysis and provide no executable Blender runtime.
+The Blender and workflow execution environments suppress only missing module
+source reports for those stubs. Existing diagnostics are tracked in
+`.basedpyright/baseline.json`. CI rejects new errors and stale baseline entries.
+Do not add diagnostics to the baseline. Compare raw diagnostics by file,
+rule, message and source location when reviewing a refactor; a lower total
+alone does not prove the absence of new errors.
 
-The metrics check rejects growth in maximum function length, the sum of each
-function's length in excess of 100 lines, `except Exception` handlers and
-`global` statements.
-The report also lists the count of functions longer than 50 and 100 lines,
-including nested functions and separately excluding them.
+UI/editor/root return coverage is checked by AST inspection and focused runtime
+tests. Their bodies are outside the current Basedpyright scope. Return annotations
+state a contract; they do not perform runtime validation.
+
+The metrics report and check use the same runtime inventory and calculation:
+
+| Gate | Limit |
+| --- | ---: |
+| Maximum function length, including nested functions | 147 lines |
+| Sum of function lengths beyond 100 lines | 131 lines |
+| `except Exception` handlers | 143 |
+| `global` statements | 3 |
+| Functions over 100 lines without a function ancestor | 5 |
+| Functions over 50 lines without a function ancestor | 60 |
+| Empty broad exception handlers | 0 |
+| Explicit return annotations in each owner and root | At least 80% |
+| Complete signatures in the public API scope | 100% |
+
+Lengths include multiline signatures and docstrings. Class methods count as
+outer functions; a function declared within another function counts as nested.
+Return coverage includes all explicit functions and methods, including nested
+functions. Generated dataclass methods do not appear in the AST denominator.
+Empty owners, missing public scopes and traversal failures fail the check.
+
+The public signature scope is `extension_annotations.py`, `core/nf_types.py`,
+`core/extension_result_api.py`, `core/extension_semantic_api.py`, public declarations
+in `mesh_compute/__init__.py`, and explicit methods on `ExtensionBackendContext`
+and `ExtensionBackendValue` in `blender/extension_context.py`. Signatures require
+parameter and return annotations; implicit `self`/`cls` receivers are exempt.
+The annotation-marker metaclass constructor is included.
+
+`tests/unit/test_quality_metrics.py` exercises these calculations on small
+synthetic trees, including rejected omissions and exceeded limits. Run it with
+the boundary tests after changing a gate:
+
+```sh
+"$python" -m pytest tests/unit/test_quality_metrics.py \
+    tests/unit/test_module_boundaries.py tests/unit/test_layer_contracts.py
+```
 
 After a verified reduction in debt, lower the applicable constants in
-`tools/quality/metrics.py` in a separate commit. Do not automatically update
-limits or raise them to make a failing check pass.
+`tools/quality/metrics.py` with the change that demonstrates it. Keep stricter
+achieved limits. Do not raise a limit to make a failing check pass.
+
+For owner responsibilities and extension points, see [Architecture](ARCHITECTURE.md).

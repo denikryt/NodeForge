@@ -175,3 +175,26 @@ Coverage is scoped to the listed cases. Extension dependency slots have not
 been separately fault-injected; class-specific GUI Undo/popup interactions,
 UNIQUE save/reopen in isolation and every receiver-label permutation are not
 individually covered by this matrix.
+
+
+## Architecture and consolidation contracts
+
+| Contract | Regression targets |
+| --- | --- |
+| Runtime owners, canonical public identities and import boundaries | `tests/unit/test_layer_contracts.py`, `tests/unit/test_module_boundaries.py`; the ten Import-linter contracts in `pyproject.toml` |
+| Source snapshot identity and binding validation | `tests/unit/test_source_modules.py`, `tests/unit/test_source_call_graph.py` |
+| IR values, calls and structural arrays | `tests/unit/test_semantic_ir.py`, `tests/unit/test_semantic_ir_calls.py`, `tests/unit/test_semantic_ir_structures.py` |
+| Compile-time evaluation and mutable state | `tests/unit/test_consteval.py`, `tests/unit/test_compile_time_state.py` |
+| Physical function materialization | `tests/unit/test_function_materializer.py`, `tests/blender/test_unified_module_materialization.py` |
+| Editor state, registration rollback and pinned history | `tests/blender/test_editor_popup.py`, `tests/blender/test_addon_lifecycle.py`, `tests/blender/test_editor_history.py`; `tests/blender/root_update_undo_redo_ui.py` for actual UI-event-loop Undo/Redo |
+| Best-effort cleanup and primary errors | `tests/blender/test_generated_resources.py`, `tests/blender/test_mesh_compute_resource_provenance.py` |
+| Conversion, reference and title fallbacks | `tests/unit/test_raw_nodes.py`, `tests/unit/test_package_inventory.py`, `tests/blender/test_interface_panels.py`, `tests/blender/test_empty_geometry_point_line.py`, `tests/blender/test_library_functions.py` |
+| Quality gate arithmetic and failure handling | `tests/unit/test_quality_metrics.py`: nested/class-method lengths, annotation denominators, public omissions, missing scopes, traversal errors and every ceiling |
+| Release scope and generated sources | `tests/unit/test_release_workflow_publication.py`, `tests/unit/test_package_release_bootstrap.py`, `tests/unit/test_nodegen_cli.py`, `tests/unit/test_nodegen_coverage.py`; installed `tests/blender/verify_extension_release.py` |
+
+The unit coverage report includes branches in `semantic`, `core` and `blender`.
+It measures ordinary-CPython execution of those modules; native Blender behavior
+is exercised separately by the Blender suite and UI acceptance scripts.
+Annotation inventory coverage is a signature-presence measure. Static checking
+covers `semantic`, `blender`, `workflow` and selected `core` contracts as configured
+in `pyproject.toml`; UI/editor/root bodies remain outside that scope.
