@@ -19,7 +19,7 @@ from ..core.nf_types import NFType
 from ..semantic.ir import IROutput
 from ..core.result_keys import validate_named_result_key
 from .socket_types import validate_runtime_value_socket
-from .values import Value, AbsentOperand
+from .values import Value, AbsentOperand, BackendOperand
 from .input_delivery import deliver_input
 from .interface import _interface_signature
 
@@ -136,7 +136,7 @@ def _source(tree: NodeTree, name: str, value: object) -> NodeSocket | AbsentOper
 
 
 def _output_sources(
-    tree: NodeTree, plan: RootOutputPlan, values: Iterable[tuple[str, Value | AbsentOperand]]
+    tree: NodeTree, plan: RootOutputPlan, values: Iterable[tuple[str, BackendOperand]]
 ) -> tuple[tuple[str, NodeSocket | AbsentOperand], ...]:
     """Match ordered declarations to their validated physical Geometry sources."""
     values = tuple(values)
@@ -147,7 +147,7 @@ def _output_sources(
 
 
 def bind_root_outputs(
-    tree: NodeTree, plan: RootOutputPlan, values: Iterable[tuple[str, Value | AbsentOperand]]
+    tree: NodeTree, plan: RootOutputPlan, values: Iterable[tuple[str, BackendOperand]]
 ) -> None:
     """Wire each declared source to the unique active destination without conversion."""
     verify_root_output_schema(tree, plan)
@@ -171,7 +171,7 @@ def bind_root_outputs(
 
 
 def verify_root_outputs(
-    tree: NodeTree, plan: RootOutputPlan, values: Iterable[tuple[str, Value | AbsentOperand]]
+    tree: NodeTree, plan: RootOutputPlan, values: Iterable[tuple[str, BackendOperand]]
 ) -> None:
     """Verify exact active wiring and absence of every other Group Output edge."""
     verify_root_output_schema(tree, plan)

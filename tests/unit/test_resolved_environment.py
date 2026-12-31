@@ -405,7 +405,17 @@ def test_group_backend_public_callback_uses_semantic_preparation_before_publicat
         "mesh_compute_replaced_group",
     }
     source = Path(compiler.__file__).read_text(encoding="utf-8")
-    assert "def prepare(source, *, compilation_identity" in source
+    factory = next(node for node in ast.parse(source).body
+                   if isinstance(node, ast.FunctionDef) and node.name == "_new_group_backend")
+    prepare = next(node for node in factory.body
+                   if isinstance(node, ast.FunctionDef) and node.name == "prepare")
+    assert [argument.arg for argument in prepare.args.args] == ["source"]
+    assert prepare.args.kwonlyargs[0].arg == "compilation_identity"
+    assert prepare.args.kw_defaults[0] is None
+    returned = next(node.value for node in factory.body if isinstance(node, ast.Return))
+    assert isinstance(returned, ast.Call)
+    callback = next(keyword.value for keyword in returned.keywords if keyword.arg == "prepare_compilation")
+    assert isinstance(callback, ast.Name) and callback.id == prepare.name
     assert "analyze_group_source(" in source
 
 

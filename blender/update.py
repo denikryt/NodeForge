@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Iterable, Sequence, cast
 
 if TYPE_CHECKING:
-    from bpy.types import NodeSocket, GeometryNodeGroup
+    from bpy.types import NodeTreeInterfaceSocket, NodeSocket, GeometryNodeGroup
 
 from math import isfinite
 from .input_delivery import _WritableDefaultSocket
@@ -47,7 +47,7 @@ def _socket_keys(sockets: Iterable[NodeSocket], direction: str) -> list[tuple[No
     return result
 
 
-def _copy_socket_default_value(socket: NodeSocket | None) -> object:
+def _copy_socket_default_value(socket: NodeSocket | NodeTreeInterfaceSocket | None) -> object:
     """Capture a readable socket value, preserving opaque Blender ID pointers."""
     if socket is None or not hasattr(socket, "default_value"):
         return None

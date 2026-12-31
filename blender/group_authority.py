@@ -7,7 +7,7 @@ exact published extension groups for automatic retirement.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Callable, Iterable
+from typing import TYPE_CHECKING, Callable, Iterable, cast
 
 if TYPE_CHECKING:
     from bpy.types import NodeTree
@@ -54,10 +54,11 @@ def is_transaction_private(group: NodeTree) -> bool:
     return bool(group.get(TRANSACTION_PRIVATE_PROP))
 
 
-def validate_base_target(target: NodeTree) -> NodeTree:
+def validate_base_target(target: object) -> NodeTree:
     """Reject ineligible roots at the earliest boundary shared by UI/API."""
     if getattr(target, 'bl_idname', None) != 'GeometryNodeTree':
         raise CompileError('Open a base Geometry Nodes tree in the Node Editor')
+    target = cast("NodeTree", target)
     if (getattr(target, 'library', None) is not None
             or getattr(target, 'is_library_indirect', False)
             or not getattr(target, 'is_editable', True)):

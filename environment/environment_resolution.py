@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..core.source_catalog import LibraryEntryRecord
+
 from dataclasses import dataclass
 from typing import Mapping
 
@@ -41,7 +43,7 @@ def _resolved_failure_from_exception(exc: Exception) -> ResolvedCatalogFailure:
 class _EnvironmentResolver:
     """Own captured inputs and pending namespace assembly for one resolution attempt."""
 
-    def __init__(self, *, capture_local: bool):
+    def __init__(self, *, capture_local: bool) -> None:
         """Capture one attempt in the original discovery order, including optional eager Local capture."""
         self._capture_package_records()
         self._capture_catalog_records()
@@ -50,7 +52,7 @@ class _EnvironmentResolver:
         self._capture_library_sessions()
         self._index_package_records()
 
-    def _capture_package_records(self):
+    def _capture_package_records(self) -> None:
         """Capture the manifest inventory once, validate import ownership and derive system records."""
         self.manifests = tuple(packages.active_package_manifest_snapshot())
         self.manifests_by_id = {manifest.package_id: manifest for manifest in self.manifests}
@@ -65,7 +67,7 @@ class _EnvironmentResolver:
 
         self.raw_system_records = tuple(packages.system_package_records_from_manifests(self.manifests))
 
-    def _capture_catalog_records(self):
+    def _capture_catalog_records(self) -> None:
         """Capture each Functions and Examples root once with its deferred discovery failures."""
         self.raw_candidates: dict[str, tuple[object, ...]] = {}
         self.examples_directories, self.examples_positions = [], []
@@ -100,7 +102,7 @@ class _EnvironmentResolver:
                     self.deferred_package_discovery_failures[(namespace, root.package_id)] = exc
             self.raw_candidates[namespace] = tuple(collected)
 
-    def _capture_system_sessions(self):
+    def _capture_system_sessions(self) -> None:
         """Snapshot system owners and retain the first failure for each package."""
         self.system_sessions: dict[tuple[str, ...], ExtensionOwnerSession] = {}
         self.system_snapshot_failures: dict[str, Exception] = {}
@@ -111,7 +113,7 @@ class _EnvironmentResolver:
             except (CompileError, OSError) as exc:
                 self.system_snapshot_failures.setdefault(record.package_id, exc)
 
-    def _capture_library_sessions(self):
+    def _capture_library_sessions(self) -> None:
         """Snapshot native catalog owners without normalizing or admitting their exports."""
         self.library_sessions: dict[tuple[str, ...], ExtensionOwnerSession] = {}
         self.deferred_library_failures: dict[tuple[str, ...], Exception] = {}
@@ -126,7 +128,7 @@ class _EnvironmentResolver:
                 except (CompileError, OSError) as exc:
                     self.deferred_library_failures[key] = exc
 
-    def _index_package_records(self):
+    def _index_package_records(self) -> None:
         """Group the captured system and Functions records by manifest owner."""
         self.systems_by_package: dict[str, list[object]] = {package_id: [] for package_id in self.manifests_by_id}
         for record in self.raw_system_records:
@@ -160,7 +162,9 @@ class _EnvironmentResolver:
             )
         return frozen_sources
 
-    def _publish_export(self, package_id, canonical, export: PackageCallableExport):
+    def _publish_export(
+        self, package_id: str, canonical: dict[str, PackageCallableExport], export: PackageCallableExport,
+    ) -> None:
         """Reject a duplicate canonical callable before publishing it into the pending package."""
         previous = canonical.get(export.qualified_name)
         if previous is not None:
@@ -259,7 +263,7 @@ class _EnvironmentResolver:
         )
         return namespace, package_sessions
 
-    def _resolve_package_namespaces(self):
+    def _resolve_package_namespaces(self) -> None:
         """Publish successful namespaces and sessions atomically; preserve failed import reservations."""
         self.package_namespaces: dict[str, ResolvedPackageNamespace] = {}
         self.admitted_packages: set[str] = set()
@@ -314,7 +318,7 @@ class _EnvironmentResolver:
         selected_sessions = self._select_example_sessions(namespace, entries)
         return entries, index, selected_sessions
 
-    def _resolve_catalogs(self):
+    def _resolve_catalogs(self) -> None:
         """Publish Examples entries and sessions together, or retain only their captured failure."""
         self.catalogs: dict[str, ResolvedCatalog] = {"functions": ResolvedCatalog("functions", {})}
         namespace = "examples"
@@ -421,13 +425,13 @@ class _LocalCatalogSlot:
 class _LocalRuntimeRegistrySlot:
     """Accumulate explicitly selected trusted Local/Examples Python owners for one root attempt."""
 
-    def __init__(self, base_registry):
+    def __init__(self, base_registry: ExtensionRegistry) -> None:
         """Start with the immutable admitted package registry and no Local execution."""
         self.registry = base_registry
         self._sessions = {}
         self._base = base_registry
 
-    def admit(self, record):
+    def admit(self, record: LibraryEntryRecord) -> ExtensionCallableId:
         """Capture one selected owner without changing any prior frozen registry."""
 
         owner = local_runtime_owner_key(record)
@@ -450,11 +454,11 @@ class _CompilationEnvironment:
     _runtime_slot: _LocalRuntimeRegistrySlot
 
     @property
-    def extension_registry(self):
+    def extension_registry(self) -> ExtensionRegistry:
         """Expose a sealed current registry including only selected Local runtime owners."""
         return self._runtime_slot.registry
 
-    def admit_local_runtime(self, record):
+    def admit_local_runtime(self, record: LibraryEntryRecord) -> ExtensionCallableId:
         """Prepare one explicitly selected owner before semantic call lowering."""
         return self._runtime_slot.admit(record)
 
