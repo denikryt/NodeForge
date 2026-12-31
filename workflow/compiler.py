@@ -71,23 +71,12 @@ import warnings
 from ..blender import generated_resources
 
 
-class _ResolvedEnvironmentBoundBackend(BlenderGroupBackend):
-    """Bind root-session environment selection to preparation and publication."""
-
-    def __init__(self, *, populate_candidate, prepare_compilation, resolved_environment_for_session):
-        """Bind population, preparation, and one compiler-session environment provider."""
-        super().__init__(populate_candidate=populate_candidate, prepare_compilation=prepare_compilation)
-        self._resolved_environment_for_session = resolved_environment_for_session
-
-    def new_source_callable_session(self):
-        """Create one root-attempt source/preparation session over the bound environment."""
-        return SourceCallableSession(resolved_environment=self._resolved_environment_for_session())
-
-def _new_group_backend(resolved_environment: ResolvedEnvironment | None = None):
+def _new_group_backend(resolved_environment: ResolvedEnvironment | None = None) -> BlenderGroupBackend:
     """Build a root environment per session, or reuse a supplied eager snapshot."""
-    def environment_for_session():
-        """Reuse a supplied eager value or resolve a fresh compiler root view."""
-        return resolved_environment if resolved_environment is not None else _make_compilation_environment()
+    def new_session() -> SourceCallableSession:
+        """Reuse the eager snapshot or capture a fresh demand view when requested."""
+        environment = resolved_environment if resolved_environment is not None else _make_compilation_environment()
+        return SourceCallableSession(resolved_environment=environment)
 
     def prepare(source, *, compilation_identity, source_callable_session=None, **kwargs):
         """Raw-source backend compilation no longer has a supported root contract."""
@@ -96,10 +85,10 @@ def _new_group_backend(resolved_environment: ResolvedEnvironment | None = None):
             'compile an individual def to typed IR before Blender publication'
         )
 
-    return _ResolvedEnvironmentBoundBackend(
+    return BlenderGroupBackend(
         populate_candidate=_populate_group,
         prepare_compilation=prepare,
-        resolved_environment_for_session=environment_for_session,
+        source_callable_session_factory=new_session,
     )
 
 
@@ -240,7 +229,7 @@ def prepare_direct_source(source: str, target=None, *, module_context: str | Non
     )
     validate_prepared_direct(prepared)
     entries = prepare_definition_entries(prepared, session, snapshot)
-    mode = root_compile_mode(prepared.body, session)
+    mode = root_compile_mode(prepared.body, session.get_inline_prepared)
     if target is not None and mode == 'ROOT_REPLACEMENT':
         _validate_composition_root_owner_id(target, physical_root_id)
     return PreparedDirectSource(prepared, backend, session, snapshot, entries,

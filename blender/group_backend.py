@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Callable, Sequence, TypedDict, cast
 if TYPE_CHECKING:
     from bpy.types import ID, NodeTree, NodesModifier
     from ..semantic.group import SemanticGroupCompilation
+    from ..semantic.source_callable_session import SourceCallableSession
 
 import bpy
 
@@ -477,10 +478,18 @@ class BlenderGroupBackend:
         *,
         populate_candidate: Callable[..., object],
         prepare_compilation: Callable[..., SemanticGroupCompilation] | None = None,
+        source_callable_session_factory: Callable[[], SourceCallableSession] | None = None,
     ) -> None:
-        """Bind physical population and optional public raw-source orchestration."""
+        """Bind population and orchestration-owned preparation/session callbacks."""
         self._populate_candidate = populate_candidate
         self._prepare_compilation = prepare_compilation
+        self._source_callable_session_factory = source_callable_session_factory
+
+    def new_source_callable_session(self) -> SourceCallableSession:
+        """Obtain a source session from the orchestration-owned factory."""
+        if self._source_callable_session_factory is None:
+            raise InternalCompilerError("Internal error: Blender group backend has no source-session factory")
+        return self._source_callable_session_factory()
 
     def resolve_root_compilation_identity(
         self, existing_group: NodeTree | None = None, transaction: BlenderGroupBuildTransaction | None = None

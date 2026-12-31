@@ -402,3 +402,67 @@ def test_namespace_assembly_uses_captured_inventory_and_sources_before_normaliza
     assert source_path.read_text() != original_source
     assert calls == expected_calls
     assert environment.extension_registry.contains(namespace.find('native_value').extension_callable_id)
+
+
+@pytest.mark.parametrize('owner_present', [True, False])
+def test_reload_package_record_from_demand_environment_without_local_capture(tmp_path, monkeypatch, owner_present):
+    """Resolve package ownership through the shared eager/demand selection API."""
+    from NodeForge.blender.library_groups import resolve_reloadable_library_entry
+    from NodeForge.environment import environment_resolution as resolution
+
+    eager, record = reload_environment(tmp_path, 'functions', owner_present=owner_present)
+    parts = resolution._ResolvedNonLocalParts(
+        eager.catalog('functions'), eager.catalog('examples'), eager.package_namespaces, eager.extension_registry,
+    )
+    local = resolution._LocalCatalogSlot()
+    demand = resolution._CompilationEnvironment(
+        parts, local, resolution._LocalRuntimeRegistrySlot(parts.extension_registry),
+    )
+
+    def unexpected_local_capture():
+        """Reject discovery of an unrelated catalog during package Reload."""
+        pytest.fail('Package Reload must not capture the Local catalog')
+
+    monkeypatch.setattr(resolution, '_capture_local_catalog', unexpected_local_capture)
+    group = {'nodeforge_library_namespace': 'functions', 'nodeforge_library_name': 'foo',
+             'nodeforge_package_id': 'vendor.old'}
+    if owner_present:
+        assert resolve_reloadable_library_entry(group, resolved_environment=demand) is record
+    else:
+        with pytest.raises(CompileError, match='unavailable'):
+            resolve_reloadable_library_entry(group, resolved_environment=demand)
+    assert local._captured is None
+
+
+def test_group_backend_borrows_source_session_factory_without_eager_invocation(tmp_path):
+    """Use the concrete backend's injected factory once for each requested session."""
+    from NodeForge.blender.group_backend import BlenderGroupBackend
+    from NodeForge.semantic.source_callable_session import SourceCallableSession
+
+    environment, _record = reload_environment(tmp_path, 'functions')
+    sessions = []
+
+    def create_session():
+        """Create a fresh session while retaining the captured environment identity."""
+        session = SourceCallableSession(resolved_environment=environment)
+        sessions.append(session)
+        return session
+
+    backend = BlenderGroupBackend(populate_candidate=lambda *args, **kwargs: None,
+                                  source_callable_session_factory=create_session)
+    assert sessions == []
+    first = backend.new_source_callable_session()
+    second = backend.new_source_callable_session()
+    assert sessions == [first, second]
+    assert first is not second
+    assert first.resolved_environment is second.resolved_environment is environment
+
+
+def test_group_backend_reports_missing_source_session_factory():
+    """A physical-only backend reports its absent optional source service explicitly."""
+    from NodeForge.blender.group_backend import BlenderGroupBackend
+    from NodeForge.core.errors import InternalCompilerError
+
+    backend = BlenderGroupBackend(populate_candidate=lambda *args, **kwargs: None)
+    with pytest.raises(InternalCompilerError, match='no source-session factory'):
+        backend.new_source_callable_session()

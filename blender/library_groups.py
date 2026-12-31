@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, cast
 
 import bpy
 
@@ -40,29 +40,9 @@ from ..environment.catalog import _validate_resolved_record, load_library_entry_
 
 
 if TYPE_CHECKING:
-    from ..semantic.source_environment import ResolvedCatalog
+    from ..semantic.services import SourceEnvironment
 
 _logger = logging.getLogger(__name__)
-
-class _ReloadEnvironment(Protocol):
-    """Borrow catalog lookup from either eager snapshots or demand environments."""
-
-    def catalog(self, namespace: str) -> ResolvedCatalog:
-        """Return one selected catalog with its existing demand semantics."""
-        ...
-
-    def package_function_record(self, package_id: str, name: str) -> LibraryEntryRecord | None:
-        """Resolve an exact package-owned function."""
-        ...
-
-
-class _CatalogBackend(Protocol):
-    """Borrow the source-session factory supplied by workflow's bound backend."""
-
-    def new_source_callable_session(self) -> SourceCallableSession:
-        """Create a session bound to the captured resolved environment."""
-        ...
-
 
 def display_name_for_function(name: str) -> str:
     """Return the user-facing node title for a library entry name."""
@@ -192,7 +172,7 @@ def resolve_reloadable_library_entry(
     namespace: str | None = None,
     name: str | None = None,
     *,
-    resolved_environment: _ReloadEnvironment,
+    resolved_environment: SourceEnvironment,
 ) -> LibraryEntryRecord:
     """Resolve persisted ownership from the supplied compilation snapshot."""
     stored_namespace, stored_name = _group_catalog_provenance(group)
@@ -218,7 +198,9 @@ def resolve_reloadable_library_entry(
         local_catalog._raise_if_failed()
         record = None if local_catalog.local_index is None else local_catalog.local_index.find_origin(origin)
     elif namespace == "functions":
-        record = resolved_environment.package_function_record(cast(str, package_id), name)
+        package = resolved_environment.package_by_id(cast(str, package_id))
+        export = None if package is None else (package.find_path(name) if "." in name else package.find(name))
+        record = None if export is None else export.record
     elif namespace == "examples":
         selected = resolved_environment.catalog("examples")
         selected._raise_if_failed()
@@ -280,9 +262,9 @@ def update_materialized_library_entry_group(
     namespace: str, name: str, group: NodeTree, group_backend: BlenderGroupBackend
 ) -> NodeTree:
     """Recompile the current editable catalog source into an existing root group."""
-    session = cast(_CatalogBackend, group_backend).new_source_callable_session()
+    session = group_backend.new_source_callable_session()
     record = resolve_reloadable_library_entry(
-        group, namespace, name, resolved_environment=cast(_ReloadEnvironment, session.resolved_environment)
+        group, namespace, name, resolved_environment=session.resolved_environment
     )
     return update_materialized_library_entry_group_for_record(
         record, group, group_backend, source_callable_session=session
@@ -305,7 +287,7 @@ def update_materialized_library_entry_group_for_record(
     function_id = library_function_id_for_record(record)
     instance_key = str(group.get(FUNCTION_INSTANCE_KEY_PROP) or "")
     identity = _direct_library_compilation_identity(function_id, instance_key=instance_key)
-    session = source_callable_session or cast(_CatalogBackend, group_backend).new_source_callable_session()
+    session = source_callable_session or group_backend.new_source_callable_session()
     prepared = group_backend.prepare_source_compilation(
         source,
         compilation_identity=identity,
@@ -499,7 +481,7 @@ def get_or_create_library_entry_group_for_record(
     function_id = library_function_id_for_record(record)
     source = load_library_entry_source_for_record(record)
     identity = _direct_library_compilation_identity(function_id)
-    session = cast(_CatalogBackend, group_backend).new_source_callable_session()
+    session = group_backend.new_source_callable_session()
     prepared = group_backend.prepare_source_compilation(
         source,
         compilation_identity=identity,

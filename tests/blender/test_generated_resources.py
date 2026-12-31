@@ -130,3 +130,37 @@ def test_invalid_resource_kind_fails_before_registration():
         assert generated_resources.read_id_metadata(mesh) is None
     finally:
         bpy.data.meshes.remove(mesh)
+
+
+def test_prepared_stage_state_does_not_change_constructor_or_manifest():
+    """Keep invocation-only stage state out of persistent resource ownership metadata."""
+    import inspect
+    from NodeForge.blender.mesh_compute.runtime import PreparedMeshComputeStage
+
+    tx = generated_resources.GeneratedResourceTransaction('stage-owner', generation_uuid='stage-generation')
+    before = tx.manifest()
+    assert tx.mesh_compute_stage is None
+    assert 'mesh_compute_stage' not in inspect.signature(generated_resources.GeneratedResourceTransaction).parameters
+    stage = PreparedMeshComputeStage(object(), object(), {}, (), (), lambda inputs: None)
+    tx.mesh_compute_stage = stage
+    assert tx.mesh_compute_stage is stage
+    assert tx.manifest() == before == {
+        'schema_version': 1, 'owner_group_uuid': 'stage-owner',
+        'generation_uuid': 'stage-generation', 'resources': [],
+    }
+
+
+@pytest.mark.parametrize('kind', ['MESH', 'CURVE', 'OBJECT', 'NODE_GROUP'])
+def test_native_resource_removal_rejects_a_different_id_kind(kind):
+    """A wrong kind/ID pair cannot delete either unrelated Blender datablock."""
+    mesh = bpy.data.meshes.new('NFTest_resource_kind_mesh')
+    obj = bpy.data.objects.new('NFTest_resource_kind_object', None)
+    wrong = mesh if kind == 'OBJECT' else obj
+    try:
+        with pytest.raises(TypeError):
+            generated_resources._remove_owned_id_exact(wrong, kind)
+        assert bpy.data.meshes.get(mesh.name) is mesh
+        assert bpy.data.objects.get(obj.name) is obj
+    finally:
+        bpy.data.objects.remove(obj, do_unlink=True)
+        bpy.data.meshes.remove(mesh, do_unlink=True)

@@ -1,7 +1,7 @@
 """Lexical root output declarations and prepared root graph ownership."""
 
 import ast
-from typing import Mapping, Protocol
+from typing import Callable, Mapping, TypeAlias
 
 from .source_callables import PreparedSourceCallable
 
@@ -17,12 +17,7 @@ from .ir import (IRBody, IRProgram, IRAssign, IRBindLeaves, IRBinding, IRCall, I
                  IRFunctionMaterialization, IRFunctionMaterializationMode, IRLiteral, IRVectorLiteral, IRPanelDeclaration)
 
 
-class _InlinePreparation(Protocol):
-    """Borrow already prepared inline regions without depending on their compiler."""
-
-    def get_inline_prepared(self, materialization: IRFunctionMaterialization) -> PreparedSourceCallable:
-        """Return the region captured for this inline occurrence."""
-        ...
+_InlineLookup: TypeAlias = Callable[[IRFunctionMaterialization], PreparedSourceCallable]
 
 
 def is_output_call(node):
@@ -95,9 +90,11 @@ def has_root_outputs(body):
     return any(isinstance(statement, IROutput) for statement in body.statements)
 
 
-def _structural_inline_call(operation, session, values):
+def _structural_inline_call(
+    operation: IRCall, prepared: PreparedSourceCallable, prepare_inline: _InlineLookup,
+    values: Mapping[int, str],
+) -> tuple[str, ...] | None:
     """Prove a same-tree call creates no ordinary nodes and classify each result."""
-    prepared = session.get_inline_prepared(operation.materialization)
     body = prepared.group.body
     origins = {}
     for parameter, origin, mode, operand in inline_parameter_specs(operation, prepared):
@@ -117,7 +114,7 @@ def _structural_inline_call(operation, session, values):
         stmt.target_binding_id: origins[stmt.declaration_id]
         for stmt in body.statements if isinstance(stmt, IRInputDeclaration)
     }
-    return _structural_body(body, session, bindings=bindings, inline=True)
+    return _structural_body(body, prepare_inline, bindings=bindings, inline=True)
 
 
 def _structural_vector_is_deferred(operation: IRCall, values: Mapping[int, str]) -> bool:
@@ -128,7 +125,7 @@ def _structural_vector_is_deferred(operation: IRCall, values: Mapping[int, str])
 
 
 def _structural_program_values(
-    program: IRProgram, session: "_InlinePreparation | None",
+    program: IRProgram, prepare_inline: _InlineLookup | None,
     bindings: Mapping[BindingId, str],
 ) -> dict[int, str] | None:
     """Classify a program in order, stopping at its first physical operation."""
@@ -150,9 +147,9 @@ def _structural_program_values(
             if op.target.name == "join" and join_is_identity(len(op.arguments)):
                 values[op.results[0].id] = values.get(op.arguments[0].value.id, "physical")
                 continue
-        if (session is not None and isinstance(op, IRCall) and op.materialization is not None
+        if (prepare_inline is not None and isinstance(op, IRCall) and op.materialization is not None
                 and op.materialization.mode is IRFunctionMaterializationMode.INLINE):
-            kinds = _structural_inline_call(op, session, values)
+            kinds = _structural_inline_call(op, prepare_inline(op.materialization), prepare_inline, values)
             if kinds is not None and len(kinds) == len(op.results):
                 values.update((result.id, kind) for result, kind in zip(op.results, kinds))
                 continue
@@ -162,7 +159,7 @@ def _structural_program_values(
 
 
 def _structural_body(
-    body: IRBody, session: "_InlinePreparation | None", *,
+    body: IRBody, prepare_inline: _InlineLookup | None, *,
     bindings: Mapping[BindingId, str] | None = None, inline: bool = False,
 ) -> tuple[str, ...] | None:
     """Return result kinds for a structural-only body, or None if not proven."""
@@ -181,7 +178,7 @@ def _structural_body(
                                       IRFinalExpression, IROutput)):
             return None
         program = statement.value
-        values = _structural_program_values(program, session, bindings)
+        values = _structural_program_values(program, prepare_inline, bindings)
         if values is None:
             return None
 
@@ -209,10 +206,10 @@ def _structural_body(
     return None if "deferred" in results else results
 
 
-def root_compile_mode(body, session=None):
-    """Classify prepared ordinary graph ownership independently of authored directions."""
+def root_compile_mode(body: IRBody, prepare_inline: _InlineLookup | None = None) -> str:
+    """Classify graph ownership, using the supplied lookup for prepared inline calls."""
     if not body.statements:
         return "GROUPS_ONLY"
     if not body.root_input_authored and not has_root_outputs(body):
         return "ROOT_REPLACEMENT"
-    return "GROUPS_ONLY" if _structural_body(body, session) is not None else "ROOT_REPLACEMENT"
+    return "GROUPS_ONLY" if _structural_body(body, prepare_inline) is not None else "ROOT_REPLACEMENT"

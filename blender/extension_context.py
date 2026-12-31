@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Callable, TypeVar, cast
 
 from .socket_types import validate_runtime_value_socket
 from ..core.nf_types import NFType
@@ -11,16 +11,6 @@ from ..core.nf_types import NFType
 if TYPE_CHECKING:
     import bpy
     from .generated_resources import GeneratedResourceTransaction
-    from .mesh_compute.runtime import PreparedMeshComputeStage
-
-    class _MeshComputeStageSlot(Protocol):
-        """Describe the stage slot attached to a transaction after preparation.
-
-        It stays outside the transaction dataclass fields so ordinary resource
-        transactions retain their original construction and serialization shape.
-        """
-
-        mesh_compute_stage: PreparedMeshComputeStage
 
 
 _ResourceID = TypeVar("_ResourceID", bound="bpy.types.ID")
@@ -172,7 +162,7 @@ class ExtensionBackendContext:
                                          reads=tuple(reads), writes=tuple(writes), kernel=kernel,
                                          source_origin=source_origin, source_namespace=source_namespace,
                                          source_package_id=source_package_id)
-        cast("_MeshComputeStageSlot", tx).mesh_compute_stage = stage
+        tx.mesh_compute_stage = stage
         self._group["nodeforge_mesh_compute_stage_v1"] = tx.generation_uuid
         return self.value(output, NFType.GEOMETRY)
 

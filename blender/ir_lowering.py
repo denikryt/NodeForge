@@ -13,7 +13,6 @@ from typing import (
     TypeAlias,
     TypedDict,
     Literal,
-    Protocol,
     cast,
 )
 
@@ -115,22 +114,6 @@ class _BranchLayout(TypedDict):
     repeat_origin: tuple[float, float] | None
     control_depth: int
     legacy_index_override: int | None
-
-
-class _LibraryMaterialization(Protocol):
-    """Describe the lazy library materializer's existing call boundary."""
-
-    def __call__(
-        self,
-        record: LibraryEntryRecord,
-        materializer: FunctionMaterializer,
-        prepared_callable: PreparedSourceCallable,
-        *,
-        materialization: IRFunctionMaterialization | None,
-        materialization_context: FunctionMaterializationContext,
-    ) -> MaterializedFunctionGroup:
-        """Build the already-prepared library callable under the selected policy."""
-        ...
 
 
 def _repeat_item_type_for_nf_type(typ: RuntimeType) -> str:
@@ -935,7 +918,6 @@ def _materialize_source_group(
     prepared_callable: PreparedSourceCallable,
     materializer: FunctionMaterializer,
     materialization_context: FunctionMaterializationContext,
-    materialize_prepared_library_callable: _LibraryMaterialization,
 ) -> MaterializedFunctionGroup:
     """Materialize the selected module, local or library group under its existing policy."""
     if function_id.kind == "MODULE_DEF":
@@ -956,6 +938,8 @@ def _materialize_source_group(
         )
         materialized_group = materializer.materialize_local(spec, materialization_context)
     else:
+        from .library_groups import materialize_prepared_library_callable
+
         record = prepared_callable.source_record
         if record is None:
             raise InternalCompilerError("Internal error: prepared library callable lost its resolved source record")
@@ -1030,9 +1014,8 @@ def _lower_grouped_source_call(
         _input_sockets as _group_node_inputs,
         _output_sockets as _group_node_outputs,
         apply_function_node_display_name,
-        materialize_prepared_library_callable,
     )
-    materialized_group = _materialize_source_group(context, operation, function_id, prepared_callable, materializer, materialization_context, materialize_prepared_library_callable)
+    materialized_group = _materialize_source_group(context, operation, function_id, prepared_callable, materializer, materialization_context)
     node = cast("GeometryNodeGroup", context.group.nodes.new("GeometryNodeGroup"))
     node.location = (x, y)
     node.node_tree = cast("GeometryNodeTree", materialized_group.group)

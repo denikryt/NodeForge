@@ -190,7 +190,7 @@ def test_root_mode_is_independent_of_authored_directions():
     assert root_compile_mode(_prepare("output(cube(1.0))").body) == "ROOT_REPLACEMENT"
     assert root_compile_mode(_prepare("g=node('NodeGroupInput', output='Geometry', typ=Geometry)").body) == "ROOT_REPLACEMENT"
     prepared, session = _prepare_module("def f(g: Geometry, __inline__=True):\n    return g\noutput(f(input(Geometry), **input()))")
-    assert root_compile_mode(prepared.body, session) == "GROUPS_ONLY"
+    assert root_compile_mode(prepared.body, session.get_inline_prepared) == "GROUPS_ONLY"
     assert prepared.body.root_input_authored
 
 
@@ -277,7 +277,7 @@ def test_inline_root_mode_matches_argument_and_return_materialization(source, mo
     """Prepared ownership follows actual inline delivery, not argument presence."""
     from NodeForge.semantic.root_outputs import root_compile_mode
     prepared, session = _prepare_module(source)
-    assert root_compile_mode(prepared.body, session) == mode
+    assert root_compile_mode(prepared.body, session.get_inline_prepared) == mode
 
 
 def test_promotion_normalization_is_pure_and_allocation_is_idempotent():

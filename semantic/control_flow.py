@@ -10,7 +10,10 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, Collection, Iterable, Mapping, Protocol, Self, cast
+from typing import Callable, Collection, Iterable, Mapping, TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from .body.state import _BodySemanticState
 
 from ..core.compiler_identities import BindingId
 from .compile_time import CompileTimeSnapshot, CompileTimeState, merge_runtime_if_compile_time
@@ -186,45 +189,22 @@ def _repeat_merge_candidate_ids(carried_ids, true_state, false_state) -> tuple[B
     return changed_carried_ids + tuple(local_ids)
 
 
-class _RuntimeBranchState(Protocol):
-    """Borrow the state operations used by generic runtime-if merge policy."""
-
-    @property
-    def runtime_bindings(self) -> Mapping[str, RuntimeBindingSymbol]:
-        """Expose this branch's current runtime symbols."""
-        ...
-
-    @property
-    def changed_runtime_ids(self) -> set[BindingId]:
-        """Expose identities whose runtime values changed in this branch."""
-        ...
-
-    @property
-    def explicitly_assigned_runtime_ids(self) -> set[BindingId]:
-        """Expose explicitly assigned identities, including identity assignments."""
-        ...
-
-    def fork(self) -> Self:
-        """Fork local domains while retaining the caller's shared identity allocator."""
-        ...
-
-
 @dataclass(frozen=True)
 class _RuntimeIfBranches:
     """Capture ordered branch exits without copying their states or identities."""
 
     condition: IRProgram
     base_compile_time: CompileTimeSnapshot
-    true_state: _RuntimeBranchState
+    true_state: _BodySemanticState
     true_compile_time: CompileTimeState
     true_body: IRBody
-    false_state: _RuntimeBranchState
+    false_state: _BodySemanticState
     false_compile_time: CompileTimeState
     false_body: IRBody
 
 
 def _capture_runtime_if_branches(
-    stmt: ast.If, base_state: _RuntimeBranchState, compile_time: CompileTimeState,
+    stmt: ast.If, base_state: _BodySemanticState, compile_time: CompileTimeState,
     policy: BranchMergePolicy, analyze_condition: Callable, lower_branch: Callable,
 ) -> _RuntimeIfBranches:
     """Analyze the condition, then lower true and false forks in their established order."""
@@ -253,7 +233,7 @@ def _capture_runtime_if_branches(
 
 
 def _runtime_if_candidate_ids(
-    policy: BranchMergePolicy, true_state: _RuntimeBranchState, false_state: _RuntimeBranchState,
+    policy: BranchMergePolicy, true_state: _BodySemanticState, false_state: _BodySemanticState,
     merge_binding_ids: Iterable[BindingId] | None,
     identity_assignment_merge_eligible: Callable[[object, object], bool] | None,
 ) -> tuple[set[BindingId], tuple[BindingId, ...]]:
@@ -281,7 +261,7 @@ def _runtime_if_candidate_ids(
 
 
 def _ordered_runtime_if_names(
-    policy: BranchMergePolicy, true_state: _RuntimeBranchState, false_state: _RuntimeBranchState,
+    policy: BranchMergePolicy, true_state: _BodySemanticState, false_state: _BodySemanticState,
     changed_ids: set[BindingId], repeat_candidate_ids: tuple[BindingId, ...],
     merge_symbols: Iterable[RuntimeMergeSymbol],
 ) -> tuple[dict[BindingId, RuntimeMergeSymbol], dict[str, BindingId], list[str]]:
@@ -312,8 +292,8 @@ def _ordered_runtime_if_names(
 
 def _build_runtime_if_merges(
     ordered_names: list[str], by_name: Mapping[str, BindingId],
-    symbol_by_id: Mapping[BindingId, RuntimeMergeSymbol], true_state: _RuntimeBranchState,
-    false_state: _RuntimeBranchState, policy: BranchMergePolicy,
+    symbol_by_id: Mapping[BindingId, RuntimeMergeSymbol], true_state: _BodySemanticState,
+    false_state: _BodySemanticState, policy: BranchMergePolicy,
 ) -> list[IRBranchMerge]:
     """Validate each ordered pair before constructing its exact typed merge record."""
     merges = []
@@ -342,7 +322,7 @@ def _build_runtime_if_merges(
 def lower_runtime_if(
     stmt: ast.If,
     *,
-    base_state: _RuntimeBranchState,
+    base_state: _BodySemanticState,
     compile_time: CompileTimeState,
     policy: BranchMergePolicy,
     analyze_condition: Callable,

@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Iterable, Iterator, Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, Iterable, TypeAlias, TypedDict, cast
 
 if TYPE_CHECKING:
-    from bpy.types import ID, NodeTree, GeometryNodeGroup
+    from bpy.types import (
+        ID, NodeTree, GeometryNodeGroup, Mesh, Curve, Object,
+        BlendDataCurves, BlendDataMeshes, BlendDataObjects, BlendDataNodeTrees,
+    )
+    from .mesh_compute.runtime import PreparedMeshComputeStage
 
 import json
 import uuid
@@ -25,24 +29,7 @@ class ResourceManifest(TypedDict):
     resources: list[dict[str, str]]
 
 
-class _ResourceCollection(Protocol):
-    """Borrow the common ID lookup/removal operations of a selected bpy collection.
-
-    The existing kind dispatch selects the collection; the transaction retains
-    the exact ID and matching kind, including during rollback.
-    """
-
-    def __iter__(self) -> Iterator[ID]:
-        """Iterate live IDs in the selected collection."""
-        ...
-
-    def get(self, name: str) -> ID | None:
-        """Find an ID by its current Blender name."""
-        ...
-
-    def remove(self, id_obj: ID, *, do_unlink: bool = True) -> None:
-        """Remove the exact ID retained with this collection's resource kind."""
-        ...
+_IDCollection: TypeAlias = "BlendDataCurves | BlendDataMeshes | BlendDataObjects | BlendDataNodeTrees"
 
 
 GROUP_MANIFEST_PROP = "nodeforge_generated_resources_v1"
@@ -81,7 +68,7 @@ def _json_dump(data: object) -> str:
 
 
 
-def _id_collection(kind: str) -> _ResourceCollection | None:
+def _id_collection(kind: str) -> _IDCollection | None:
     """Select the native ID collection for one supported resource kind."""
     if kind == "CURVE":
         collection = bpy.data.curves
@@ -93,7 +80,7 @@ def _id_collection(kind: str) -> _ResourceCollection | None:
         collection = bpy.data.node_groups
     else:
         return None
-    return cast(_ResourceCollection, collection)
+    return collection
 
 
 @dataclass(frozen=True)
@@ -140,6 +127,7 @@ class GeneratedResourceTransaction:
     resources: list[GeneratedResourceRef] = field(default_factory=list)
     _owned_ids: list[tuple[ID, str]] = field(default_factory=list)
     committed: bool = False
+    mesh_compute_stage: PreparedMeshComputeStage | None = field(default=None, init=False, repr=False, compare=False)
 
     def add(self, id_obj: ID, kind: str, role: str) -> GeneratedResourceRef:
         """Own one exact new ID before publishing generated-resource metadata."""
@@ -202,11 +190,21 @@ class GeneratedResourceTransaction:
 
 
 def _remove_owned_id_exact(id_obj: ID, kind: str) -> None:
-    """Remove one exact transaction-owned Blender ID without metadata lookup."""
-    collection = _id_collection(kind)
-    if collection is None:
+    """Remove an exact owned ID through its corresponding native collection.
+
+    Kind/ID pairs come from fixed native constructors during rollback, or from
+    verified membership of the kind's collection during committed retirement.
+    """
+    if kind == "CURVE":
+        bpy.data.curves.remove(cast("Curve", id_obj), do_unlink=True)
+    elif kind == "MESH":
+        bpy.data.meshes.remove(cast("Mesh", id_obj), do_unlink=True)
+    elif kind == "OBJECT":
+        bpy.data.objects.remove(cast("Object", id_obj), do_unlink=True)
+    elif kind == "NODE_GROUP":
+        bpy.data.node_groups.remove(cast("NodeTree", id_obj), do_unlink=True)
+    else:
         raise ValueError(f"unsupported generated resource kind {kind!r}")
-    collection.remove(id_obj, do_unlink=True)
 
 
 def build_manifest(
@@ -419,7 +417,7 @@ def _delete_captured_ref(ref: GeneratedResourceRef, id_obj: ID, *, owner_group: 
             if _has_external_object_ref(id_obj, retired_owner_group=owner_group):
                 return False
             physical_id = _physical_identity(id_obj)
-            coll.remove(id_obj, do_unlink=True)
+            _remove_owned_id_exact(id_obj, ref.kind)
             _SESSION_COMMITTED_IDS.pop(physical_id, None)
             return True
         if ref.kind in {"MESH", "CURVE"}:
@@ -433,7 +431,7 @@ def _delete_captured_ref(ref: GeneratedResourceRef, id_obj: ID, *, owner_group: 
                    for node in group.nodes if getattr(node, "bl_idname", None) == "GeometryNodeGroup"):
                 return False
         physical_id = _physical_identity(id_obj)
-        coll.remove(id_obj, do_unlink=True)
+        _remove_owned_id_exact(id_obj, ref.kind)
         _SESSION_COMMITTED_IDS.pop(physical_id, None)
         return True
     except ReferenceError:
@@ -527,7 +525,7 @@ def cleanup_restart_orphans() -> None:
     live = live_manifest_resource_keys()
     suspects = []
     for kind in ("OBJECT", "CURVE", "MESH", "NODE_GROUP"):
-        for obj in list(cast(_ResourceCollection, _id_collection(kind))):
+        for obj in list(cast(_IDCollection, _id_collection(kind))):
             meta = read_id_metadata(obj)
             if meta is None or meta.kind != kind:
                 continue
