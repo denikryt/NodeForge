@@ -131,7 +131,7 @@ def _set_int_like_socket(
             raise CompileError(type_error or f"{label} expects Float/Int")
         value = value.value
     if _is_const_number(value):
-        intval = int(cast(int | float, value))
+        intval = int(value)
         if minimum is not None:
             intval = max(int(minimum), intval)
         deliver_input(group, socket, intval, context=label)
@@ -155,7 +155,7 @@ def _set_float_like_socket(
             raise CompileError(f"{label} expects Float/Int")
         value = value.value
     if _is_const_number(value):
-        fval = float(cast(int | float, value))
+        fval = float(value)
         if minimum is not None:
             fval = max(float(minimum), fval)
         deliver_input(group, socket, fval, context=label)
@@ -556,7 +556,7 @@ def _sample_index_geometry(
             raise CompileError("sample_index() index must be Int")
         constant_index = None
     else:
-        constant_index = normalize_int_constant(cast(int, index))
+        constant_index = normalize_int_constant(index)
 
     node = cast("GeometryNodeSampleIndex", _new_node(group, "GeometryNodeSampleIndex", x, y))
     node.data_type = cast("typing.Literal[rna_enums.AttributeTypeItems]", data_type)

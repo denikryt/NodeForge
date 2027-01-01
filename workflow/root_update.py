@@ -130,9 +130,11 @@ def _resolve_socket(node: Node, ref: tuple[str, str, str, int], *, output: bool)
 
 def _definition_shape(node: Node) -> tuple[object, ...]:
     """Identify a canonical function independently of its current specialization."""
-    if node.bl_idname != "GeometryNodeGroup" or cast("GeometryNodeGroup", node).node_tree is None:
+    if node.bl_idname != "GeometryNodeGroup":
         return _shape(node)
-    group = cast("NodeTree", cast("GeometryNodeGroup", node).node_tree)
+    group = cast("GeometryNodeGroup", node).node_tree
+    if group is None:
+        return _shape(node)
     key = group.get("nodeforge_function_definition_owner")
     if key:
         try:
@@ -206,10 +208,14 @@ def _matching_instance_socket(
         matches = [socket for socket in sockets if socket.identifier == old_socket.identifier
                    and socket.bl_idname == old_socket.bl_idname]
         return matches[0] if len(matches) == 1 else None
-    if old_node.bl_idname != "GeometryNodeGroup" or not cast("GeometryNodeGroup", old_node).node_tree or not cast("GeometryNodeGroup", new_node).node_tree:
+    if old_node.bl_idname != "GeometryNodeGroup":
         return _resolve_socket(new_node, _socket_ref(old_node, old_socket, output=output), output=output)
-    old_group = cast("NodeTree", cast("GeometryNodeGroup", old_node).node_tree)
-    new_group = cast("NodeTree", cast("GeometryNodeGroup", new_node).node_tree)
+    old_group = cast("GeometryNodeGroup", old_node).node_tree
+    if not old_group:
+        return _resolve_socket(new_node, _socket_ref(old_node, old_socket, output=output), output=output)
+    new_group = cast("GeometryNodeGroup", new_node).node_tree
+    if not new_group:
+        return _resolve_socket(new_node, _socket_ref(old_node, old_socket, output=output), output=output)
     old_contracts = read_class_socket_contracts(old_group, verify_saved=True)
     new_contracts = read_class_socket_contracts(new_group, verify_saved=True)
     old_contract = old_contracts.get((direction, old_socket.identifier))
@@ -251,22 +257,28 @@ def _matching_instance_socket(
 
 def _reconcile_local_defaults(old: Node, new: Node, input_intents: _InputIntents) -> None:
     """Compare the old caller directly with its original child interface."""
-    if old.bl_idname != "GeometryNodeGroup" or not cast("GeometryNodeGroup", old).node_tree or not cast("GeometryNodeGroup", new).node_tree:
+    if old.bl_idname != "GeometryNodeGroup":
         return
     old, new = cast("GeometryNodeGroup", old), cast("GeometryNodeGroup", new)
-    declared = _get_group_input_defaults(cast("NodeTree", old.node_tree))
+    old_group = old.node_tree
+    if not old_group:
+        return
+    new_group = new.node_tree
+    if not new_group:
+        return
+    declared = _get_group_input_defaults(old_group)
     for previous in old.inputs:
         if previous.is_linked or not hasattr(previous, "default_value"):
             continue
         current = _matching_instance_socket(old, previous, new, output=False)
         if current is None or current.is_linked or input_intents.get(input_intent_key(current)) == "actual":
             continue
-        original_item = _interface_item(cast("NodeTree", old.node_tree), previous, "INPUT")
-        current_item = _interface_item(cast("NodeTree", new.node_tree), current, "INPUT")
+        original_item = _interface_item(old_group, previous, "INPUT")
+        current_item = _interface_item(new_group, current, "INPUT")
         if original_item is None or current_item is None or not hasattr(original_item, "default_value"):
             continue
         old_value = _copy_socket_default_value(previous)
-        record = declared.get(_interface_socket_key(cast("NodeTree", old.node_tree), original_item))
+        record = declared.get(_interface_socket_key(old_group, original_item))
         old_default = (record["default"] if record and record.get("has_default", True)
                        else _copy_socket_default_value(original_item))
         new_default = _copy_socket_default_value(current_item)
@@ -488,21 +500,20 @@ def publish_prepared_root(prepared: SemanticGroupCompilation, target: NodeTree, 
             groups = materialize_definition_entries(
                 entries, FunctionMaterializer(group_backend=backend), context,
             )
-            current = {transaction.working_for(cast("NodeTree", cast("GeometryNodeGroup", node).node_tree)).as_pointer()
-                       for node in target.nodes if node.bl_idname == "GeometryNodeGroup"
-                       and cast("GeometryNodeGroup", node).node_tree is not None}
-            rebinding = any(transaction.working_for(cast("NodeTree", cast("GeometryNodeGroup", node).node_tree)) is not cast("GeometryNodeGroup", node).node_tree
-                            for node in target.nodes if node.bl_idname == "GeometryNodeGroup"
-                            and cast("GeometryNodeGroup", node).node_tree is not None)
+            children = tuple(group for node in target.nodes if node.bl_idname == "GeometryNodeGroup"
+                             if (group := cast("GeometryNodeGroup", node).node_tree) is not None)
+            current = {transaction.working_for(group).as_pointer() for group in children}
+            rebinding = any(transaction.working_for(group) is not group for group in children)
             if rebinding or any(group.as_pointer() not in current for group in groups):
                 working = transaction.allocate_working(original=target)
 
         if working is not target:
             for node in working.nodes:
-                if node.bl_idname == "GeometryNodeGroup" and cast("GeometryNodeGroup", node).node_tree is not None:
-                    child = transaction.working_for(cast("NodeTree", cast("GeometryNodeGroup", node).node_tree))
-                    if child is not cast("GeometryNodeGroup", node).node_tree:
-                        cast("GeometryNodeGroup", node).node_tree = cast("GeometryNodeTree", child)
+                if node.bl_idname == "GeometryNodeGroup" and (group_node := cast("GeometryNodeGroup", node)).node_tree is not None:
+                    original = group_node.node_tree
+                    child = transaction.working_for(original)
+                    if child is not original:
+                        group_node.node_tree = cast("GeometryNodeTree", child)
             create_definition_entries(working, groups, created_nodes=created)
             if output_plan is not None:
                 bind_root_outputs(working, output_plan, output_values)

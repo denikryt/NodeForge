@@ -85,12 +85,12 @@ def node_inputs(node: Node) -> NodeInputs:
     Specialized generated stubs mark it optional and restrict dynamic indices;
     the RNA Node contract always exposes its live NodeInputs collection.
     """
-    return cast("NodeInputs", node.inputs)
+    return node.inputs
 
 
 def node_outputs(node: Node) -> NodeOutputs:
     """Return the live output collection owned by a constructed native node."""
-    return cast("NodeOutputs", node.outputs)
+    return node.outputs
 
 
 __all__ = [

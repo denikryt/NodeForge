@@ -465,12 +465,14 @@ class FunctionMaterializer:
         instance_key, use_reusable_cache, function_id, owner_scope, cache_key = self._library_identity(
             spec, context, materialization,
         )
-        if use_reusable_cache and cache_key in cast(FunctionMaterializationContext, context).function_group_cache:
-            group = cast(FunctionMaterializationContext, context).function_group_cache[cache_key]
-            self._record_dependency(
-                cast(FunctionMaterializationContext, context).function_compilation_trace, cast(IRFunctionMaterialization, materialization), group
-            )
-            return MaterializedFunctionGroup(group, instance_key, owner_scope)
+        if use_reusable_cache:
+            cache_context = cast(FunctionMaterializationContext, context)
+            if cache_key in cache_context.function_group_cache:
+                group = cache_context.function_group_cache[cache_key]
+                self._record_dependency(
+                    cache_context.function_compilation_trace, cast(IRFunctionMaterialization, materialization), group
+                )
+                return MaterializedFunctionGroup(group, instance_key, owner_scope)
         return self._build_library_group(
             spec, context, namespace, materialization, instance_key, use_reusable_cache,
             function_id, owner_scope, cache_key,

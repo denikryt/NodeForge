@@ -123,7 +123,7 @@ def attach_reload_candidate(
     build_tx: BlenderGroupBuildTransaction,
 ) -> None:
     """Migrate and validate all fallible inputs before runtime commit."""
-    if (modifier.node_group is None or cast("NodeTree", modifier.node_group).as_pointer() != old_group.as_pointer() or
+    if (modifier.node_group is None or modifier.node_group.as_pointer() != old_group.as_pointer() or
             owner.modifiers[0].as_pointer() != modifier.as_pointer()):
         raise CompileError("Mesh Compute modifier was replaced during Reload")
     resources = build_tx.resources_for(new_group)

@@ -424,8 +424,8 @@ def _eval_comparison(expr, env):
         if left_type is None or right_type is None:
             raise CompileError("Comparison inputs must both be numeric, both Bool, or both Vector")
         if left_type is NFType.INT and right_type is NFType.INT:
-            a = normalize_int_constant(cast(int, left))
-            b = normalize_int_constant(cast(int, right))
+            a = normalize_int_constant(left)
+            b = normalize_int_constant(right)
             if operation == "LESS_THAN": return a < b
             if operation == "LESS_EQUAL": return a <= b
             if operation == "GREATER_THAN": return a > b

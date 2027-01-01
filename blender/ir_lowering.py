@@ -449,9 +449,9 @@ def _slot_value(slot: _Slot | None, operands: Sequence[BackendOperand]) -> objec
     mode, payload = slot
     if mode == "const":
         return payload
-    if mode == "runtime":
+    if slot[0] == "runtime":
         try:
-            return operands[cast(int, payload)]
+            return operands[slot[1]]
         except IndexError as exc:
             raise InternalCompilerError("Internal error: Call IR runtime option index is out of range") from exc
     raise InternalCompilerError(f"Internal error: unknown Call IR option mode {mode!r}")

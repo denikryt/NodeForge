@@ -11,7 +11,7 @@ import ast
 from graphlib import CycleError, TopologicalSorter
 from dataclasses import dataclass, replace
 from types import MappingProxyType
-from typing import Mapping, TYPE_CHECKING, cast
+from typing import Mapping, TYPE_CHECKING
 
 from .ir import (IRAssign, IRBindLeaves, IRCall, IRCallableKind, IRDiscardExpression,
                      IRFinalExpression, IRIf, IROutput, IRRepeat)
@@ -400,7 +400,7 @@ class _SourceCallGraphBuilder:
         branch_exit = None
         for retained, before in zip(residual.statements, residual.compile_time_before):
             branch_exit = self._visit(retained, replace(path, values=before.values))
-        return branch_exit if branch_exit is not None else cast(CompileTimeSnapshot, residual.final_compile_time)
+        return branch_exit if branch_exit is not None else residual.final_compile_time
 
     def _visit_block(self, statements, path: _CallGraphPath) -> CompileTimeSnapshot:
         """Visit statements in order using the established CT residualizer.

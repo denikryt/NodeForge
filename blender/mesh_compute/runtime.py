@@ -144,7 +144,9 @@ def _validate_prefix_parameters(
     """Validate Geometry ownership and every finite scalar/socket before copying the prefix."""
     if socket is None or not getattr(socket, "is_output", False) or socket.type != "GEOMETRY":
         raise ValueError("Mesh Compute prefix requires an output Geometry socket")
-    if cast("NodeTree", cast("Node", socket.node).id_data).as_pointer() != group.as_pointer():
+    node = cast("Node", socket.node)
+    owner = cast("NodeTree", node.id_data)
+    if owner.as_pointer() != group.as_pointer():
         raise ValueError("Mesh Compute prefix socket must belong to its source group")
     if not isinstance(parameters, Mapping):
         raise TypeError("Mesh Compute parameters must be a mapping")
@@ -156,7 +158,9 @@ def _validate_prefix_parameters(
             value = cast("ExtensionBackendValue | Value", value)
             if value.typ not in {NFType.FLOAT, NFType.INT, NFType.BOOL}:
                 raise ValueError(f"Mesh Compute parameter {name!r} requires scalar input")
-            if cast("NodeTree", cast("Node", cast("NodeSocket", value.socket).node).id_data).as_pointer() != group.as_pointer() or not cast("NodeSocket", value.socket).is_output:
+            parameter_socket = cast("NodeSocket", value.socket)
+            parameter_owner = cast("NodeTree", cast("Node", parameter_socket.node).id_data)
+            if parameter_owner.as_pointer() != group.as_pointer() or not parameter_socket.is_output:
                 raise ValueError(f"Mesh Compute parameter {name!r} is outside the source group")
         elif type(value) not in {float, int, bool} or type(value) is float and not math.isfinite(value):
             raise ValueError(f"Mesh Compute parameter {name!r} needs a finite typed scalar")
@@ -199,8 +203,10 @@ def _prefix_scalar_output(prefix: NodeTree, name: str, value: object) -> tuple[N
     """Resolve copied scalar sockets or build the same native typed scalar constants."""
     if hasattr(value, "socket"):
         value = cast("ExtensionBackendValue | Value", value)
-        node = cast("Node | None", prefix.nodes.get(cast("Node", cast("NodeSocket", value.socket).node).name))
-        source_param = next((s for s in node_outputs(node) if s.identifier == cast("NodeSocket", value.socket).identifier), None) if node else None
+        socket = cast("NodeSocket", value.socket)
+        source_node = cast("Node", socket.node)
+        node = cast("Node | None", prefix.nodes.get(source_node.name))
+        source_param = next((s for s in node_outputs(node) if s.identifier == socket.identifier), None) if node else None
         if source_param is None:
             raise ValueError(f"Mesh Compute scalar socket {name!r} did not survive prefix copy")
         typ = cast(NFType, value.typ)
@@ -346,7 +352,7 @@ def _saved_private_result_proxy(owner: Object, modifier: NodesModifier) -> tuple
         raise ValueError('Mesh Compute saved root requires a private first and only modifier')
     if modifier.type != 'NODES' or modifier.node_group is None:
         raise ValueError('Mesh Compute saved root needs a Geometry Nodes modifier')
-    group = cast("NodeTree", modifier.node_group)
+    group = modifier.node_group
     if (group.bl_idname != 'GeometryNodeTree' or not group.get('nodeforge_mesh_compute_stage_v1')
             or is_authority_ineligible_group(group)):
         raise ValueError('Mesh Compute saved root descriptor is absent or private')
@@ -394,7 +400,7 @@ def saved_runtime_status(owner: Object, modifier: NodesModifier | None = None) -
     record = _MISSING_SAVED_RUNTIME.get(_modifier_identity(modifier))
     if record is None:
         return None
-    return 'MISSING_RUNTIME' if record[0].as_pointer() == owner.as_pointer() and modifier.node_group is not None and cast("NodeTree", modifier.node_group).as_pointer() == record[1].as_pointer() else None
+    return 'MISSING_RUNTIME' if record[0].as_pointer() == owner.as_pointer() and modifier.node_group is not None and modifier.node_group.as_pointer() == record[1].as_pointer() else None
 
 
 def _invalidate_saved_runtime_roots() -> None:
@@ -408,7 +414,6 @@ def _invalidate_saved_runtime_roots() -> None:
         modifier = cast("NodesModifier", owner.modifiers[0])
         if modifier.type != 'NODES' or modifier.node_group is None:
             continue
-        modifier = cast("NodesModifier", modifier)
         live = _ACTIVE_BINDINGS.get(_modifier_identity(modifier))
         if live is not None and live.owner.as_pointer() == owner.as_pointer() and live.group.as_pointer() == cast("NodeTree", modifier.node_group).as_pointer():
             continue
@@ -524,7 +529,7 @@ def _binding_owner_is_local(binding: RuntimeModifierBinding, owner: Object) -> b
         return False
     if (not owner.modifiers or owner.modifiers[0].as_pointer() != binding.modifier.as_pointer() or
             binding.modifier.node_group is None or
-            cast("NodeTree", binding.modifier.node_group).as_pointer() != binding.group.as_pointer()):
+            binding.modifier.node_group.as_pointer() != binding.group.as_pointer()):
         return False
     return True
 
@@ -816,7 +821,7 @@ def get_modifier_binding(owner: Object, modifier: NodesModifier | None = None) -
     binding = _ACTIVE_BINDINGS.get(_modifier_identity(modifier))
     if (binding is None or binding.owner.as_pointer() != owner.as_pointer()
             or _modifier_identity(binding.modifier) != _modifier_identity(modifier)
-            or modifier.node_group is None or cast("NodeTree", modifier.node_group).as_pointer() != binding.group.as_pointer()):
+            or modifier.node_group is None or modifier.node_group.as_pointer() != binding.group.as_pointer()):
         raise ValueError("Mesh Compute modifier has no active trusted runtime binding")
     return binding
 
@@ -1064,7 +1069,7 @@ class _ModifierEvaluation:
             self.binding.source_scene.view_layers[0].update()
             depsgraph = bpy.context.evaluated_depsgraph_get()
             evaluated = self.binding.source_object.evaluated_get(depsgraph)
-            temporary_mesh = cast("Mesh", evaluated.to_mesh(preserve_all_data_layers=True, depsgraph=depsgraph))
+            temporary_mesh = evaluated.to_mesh(preserve_all_data_layers=True, depsgraph=depsgraph)
             try:
                 self._numerical_result(temporary_mesh)
                 self.publication_key = _publication_fingerprint(temporary_mesh)

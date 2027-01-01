@@ -43,7 +43,7 @@ def _new_node(group: NodeTree, bl_idname: str, x: float = 0, y: float = 0) -> No
 
 def _int_value(group: NodeTree, value: object, x: float = 0, y: float = 0) -> Value:
     """Create an integer constant node for one validated NodeForge Int value."""
-    value = normalize_int_constant(cast(int, value))
+    value = normalize_int_constant(value)
     node = cast("FunctionNodeInputInt", _new_node(group, "FunctionNodeInputInt", x, y))
     node.label = str(value)
     node.integer = value

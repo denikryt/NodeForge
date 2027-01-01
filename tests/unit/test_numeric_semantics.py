@@ -113,7 +113,7 @@ def test_int_domain_accepts_signed_32_bit_values(value):
     assert normalize_int_constant(value) == value
 
 
-@pytest.mark.parametrize("value", [INT_MIN - 1, INT_MAX + 1, True, 1.0])
+@pytest.mark.parametrize("value", [INT_MIN - 1, INT_MAX + 1, True, 1.0, None, "1"])
 def test_int_domain_rejects_values_outside_exact_int32(value):
     with pytest.raises(CompileError, match="signed 32-bit range"):
         normalize_int_constant(value)

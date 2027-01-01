@@ -1322,7 +1322,7 @@ class ExpressionAnalyzer:
         if extra:
             raise CompileError("Object.info() accepts only transform_space= and as_instance=")
         transform_space, as_instance = self._object_info_options(kws, state)
-        new_state = ObjectInfoState(transform_space=cast(str, transform_space), as_instance=as_instance, resolved=False)
+        new_state = ObjectInfoState(transform_space=transform_space, as_instance=as_instance, resolved=False)
         registry.update_state(object_id, new_state)
         target = ResolvedCallable(CallableKind.OBJECT_INFO, "Object.info", target="Object.info")
         analyzed_call = AnalyzedCall(
