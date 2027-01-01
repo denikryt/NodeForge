@@ -31,6 +31,7 @@
 | Resolved external selections | [environment/resolved_environment.py](../environment/resolved_environment.py): `ResolvedEnvironment` |
 | Parsed source snapshots | [semantic/source_snapshots.py](../semantic/source_snapshots.py): `SourceModuleSnapshot`, `ClassDeclaration` |
 | Source parsing and module resolution | [semantic/source_modules.py](../semantic/source_modules.py) |
+| Source definition and Mesh Compute entry preparation | [semantic/source_preparation.py](../semantic/source_preparation.py) |
 | Callable preparation and snapshot caches | [semantic/source_callable_session.py](../semantic/source_callable_session.py): `SourceCallableSession` |
 | Function signatures and bodies | [semantic/function_signatures.py](../semantic/function_signatures.py), [semantic/function_bodies.py](../semantic/function_bodies.py) |
 | Compile-time evaluation | [semantic/consteval.py](../semantic/consteval.py), [semantic/compile_time.py](../semantic/compile_time.py) |
@@ -38,6 +39,7 @@
 | IR-to-node lowering | [blender/ir_lowering.py](../blender/ir_lowering.py) |
 | Physical build request | [blender/group_build_request.py](../blender/group_build_request.py): `BlenderGroupBuildRequest` |
 | Native publication transaction | [blender/group_backend.py](../blender/group_backend.py): `BlenderGroupBuildTransaction` |
+| Mesh Compute modifier installation, switching and retirement | [blender/mesh_compute/modifier_lifecycle.py](../blender/mesh_compute/modifier_lifecycle.py) |
 | Group ownership and eligibility | [blender/group_authority.py](../blender/group_authority.py) |
 | Socket interfaces and input delivery | [blender/interface.py](../blender/interface.py), [blender/input_delivery.py](../blender/input_delivery.py) |
 | Generated ID ownership and cleanup | [blender/generated_resources.py](../blender/generated_resources.py) |

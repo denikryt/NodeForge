@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from NodeForge.blender.mesh_compute import modifier_lifecycle
+
 from helpers import compile_root
 
 import bpy
@@ -495,8 +497,6 @@ def test_local_add_node_group_reuses_empty_gn_modifier(
 def test_local_empty_modifier_binding_failure_restores_original(
         registered_ui, configured_local, mesh_object, monkeypatch):
     """A failing runtime binding restores exactly the user's placeholder group."""
-    from NodeForge.workflow import compiler
-
     script = configured_local / 'failed.nf'
     script.write_text(SOURCE, encoding='utf-8')
     _select(mesh_object)
@@ -510,7 +510,7 @@ def test_local_empty_modifier_binding_failure_restores_original(
         """Exercise the transactional candidate-to-live boundary."""
         raise ValueError('simulated binding failure')
 
-    monkeypatch.setattr(compiler, 'prepare_modifier_binding', fail)
+    monkeypatch.setattr(modifier_lifecycle, 'prepare_modifier_binding', fail)
     try:
         with pytest.raises(RuntimeError, match='simulated binding failure'):
             bpy.ops.nf.install_catalog_mesh_compute(namespace='local')

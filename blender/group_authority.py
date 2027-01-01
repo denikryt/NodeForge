@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 import bpy
 
+from ..core.compiler_identities import FunctionId, ModuleId, parse_module_definition_function_id
 from ..core.errors import CompileError
 from ..semantic.function_instances import (
     COMPOSITION_ROOT_ID_PROP, FUNCTION_ROOT_OWNER_ID_PROP, validate_root_owner_id,
@@ -229,6 +230,7 @@ __all__ = [
     "validate_base_target",
     "forget",
     "find_unique_authoritative_group",
+    "resolve_selected_module_authority",
     "detach_selected_source_owner",
     "is_authority_ineligible_group",
     "session_published_groups",
@@ -236,3 +238,29 @@ __all__ = [
     "mark_transaction_private",
     "record_session_published_groups",
 ]
+
+
+def resolve_selected_module_authority(group: NodeTree) -> tuple[FunctionId, str]:
+    """Validate selected metadata and unique physical authority before source capture."""
+    if getattr(group, 'bl_idname', None) != 'GeometryNodeTree':
+        raise CompileError('Select an existing GeometryNodeTree function')
+    stored_definition = str(group.get('nodeforge_module_definition') or '')
+    function_id = parse_module_definition_function_id(stored_definition)
+    instance_key = str(group.get(FUNCTION_INSTANCE_KEY_PROP) or '')
+    if (str(group.get(FUNCTION_DEFINITION_OWNER_PROP) or '') != stored_definition
+            or group.get('nodeforge_module_origin') != cast(ModuleId, function_id.module).stable_key()
+            or group.get('nodeforge_module_name') != function_id.name
+            or (instance_key and (len(instance_key) != 32
+                                  or any(ch not in '0123456789abcdef' for ch in instance_key)))):
+        raise CompileError('Selected MODULE_DEF metadata is incomplete, detached or inconsistent')
+    # This lookup is the authoritative pre-source boundary, including user ID copies.
+    find_unique_authoritative_group(
+        lambda candidate: (
+            candidate.get(FUNCTION_DEFINITION_OWNER_PROP) == stored_definition
+            and str(candidate.get(FUNCTION_INSTANCE_KEY_PROP) or '') == instance_key
+        ),
+        description=f'MODULE_DEF {function_id.name} / {instance_key or "SHARED"}',
+        selected=group,
+    )
+
+    return function_id, instance_key

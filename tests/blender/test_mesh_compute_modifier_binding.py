@@ -111,13 +111,14 @@ def test_private_modifier_compile_and_explicit_evaluation(configured_local, mesh
 def test_modifier_binding_failure_rolls_back_before_commit(configured_local, mesh_object, monkeypatch):
     """A failing isolated source preparation leaves no published group/modifier."""
     from NodeForge.workflow import compiler
+    from NodeForge.blender.mesh_compute import modifier_lifecycle
     before_groups = {g.as_pointer() for g in bpy.data.node_groups}
     before_scenes = {s.as_pointer() for s in bpy.data.scenes}
 
     def reject(*args, **kwargs):
         raise RuntimeError("injected binding failure")
 
-    monkeypatch.setattr(compiler, "prepare_modifier_binding", reject)
+    monkeypatch.setattr(modifier_lifecycle, "prepare_modifier_binding", reject)
     with pytest.raises(RuntimeError, match="injected binding failure"):
         compiler.create_mesh_compute_modifier(SOURCE, mesh_object)
     assert not mesh_object.modifiers
