@@ -222,13 +222,20 @@ def test_i6_negative_repeat_still_rejects_type_changing_carried_state():
 
 
 # I7 — legacy package/data recognition remains diagnostic-only and separate from execution.
-def test_i7_positive_persisted_and_unsupported_owner_boundaries_remain_present():
+def test_i7_positive_persisted_and_unsupported_owner_boundaries_remain_present(tmp_path):
     """Persisted Blender compatibility and mixed source/interface rejection remain explicit."""
     interface_source = (ROOT / "blender/interface.py").read_text(encoding="utf-8")
-    catalog_source = (ROOT / "environment" / "catalog.py").read_text(encoding="utf-8")
     semantic_source = (ROOT / "semantic/analysis.py").read_text(encoding="utf-8")
     assert "def _legacy_socket_type(" in interface_source
-    assert "both source.nf and interface.py is intentionally unsupported" in catalog_source
+    from NodeForge.environment.package_function_index import scan_package_functions
+
+    owner = tmp_path / "mixed"
+    owner.mkdir()
+    (owner / "source.nf").write_text("def mixed(x: Float) -> Float:\n    return x\n", encoding="utf-8")
+    (owner / "interface.py").write_text("EXTENSION_API = 2\nEXTENSIONS = {}\n", encoding="utf-8")
+    with pytest.raises(CompileError) as caught:
+        scan_package_functions(tmp_path)
+    assert str(caught.value) == f"Unsupported mixed source.nf and interface.py owner: {owner}"
     assert "Mixed source.nf + interface.py owners are outside the supported callable model" in semantic_source
     assert "uses an unsupported mixed source.nf + interface.py package owner" in semantic_source
 

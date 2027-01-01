@@ -1119,3 +1119,8 @@ lifecycle.
 
 - Separate shared contracts, source environments, compilation workflows and Blender runtime ownership while preserving public authoring APIs and generated data.
 - Enforce dependency layers and public import boundaries in CI.
+
+## 0.113.3
+
+- Consolidate compiler stages, semantic preparation, Blender lifecycle ownership and editor state while preserving source behavior and public authoring APIs.
+- Expand checked type contracts and enforce complexity, function-size, annotation and exception-handling limits in CI.
