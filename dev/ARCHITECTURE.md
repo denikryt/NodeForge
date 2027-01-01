@@ -1,93 +1,52 @@
 # Architecture
 
-NodeForge compiles `.nf` source into Blender Geometry Nodes. Source analysis
-produces typed intermediate representation (IR); the physical backend turns
-that representation into native node trees. Public authoring APIs are exported
-from the package root and the `extension_*` facades.
+## Directories
 
-## Compilation pipeline
-
-1. UI operators obtain the source and exact target through `workflow/`.
-   `compile_to_target` prepares the source before provisioning a missing target.
-2. `environment/` resolves package, Local and Examples selections.
-   A resolved environment freezes the selected records for an attempt.
-   `SourceCallableSession` shares source snapshots and callable preparation
-   through recursive compilation.
-3. `semantic/` validates declarations, bindings, compile-time values and runtime
-   capabilities, then constructs typed IR. `SourceModuleSnapshot` and
-   `ClassDeclaration` are defined in `semantic/source_snapshots.py`.
-4. `workflow/` coordinates publication. `BlenderGroupBuildRequest` carries the
-   prepared compilation into `blender/`, where IR lowering builds native nodes,
-   interfaces and function groups.
-5. `BlenderGroupBuildTransaction` owns candidate allocations and publication.
-   Before publication it can discard owned candidates. Once native remapping
-   starts, a failure preserves the durable state and its recovery diagnostic;
-   the operator retains an Undo step when the outcome may have mutated Blender.
-
-## Owners and import boundaries
-
-| Owner | Responsibility |
+| Location | Responsibility |
 | --- | --- |
-| `core/` | Shared identities, types, errors, detached contracts and validation |
-| `mesh_compute/` | Blender-independent callback declarations and buffer contracts |
-| `semantic/` | Source analysis, compile-time evaluation, callable contracts and IR |
-| `extensions/interface.py` | Normalize extension declarations |
-| `extensions/registry.py` | Resolve extension owners and capture owner code |
-| `environment/` | Package inventory, catalogs and resolved external selections |
-| `blender/` | Native nodes, sockets, group authority, resources and Mesh Compute runtime |
-| `workflow/` | Source selection, compilation orchestration and target publication |
-| `editor/` | Assistance, symbols, signatures and editor interaction |
-| `ui/` | Blender properties, operators, panels and registration |
+| [core/](../core/) | Shared types, identities, errors and detached contracts |
+| [semantic/](../semantic/) | Source analysis, compile-time evaluation and IR |
+| [environment/](../environment/) | Packages, catalogs and external source selection |
+| [extensions/](../extensions/) | Python extension declarations and owner sessions |
+| [blender/](../blender/) | Native nodes, sockets, groups and generated resources |
+| [workflow/](../workflow/) | Compile, Add and Reload orchestration |
+| [mesh_compute/](../mesh_compute/) | Callback declarations and buffer validation |
+| [blender/mesh_compute/](../blender/mesh_compute/) | Mesh Compute modifiers, runtime and transports |
+| [editor/](../editor/) | Completion, signatures and editor interaction |
+| [ui/](../ui/) | Blender operators, panels, properties and registration |
+| [packages/](../packages/) | Bundled Nodes and Modeling sources |
+| [tests/](../tests/) | Unit, Blender and installed-extension tests |
+| [tools/](../tools/) | Node generation and quality checks |
 
-`pyproject.toml` defines the ordered layers and ten Import-linter contracts.
-Internal modules import canonical owners. Public root facades serve extension
-authors; internal code uses the underlying owner modules. The contracts inspect
-indirect dependencies, local imports and `TYPE_CHECKING` imports.
+## Entry points and contracts
 
-Four local imports in `semantic/source_callable_session.py` support recursive
-compilation through `group` and `function_bodies`. They remain within the
-semantic owner. Physical helpers also use local imports where needed to preserve
-ordinary CPython imports without `bpy`. Run the boundary tests to check module
-initialization cycles as well as the Import-linter contracts.
-
-## Extending the compiler
-
-- For a language operation, put validation and IR construction in `semantic/`
-  and native realization in `blender/`. Keep general detached contracts in
-  `core/`. Add tests for both the accepted form and rejected inputs, plus a
-  Blender test when physical output changes.
-- For a Python extension, declare the interface and owner-relative implementation
-  references described in [Extension API V2](EXTENSION_API_V2.md). Semantic code
-  uses `RuntimeRef`; physical implementations receive `ExtensionBackendContext`
-  and physical values. Generated IDs belong to the context's resource transaction.
-- For Mesh Compute, declare the callback through `mesh_compute/`; native modifier
-  state and transports belong to `blender/mesh_compute/`. See
-  [Local Mesh Compute](LOCAL_MESH_COMPUTE.md).
-
-Preserve public identities, serialized metadata and native ownership when
-changing an implementation. Update the focused regression targets listed in
-[the coverage map](../tests/COVERAGE_MAP.md).
-
-## State and diagnostics
-
-`_EditorRuntimeState` owns completion caches and registration flags.
-`_EditorHistoryState` stores root names, UUIDs and native identity numbers;
-failed-publication recovery is consumed once and invalidated at lifecycle
-boundaries. These objects follow Blender's callback lifecycle.
-
-Best-effort fallbacks log context and the original traceback. Failure to register
-a deferred resource-cleanup timer logs a warning; conversion, equality and
-secondary display failures log at debug level. Primary compilation errors retain
-their existing diagnostic and recovery classification.
-
-## Terms
-
-- **Owner:** module or package responsible for a contract and its implementation.
-- **Snapshot:** selected source or environment data reused during one attempt.
-- **IR:** typed operations connecting semantic analysis to physical realization.
-- **Authority:** the eligible native group representing a logical compilation.
-- **Publication:** making prepared candidate groups live for native consumers.
-- **Point of no return:** the start of native remapping, after which failure can
-  leave durable changes that require Blender Undo.
-
-See [Testing NodeForge](TESTING.md) for quality gates and validation commands.
+| Find | Location |
+| --- | --- |
+| Compile operator | [ui/operators_compile.py](../ui/operators_compile.py): `NF_OT_compile_expression` |
+| Target selection and compile outcome | [workflow/compile_workflow.py](../workflow/compile_workflow.py): `TargetPlan`, `CompileOutcome`, `compile_to_target` |
+| Prepare, publish, Add and Reload | [workflow/compiler.py](../workflow/compiler.py) |
+| Text and file source selection | [workflow/source_workflow.py](../workflow/source_workflow.py): `SourceInput` |
+| Package inventory and installation | [environment/packages.py](../environment/packages.py) |
+| Catalog discovery | [environment/catalog.py](../environment/catalog.py) |
+| Resolved external selections | [environment/resolved_environment.py](../environment/resolved_environment.py): `ResolvedEnvironment` |
+| Parsed source snapshots | [semantic/source_snapshots.py](../semantic/source_snapshots.py): `SourceModuleSnapshot`, `ClassDeclaration` |
+| Source parsing and module resolution | [semantic/source_modules.py](../semantic/source_modules.py) |
+| Callable preparation and snapshot caches | [semantic/source_callable_session.py](../semantic/source_callable_session.py): `SourceCallableSession` |
+| Function signatures and bodies | [semantic/function_signatures.py](../semantic/function_signatures.py), [semantic/function_bodies.py](../semantic/function_bodies.py) |
+| Compile-time evaluation | [semantic/consteval.py](../semantic/consteval.py), [semantic/compile_time.py](../semantic/compile_time.py) |
+| Typed intermediate representation | [semantic/ir.py](../semantic/ir.py) |
+| IR-to-node lowering | [blender/ir_lowering.py](../blender/ir_lowering.py) |
+| Physical build request | [blender/group_build_request.py](../blender/group_build_request.py): `BlenderGroupBuildRequest` |
+| Native publication transaction | [blender/group_backend.py](../blender/group_backend.py): `BlenderGroupBuildTransaction` |
+| Group ownership and eligibility | [blender/group_authority.py](../blender/group_authority.py) |
+| Socket interfaces and input delivery | [blender/interface.py](../blender/interface.py), [blender/input_delivery.py](../blender/input_delivery.py) |
+| Generated ID ownership and cleanup | [blender/generated_resources.py](../blender/generated_resources.py) |
+| Extension declarations and owner loading | [extensions/interface.py](../extensions/interface.py), [extensions/registry.py](../extensions/registry.py) |
+| Physical extension context | [blender/extension_context.py](../blender/extension_context.py): `ExtensionBackendContext`, `ExtensionBackendValue` |
+| Completion and signature lookup | [editor/intelligence.py](../editor/intelligence.py): `SymbolIndex`, `cursor_assistance` |
+| Editor state and popup registration | [editor/blender_ui.py](../editor/blender_ui.py): `_EditorRuntimeState` |
+| Pinned editor Undo/Redo recovery | [blender/editor_history.py](../blender/editor_history.py): `_EditorHistoryState` |
+| Public authoring exports | [__init__.py](../__init__.py), [extension_api.py](../extension_api.py), [extension_annotations.py](../extension_annotations.py), [extension_semantic_api.py](../extension_semantic_api.py), [extension_result_api.py](../extension_result_api.py) |
+| Import rules and static analysis settings | [pyproject.toml](../pyproject.toml) |
+| Metric calculations and limits | [tools/quality/metrics.py](../tools/quality/metrics.py) |
+| Test commands | [TESTING.md](TESTING.md) |
