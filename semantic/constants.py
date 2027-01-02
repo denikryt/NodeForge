@@ -4,7 +4,7 @@ import ast
 import math
 from types import MappingProxyType
 
-from ..nf_types import NFType
+from ..core.nf_types import NFType
 
 # TYPE_* names are internal convenience aliases for canonical NFType members. They never
 # authorize raw type strings or define a second runtime type vocabulary.

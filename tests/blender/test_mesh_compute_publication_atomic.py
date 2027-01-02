@@ -5,8 +5,8 @@ from __future__ import annotations
 import bpy
 import pytest
 
-from NodeForge.compiler import create_mesh_compute_modifier
-from NodeForge.blender import mesh_compute_runtime as runtime
+from NodeForge.workflow.compiler import create_mesh_compute_modifier
+from NodeForge.blender.mesh_compute import runtime
 from test_mesh_compute_modifier_binding import SOURCE, configured_local, mesh_object, _evaluated_positions
 
 pytestmark = pytest.mark.blender
@@ -21,7 +21,7 @@ def test_publication_tag_failure_discards_installed_candidate_and_clears_geometr
     original_source = mesh_object.data
     before = {id_obj.as_pointer() for id_obj in bpy.data.meshes}
     new_candidate = []
-    from NodeForge.blender.mesh_compute_transports import direct_mesh_update
+    from NodeForge.blender.mesh_compute.transports import direct_mesh_update
     original_prepare = direct_mesh_update.prepare_publication
 
     def capture_candidate(*args, **kwargs):

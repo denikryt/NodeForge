@@ -5,12 +5,12 @@ from __future__ import annotations
 import unicodedata
 from dataclasses import dataclass, field
 
-from ..compiler_identities import BindingId, FunctionId, InputDeclarationId, InterfaceInputOrigin
-from ..errors import CompileError, InternalCompilerError
-from ..result_keys import validate_named_result_key
-from ..nf_types import NFType
-from .class_types import ClassType, RuntimeType, class_type_key, is_class_schema_id
-from .numeric_semantics import normalize_float_constant, normalize_int_constant
+from ..core.compiler_identities import BindingId, FunctionId, InputDeclarationId, InterfaceInputOrigin
+from ..core.errors import CompileError, InternalCompilerError
+from ..core.result_keys import validate_named_result_key
+from ..core.nf_types import NFType
+from ..core.class_types import ClassType, RuntimeType, class_type_key, is_class_schema_id, source_argument_type_matches
+from ..core.value_defaults import canonicalize_color_components, canonicalize_group_input_default
 from .ir import IRPanelDeclaration
 
 
@@ -174,70 +174,6 @@ def normalize_callable_keyword(name: str) -> str | None:
     normalized = unicodedata.normalize("NFKC", name or "").casefold()
     key = "".join(character for character in normalized if character.isalnum())
     return key or None
-
-
-def source_argument_type_matches(expected: RuntimeType, actual: RuntimeType) -> bool:
-    """Return whether one source-call argument satisfies an input semantic type."""
-    if expected is NFType.FLOAT:
-        return actual in {NFType.FLOAT, NFType.INT}
-    if expected is NFType.INT:
-        return actual is NFType.INT
-    return expected == actual
-
-
-def canonicalize_color_components(value: object) -> tuple[float, float, float, float]:
-    """Canonicalize detached RGBA defaults as four finite nonnegative binary32 values."""
-    if type(value) not in {tuple, list} or len(value) != 4:
-        raise CompileError("Color default must contain exactly four numeric RGBA components")
-    components = []
-    for index, item in enumerate(value):
-        if type(item) not in {float, int} or item < 0:
-            raise CompileError(f"Color default component {index} must be finite and nonnegative")
-        try:
-            component = normalize_float_constant(item)
-        except CompileError as exc:
-            raise CompileError(f"Color default component {index}: {exc}") from exc
-        components.append(component)
-    return tuple(components)
-
-
-def canonicalize_group_input_default(typ: NFType, value: object) -> object:
-    """Return the detached canonical default used for semantic/physical parity."""
-    if typ is NFType.FLOAT:
-        return normalize_float_constant(value)
-    if typ is NFType.INT:
-        return normalize_int_constant(value)
-    if typ is NFType.BOOL:
-        if type(value) is not bool:
-            raise CompileError("Bool group input default must be Bool")
-        return value
-    if typ is NFType.COLOR:
-        return canonicalize_color_components(value)
-    if typ is NFType.ROTATION:
-        if type(value) not in {tuple, list} or len(value) != 3:
-            raise CompileError("Rotation default must contain exactly three numeric XYZ components")
-        components = []
-        for index, component in enumerate(value):
-            if type(component) not in {int, float}:
-                raise CompileError(f"Rotation default component {index} must be numeric (not Bool)")
-            try:
-                components.append(normalize_float_constant(component))
-            except CompileError as exc:
-                raise CompileError(f"Rotation default component {index}: {exc}") from exc
-        return tuple(components)
-    if typ is NFType.VECTOR:
-        try:
-            values = tuple(value)
-        except TypeError as exc:
-            raise CompileError("Vector group input default must contain three numeric components") from exc
-        if len(values) != 3:
-            raise CompileError("Vector group input default must contain three numeric components")
-        return tuple(normalize_float_constant(component) for component in values)
-    if typ is NFType.STRING:
-        if not isinstance(value, str):
-            raise CompileError("String group input default must be String")
-        return value
-    raise CompileError(f"{typ} does not own a semantic group input default")
 
 
 def bind_unified_source_arguments(

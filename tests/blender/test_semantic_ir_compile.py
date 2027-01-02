@@ -6,7 +6,7 @@ import ast
 from types import MappingProxyType, SimpleNamespace
 
 from NodeForge.semantic.body import lowerer as semantic_body
-from NodeForge import compiler as compiler_module
+from NodeForge.workflow import compiler as compiler_module
 from NodeForge.blender import group_assembly as blender_group_assembly
 from NodeForge.blender import ir_lowering as blender_ir_lowering
 from NodeForge.blender.ir_lowering import BlenderIRLoweringContext, lower_expression as lower_ir_program
@@ -14,12 +14,17 @@ from NodeForge.semantic.constants import (
     TYPE_BOOL, TYPE_BUNDLE, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT, TYPE_MATERIAL,
     TYPE_OBJECT, TYPE_STRING, TYPE_VECTOR,
 )
-from NodeForge.errors import CompileError
-from NodeForge.compiler_identities import BindingId
+from NodeForge.core.errors import CompileError
+from NodeForge.core.compiler_identities import BindingId
 from NodeForge.blender.nodes import _socket_type_for
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
-from NodeForge.semantic.analysis import RuntimeBindingSymbol, SemanticEnvironment, analyze_expression, build_semantic_constant_snapshot
+from NodeForge.semantic.analysis import (
+    RuntimeBindingSymbol,
+    SemanticEnvironment,
+    analyze_expression,
+    build_semantic_constant_snapshot,
+)
 from NodeForge.semantic.lowering import lower_analyzed_expression
 from NodeForge.semantic.ir import (
     IRArray, IRBinary, IRBinding, IRBoolBinary, IRCall, IRCompare, IRConditional, IRLiteral, IRObjectProperty, IRUnary,

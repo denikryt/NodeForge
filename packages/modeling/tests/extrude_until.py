@@ -63,7 +63,8 @@ def main():
         parser.add_argument('--'+name, type=Path, required=True)
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
     sys.path.insert(0, str(args.nodeforge.resolve().parent))
-    from NodeForge import compiler, packages
+    from NodeForge.workflow import compiler
+    from NodeForge.environment import packages
     header = 'from packages import modeling as m\nfrom packages import nodes\n\ndef main(z: Float = 2.0, angle: Float = 0.0, travel: Vector = (0,0,1), capped: Bool = True) -> Geometry:\n'
     rectangle = 'm.rectangle(width=2.0,height=2.0)'
     plane_mesh = 'm.translate(geometry=m.rotate(geometry=m.fill_profile(profile=m.rectangle(width=4,height=4)), angle=angle, axis=(1,0,0)), offset=vector(0,0,z))'

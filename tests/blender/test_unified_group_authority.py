@@ -2,9 +2,9 @@
 
 from helpers import *
 from NodeForge.blender import library_groups
-from NodeForge.catalog import LibraryEntryRecord, _path_key
-from NodeForge.compiler_identities import library_function_id_for_record
-from NodeForge.function_instances import stamp_function_metadata
+from NodeForge.core.source_catalog import LibraryEntryRecord, _path_key
+from NodeForge.core.compiler_identities import library_function_id_for_record
+from NodeForge.semantic.function_instances import stamp_function_metadata
 
 
 def test_automatic_module_owner_lookup_rejects_copied_group_without_mutation():

@@ -11,8 +11,7 @@ import ast
 from dataclasses import dataclass, fields, is_dataclass, replace
 from typing import Sequence
 
-from . import bindings as binding_ops
-from . import builders as builder_ops
+from . import bindings as binding_ops, builders as builder_ops
 from .context import BodyOwner, BodyEntryState, CompileTimeEffects, BodyServices, BodyMode
 from .state import _AnalyzedBodyExpression, _BodyIdentityAllocator, _BodySemanticState
 from .statements import _BlockCursor, lower_assign, lower_augassign, lower_expr, lower_for, lower_if, lower_return
@@ -23,10 +22,10 @@ from ..builtin_calls import (
 )
 from ..constants import TYPE_OBJECT
 from ..compile_time import CompileTimeSnapshot, CompileTimeState
-from ...errors import CompileError, InternalCompilerError
-from ...extensions.semantics import ExtensionDependencySource, ExtensionSemanticPayload
-from ...nf_types import NFType
-from ..class_types import RuntimeType
+from ...core.errors import CompileError, InternalCompilerError
+from ..extension_semantics import ExtensionDependencySource, ExtensionSemanticPayload
+from ...core.nf_types import NFType
+from ...core.class_types import RuntimeType
 from ..group_context import GroupContextAvailabilityCursor, GroupContextSlot
 from ..analysis import analyze_expression, build_semantic_environment
 from ..ir import (
@@ -60,6 +59,8 @@ from ..values import (
     StructuralArraySnapshot,
     TupleResultShape,
 )
+
+from ..root_inputs import RootInputEffects, validate_root_inputs
 
 
 
@@ -180,7 +181,6 @@ class BodyLowerer:
         effects: CompileTimeEffects, services: BodyServices, mode: BodyMode,
     ) -> None:
         """Validate the entry and initialize the single root state and allocator."""
-        from ..root_inputs import RootInputEffects, validate_root_inputs
 
         self.stmts = stmts
         self.owner = owner

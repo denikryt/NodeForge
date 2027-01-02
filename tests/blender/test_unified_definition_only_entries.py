@@ -251,7 +251,7 @@ def test_mixed_mode_transitions_and_text_identity():
 
 def test_mixed_imported_definitions_are_demand_driven(tmp_path, monkeypatch):
     """Foreign uncalled entries are not placed by the selected module's Compile."""
-    from NodeForge import local_sources
+    from NodeForge.environment import local_sources
     monkeypatch.setattr(local_sources, '_default_local_catalog_dir', lambda: tmp_path)
     monkeypatch.setattr(local_sources, '_local_sources_registry_path', lambda: tmp_path / 'registry.json')
     (tmp_path / 'shapes.nf').write_text('def a() -> Geometry:\n    return cube(2)\ndef foreign_unused() -> Geometry:\n    return cube(7)\n')
@@ -264,7 +264,8 @@ def test_mixed_imported_definitions_are_demand_driven(tmp_path, monkeypatch):
 @pytest.mark.parametrize('failure', ['second-entry', 'placement', 'invalid-body', 'transfer'])
 def test_mixed_entry_precommit_failure_preserves_original(failure, monkeypatch):
     """Materialization and partial placement use one transaction, before root cutover."""
-    from NodeForge.blender import direct_composition, root_update
+    from NodeForge.blender import direct_composition
+    from NodeForge.workflow import root_update
     from NodeForge.blender.function_materializer import FunctionMaterializer
     from test_root_rollback_journal import _snapshot, _inventory
     tree = bpy.data.node_groups.new('NFTest_mixed_entry_failure', 'GeometryNodeTree')
@@ -298,7 +299,7 @@ def test_mixed_entry_precommit_failure_preserves_original(failure, monkeypatch):
                 original(target, groups[:1], created_nodes)
                 assert len(created_nodes) == 1
                 raise RuntimeError('injected mixed entry placement')
-            patch.setattr(direct_composition, 'create_definition_entries', fail_placement)
+            patch.setattr(root_update, 'create_definition_entries', fail_placement)
             error = 'injected mixed entry placement'
         elif failure == 'transfer':
             def fail_reconcile(*args, **kwargs):

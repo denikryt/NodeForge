@@ -45,15 +45,17 @@ jobs:
           export PYTHONPATH="$(dirname "$PWD")"
           "$work/venv/bin/python" -m pytest tests/unit --strict-markers -ra \
             --basetemp="$TMPDIR/pytest" --junitxml=quality-reports/unit.xml \
-            --cov=NodeForge.semantic --cov-branch --cov-report=term-missing \
+            --cov=NodeForge.semantic --cov=NodeForge.core --cov-branch --cov-report=term-missing \
             --cov-report=xml:quality-reports/coverage-unit.xml
       - name: Check runtime quality
         run: |
           venv="$RUNNER_TEMP/nodeforge-unit/venv"
           "$venv/bin/python" tools/quality/metrics.py check
-          runtime_dirs=(semantic/ blender/ extensions/ editor/ ui/)
+          runtime_dirs=(core/ environment/ mesh_compute/ semantic/ workflow/ blender/ extensions/ editor/ ui/)
           "$venv/bin/ruff" check ./*.py "${runtime_dirs[@]}"
           "$venv/bin/basedpyright"
+          export PYTHONPATH="$(dirname "$PWD")"
+          "$venv/bin/lint-imports" --no-cache
       - name: Upload unit test and coverage reports
         if: always()
         uses: actions/upload-artifact@v4

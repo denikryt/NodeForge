@@ -221,7 +221,7 @@ def test_consumer_delivery_uses_direct_default_and_caches_hidden_producer():
     """One deferred Vector serves a visible default and a hidden linked input."""
     from NodeForge.blender.input_delivery import deliver_input, require_output
     from NodeForge.blender.values import DeferredConstant
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
 
     group = bpy.data.node_groups.new("NFDeferred_inputs", "GeometryNodeTree")
     other = bpy.data.node_groups.new("NFDeferred_other", "GeometryNodeTree")
@@ -250,8 +250,8 @@ def test_consumer_delivery_strict_types_and_existing_runtime_links():
     """Typed input checks reject Bool→Int but retain an existing runtime link."""
     from NodeForge.blender.input_delivery import deliver_input
     from NodeForge.blender.values import DeferredConstant, Value
-    from NodeForge.nf_types import NFType
-    from NodeForge.errors import CompileError
+    from NodeForge.core.nf_types import NFType
+    from NodeForge.core.errors import CompileError
 
     group = bpy.data.node_groups.new("NFDeferred_types", "GeometryNodeTree")
     try:
@@ -276,7 +276,7 @@ def test_consumer_delivery_respects_contextual_group_and_typed_color_rotation():
     """Caller POSITION defaults require a link; ordinary Color/Rotation inputs can store data."""
     from NodeForge.blender.input_delivery import deliver_input
     from NodeForge.blender.values import DeferredConstant
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
 
     outer = bpy.data.node_groups.new("NFDeferred_outer", "GeometryNodeTree")
     inner = bpy.data.node_groups.new("NFDeferred_inner", "GeometryNodeTree")
@@ -304,7 +304,7 @@ def test_consumer_delivery_respects_contextual_group_and_typed_color_rotation():
 
 def test_raw_consumer_link_semantics_and_named_vector_identity():
     """Raw named Vector links one producer; contextual explicit zero is linked."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.blender import raw_nodes
 
     source = '''
@@ -339,8 +339,8 @@ def shape():
 
 def test_raw_value_defaults_do_not_add_producers_and_unsupported_types_fail():
     """Regular inputs stay as defaults; wrong typed runtime/virtual sockets reject."""
-    from NodeForge import compiler
-    from NodeForge.errors import CompileError
+    from NodeForge.workflow import compiler
+    from NodeForge.core.errors import CompileError
 
     group = compiler.create_expression_group('''
 def shape():
@@ -360,9 +360,10 @@ def shape():
 
 def test_expression_consumer_defaults_keep_runtime_producer_links():
     """Math and Combine XYZ inline constants occupy sockets, not extra nodes."""
-    from NodeForge.blender.nodes import _math, _combine_xyz_mixed
+    from NodeForge.blender.nodes import _math
+    from NodeForge.blender.input_delivery import _combine_xyz_mixed
     from NodeForge.blender.values import DeferredConstant, Value
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
 
     group = bpy.data.node_groups.new("NFDeferred_expression", "GeometryNodeTree")
     try:
@@ -388,7 +389,7 @@ def test_deferred_bool_compare_uses_consumer_int_default_not_global_cast(flag):
     """Boolean Compare has Int inputs but source Bool links retain their identity."""
     from NodeForge.blender.nodes import _compare
     from NodeForge.blender.values import DeferredConstant, Value
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
 
     group = bpy.data.node_groups.new("NFDeferred_bool_compare", "GeometryNodeTree")
     try:
@@ -412,7 +413,7 @@ def test_geometry_consumer_direct_vector_and_implicit_position_link():
     """Cube Size is stored directly while Set Position uses a linked explicit zero."""
     from NodeForge.blender.geometry import _cube_geometry, _set_position_geometry
     from NodeForge.blender.values import DeferredConstant
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
 
     group = bpy.data.node_groups.new("NFDeferred_geometry", "GeometryNodeTree")
     try:
@@ -434,8 +435,8 @@ def test_native_output_boundary_keeps_owner_and_output_direction_strict():
     """An existing native type conversion never permits a foreign or input socket."""
     from NodeForge.blender.input_delivery import require_output
     from NodeForge.blender.values import Value
-    from NodeForge.nf_types import NFType
-    from NodeForge.errors import CompileError
+    from NodeForge.core.nf_types import NFType
+    from NodeForge.core.errors import CompileError
 
     group = bpy.data.node_groups.new('NFC_AllowNativeOwner', 'GeometryNodeTree')
     foreign = bpy.data.node_groups.new('NFC_ForeignNativeOwner', 'GeometryNodeTree')

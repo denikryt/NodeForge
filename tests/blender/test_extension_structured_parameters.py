@@ -2,9 +2,9 @@
 import bpy
 import pytest
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.blender.interface import _get_group_input_declarations
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from helpers import compile_group
 from test_extension_boundary_matrix import _package
 
@@ -200,9 +200,14 @@ def test_selected_declaration_rejects_forged_structured_transport():
     from types import SimpleNamespace
     from NodeForge.blender.extension_backend import _bound_arguments
     from NodeForge.blender.values import make_value
-    from NodeForge.evaluation_modes import EvaluationMode
-    from NodeForge.extensions.contracts import ExtensionCallableId, ExtensionCallableSpec, ExtensionParameterSpec, TypeSpec
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.evaluation_modes import EvaluationMode
+    from NodeForge.core.extension_contracts import (
+        ExtensionCallableId,
+        ExtensionCallableSpec,
+        ExtensionParameterSpec,
+        TypeSpec,
+    )
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.ir import IRCallArgument, IRStaticCallArgument, IRValue
     scalar = TypeSpec('NF_SET',frozenset({NFType.FLOAT}))
     parameter = ExtensionParameterSpec('items',inspect.Parameter.POSITIONAL_OR_KEYWORD,TypeSpec('DICT_STR',item=scalar),EvaluationMode.COMPILE_TIME_OR_RUNTIME)

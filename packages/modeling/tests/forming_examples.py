@@ -20,7 +20,8 @@ parser.add_argument('--source-dir',type=Path,required=True,help='External legacy
 args=parser.parse_args(sys.argv[sys.argv.index('--')+1:])
 args.output.mkdir(parents=True,exist_ok=True)
 sys.path.insert(0,str(args.nodeforge.resolve().parent))
-from NodeForge import packages,compiler
+from NodeForge.environment import packages
+from NodeForge.workflow import compiler
 temp=tempfile.TemporaryDirectory(prefix='nodeforge-region-examples-')
 packages.set_packages_dir_for_tests(Path(temp.name))
 packages.install_package_zip(args.package)

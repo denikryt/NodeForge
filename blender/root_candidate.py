@@ -1,19 +1,20 @@
 """Build an executable root directly in its final native working tree."""
 from __future__ import annotations
 
-from ..errors import CompileError
-from ..function_instances import COMPOSITION_ROOT_ID_PROP
+from ..core.errors import CompileError
+from ..semantic.function_instances import COMPOSITION_ROOT_ID_PROP
 from .ir_lowering import RootInputEndpoint
-from .root_update import _interface_signature
+from .interface import _interface_signature
+
+from .direct_composition import lower_prepared_root_body
+from .root_outputs import reconcile_root_outputs
+from .root_inputs import reconcile_root_inputs, bind_root_inputs, verify_root_input_schema
 
 
 def build_working_root(prepared, original, backend, session, *, transaction,
                        root_owner_uuid, resource_transaction, mode="ROOT_REPLACEMENT"):
     """Build the executable body directly in the root's final native copy."""
-    from .direct_composition import lower_prepared_root_body
 
-    from .root_outputs import reconcile_root_outputs
-    from .root_inputs import reconcile_root_inputs, bind_root_inputs, verify_root_input_schema
 
     working = transaction.allocate_working(
         original=original, resource_transaction=resource_transaction,

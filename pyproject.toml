@@ -7,6 +7,171 @@ select = ["E9", "F"]
 ignore = ["F401", "F402", "F403", "F405", "F811", "F821", "F841"]
 
 [tool.basedpyright]
-include = ["semantic", "errors.py", "nf_types.py", "compiler_identities.py"]
+include = ["semantic", "core/errors.py", "core/nf_types.py", "core/compiler_identities.py", "core/class_types.py", "core/value_defaults.py", "core/source_catalog.py"]
 pythonVersion = "3.13"
 typeCheckingMode = "basic"
+
+[tool.importlinter]
+root_package = "NodeForge"
+include_external_packages = true
+exclude_type_checking_imports = false
+
+[[tool.importlinter.contracts]]
+name = "Runtime owner layers"
+type = "layers"
+layers = [
+    "NodeForge.ui",
+    "NodeForge.editor",
+    "NodeForge.workflow",
+    "NodeForge.blender",
+    "NodeForge.environment",
+    "NodeForge.extensions.registry",
+    "NodeForge.extensions.interface",
+    "NodeForge.semantic",
+    "NodeForge.mesh_compute",
+    "NodeForge.core",
+]
+
+[[tool.importlinter.contracts]]
+name = "Core canonical dependencies"
+type = "forbidden"
+source_modules = [
+    "NodeForge.core",
+]
+forbidden_modules = [
+    "bpy",
+    "NodeForge.semantic",
+    "NodeForge.mesh_compute",
+    "NodeForge.extensions",
+    "NodeForge.environment",
+    "NodeForge.blender",
+    "NodeForge.workflow",
+    "NodeForge.editor",
+    "NodeForge.ui",
+    "NodeForge.extension_annotations",
+    "NodeForge.extension_result_api",
+    "NodeForge.extension_semantic_api",
+    "NodeForge.nf_types",
+    "NodeForge.result_keys",
+    "NodeForge.extension_api",
+]
+
+[[tool.importlinter.contracts]]
+name = "Semantic dependencies"
+type = "forbidden"
+source_modules = [
+    "NodeForge.semantic",
+]
+forbidden_modules = [
+    "bpy",
+    "NodeForge.environment",
+    "NodeForge.blender",
+    "NodeForge.extensions",
+    "NodeForge.workflow",
+    "NodeForge.editor",
+    "NodeForge.ui",
+]
+
+[[tool.importlinter.contracts]]
+name = "Mesh Compute declarations"
+type = "forbidden"
+source_modules = [
+    "NodeForge.mesh_compute",
+]
+forbidden_modules = [
+    "bpy",
+    "NodeForge.semantic",
+    "NodeForge.extensions",
+    "NodeForge.environment",
+    "NodeForge.blender",
+    "NodeForge.workflow",
+    "NodeForge.editor",
+    "NodeForge.ui",
+]
+
+[[tool.importlinter.contracts]]
+name = "Extension declarations"
+type = "forbidden"
+source_modules = [
+    "NodeForge.extensions.registry",
+    "NodeForge.extensions.interface",
+]
+forbidden_modules = [
+    "bpy",
+    "NodeForge.environment",
+    "NodeForge.blender",
+    "NodeForge.workflow",
+    "NodeForge.editor",
+    "NodeForge.ui",
+    "NodeForge.extension_api",
+]
+
+[[tool.importlinter.contracts]]
+name = "Environment dependencies"
+type = "forbidden"
+source_modules = [
+    "NodeForge.environment",
+]
+forbidden_modules = [
+    "NodeForge.blender",
+    "NodeForge.workflow",
+    "NodeForge.editor",
+    "NodeForge.ui",
+    "NodeForge.extension_api",
+]
+
+[[tool.importlinter.contracts]]
+name = "Physical dependencies"
+type = "forbidden"
+source_modules = [
+    "NodeForge.blender",
+]
+forbidden_modules = [
+    "NodeForge.workflow",
+    "NodeForge.editor",
+    "NodeForge.ui",
+    "NodeForge.extension_api",
+]
+
+[[tool.importlinter.contracts]]
+name = "Workflow and editor dependencies"
+type = "forbidden"
+source_modules = [
+    "NodeForge.workflow",
+    "NodeForge.editor",
+]
+forbidden_modules = [
+    "NodeForge.ui",
+]
+
+[[tool.importlinter.contracts]]
+name = "Catalog source independence"
+type = "forbidden"
+source_modules = [
+    "NodeForge.environment.catalog",
+]
+forbidden_modules = [
+    "NodeForge.environment.local_sources",
+]
+
+[[tool.importlinter.contracts]]
+name = "Pure public APIs"
+type = "forbidden"
+source_modules = [
+    "NodeForge.extension_annotations",
+    "NodeForge.extension_result_api",
+    "NodeForge.extension_semantic_api",
+    "NodeForge.nf_types",
+    "NodeForge.result_keys",
+]
+forbidden_modules = [
+    "bpy",
+    "NodeForge.environment",
+    "NodeForge.blender",
+    "NodeForge.workflow",
+    "NodeForge.editor",
+    "NodeForge.ui",
+    "NodeForge.extensions.registry",
+    "NodeForge.extensions.interface",
+    "NodeForge.extension_api",
+]

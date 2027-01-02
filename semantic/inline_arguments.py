@@ -1,7 +1,7 @@
 """Shared prepared-IR inline argument mapping and deferred delivery policy."""
 
-from ..compiler_identities import InputDeclarationId
-from ..errors import InternalCompilerError
+from ..core.compiler_identities import InputDeclarationId
+from ..core.errors import InternalCompilerError
 from .ir import (
     IRBinary, IRBinding, IRBoolBinary, IRCall, IRCallableKind, IRCompare,
     IRConditional, IRIf, IRInputDeclaration, IRRepeat, IRUnary, IRVectorComponent, IRClassConstruct, IRClassField, IRClassStore,

@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping, TYPE_CHECKING
 
-from ...compiler_identities import BindingId, InputDeclarationId, InterfaceInputOrigin
-from ...errors import InternalCompilerError
+from ...core.compiler_identities import BindingId, InputDeclarationId, InterfaceInputOrigin
+from ...core.errors import InternalCompilerError
 from ..call_resolution import CallableEnvironment
 from ..compile_time import CompileTimeSnapshot
 from ..residualization import CompileTimeEffect
@@ -16,7 +16,7 @@ from ..runtime_capabilities import RuntimeRole
 from ..source_callables import LocalReturnShape
 
 if TYPE_CHECKING:
-    from ...extensions.registry import ExtensionRegistry
+    from ..services import ExtensionRegistryView
     from ..source_callable_session import SourceCallableSession
 
 
@@ -83,7 +83,7 @@ class BodyServices:
 
     callable_environment: CallableEnvironment
     source_callable_session: SourceCallableSession | None = None
-    extension_registry: ExtensionRegistry | None = None
+    extension_registry: ExtensionRegistryView | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

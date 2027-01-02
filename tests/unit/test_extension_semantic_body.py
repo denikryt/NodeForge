@@ -7,12 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge.compiler_identities import GroupCompilationIdentity, ModuleId
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import GroupCompilationIdentity, ModuleId
+from NodeForge.core.errors import CompileError
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
-from NodeForge.resolved_environment import (
-    PackageCallableExport, ResolvedCatalog, ResolvedEnvironment, ResolvedPackageNamespace,
-)
+from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedCatalog, ResolvedPackageNamespace
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.source_callable_session import SourceCallableSession
 from NodeForge.semantic.source_modules import parse_source_module

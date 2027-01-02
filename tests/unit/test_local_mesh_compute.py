@@ -6,7 +6,7 @@ import math
 import pytest
 
 from NodeForge import mesh_compute
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.mesh_compute import (
     MeshInputs, has_mesh_compute_declaration, normalize_mesh_result, parse_mesh_compute_source,
 )

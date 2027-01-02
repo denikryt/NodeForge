@@ -6,8 +6,8 @@ from types import MappingProxyType
 
 import pytest
 
-from NodeForge.compiler_identities import BindingId
-from NodeForge.nf_types import NFType
+from NodeForge.core.compiler_identities import BindingId
+from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.ir import (
     IRArray,
     IRBindLeaves,

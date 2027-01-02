@@ -1,13 +1,13 @@
 """Low-level helpers for creating and wiring Blender nodes."""
 
 from ..semantic.constants import *
-from ..type_capabilities import SWITCH_INPUT_TYPES
-from ..semantic.class_types import physical_type
+from ..core.type_capabilities import SWITCH_INPUT_TYPES
+from ..core.class_types import physical_type
 from .socket_types import socket_type_for_nf_type
-from ..errors import CompileError
-from ..semantic.numeric_semantics import normalize_float_constant, normalize_int_constant
+from .constant_nodes import _new_node, _is_number_type
+from ..core.errors import CompileError
 from .values import Value, DeferredConstant, AbsentOperand, BackendOperand
-from .input_delivery import deliver_input
+from .input_delivery import deliver_input, _combine_xyz_mixed
 from .socket_types import runtime_socket_nf_type, runtime_socket_owner_tree
 
 
@@ -15,73 +15,6 @@ from .socket_types import runtime_socket_nf_type, runtime_socket_owner_tree
 def _socket_type_for(typ):
     """Function `_socket_type_for` used by the NodeForge addon."""
     return socket_type_for_nf_type(typ)
-
-def _new_node(group, bl_idname, x=0, y=0):
-    """Function `_new_node` used by the NodeForge addon."""
-    node = group.nodes.new(bl_idname)
-    node.location = (x, y)
-    return node
-
-
-def _int_value(group, value, x=0, y=0):
-    """Create an integer constant node for one validated NodeForge Int value."""
-    value = normalize_int_constant(value)
-    node = _new_node(group, "FunctionNodeInputInt", x, y)
-    node.label = str(value)
-    node.integer = value
-    return Value(node.outputs[0], TYPE_INT)
-
-def _value(group, value, x=0, y=0):
-    """Create a Float constant node from one canonical NodeForge Float value."""
-    value = normalize_float_constant(value)
-    node = _new_node(group, "ShaderNodeValue", x, y)
-    node.label = str(value)
-    node.outputs[0].default_value = value
-    return Value(node.outputs[0], TYPE_FLOAT)
-
-
-def _string_value(group, value, x=0, y=0):
-    """Create a runtime String value from a compile-time Python string."""
-    node = _new_node(group, "FunctionNodeInputString", x, y)
-    node.string = str(value)
-    return Value(node.outputs[0], TYPE_STRING)
-
-def _bool_value(group, value, x=0, y=0):
-    """Create a native Bool constant node for one compile-time Bool input."""
-    if type(value) is not bool:
-        raise CompileError("Bool constant requires a Bool value")
-    node = _new_node(group, "FunctionNodeInputBool", x, y)
-    node.boolean = value
-    return Value(node.outputs[0], TYPE_BOOL)
-
-
-def _color_value(group, rgba, x=0, y=0):
-    """Create a Blender Color input node preserving all four RGBA components."""
-    from ..semantic.callable_contracts import canonicalize_color_components
-
-    node = _new_node(group, "FunctionNodeInputColor", x, y)
-    node.value = canonicalize_color_components(rgba)
-    return Value(node.outputs[0], TYPE_COLOR)
-
-
-def _rotation_value(group, angles, x=0, y=0):
-    """Create a native Rotation constant from canonical XYZ Euler angles."""
-    node = _new_node(group, "FunctionNodeInputRotation", x, y)
-    node.rotation_euler = angles
-    return Value(node.outputs["Rotation"], TYPE_ROTATION)
-
-
-def _vector_value(group, components, x=0, y=0):
-    """Create a native Vector value with canonical component defaults."""
-    from ..semantic.callable_contracts import canonicalize_group_input_default
-
-    values = canonicalize_group_input_default(TYPE_VECTOR, components)
-    return _combine_xyz_mixed(group, list(values), x, y)
-
-
-def _is_number_type(typ):
-    """Function `_is_number_type` used by the NodeForge addon."""
-    return typ in {TYPE_FLOAT, TYPE_INT}
 
 def _math(group, operation, args, x=0, y=0):
     """Create one Float Math node for already-typed numeric operands."""
@@ -130,27 +63,6 @@ def _vector_math(group, operation, args, out_type=TYPE_VECTOR, x=0, y=0):
 def _combine_xyz(group, xval, yval, zval, x=0, y=0):
     """Function `_combine_xyz` used by the NodeForge addon."""
     return _combine_xyz_mixed(group, [xval, yval, zval], x, y)
-
-def _combine_xyz_mixed(group, comps, x=0, y=0):
-    """Create a vector from numeric Values and/or compile-time numeric constants.
-
-    Static components are written into the Combine XYZ socket defaults instead of
-    creating separate Value nodes. This matters for scale=vector(scale, scale, 1)
-    and similar per-axis copy_by_offsets controls.
-    """
-    if len(comps) != 3:
-        raise CompileError("vector(x, y, z) expects 3 arguments")
-    node = _new_node(group, "ShaderNodeCombineXYZ", x, y)
-    for i, val in enumerate(comps):
-        if isinstance(val, BackendOperand):
-            if not _is_number_type(val.typ):
-                raise CompileError("vector(x, y, z) expects numeric arguments")
-            deliver_input(group, node.inputs[i], val, context=f"vector component {i}")
-        elif type(val) in {int, float}:
-            deliver_input(group, node.inputs[i], normalize_float_constant(val), context=f"vector component {i}")
-        else:
-            raise CompileError("vector(x, y, z) expects numeric arguments")
-    return Value(node.outputs[0], TYPE_VECTOR)
 
 def _separate_xyz(group, val, component, x=0, y=0):
     """Function `_separate_xyz` used by the NodeForge addon."""
@@ -237,4 +149,4 @@ def _id(group, x=0, y=0):
     node = _new_node(group, "GeometryNodeInputID", x, y)
     return Value(node.outputs[0], TYPE_INT)
 
-__all__ = ['_socket_type_for', '_new_node', '_value', '_string_value', '_int_value', '_bool_value', '_color_value', '_rotation_value', '_vector_value', '_is_number_type', '_math', '_integer_math', '_vector_math', '_combine_xyz', '_combine_xyz_mixed', '_separate_xyz', '_compare', '_boolean_math', '_switch', '_position', '_normal', '_index', '_id']
+__all__ = ['_socket_type_for', '_new_node', '_is_number_type', '_math', '_integer_math', '_vector_math', '_combine_xyz', '_combine_xyz_mixed', '_separate_xyz', '_compare', '_boolean_math', '_switch', '_position', '_normal', '_index', '_id']

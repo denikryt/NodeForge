@@ -4,8 +4,8 @@ import ast
 
 import pytest
 
-from NodeForge.compiler_identities import ModuleId, SourceDefinitionRef
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import ModuleId, SourceDefinitionRef
+from NodeForge.core.errors import CompileError
 from NodeForge.semantic.source_modules import parse_source_module
 
 
@@ -79,7 +79,7 @@ def test_package_and_local_ids_are_distinct():
 def test_source_module_reuse_does_not_reparse_or_mutate_source(monkeypatch):
     """A validated snapshot is reused through semantic preparation."""
     from NodeForge.semantic import group
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
 
     text = 'x = 1\nv = cube(1)'
     snapshot = parse_source_module(text, _module())
@@ -149,8 +149,9 @@ def test_resolver_cannot_publish_refs_for_wrong_module():
 
 def test_forward_call_uses_one_frontend_resolution_path():
     """The semantic compiler accepts declaration order without a second parser."""
-    from NodeForge.compiler_identities import GroupCompilationIdentity
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.group import analyze_group_source
 
     source = 'result = move(2)\ndef move(value: Float):\n    return value\n'
@@ -174,7 +175,8 @@ def test_forward_call_uses_one_frontend_resolution_path():
 
 def _empty_environment():
     """Return the minimal complete resolved environment for frontend tests."""
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
 
     return ResolvedEnvironment({
         'functions': ResolvedCatalog('functions', {}),
@@ -186,7 +188,7 @@ def _empty_environment():
 def test_incompatible_function_binding_fails_before_runtime_lowering():
     """A declaration may not be replaced by a later source value binding."""
     from NodeForge.semantic.group import analyze_group_source
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
 
     source = 'result = good(1)\ndef good(value: Float):\n    return value\ngood = 2'
     with pytest.raises(CompileError, match=r'Cannot assign to good'):

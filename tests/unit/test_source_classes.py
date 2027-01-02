@@ -2,20 +2,18 @@
 
 import pytest
 
-from NodeForge.compiler_identities import (
+from NodeForge.core.compiler_identities import (
     BindingId, ModuleId, SourceDefinitionRef, module_definition_function_id,
     parse_module_definition_function_id,
 )
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
-from NodeForge.semantic.class_types import (
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
+from NodeForge.core.class_types import (
     ClassType, ClassField, ClassLayout, class_schema_id, class_type_marker,
     physical_type, runtime_type_payload, runtime_type_from_payload,
 )
-from NodeForge.semantic.callable_contracts import (
-    GroupInputContract, GroupOutputContract, GroupInterfaceContract,
-    source_argument_type_matches,
-)
+from NodeForge.semantic.callable_contracts import GroupInputContract, GroupOutputContract, GroupInterfaceContract
+from NodeForge.core.class_types import source_argument_type_matches
 from NodeForge.semantic.source_callables import (
     serialize_local_signature, deserialize_module_parameter_signature,
 )
@@ -230,7 +228,7 @@ def test_raw_bundle_field_has_exact_logical_type():
 
 def test_class_marker_is_computed_once_per_prepared_layout(monkeypatch):
     """One session reuses the detached marker across resolutions of a class."""
-    from NodeForge.semantic import class_types
+    from NodeForge.core import class_types
 
     calls = []
     original = class_types.class_type_marker
@@ -254,7 +252,7 @@ def test_class_marker_is_computed_once_per_prepared_layout(monkeypatch):
 
 
 def test_class_only_package_owner_type_lookup():
-    from NodeForge.resolved_environment import ResolvedPackageNamespace
+    from NodeForge.semantic.source_environment import ResolvedPackageNamespace
     from NodeForge.semantic.source_modules import parse_source_module
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     module = ModuleId("PACKAGE", "shape.nf", "flora")
@@ -274,9 +272,10 @@ def test_class_only_package_owner_type_lookup():
 
 
 def _local_class_environment(tmp_path, files):
-    from NodeForge import catalog
-    from NodeForge.local_index import LocalSourceIndex
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.environment import catalog
+    from NodeForge.core.local_index import LocalSourceIndex
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     for name, source in files.items():
         (tmp_path / name).write_text(source)
     index = LocalSourceIndex.from_discovery(*catalog.discover_local_sources((tmp_path,), ()))
@@ -348,7 +347,7 @@ class Container:
 
 def test_field_store_target_is_a_write_to_the_root_binding():
     import ast
-    from NodeForge.semantic.class_declarations import class_store_target
+    from NodeForge.semantic.parsing import class_store_target
     from NodeForge.semantic.parsing import _assigned_names, _binding_names
     from NodeForge.semantic.residualization import _flat_assignment_names
     stmt = ast.parse("leaf.shape.width = 2").body[0]
@@ -361,11 +360,12 @@ def test_field_store_target_is_a_write_to_the_root_binding():
 
 
 def test_class_interface_schema_changes_without_changing_pass_through_ir():
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.source_modules import parse_source_module
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     from NodeForge.semantic.function_bodies import compile_function_definition
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     env = ResolvedEnvironment({name: ResolvedCatalog(name, {}) for name in ("functions", "examples", "local")})
     source = "class Shape:\n    width: Float\nclass Leaf:\n    shape: Shape\ndef identity(value: Leaf) -> Leaf:\n    return value"
     def prepare(text):
@@ -446,8 +446,9 @@ def test_method_call_analyzes_receiver_once_before_binding(explicit_self):
     """A constructor receiver is reused, and explicit self fails before argument analysis."""
     import ast
 
-    from NodeForge.compiler_identities import CallSiteId
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.core.compiler_identities import CallSiteId
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.analysis import ExpressionAnalyzer, SemanticEnvironment
     from NodeForge.semantic.call_resolution import CallableKind
     from NodeForge.semantic.source_callable_session import SourceCallableSession

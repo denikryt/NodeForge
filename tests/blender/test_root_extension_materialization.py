@@ -6,11 +6,12 @@ from pathlib import Path
 import bpy
 import pytest
 
-from NodeForge import compiler, packages
-from NodeForge.errors import CompileError
+from NodeForge.workflow import compiler
+from NodeForge.environment import packages
+from NodeForge.core.errors import CompileError
 from NodeForge.blender.generated_resources import read_group_manifest
 from NodeForge.blender.extension_group_materializer import EXTENSION_AUTHORITY_PROP
-from NodeForge.function_instances import COMPOSITION_ROOT_ID_PROP
+from NodeForge.semantic.function_instances import COMPOSITION_ROOT_ID_PROP
 from test_extension_dynamic_results import _write_package
 
 
@@ -101,7 +102,8 @@ def test_groups_only_after_root_extension_keeps_root_and_manifest_unchanged():
 
 
 def test_transfer_failure_leaves_manual_graph_and_discards_attempt_nodes(monkeypatch):
-    from NodeForge.blender import root_update, ir_lowering
+    from NodeForge.workflow import root_update
+    from NodeForge.blender import ir_lowering
     root = bpy.data.node_groups.new('NFExt_root_transfer_failure', 'GeometryNodeTree')
     old = root.nodes.new('GeometryNodeMeshCube')
     old_pointer = old.as_pointer()
@@ -141,7 +143,8 @@ def test_root_backend_cannot_remove_preserved_structural_nodes(tmp_path):
 
 def test_postcommit_root_resource_cleanup_exception_keeps_undo_signal(monkeypatch):
     import warnings
-    from NodeForge.blender import generated_resources, root_update
+    from NodeForge.blender import generated_resources
+    from NodeForge.workflow import root_update
     with tempfile.TemporaryDirectory() as tmp:
         _package(tmp)
         root = bpy.data.node_groups.new('NFExt_postcommit_root_resource', 'GeometryNodeTree')
@@ -271,7 +274,8 @@ def test_collection_save_reopen_and_recompile(tmp_path):
 from pathlib import Path
 sys.path.insert(0, {str(project.parent)!r})
 import bpy
-from NodeForge import compiler, packages
+from NodeForge.workflow import compiler
+from NodeForge.environment import packages
 packages.set_packages_dir_for_tests(Path({str(tmp_path / 'packages-subprocess')!r}))
 packages.install_package_directory(Path({str(project / 'packages/nodes')!r}))
 source = """from packages import nodes

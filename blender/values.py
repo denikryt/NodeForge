@@ -1,8 +1,8 @@
 """Typed Blender backend value carriers used during IR lowering."""
 
 from ..semantic.constants import TYPE_OBJECT
-from ..nf_types import NFType
-from ..semantic.class_types import ClassType, RuntimeType
+from ..core.nf_types import NFType
+from ..core.class_types import ClassType, RuntimeType
 
 
 class Value:
@@ -40,8 +40,8 @@ __all__ = ["Value", "ObjectValue", "make_value"]
 
 from dataclasses import dataclass
 
-from ..errors import CompileError
-from ..semantic.callable_contracts import canonicalize_group_input_default
+from ..core.errors import CompileError
+from ..core.value_defaults import canonicalize_group_input_default
 
 
 @dataclass(frozen=True)

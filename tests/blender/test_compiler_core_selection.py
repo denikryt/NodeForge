@@ -2,7 +2,7 @@
 
 import bpy
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 
 
 def test_selection_new_nodes_and_equivalent_noop():

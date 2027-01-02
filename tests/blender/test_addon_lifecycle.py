@@ -232,7 +232,8 @@ def test_failed_editor_registration_cleans_header_and_partial_class_list(monkeyp
 
 def test_failed_ui_timer_cleanup_retains_action_and_original_registration_error(monkeypatch):
     """A failed timer cancel must not prevent other UI cleanup or a later retry."""
-    from NodeForge.blender import editor_history, mesh_compute_runtime
+    from NodeForge.blender import editor_history
+    from NodeForge.blender.mesh_compute import runtime as mesh_compute_runtime
     from NodeForge.editor import blender_ui
     from NodeForge.ui import registration as ui_registration
 

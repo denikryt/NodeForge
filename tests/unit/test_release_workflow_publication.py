@@ -61,7 +61,8 @@ def test_pull_requests_build_and_test_without_publication():
 def test_library_release_assets_are_downloaded_from_latest_releases():
     """The build uses the bundled-package registry for release assets and validation."""
     download = _step(_job("build"), "name: Download latest library releases")
-    assert "from bundled_packages import BUNDLED_PACKAGES" in download
+    mapping = 'runpy.run_path("environment/bundled_packages.py")["BUNDLED_PACKAGES"]'
+    assert mapping in download
     assert "for package_id, repository in BUNDLED_PACKAGES.items():" in download
     assert "'--repo', repository" in download
     assert "f'{package_id}-v*_nf-v*.zip'" in download
@@ -72,11 +73,13 @@ def test_library_release_assets_are_downloaded_from_latest_releases():
     assert "staging/packages/nodes/nodeforge_package.json" in stage
     assert "staging/packages/modeling/nodeforge_package.json" in stage
     assert "cp -R packages/modeling/systems packages/modeling/examples staging/packages/modeling/" in stage
+    assert mapping in stage
     assert "expected = set(BUNDLED_PACKAGES)" in stage
     assert "manifest['nodeforge_min_version']" in stage
     assert "minimum.split('.')" in stage
     assert "assert set(seen) == set(expected)" in stage
     build = _step(_job("build"), "name: Validate and build")
+    assert mapping in build
     assert "len(staged_archives) == len(BUNDLED_PACKAGES)" in build
     assert "'packages/nodes/nodeforge_package.json' in files" in build
     assert "'packages/nodes/systems/blender/interface.py' in files" in build
@@ -91,11 +94,13 @@ def test_library_release_assets_are_downloaded_from_latest_releases():
 def test_extension_staging_includes_editor_and_ui_modules():
     """The release ZIP includes the editor and package-based UI, not the old module."""
     stage = _step(_job("build"), "name: Stage extension contents")
-    assert "cp -R blender semantic extensions examples editor ui staging/" in stage
+    assert "cp -R core environment mesh_compute workflow blender semantic extensions examples editor ui staging/" in stage
     assert "test -d staging/editor" in stage
     assert "test -f staging/ui/__init__.py" in stage
     assert "test ! -e staging/ui.py" in stage
     build = _step(_job("build"), "name: Validate and build")
+    assert "expected_core <= files" in build
+    assert "expected_environment <= files" in build
     assert "expected_ui <= files" in build
     assert "assert 'ui.py' not in files" in build
 

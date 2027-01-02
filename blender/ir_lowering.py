@@ -7,14 +7,21 @@ from types import MappingProxyType
 from typing import Mapping
 
 from ..semantic.constants import TYPE_BOOL, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT, TYPE_OBJECT, TYPE_STRING, TYPE_VECTOR
-from ..semantic.class_types import RuntimeType, physical_type
-from ..type_capabilities import REPEAT_ITEM_TYPES
-from ..errors import CompileError, InternalCompilerError
-from ..compiler_identities import BindingId
+from ..core.class_types import RuntimeType, physical_type, source_argument_type_matches
+from ..core.type_capabilities import REPEAT_ITEM_TYPES
+from ..core.errors import CompileError, InternalCompilerError
+from ..core.compiler_identities import BindingId, inline_expansion_owner_scope
 from ..semantic.group_context import GroupContextSlot
 from ..semantic.inline_arguments import inline_parameter_specs, inline_parameter_is_direct_single_sink
 from ..semantic.value_materialization import named_vector_requires_output, vector_components_are_deferred
-from .nodes import _boolean_math, _combine_xyz_mixed, _compare, _integer_math, _math, _new_node, _separate_xyz, _switch, _vector_math
+from .nodes import (
+    _boolean_math, _compare, _integer_math, _math, _separate_xyz, _switch, _vector_math, _id as
+    _field_id, _index as _field_index, _normal as _field_normal, _position as _field_position,
+)
+from .input_delivery import (
+    _combine_xyz_mixed, deliver_input, require_output, materialize_if_present, input_intent_key,
+)
+from .constant_nodes import _new_node
 from .geometry import (
     _capture_attribute_geometry,
     _cube_geometry,
@@ -33,44 +40,19 @@ from .geometry import (
     _store_named_attribute_geometry,
     _transform_geometry,
 )
-from .nodes import _id as _field_id, _index as _field_index, _normal as _field_normal, _position as _field_position
 from .object_info import resolve_object_property_explicit
 from .raw_nodes import build_materialized_raw_node, read_existing_raw_group_input
 from .extension_backend import lower_extension_call
 from ..semantic.ir import (
-    IRBinary,
-    IRCall,
-    IRCallableKind,
-    IRNamedOutputs,
-    IRTuple,
-    IRBinding,
-    IRBoolBinary,
-    IRCompare,
-    IRArray,
-    IRConditional,
-    IRContextRead,
-    IRContextWrite,
-    IRLiteral,
-    IRObjectProperty, IRClassConstruct, IRClassField, IRClassStore,
-    IRUnary,
-    IRVectorComponent,
-    IRVectorLiteral,
-    IRAssign,
-    IRBody,
-    IRFinalExpression,
-    IRInputDeclaration,
-    IROutput,
-    IRBindLeaves,
-    IRDiscardExpression,
-    IRIf,
-    IRRepeat,
-    IRPanelDeclaration,
+    IRBinary, IRCall, IRCallableKind, IRNamedOutputs, IRTuple, IRBinding, IRBoolBinary,
+    IRCompare, IRArray, IRConditional, IRContextRead, IRContextWrite, IRLiteral,
+    IRObjectProperty, IRClassConstruct, IRClassField, IRClassStore, IRUnary, IRVectorComponent,
+    IRVectorLiteral, IRAssign, IRBody, IRFinalExpression, IRInputDeclaration, IROutput,
+    IRBindLeaves, IRDiscardExpression, IRIf, IRRepeat, IRPanelDeclaration,
+    IRFunctionMaterializationMode, IRExtensionMaterializationMode,
 )
 from .values import AbsentOperand, BackendOperand, ObjectValue, Value, DeferredConstant, make_value
-from .input_delivery import deliver_input, require_output, materialize_if_present, input_intent_key
-from ..semantic.callable_contracts import source_argument_type_matches
-from ..semantic.ir import IRFunctionMaterializationMode
-from ..function_instances import (
+from ..semantic.function_instances import (
     FUNCTION_INSTANCE_KEY_PROP,
     direct_library_owner_scope_for_id,
     function_materialization_owner_scope,
@@ -79,6 +61,8 @@ from ..function_instances import (
 )
 from .function_materializer import FunctionMaterializationContext, FunctionMaterializer
 from ..semantic.source_callables import SourceCallablePreparationKey
+
+from .class_bundles import construct_class, store_class_field, read_class_field
 
 
 def _repeat_item_type_for_nf_type(typ: RuntimeType) -> str:
@@ -632,7 +616,6 @@ def _inline_parameter_bindings(context, operation, operands, prepared, x, y):
         bound[origin] = value
 
     # Neither the source AST order nor panel visual order is a valid binding key.
-    from ..semantic.ir import IRInputDeclaration
     declarations = tuple(statement for statement in prepared.group.body.statements
                          if isinstance(statement, IRInputDeclaration))
     if len(declarations) != len(bound) or {item.declaration_id for item in declarations} != set(bound):
@@ -710,7 +693,6 @@ def _lower_source_call(context, operation, operands, x, y):
               and operation.materialization.mode is IRFunctionMaterializationMode.INLINE)
     if inline:
         prepared_callable = session.get_inline_prepared(operation.materialization)
-        from ..compiler_identities import inline_expansion_owner_scope
         owner_scope = inline_expansion_owner_scope(operation.materialization.call_site)
     else:
         owner_scope = _source_call_owner_scope(operation)
@@ -820,7 +802,6 @@ def _lower_call(context, operation, materialized, x, y):
     elif operation.target.kind is IRCallableKind.SOURCE_FUNCTION:
         result = _lower_source_call(context, operation, operands, x, y)
     elif operation.target.kind is IRCallableKind.EXTENSION:
-        from ..semantic.ir import IRExtensionMaterializationMode
         if (operation.extension_materialization is not None and
                 operation.extension_materialization.mode is IRExtensionMaterializationMode.GROUPED):
             from .extension_group_materializer import materialize_extension_call
@@ -873,19 +854,16 @@ def _execute_operation(context, operation, materialized, base_depth, runtime_bin
         _lower_vector_literal(context, operation, materialized, x, y)
         return
     if isinstance(operation, IRClassConstruct):
-        from .class_bundles import construct_class
         result = construct_class(context.group, operation.layout,
                                  [_materialized_value(materialized, value) for value in operation.operands], x, y)
         _store_result(materialized, operation.result, result)
         return
     if isinstance(operation, IRClassStore):
-        from .class_bundles import store_class_field
         result = store_class_field(context.group, operation, _materialized_value(materialized, operation.value),
                                    _materialized_value(materialized, operation.item), x, y)
         _store_result(materialized, operation.result, result)
         return
     if isinstance(operation, IRClassField):
-        from .class_bundles import read_class_field
         result = read_class_field(context.group, operation.layout, _materialized_value(materialized, operation.value),
                                   operation.name, context.class_projections, x, y)
         _store_result(materialized, operation.result, result)

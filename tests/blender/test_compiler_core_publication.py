@@ -3,9 +3,10 @@
 import bpy
 import pytest
 
+from NodeForge.workflow import root_update
 from NodeForge.blender import group_backend, group_authority
 from NodeForge.blender.generated_resources import GeneratedResourceTransaction, write_group_manifest
-from NodeForge.errors import CompileError, CompileRecoveryError
+from NodeForge.core.errors import CompileError, CompileRecoveryError
 
 
 def tree(name):
@@ -171,7 +172,7 @@ def test_unreadable_private_marker_cannot_authorize_working_copy(monkeypatch):
 @pytest.mark.parametrize("unreadable", ["original", "duplicate"])
 def test_unreadable_root_owner_id_cannot_resolve_identity(monkeypatch, unreadable):
     """Root identity resolution must not interpret a failed read as missing ownership."""
-    from NodeForge.function_instances import FUNCTION_ROOT_OWNER_ID_PROP, new_root_owner_id
+    from NodeForge.semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP, new_root_owner_id
 
     root = tree("Core unreadable root owner")
     duplicate = tree("Core duplicate root owner")
@@ -367,10 +368,10 @@ def test_clean_discard_removes_registered_resources():
 
 def materialize_entries(source, origin, tx):
     """Drive prepared definition materialization without root publication."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.blender.direct_composition import materialize_definition_entries
     from NodeForge.blender.function_materializer import FunctionMaterializer, FunctionMaterializationContext
-    from NodeForge.function_instances import FunctionCompilationTrace
+    from NodeForge.semantic.function_instances import FunctionCompilationTrace
     prepared = compiler.prepare_direct_source(source, module_context=origin)
     context = FunctionMaterializationContext(
         function_group_cache={}, function_group_transaction=tx,
@@ -441,7 +442,7 @@ def entry(size: Float) -> Geometry:
 def test_reconcile_interface_removed_type_and_default():
     """Retained compatible declared inputs keep IDs, obsolete types do not."""
     from NodeForge.blender.interface import reconcile_group_interface
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.callable_contracts import GroupInputContract, GroupOutputContract
     group = tree("Core socket reconciliation")
     (a, b), _ = reconcile_group_interface(
@@ -464,8 +465,8 @@ def test_reconcile_interface_removed_type_and_default():
 def test_required_interface_record_failure_discards_candidate(monkeypatch, failure):
     """A failed record operation must not publish a partially described interface."""
     from NodeForge.blender import interface
-    from NodeForge.compiler_identities import InputDeclarationId
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.compiler_identities import InputDeclarationId
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.callable_contracts import GroupInputContract
 
     original = tree("Core required interface records")
@@ -528,8 +529,8 @@ def test_required_interface_record_failure_discards_candidate(monkeypatch, failu
 def test_typed_interface_reconciliation_retains_renamed_declaration():
     """A typed declaration retains its native socket ID across display-label edits."""
     from NodeForge.blender.interface import reconcile_group_interface, _get_group_input_declarations
-    from NodeForge.compiler_identities import InputDeclarationId
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.compiler_identities import InputDeclarationId
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.callable_contracts import GroupInputContract
 
     group = tree("Core typed declared input")
@@ -548,7 +549,7 @@ def test_typed_interface_reconciliation_retains_renamed_declaration():
 
 def test_native_root_modes_shared_users_and_recompile():
     """Group-only retains the manual graph, replacement rebuilds ordinary nodes."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     original = tree("Core shared native root")
     manual = original.nodes.new("GeometryNodeMeshCube")
     manual.location = (500, 70)
@@ -575,9 +576,9 @@ def test_native_root_modes_shared_users_and_recompile():
 
 def test_native_root_failure_after_working_children_preserves_originals(monkeypatch):
     """No remap can occur on a late physical construction exception."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     from NodeForge.blender import direct_composition
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow.root_update import RootUpdateError
     root = tree("Core root clean physical failure")
     root.nodes.new("GeometryNodeMeshCube")
     origin = "text:core-root-clean-failure"
@@ -593,7 +594,7 @@ def test_native_root_failure_after_working_children_preserves_originals(monkeypa
         assert tuple(n.as_pointer() for n in root.nodes) == old_nodes
         old(*args, **kwargs)
         raise RuntimeError("late placement failure")
-    monkeypatch.setattr(direct_composition, "create_definition_entries", fail)
+    monkeypatch.setattr(root_update, "create_definition_entries", fail)
     with pytest.raises(RootUpdateError, match="late placement failure") as caught:
         compiler.compile_source_in_tree(source.replace("cube(size)", "cube(size * 2.0)"), root, module_context=origin)
     assert not caught.value.may_have_mutated
@@ -603,7 +604,7 @@ def test_native_root_failure_after_working_children_preserves_originals(monkeypa
 
 def test_native_root_preserves_direct_passthrough_interface():
     """Native root copy preserves structural-only links and interface IDs."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     root = tree("Core native direct pass through")
     ins = root.interface.new_socket(name="Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
     outs = root.interface.new_socket(name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
@@ -618,8 +619,8 @@ def test_native_root_preserves_direct_passthrough_interface():
 
 def test_integrated_equivalent_native_group_cycle(monkeypatch):
     """Prepared acyclicity alone does not prove a reused manually edited graph safe."""
-    from NodeForge import compiler
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow import compiler
+    from NodeForge.workflow.root_update import RootUpdateError
     root = tree("Core integrated cycle root")
     origin = "text:core-integrated-cycle"
     source = "def entry(size: Float) -> Geometry:\n    return cube(size)\n"
@@ -639,10 +640,11 @@ def test_integrated_equivalent_native_group_cycle(monkeypatch):
 
 def test_native_root_and_child_registered_resources(tmp_path, monkeypatch):
     """Generated extension resources belong to the same root-and-child attempt."""
-    from NodeForge import compiler, packages
+    from NodeForge.workflow import compiler
+    from NodeForge.environment import packages
     from NodeForge.blender import direct_composition
     from NodeForge.blender.generated_resources import read_group_manifest
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow.root_update import RootUpdateError
     from test_extension_dynamic_results import _write_package
     _write_package(tmp_path / "package")
     packages.install_package_directory(tmp_path / "package")
@@ -664,7 +666,7 @@ a = r.double
     def fail(*args, **kwargs):
         old_place(*args, **kwargs)
         raise RuntimeError("failure after physical extension builds")
-    monkeypatch.setattr(direct_composition, "create_definition_entries", fail)
+    monkeypatch.setattr(root_update, "create_definition_entries", fail)
     with pytest.raises(RootUpdateError, match="failure after physical extension builds") as caught:
         compiler.compile_source_in_tree(source.replace("foo(v)", "foo(v * 2.0)"), root, module_context=origin)
     assert not caught.value.may_have_mutated
@@ -673,8 +675,9 @@ a = r.double
 
 def test_all_remapped_roots_are_authoritative_even_if_first_retirement_fails(monkeypatch):
     """Real remaps finish; a retirement failure cannot make active roots private."""
-    from NodeForge import compiler
-    from NodeForge.blender.root_update import RootUpdateError, validate_base_target
+    from NodeForge.workflow import compiler
+    from NodeForge.workflow.root_update import RootUpdateError
+    from NodeForge.blender.group_authority import validate_base_target
 
     root = tree("Core retirement actual root")
     origin = "text:core-retirement-actual"

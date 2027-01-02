@@ -11,7 +11,7 @@ FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 # Baseline: 10cf05d39d4af56d0db095204d1e363ae498ea45
 # NF_QUALITY_BASELINE_DEBT: Current debt ceilings; lower after verified improvements.
 MAX_FUNCTION_LENGTH = 413
-TOTAL_LENGTH_EXCESS = 2385
+TOTAL_LENGTH_EXCESS = 2318
 EXCEPT_EXCEPTION_COUNT = 146
 GLOBAL_COUNT = 10
 
@@ -24,7 +24,7 @@ def raise_error(error):
 def runtime_files(root):
     """Yield only runtime Python sources, not tools, tests or caches."""
     yield from sorted(p for p in root.iterdir() if p.suffix == ".py" and not p.is_dir())
-    for name in ("semantic", "blender", "extensions", "editor", "ui"):
+    for name in ("core", "environment", "mesh_compute", "semantic", "workflow", "blender", "extensions", "editor", "ui"):
         directory = root / name
         if directory.exists():
             for folder, dirs, files in directory.walk(on_error=raise_error):

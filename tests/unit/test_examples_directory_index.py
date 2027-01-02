@@ -6,11 +6,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from NodeForge import catalog
-from NodeForge.compiler_identities import GroupCompilationIdentity, library_function_id_for_record
-from NodeForge.errors import CompileError
-from NodeForge.local_index import ExamplesSourceIndex, LocalDirectoryCandidate
-from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+from NodeForge.environment import catalog
+from NodeForge.core.compiler_identities import GroupCompilationIdentity, library_function_id_for_record
+from NodeForge.core.errors import CompileError
+from NodeForge.core.local_index import ExamplesSourceIndex, LocalDirectoryCandidate
+from NodeForge.semantic.source_environment import ResolvedCatalog
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRCall, IRCallableKind
 from NodeForge.semantic.source_callable_session import SourceCallableSession
@@ -167,7 +168,7 @@ def test_no_source_from_disallowed_parent_or_symlink_escape(tmp_path):
 @pytest.fixture
 def isolated_packages(tmp_path):
     """Exercise real package admission without touching user-owned package state."""
-    from NodeForge import packages
+    from NodeForge.environment import packages
     packages.set_packages_dir_for_tests(tmp_path / 'installed')
     yield
     packages.set_packages_dir_for_tests(None)
@@ -176,7 +177,7 @@ def isolated_packages(tmp_path):
 def install_examples_package(tmp_path, package_id, entries, *, python=False):
     """Create and install a manifest-selected Examples owner with real installation checks."""
     import json
-    from NodeForge import packages
+    from NodeForge.environment import packages
     root = tmp_path / package_id.replace('.', '_')
     for filename, text in entries.items():
         file = root / 'examples' / filename
@@ -193,7 +194,7 @@ def install_examples_package(tmp_path, package_id, entries, *, python=False):
 
 def test_real_installed_package_nested_examples_imports_and_collisions(tmp_path, isolated_packages):
     """Installed Examples files are indexed by their selected physical module paths."""
-    from NodeForge.environment_resolution import _make_compilation_environment
+    from NodeForge.environment.environment_resolution import _make_compilation_environment
     text = 'def erosion(x: Float) -> Float:\n    return x\n'
     install_examples_package(tmp_path, 'vendor.alpha', {'alpha/erosion.nf': text})
     install_examples_package(tmp_path, 'vendor.beta', {'beta/erosion.nf': text})
@@ -208,7 +209,7 @@ def test_real_installed_package_nested_examples_imports_and_collisions(tmp_path,
 
 def test_real_installer_rejects_duplicate_top_level_examples_directories(tmp_path, isolated_packages):
     """Two packages cannot merge the same top-level Examples directory."""
-    from NodeForge import packages
+    from NodeForge.environment import packages
     text = 'output(1.0)\n'
     install_examples_package(tmp_path, 'vendor.alpha', {'shared/a.nf': text})
     with pytest.raises(packages.PackageError, match="Duplicate examples library entry 'shared'"):
@@ -217,9 +218,9 @@ def test_real_installer_rejects_duplicate_top_level_examples_directories(tmp_pat
 
 def test_authorized_native_example_owner_and_nested_script_are_both_selected(tmp_path, isolated_packages):
     """Trusted Example extension owners coexist with nested source file index entries."""
-    from NodeForge.environment_resolution import _make_compilation_environment
-    from NodeForge.extensions.registry import library_owner_key
-    from NodeForge.extensions.contracts import ExtensionCallableId
+    from NodeForge.environment.environment_resolution import _make_compilation_environment
+    from NodeForge.core.compiler_identities import library_owner_key
+    from NodeForge.core.extension_contracts import ExtensionCallableId
     native = 'review_native'
     source = 'def child(x: Float) -> Float:\n    return x\n'
     interface = (

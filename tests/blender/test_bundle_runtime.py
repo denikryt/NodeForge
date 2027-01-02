@@ -2,7 +2,7 @@
 
 from helpers import *
 
-from NodeForge import local_sources
+from NodeForge.environment import local_sources
 
 import json
 import math
@@ -11,7 +11,8 @@ from pathlib import Path
 
 import bpy
 
-from NodeForge import compiler, packages
+from NodeForge.workflow import compiler
+from NodeForge.environment import packages
 from NodeForge.semantic.constants import TYPE_BUNDLE
 
 
@@ -298,7 +299,7 @@ def nf_fixture(c: Bool['C']):
 @pytest.mark.parametrize("name", ["bundle", "bundle_get", "bundle_set", "input_bundle"])
 def test_removed_bundle_builtin_is_unresolved_and_can_be_redeclared(name):
     """Removal releases the names for ordinary source functions."""
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
     with pytest.raises(CompileError, match=name):
         compile_group(f"def nf_fixture():\n    return {name}()", f"NFRemoved_{name}")
     root = bpy.data.node_groups.new(f"NFRedeclared_{name}", "GeometryNodeTree")
@@ -373,8 +374,8 @@ def test_raw_bundle_backend_rejects_wrong_path_and_foreign_item():
     """Native raw nodes validate physical inputs independently of legacy wrappers."""
     from NodeForge.blender.raw_nodes import build_materialized_raw_node
     from NodeForge.blender.values import DeferredConstant, Value
-    from NodeForge.errors import CompileError
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.errors import CompileError
+    from NodeForge.core.nf_types import NFType
     group = bpy.data.node_groups.new("NFBundleRawErrors","GeometryNodeTree")
     other = bpy.data.node_groups.new("NFBundleRawForeign","GeometryNodeTree")
     try:

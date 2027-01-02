@@ -25,7 +25,7 @@ def pytest_collection_modifyitems(items):
 @pytest.fixture(autouse=True)
 def isolated_package_inventory(tmp_path):
     """Run core Blender tests without relying on user-installed NodeForge packages."""
-    from NodeForge import packages
+    from NodeForge.environment import packages
     packages.set_packages_dir_for_tests(tmp_path / "packages")
     packages.invalidate_caches()
     try:

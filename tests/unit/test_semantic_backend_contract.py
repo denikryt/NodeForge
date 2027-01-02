@@ -21,11 +21,16 @@ from NodeForge.semantic.constants import (
     TYPE_STRING,
     TYPE_VECTOR,
 )
-from NodeForge.errors import CompileError
-from NodeForge.compiler_identities import BindingId
+from NodeForge.core.errors import CompileError
+from NodeForge.core.compiler_identities import BindingId
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
-from NodeForge.semantic.analysis import RuntimeBindingSymbol, SemanticEnvironment, analyze_expression, build_semantic_constant_snapshot
+from NodeForge.semantic.analysis import (
+    RuntimeBindingSymbol,
+    SemanticEnvironment,
+    analyze_expression,
+    build_semantic_constant_snapshot,
+)
 from NodeForge.semantic.values import ObjectInfoState, ObjectSemanticId, ObjectSemanticSnapshot
 from NodeForge.semantic.lowering import lower_analyzed_expression
 from NodeForge.blender.values import ObjectValue, Value
@@ -298,7 +303,7 @@ def test_migrated_literal_realizations_reach_real_node_helpers():
 
 
 def test_array_program_result_reconstructs_legacy_python_lists_with_exact_value_identity():
-    from NodeForge.compiler_identities import BindingId
+    from NodeForge.core.compiler_identities import BindingId
     from NodeForge.blender.values import Value
 
     program = _accepted_program("[a, [b]]", {"a": TYPE_FLOAT, "b": TYPE_FLOAT})

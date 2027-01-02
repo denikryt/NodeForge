@@ -33,7 +33,7 @@ jobs:
           python3 - <<'PY'
           import ast, os, pathlib, tomllib
           manifest = tomllib.loads(pathlib.Path('blender_manifest.toml').read_text())
-          data = ast.parse(pathlib.Path('__init__.py').read_text())
+          data = ast.parse(pathlib.Path('core/version.py').read_text())
           version = next(node.value for node in data.body if isinstance(node, ast.Assign)
                          and any(isinstance(t, ast.Name) and t.id == 'NODEFORGE_VERSION' for t in node.targets))
           declared = '.'.join(map(str, ast.literal_eval(version)))
@@ -52,7 +52,8 @@ jobs:
           mkdir -p staging/package_install
           python3 - <<'PY'
           import subprocess
-          from bundled_packages import BUNDLED_PACKAGES
+          import runpy
+          BUNDLED_PACKAGES = runpy.run_path("environment/bundled_packages.py")["BUNDLED_PACKAGES"]
 
           for package_id, repository in BUNDLED_PACKAGES.items():
               subprocess.run([
@@ -70,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           cp ./*.py blender_manifest.toml LICENCE README.md staging/
-          cp -R blender semantic extensions examples editor ui staging/
+          cp -R core environment mesh_compute workflow blender semantic extensions examples editor ui staging/
           # Nodes and Modeling are shipped as source, not nested ZIPs.
           mkdir -p staging/packages
           cp -R packages/nodes staging/packages/
@@ -86,12 +87,21 @@ jobs:
           test ! -e staging/tools
           # Only these code directories are part of the extension (no tests or .git).
           test -d staging/blender && test -d staging/extensions && test -d staging/semantic && test -d staging/editor && test -d staging/ui
+          test -f staging/blender/constant_nodes.py
+          test -f staging/extension_api.py && test -f staging/blender/extension_context.py
+          test -d staging/mesh_compute && test ! -e staging/mesh_compute.py
+          test -f staging/blender/mesh_compute/contracts.py && test -f staging/blender/mesh_compute/runtime.py
+          test -f staging/blender/mesh_compute/transports/direct_mesh_update.py
+          test ! -e staging/blender/mesh_compute_runtime.py && test ! -e staging/blender/mesh_compute_transports
+          test -d staging/workflow && test ! -e staging/compiler.py
+          test ! -e staging/blender/compile_workflow.py && test ! -e staging/blender/source_workflow.py && test ! -e staging/blender/root_update.py
           test -f staging/ui/__init__.py && test ! -e staging/ui.py
           find staging -name __pycache__ -type d -prune -exec rm -rf {} +
           python3 - <<'PY'
           from pathlib import Path
           import json, tomllib, zipfile
-          from bundled_packages import BUNDLED_PACKAGES
+          import runpy
+          BUNDLED_PACKAGES = runpy.run_path("environment/bundled_packages.py")["BUNDLED_PACKAGES"]
           expected = set(BUNDLED_PACKAGES)
           nodeforge_version = tuple(int(part) for part in tomllib.loads(
               Path('blender_manifest.toml').read_text())['version'].split('.'))
@@ -145,12 +155,27 @@ jobs:
           import io
           import pathlib
           import zipfile
-          from bundled_packages import BUNDLED_PACKAGES
+          import runpy
+          BUNDLED_PACKAGES = runpy.run_path("environment/bundled_packages.py")["BUNDLED_PACKAGES"]
           archives = list(pathlib.Path('public').glob('*.zip'))
           assert len(archives) == 1, archives
           with zipfile.ZipFile(archives[0]) as z:
               files = set(z.namelist())
               assert 'blender_manifest.toml' in files
+              assert {'extension_api.py', 'blender/extension_context.py', 'blender/constant_nodes.py'} <= files
+              expected_core = {p.relative_to('staging').as_posix() for p in pathlib.Path('staging/core').rglob('*.py')}
+              assert expected_core and expected_core <= files, expected_core - files
+              expected_environment = {p.relative_to("staging").as_posix() for p in pathlib.Path("staging/environment").rglob("*.py")}
+              assert expected_environment and expected_environment <= files, expected_environment - files
+              expected_mesh_compute = {p.relative_to('staging').as_posix() for p in pathlib.Path('staging/mesh_compute').rglob('*.py')}
+              assert expected_mesh_compute and expected_mesh_compute <= files, expected_mesh_compute - files
+              expected_physical_mesh_compute = {p.relative_to('staging').as_posix() for p in pathlib.Path('staging/blender/mesh_compute').rglob('*.py')}
+              assert expected_physical_mesh_compute and expected_physical_mesh_compute <= files, expected_physical_mesh_compute - files
+              assert {'mesh_compute.py', 'blender/mesh_compute_runtime.py'}.isdisjoint(files)
+              assert not any(name.startswith('blender/mesh_compute_transports/') for name in files)
+              expected_workflow = {p.relative_to('staging').as_posix() for p in pathlib.Path('staging/workflow').rglob('*.py')}
+              assert expected_workflow and expected_workflow <= files, expected_workflow - files
+              assert {'compiler.py', 'blender/compile_workflow.py', 'blender/source_workflow.py', 'blender/root_update.py'}.isdisjoint(files)
               expected_ui = {p.relative_to('staging').as_posix() for p in pathlib.Path('staging/ui').rglob('*.py')}
               assert expected_ui and expected_ui <= files, expected_ui - files
               assert 'ui.py' not in files

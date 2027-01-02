@@ -7,12 +7,12 @@ from types import MappingProxyType, SimpleNamespace
 import pytest
 
 from NodeForge.semantic.call_resolution import CallableEnvironment
-from NodeForge.compiler_identities import BindingId
-from NodeForge.errors import CompileError
+from NodeForge.core.compiler_identities import BindingId
+from NodeForge.core.errors import CompileError
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
-from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
+from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedPackageNamespace
 from NodeForge.semantic.source_bindings import LibraryBinding, PackageNamespaceBinding
 from NodeForge.semantic.analysis import SemanticEnvironment, analyze_expression
 from NodeForge.semantic.ir import IRCall, IRCallableKind
@@ -216,7 +216,7 @@ def orient(*args, **kwargs): ...'''
 
 def test_static_rotation_extension_call_uses_candidate_type_instead_of_vector(tmp_path):
     """Only the declared Rotation signature can type an untyped triple as Rotation."""
-    from NodeForge.semantic.numeric_semantics import normalize_float_constant
+    from NodeForge.core.value_defaults import normalize_float_constant
 
     registry, callable_id = _rotation_static_registry(tmp_path)
     root = ast.parse('orient((0.1, -2, 7))', mode='eval').body

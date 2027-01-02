@@ -9,3 +9,10 @@ Pygments==2.21.0
 pytest==9.2.0
 pytest-cov==7.1.0
 ruff==0.17.7
+click==8.5.1
+grimp==3.21
+import-linter==2.12
+markdown-it-py==4.4.0
+mdurl==0.1.2
+rich==15.0.0
+typing-extensions==4.16.0

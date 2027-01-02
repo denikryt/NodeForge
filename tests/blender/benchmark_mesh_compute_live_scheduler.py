@@ -28,8 +28,9 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from NodeForge import compiler, local_sources
-from NodeForge.blender import mesh_compute_runtime as runtime
+from NodeForge.workflow import compiler
+from NodeForge.environment import local_sources
+from NodeForge.blender.mesh_compute import runtime
 
 SOURCE = '''from local import shift
 geo = input_geometry("Geometry")

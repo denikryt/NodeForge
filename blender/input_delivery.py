@@ -9,12 +9,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..errors import CompileError
-from ..nf_types import NFType
-from ..semantic.class_types import RuntimeType, physical_type
-from ..semantic.callable_contracts import canonicalize_group_input_default
+from ..core.errors import CompileError
+from ..core.nf_types import NFType
+from ..core.class_types import RuntimeType, physical_type
+from ..core.value_defaults import canonicalize_group_input_default, normalize_float_constant
+from ..semantic.constants import TYPE_VECTOR
 from .socket_types import runtime_socket_nf_type, runtime_socket_owner_tree, validate_runtime_value_socket
-from .values import AbsentOperand, ConstantPayload, DeferredConstant, Value
+from .values import AbsentOperand, BackendOperand, ConstantPayload, DeferredConstant, Value
+from .constant_nodes import (
+    _new_node, _is_number_type, _bool_value, _color_value, _int_value, _rotation_value,
+    _string_value, _value,
+)
 
 
 @dataclass(frozen=True)
@@ -192,11 +197,6 @@ def require_output(group, operand, *, context: str = "constant", allow_native_co
     operand.bind_group(group)
     if operand._materialized is not None:
         return operand._materialized
-    from .nodes import (
-        _bool_value, _color_value, _int_value, _rotation_value,
-        _string_value, _value, _vector_value,
-    )
-
     producers = {
         NFType.FLOAT: _value,
         NFType.INT: _int_value,
@@ -264,6 +264,35 @@ def deliver_input(group, socket, operand, *, context: str = "node input") -> Inp
     except Exception as exc:
         raise CompileError(f"{context}: failed to link constant input: {exc}") from exc
     return InputRealization("single_link", links=1)
+
+
+def _vector_value(group, components, x=0, y=0):
+    """Create a native Vector value with canonical component defaults."""
+
+    values = canonicalize_group_input_default(TYPE_VECTOR, components)
+    return _combine_xyz_mixed(group, list(values), x, y)
+
+
+def _combine_xyz_mixed(group, comps, x=0, y=0):
+    """Create a vector from numeric Values and/or compile-time numeric constants.
+
+    Static components are written into the Combine XYZ socket defaults instead of
+    creating separate Value nodes. This matters for scale=vector(scale, scale, 1)
+    and similar per-axis copy_by_offsets controls.
+    """
+    if len(comps) != 3:
+        raise CompileError("vector(x, y, z) expects 3 arguments")
+    node = _new_node(group, "ShaderNodeCombineXYZ", x, y)
+    for i, val in enumerate(comps):
+        if isinstance(val, BackendOperand):
+            if not _is_number_type(val.typ):
+                raise CompileError("vector(x, y, z) expects numeric arguments")
+            deliver_input(group, node.inputs[i], val, context=f"vector component {i}")
+        elif type(val) in {int, float}:
+            deliver_input(group, node.inputs[i], normalize_float_constant(val), context=f"vector component {i}")
+        else:
+            raise CompileError("vector(x, y, z) expects numeric arguments")
+    return Value(node.outputs[0], TYPE_VECTOR)
 
 
 __all__ = ["InputRealization", "validate_input", "deliver_input", "require_output"]

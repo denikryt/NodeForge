@@ -12,11 +12,12 @@ import bpy
 import pytest
 
 from helpers import compile_group
-from NodeForge import Color, packages
-from NodeForge.errors import CompileError
+from NodeForge import Color
+from NodeForge.environment import packages
+from NodeForge.core.errors import CompileError
 from NodeForge.extension_api import ExtensionBackendContext
 from NodeForge.extension_annotations import MARKER_TO_NF_TYPE
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 
 pytestmark = pytest.mark.blender
 
@@ -246,8 +247,8 @@ def bad() -> Color:
 
 def test_package_source_color_roundtrips_through_python_and_raw_nodes(tmp_path):
     """Installed .nf callables bridge Extension API Color in both directions and multi-returns."""
-    from NodeForge import compiler
-    from NodeForge.environment_resolution import resolve_environment
+    from NodeForge.workflow import compiler
+    from NodeForge.environment.environment_resolution import resolve_environment
     packages.set_packages_dir_for_tests(tmp_path / 'installed')
     try:
         root=tmp_path/'source'

@@ -5,12 +5,14 @@ from types import SimpleNamespace
 import bpy
 import pytest
 
+from NodeForge.blender import root_candidate
+from NodeForge.workflow import root_update
 from NodeForge.blender.root_outputs import (
     bind_root_outputs, reconcile_root_outputs, verify_root_outputs,
 )
 from NodeForge.blender.values import Value
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.ir import IROutput, IRProgram, IRValue
 
 
@@ -142,7 +144,7 @@ def test_no_directive_is_noop(tree):
 
 def _compile(tree, source):
     """Compile through the public facade and return the authoritative result."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     return compiler.compile_source_in_tree(source, tree, module_context="text:root-output")
 
 
@@ -154,7 +156,7 @@ def _schema(tree):
 
 def test_successive_authored_scripts_replace_output_and_ordinary_nodes():
     """A newly compiled function result wholly replaces the previous root output."""
-    from NodeForge.blender.root_update import _interface_signature
+    from NodeForge.blender.interface import _interface_signature
 
     root = bpy.data.node_groups.new("Output successive", "GeometryNodeTree")
     _socket(root, "Geometry")
@@ -206,7 +208,7 @@ def test_structural_output_preserves_manual_graph_and_clears_old_edges():
 def test_late_output_failure_preserves_original_and_muted_link(monkeypatch, tree):
     """Failed final verification never changes authoritative roots or their resources."""
     from NodeForge.blender import root_outputs
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow.root_update import RootUpdateError
 
     input_id = _socket(tree, "Incoming", "INPUT").identifier
     output_id = _socket(tree, "Geometry").identifier
@@ -226,6 +228,7 @@ def test_late_output_failure_preserves_original_and_muted_link(monkeypatch, tree
             raise RuntimeError("late output fault")
 
     monkeypatch.setattr(root_outputs, "verify_root_outputs", fail)
+    monkeypatch.setattr(root_update, "verify_root_outputs", fail)
     with pytest.raises(RootUpdateError, match="late output fault") as caught:
         _compile(tree, 'output(cube(1))')
     assert not caught.value.may_have_mutated
@@ -286,7 +289,7 @@ def test_retained_manifest_union_keeps_reference_generations(tree):
     from NodeForge.blender.generated_resources import (
         GROUP_MANIFEST_PROP, GeneratedResourceRef, GeneratedResourceTransaction, build_manifest,
     )
-    from NodeForge.blender.root_update import _retained_root_manifest
+    from NodeForge.workflow.root_update import _retained_root_manifest
 
     old = GeneratedResourceRef("MESH", "Old", "owner", "previous", "old").to_dict()
     previous = build_manifest("owner", [old], generation_uuid="previous")
@@ -324,8 +327,8 @@ def test_external_consumers_preserve_only_compatible_ids():
 @pytest.mark.parametrize("kind", ["LOCAL", "EXAMPLES"])
 def test_full_disk_module_authorizes_output(kind, tmp_path):
     """Full selected disk modules use the same root-only output contract as Text."""
-    from NodeForge import compiler
-    from NodeForge.compiler_identities import ModuleId
+    from NodeForge.workflow import compiler
+    from NodeForge.core.compiler_identities import ModuleId
 
     root = bpy.data.node_groups.new("Output disk " + kind, "GeometryNodeTree")
     path = tmp_path / "output.nf"
@@ -374,7 +377,8 @@ def test_output_popup_has_three_forms_and_no_expression_return():
 
 def test_imported_module_and_selected_reload_do_not_publish_root_outputs(tmp_path, monkeypatch):
     """Only compiling a full root executes its output directives."""
-    from NodeForge import compiler, local_sources
+    from NodeForge.workflow import compiler
+    from NodeForge.environment import local_sources
 
     folder = tmp_path / "local"
     folder.mkdir()
@@ -398,7 +402,7 @@ def test_late_mixed_output_failure_preserves_child_consumers_and_resources(tmp_p
     """A late prepublication rejection discards staged child/mesh IDs only."""
     from NodeForge.blender import root_outputs
     from NodeForge.blender.generated_resources import read_group_manifest
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow.root_update import RootUpdateError
     from test_root_extension_materialization import _package
 
     _package(tmp_path)
@@ -426,6 +430,7 @@ def test_late_mixed_output_failure_preserves_child_consumers_and_resources(tmp_p
             raise RuntimeError("late mixed fault")
 
     monkeypatch.setattr(root_outputs, "verify_root_outputs", fail)
+    monkeypatch.setattr(root_update, "verify_root_outputs", fail)
     with pytest.raises(RootUpdateError, match="late mixed fault") as error:
         _compile(root, source.replace("cube(1)", "cube(4)").replace("output(shape())", 'output({"Other":shape()})'))
     assert not error.value.may_have_mutated
@@ -470,7 +475,7 @@ def test_malformed_endpoint_activation_rejected_before_mutation(tree, monkeypatc
 def test_partial_interface_allocation_discards_private_tree(tree, monkeypatch):
     """Raise after native socket creation, before its identifier reaches the planner."""
     from NodeForge.blender import root_outputs
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow.root_update import RootUpdateError
 
     input_id = _socket(tree, "Input", "INPUT").identifier
     output_id = _socket(tree, "Original").identifier
@@ -506,7 +511,7 @@ def test_partial_interface_allocation_discards_private_tree(tree, monkeypatch):
                                 nodes=working.nodes, links=working.links)
         return original(proxy, body)
 
-    monkeypatch.setattr(root_outputs, "reconcile_root_outputs", fail)
+    monkeypatch.setattr(root_candidate, "reconcile_root_outputs", fail)
     with pytest.raises(RootUpdateError, match="partial output socket allocation") as caught:
         _compile(tree, 'output({"Replacement":cube(1)})')
     assert created and not caught.value.may_have_mutated

@@ -9,14 +9,15 @@ from pathlib import Path
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from NodeForge import compiler, ui
+from NodeForge.workflow import compiler
+from NodeForge import ui
 from NodeForge.blender.interface import (
     _get_group_input_declarations, _get_group_input_defaults, _record_group_input_default,
 )
 from NodeForge.blender.storage import _extract_group_source, _store_group_source
-from NodeForge.nf_types import NFType
-from NodeForge.blender.source_workflow import open_file_script, open_internal_script
-from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+from NodeForge.core.nf_types import NFType
+from NodeForge.workflow.source_workflow import open_file_script, open_internal_script
+from NodeForge.core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
 
 directory = Path(sys.argv[sys.argv.index('--') + 1]).resolve()
 directory.mkdir(parents=True, exist_ok=True)

@@ -11,13 +11,14 @@ import ast
 from dataclasses import dataclass
 from typing import Mapping
 
-from ..compiler_identities import BindingId, InputDeclarationId
-from ..errors import CompileError
-from ..nf_types import NFType
-from .callable_contracts import GroupInputContract, canonicalize_group_input_default, project_group_input_layout
+from ..core.compiler_identities import BindingId, InputDeclarationId
+from ..core.errors import CompileError
+from ..core.nf_types import NFType
+from .callable_contracts import GroupInputContract, project_group_input_layout
+from ..core.value_defaults import canonicalize_group_input_default
 from .constants import TYPE_TOKEN_NAMES, _ALLOWED_CONSTS
-from .class_types import ClassType, RuntimeType
-from .class_declarations import annotation_path
+from ..core.class_types import ClassType, RuntimeType
+from .parsing import annotation_path
 from .builtin_registry import BUILTIN_NAMES
 from .consteval import ConstEvalUnavailable, _const_eval
 from .ir import IRInputDeclaration, IRPanelDeclaration

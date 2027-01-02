@@ -4,15 +4,15 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge.package_function_index import scan_package_functions
-from NodeForge.errors import CompileError
-from NodeForge import catalog, packages
+from NodeForge.environment.package_function_index import scan_package_functions
+from NodeForge.core.errors import CompileError
+from NodeForge.environment import catalog, packages
 
 
 @pytest.fixture(autouse=True)
 def _isolated_local_catalog(monkeypatch):
     """Avoid the Blender-managed Local folder for package-only unit fixtures."""
-    from NodeForge import local_sources
+    from NodeForge.environment import local_sources
     monkeypatch.setattr(local_sources, '_catalog_input_paths', lambda: ((), ()))
 
 
@@ -108,7 +108,7 @@ def _install_namespace_package(tmp_path, files):
 
 def test_canonical_and_short_indexes_handle_duplicate_leaves(tmp_path):
     """All canonical owners survive and an ambiguous shortcut stays invalid."""
-    from NodeForge.environment_resolution import resolve_environment
+    from NodeForge.environment.environment_resolution import resolve_environment
     try:
         _install_namespace_package(tmp_path, {
             'mesh/primitives.nf': 'def cube(x: Float):\n    return x\n',
@@ -134,10 +134,10 @@ def test_canonical_and_short_indexes_handle_duplicate_leaves(tmp_path):
 
 def test_short_ambiguity_reports_all_root_and_nested_candidates(tmp_path):
     """Ambiguous shortcuts suggest every callable path, not only root candidates."""
-    from NodeForge.environment_resolution import resolve_environment
+    from NodeForge.environment.environment_resolution import resolve_environment
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
 
     try:
         _install_namespace_package(tmp_path, {
@@ -169,7 +169,7 @@ def test_short_ambiguity_reports_all_root_and_nested_candidates(tmp_path):
 
 def test_root_source_short_name_precedes_nested_names(tmp_path):
     """A single directly rooted module definition stays the short winner."""
-    from NodeForge.environment_resolution import resolve_environment
+    from NodeForge.environment.environment_resolution import resolve_environment
     try:
         _install_namespace_package(tmp_path, {
             'root.nf': 'def cube(x: Float):\n    return x\n',
@@ -184,7 +184,7 @@ def test_root_source_short_name_precedes_nested_names(tmp_path):
 
 def test_same_canonical_source_declaration_rejects_package_atomically(tmp_path):
     """Different physical owners cannot both publish the same canonical member."""
-    from NodeForge.environment_resolution import resolve_environment
+    from NodeForge.environment.environment_resolution import resolve_environment
     try:
         _install_namespace_package(tmp_path, {
             'mesh.nf': 'def cube(x: Float):\n    return x\n',
@@ -200,8 +200,8 @@ def test_same_canonical_source_declaration_rejects_package_atomically(tmp_path):
 
 def test_nested_dsl_root_alias_and_source_function_calls(tmp_path):
     """Dotted paths resolve into the same frozen module definition as short calls."""
-    from NodeForge.environment_resolution import resolve_environment
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.environment.environment_resolution import resolve_environment
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     from NodeForge.semantic.call_resolution import CallableEnvironment, resolve_package_callable
@@ -241,8 +241,8 @@ def test_nested_dsl_root_alias_and_source_function_calls(tmp_path):
 
 def test_ambiguous_short_dsl_call_has_explicit_working_alternatives(tmp_path):
     """Ambiguous aliases never bind to whichever module appears first on disk."""
-    from NodeForge.environment_resolution import resolve_environment
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.environment.environment_resolution import resolve_environment
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     try:
@@ -267,9 +267,10 @@ def test_ambiguous_short_dsl_call_has_explicit_working_alternatives(tmp_path):
 
 def test_core_builtin_declarations_remain_reserved_in_root_sources(tmp_path):
     """Package-qualified names do not relax root-script DSL binding rules."""
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     env = ResolvedEnvironment({name: ResolvedCatalog(name, {})
                                for name in ('functions', 'examples', 'local')})
     identity = GroupCompilationIdentity(None, 'ROOT/NESTED', 'ROOT/NESTED', 'ROOT/NESTED')
@@ -282,7 +283,7 @@ def test_installed_zip_preserves_real_directories_and_short_aliases(tmp_path):
     """A release ZIP retains nested module ownership and module/directory overlap."""
     import json
     import zipfile
-    from NodeForge.environment_resolution import resolve_environment
+    from NodeForge.environment.environment_resolution import resolve_environment
 
     packages.set_packages_dir_for_tests(tmp_path / 'installed')
     archive = tmp_path / 'nested.zip'
@@ -322,7 +323,7 @@ def test_incompatible_nested_package_replacement_preserves_active_owner(tmp_path
     """An invalid minimum core version cannot replace a compatible package."""
     import json
     import zipfile
-    from NodeForge.environment_resolution import resolve_environment
+    from NodeForge.environment.environment_resolution import resolve_environment
     from NodeForge import NODEFORGE_VERSION
 
     future_min = f'{NODEFORGE_VERSION[0]}.{NODEFORGE_VERSION[1] + 1}.0'
@@ -362,8 +363,8 @@ def test_incompatible_nested_package_replacement_preserves_active_owner(tmp_path
 
 def test_nested_inline_definitions_keep_exact_module_and_frozen_ct_owners(tmp_path):
     """Identical leaves inline independently and use each defining file's CT constants."""
-    from NodeForge.environment_resolution import resolve_environment
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.environment.environment_resolution import resolve_environment
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.ir import IRFunctionMaterializationMode
     from NodeForge.semantic.source_callable_session import SourceCallableSession
@@ -402,7 +403,7 @@ def test_nested_inline_definitions_keep_exact_module_and_frozen_ct_owners(tmp_pa
 
 
 def test_class_only_package_owners_are_retained_without_function_exports(tmp_path):
-    from NodeForge.environment_resolution import resolve_environment
+    from NodeForge.environment.environment_resolution import resolve_environment
     try:
         _install_namespace_package(tmp_path, {
             'a.nf': 'class Shape:\n    width: Float\n    def size(self):\n        return self.width',
@@ -459,8 +460,8 @@ def _install_class_alias_package(tmp_path):
 
 def test_class_and_callable_short_aliases_use_one_selection(tmp_path):
     """Compiler constructors and annotations consume the same frozen alias selection."""
-    from NodeForge.environment_resolution import resolve_environment
-    from NodeForge.compiler_identities import GroupCompilationIdentity
+    from NodeForge.environment.environment_resolution import resolve_environment
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
     from NodeForge.semantic.group import analyze_group_source
     from NodeForge.semantic.source_callable_session import SourceCallableSession
 

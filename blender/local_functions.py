@@ -6,16 +6,17 @@ import re
 
 import bpy
 
-from .group_authority import is_authority_ineligible_group
-from ..errors import InternalCompilerError
-from ..function_instances import (
+from .group_authority import is_authority_ineligible_group, find_unique_authoritative_group
+from ..core.errors import InternalCompilerError
+from ..semantic.function_instances import (
     FUNCTION_DEFINITION_OWNER_PROP,
     FUNCTION_INSTANCE_KEY_PROP,
     stamp_function_metadata,
 )
 from .function_materializer import LocalFunctionMaterializationSpec
-from ..nf_types import serialize_nf_type
+from ..core.nf_types import serialize_nf_type
 from ..semantic.source_callables import LocalReturnElement, LocalReturnShape
+
 
 
 LOCAL_HELPER_KIND_PROP = "nodeforge_generated_kind"
@@ -43,7 +44,6 @@ def _local_helper_group_name(namespace, function_name, signature):
 
 def _find_local_helper(*, namespace, function_name, signature, definition_owner=None, instance_key=None, transaction=None):
     """Return the unique helper matching the exact metadata identity."""
-    from .group_authority import find_unique_authoritative_group
     return find_unique_authoritative_group(
         lambda group: _helper_metadata_matches(
             group, namespace=namespace, function_name=function_name,

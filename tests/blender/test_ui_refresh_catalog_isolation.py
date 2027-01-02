@@ -3,9 +3,10 @@
 import bpy
 import pytest
 
-from NodeForge import ui, local_sources
+from NodeForge import ui
+from NodeForge.environment import local_sources
 from NodeForge.ui import lists as ui_lists
-from NodeForge import environment_resolution
+from NodeForge.environment import environment_resolution
 
 pytestmark = pytest.mark.blender
 

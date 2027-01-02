@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..compiler_identities import BindingId
-from ..errors import CompileError
-from ..nf_types import NFType
+from ..core.compiler_identities import BindingId
+from ..core.errors import CompileError
+from ..core.nf_types import NFType
 from .ir import IRBinding, IRCall, IRCallArgument, IRCallableKind, IRCallableTarget, IRProgram, IRValue
 
 

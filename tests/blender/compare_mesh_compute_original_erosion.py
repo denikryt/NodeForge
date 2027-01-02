@@ -28,8 +28,9 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from NodeForge import compiler, local_sources, packages
-from NodeForge.blender import mesh_compute_runtime as runtime
+from NodeForge.workflow import compiler
+from NodeForge.environment import local_sources, packages
+from NodeForge.blender.mesh_compute import runtime
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples" / "mesh_compute_erosion"
 LAYERS = ("height", "water", "sediment", "initial_height", "height_change")

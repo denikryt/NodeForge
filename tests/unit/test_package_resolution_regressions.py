@@ -8,16 +8,14 @@ import os
 
 import pytest
 
-from NodeForge import packages
-from NodeForge.compiler_identities import GroupCompilationIdentity
-from NodeForge.errors import CompileError
-from NodeForge.extensions.contracts import ExtensionCallableId
-from NodeForge.extensions.registry import library_owner_key
-from NodeForge.resolved_environment import (
-    PackageCallableExport, ResolvedCatalog, ResolvedEnvironment,
-    ResolvedPackageNamespace,
-)
-from NodeForge.environment_resolution import resolve_environment
+from NodeForge.environment import packages
+from NodeForge.core.compiler_identities import GroupCompilationIdentity
+from NodeForge.core.errors import CompileError
+from NodeForge.core.extension_contracts import ExtensionCallableId
+from NodeForge.core.compiler_identities import library_owner_key
+from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedCatalog, ResolvedPackageNamespace
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
+from NodeForge.environment.environment_resolution import resolve_environment
 from NodeForge.semantic.group import analyze_group_source
 
 pytestmark = pytest.mark.unit
@@ -153,7 +151,7 @@ def test_invalid_python_example_is_deferred_catalog_failure(tmp_path, corruption
 
 
 def reload_environment(tmp_path, namespace, *, owner_present=True):
-    from NodeForge.catalog import LibraryEntryRecord
+    from NodeForge.core.source_catalog import LibraryEntryRecord
     path = tmp_path / 'foo.nf'
     path.write_text('def foo() -> Float:\n    return 1.0\n')
     record = LibraryEntryRecord(namespace, 'foo', 'source', path, source_path=path,
@@ -162,7 +160,7 @@ def reload_environment(tmp_path, namespace, *, owner_present=True):
     catalogs = {n: ResolvedCatalog(n, {'foo': record} if n == namespace and n != 'functions' and owner_present else {})
                 for n in ('functions', 'examples', 'local')}
     if namespace == 'local':
-        from NodeForge.local_index import LocalSourceIndex
+        from NodeForge.core.local_index import LocalSourceIndex
         catalogs['local'] = ResolvedCatalog('local', {}, local_index=LocalSourceIndex.from_discovery((record,) if owner_present else ()))
     owners = {}
     if namespace == 'functions' and owner_present:
@@ -175,7 +173,7 @@ def reload_environment(tmp_path, namespace, *, owner_present=True):
 @pytest.mark.parametrize('namespace', ['functions', 'examples', 'local'])
 @pytest.mark.parametrize('owner_present', [True, False])
 def test_reload_record_and_backend_share_one_snapshot(tmp_path, monkeypatch, namespace, owner_present):
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     environment, record = reload_environment(tmp_path, namespace, owner_present=owner_present)
     group = {'nodeforge_library_namespace': namespace, 'nodeforge_library_name': 'foo',
              'nodeforge_package_id': 'vendor.old'}
@@ -206,7 +204,7 @@ def test_reload_record_and_backend_share_one_snapshot(tmp_path, monkeypatch, nam
 
 
 def test_bundled_python_example_is_registered_without_package_namespace(tmp_path, monkeypatch):
-    from NodeForge import catalog
+    from NodeForge.environment import catalog
     root = write_package(tmp_path / 'bundled', 'fixture.bundled', examples=True)
     write_example(root)
     original = catalog.catalog_dir
@@ -251,7 +249,7 @@ def test_examples_are_not_exposed_as_package_members(tmp_path):
 
 @pytest.mark.parametrize('namespace', ['functions', 'examples', 'local'])
 def test_reload_rejects_wrong_provenance_before_backend_creation(tmp_path, monkeypatch, namespace):
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     environment, _ = reload_environment(tmp_path, namespace)
     group = {'nodeforge_library_namespace': namespace, 'nodeforge_library_name': 'other',
              'nodeforge_package_id': 'vendor.old'}
@@ -267,10 +265,18 @@ def test_reload_rejects_wrong_provenance_before_backend_creation(tmp_path, monke
 def test_library_reload_adapter_uses_backend_session_snapshot(tmp_path, monkeypatch, owner_present):
     from NodeForge.blender import library_groups
     from NodeForge.semantic.source_callable_session import SourceCallableSession
+    from NodeForge.environment import environment_resolution
     environment, record = reload_environment(tmp_path, 'functions', owner_present=owner_present)
+
+    def unexpected_discovery():
+        pytest.fail('Reload with a ready snapshot must not discover again')
+
+    monkeypatch.setattr(environment_resolution, 'resolve_environment', unexpected_discovery)
     session = SourceCallableSession(resolved_environment=environment)
     group = {'nodeforge_library_namespace': 'functions', 'nodeforge_library_name': 'foo',
              'nodeforge_package_id': 'vendor.old'}
+    with pytest.raises(TypeError, match='resolved_environment'):
+        library_groups.resolve_reloadable_library_entry(group)
     sessions = []
     def new_session():
         sessions.append(session)

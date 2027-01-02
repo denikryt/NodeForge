@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 
 from NodeForge import Bool, Float
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.extensions.registry import ExtensionOwnerSession, capture_owner_code_snapshot
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 
 pytestmark = pytest.mark.unit
 
@@ -357,7 +357,7 @@ def foo(value: Annotated[Rotation, EvaluationMode.{mode}] = (0.1, -2, 2147483648
     families, _ = session.normalize_interface()
     parameter = next(iter(families.values()))[0].parameters[0]
     assert parameter.default_type is NFType.ROTATION
-    from NodeForge.semantic.numeric_semantics import normalize_float_constant
+    from NodeForge.core.value_defaults import normalize_float_constant
     assert parameter.default == (normalize_float_constant(0.1), -2.0, 2147483648.0)
     assert type(parameter.default) is tuple
 

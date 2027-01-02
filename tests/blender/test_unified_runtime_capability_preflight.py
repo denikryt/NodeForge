@@ -3,7 +3,7 @@
 from helpers import *
 import builtins
 import json
-from NodeForge import packages
+from NodeForge.environment import packages
 
 
 def _install_capability_fixture(tmp_path):

@@ -6,16 +6,15 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge.compiler_identities import GroupCompilationIdentity
+from NodeForge.core.compiler_identities import GroupCompilationIdentity
 from NodeForge.extensions.registry import ExtensionOwnerSession, ExtensionRegistry, capture_owner_code_snapshot
-from NodeForge.function_instances import (
+from NodeForge.semantic.function_instances import (
     FUNCTION_COMPILER_VERSION,
     FunctionCompilationTrace,
     function_group_owner_scope,
 )
-from NodeForge.resolved_environment import (
-    PackageCallableExport, ResolvedCatalog, ResolvedEnvironment, ResolvedPackageNamespace,
-)
+from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedCatalog, ResolvedPackageNamespace
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source
 
 pytestmark = pytest.mark.unit

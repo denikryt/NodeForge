@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from typing import Mapping
 
-from ...compiler_identities import BindingId
-from ...errors import InternalCompilerError
-from ...nf_types import NFType
+from ...core.compiler_identities import BindingId
+from ...core.errors import InternalCompilerError
+from ...core.nf_types import NFType
 from ..compile_time import CompileTimeState
 from ..constants import TYPE_OBJECT
 from ..consteval import ConstEvalUnavailable, _const_eval
 from ..ir import IRBindLeaves, IRBinding, IRLeafBinding, IRLiteral, IRProgram, IRValue
-from ..numeric_semantics import normalize_float_constant, normalize_int_constant
+from ...core.value_defaults import normalize_float_constant, normalize_int_constant
 from ..residualization import CompileTimeAppendExpression, CompileTimeBindExpression, CompileTimeForEffect
 from ..runtime_bindings import RuntimeBindingSymbol, validate_runtime_binding_target
 from ..values import (

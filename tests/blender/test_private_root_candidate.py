@@ -2,12 +2,13 @@
 
 import bpy
 import pytest
-from NodeForge import compiler, packages
+from NodeForge.workflow import compiler
+from NodeForge.environment import packages
 from NodeForge.blender import root_candidate
 from NodeForge.blender.group_backend import BlenderGroupBuildTransaction
 from NodeForge.blender.generated_resources import GeneratedResourceTransaction
-from NodeForge.blender.root_update import _interface_signature
-from NodeForge.errors import CompileError
+from NodeForge.blender.interface import _interface_signature
+from NodeForge.core.errors import CompileError
 from test_extension_dynamic_results import _write_package
 
 

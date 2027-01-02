@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge.compiler_identities import local_function_id
+from NodeForge.core.compiler_identities import local_function_id
 
 pytestmark = pytest.mark.unit
 

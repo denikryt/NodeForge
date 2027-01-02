@@ -5,7 +5,7 @@ operate on typed IR slots and the caller's deferred/physical operand state,
 without evaluating source expressions or allocating nodes.
 """
 
-from ..nf_types import NFType
+from ..core.nf_types import NFType
 from .ir import IRCall, IRCallableKind, IRVectorLiteral
 
 

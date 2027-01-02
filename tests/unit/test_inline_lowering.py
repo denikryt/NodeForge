@@ -7,11 +7,11 @@ from types import SimpleNamespace
 import pytest
 
 from NodeForge.blender import ir_lowering as backend
-from NodeForge.blender import nodes as node_factories
+from NodeForge.blender import input_delivery as node_factories
 from NodeForge.blender.values import Value, DeferredConstant
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.semantic.ir import IRInputDeclaration
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 from NodeForge.tests.unit.test_inline_source_calls import _analyze
 
 
@@ -113,7 +113,7 @@ def test_inline_rotation_default_materializes_once(monkeypatch):
     return rotation
 result = echo()
 ''', monkeypatch)
-    from NodeForge.semantic.numeric_semantics import normalize_float_constant
+    from NodeForge.core.value_defaults import normalize_float_constant
 
     assert result[0].typ is NFType.ROTATION
     assert [name for name, _ in calls] == ['Rotation']
@@ -124,7 +124,7 @@ result = echo()
 def test_inline_rotation_output_materializer_uses_same_canonical_contract(monkeypatch):
     """The active output boundary canonicalizes and shares a Rotation constant."""
     from NodeForge.blender.input_delivery import require_output
-    from NodeForge.semantic.numeric_semantics import normalize_float_constant
+    from NodeForge.core.value_defaults import normalize_float_constant
 
     calls = []
     monkeypatch.setattr(node_factories, '_rotation_value', _emit_stub_value(calls, 'Rotation', NFType.ROTATION))
@@ -243,8 +243,8 @@ x = identity(2.0)
 
 def test_inline_lowering_records_dependency_on_active_physical_frame(monkeypatch):
     """Only the current materialized parent traces its inlined semantic body."""
-    from NodeForge.function_instances import FunctionCompilationTrace
-    from NodeForge.compiler_identities import inline_expansion_owner_scope
+    from NodeForge.semantic.function_instances import FunctionCompilationTrace
+    from NodeForge.core.compiler_identities import inline_expansion_owner_scope
 
     calls, session = _analyze('''def leaf(value: Float, __inline__=True) -> Float:
     return value + 1.0
@@ -269,7 +269,7 @@ result = leaf(2.0)
 
 def test_failed_inline_lowering_does_not_report_completed_dependency(monkeypatch):
     """A failed expansion cannot be fingerprinted as successfully realized."""
-    from NodeForge.function_instances import FunctionCompilationTrace
+    from NodeForge.semantic.function_instances import FunctionCompilationTrace
 
     calls, session = _analyze('''def leaf(value: Float, __inline__=True) -> Float:
     return value

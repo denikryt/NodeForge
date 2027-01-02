@@ -5,11 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge import catalog, environment_resolution, local_sources, packages
-from NodeForge.errors import CompileError
-from NodeForge.extensions.contracts import ExtensionCallableId
-from NodeForge.local_runtime import local_runtime_owner_key
+from NodeForge.environment import catalog, environment_resolution, local_runtime, local_sources, packages
+from NodeForge.core.errors import CompileError
+from NodeForge.core.extension_contracts import ExtensionCallableId
+from NodeForge.environment.local_runtime import local_runtime_owner_key
 from NodeForge.tests.unit.test_local_mesh_compute_registry import _prepare
+from NodeForge.core.source_catalog import _path_key
 
 pytestmark = pytest.mark.unit
 
@@ -21,6 +22,7 @@ def example_root(tmp_path, monkeypatch):
     root.mkdir(parents=True)
     original = catalog.catalog_dir
     monkeypatch.setattr(catalog, 'catalog_dir', lambda ns: root if ns == 'examples' else original(ns))
+    monkeypatch.setattr(local_runtime, 'catalog_dir', catalog.catalog_dir)
     monkeypatch.setattr(local_sources, '_local_sources_registry_path', lambda: tmp_path / 'trust.json')
     monkeypatch.setattr(local_sources, '_default_local_catalog_dir', lambda: tmp_path / 'Local')
     return root
@@ -53,7 +55,7 @@ def test_ast_only_discovery_executes_no_unselected_python(example_root):
     records = env.catalog('examples').records()
     assert [(entry.name, entry.kind) for entry in records] == [('erosion', 'runtime')]
     group = _prepare(root_code(), env)
-    target = ExtensionCallableId(('examples-runtime', 'core', catalog._path_key(source)), 'erosion')
+    target = ExtensionCallableId(('examples-runtime', 'core', _path_key(source)), 'erosion')
     assert env.extension_registry.contains(target)
     assert not marker.exists()
 
@@ -76,7 +78,7 @@ def test_nested_examples_dsl_and_python_share_one_directory_snapshot(example_roo
 
 def test_examples_owner_requires_real_core_root(example_root, tmp_path):
     """A runtime source outside the active Examples root is never authorized."""
-    from NodeForge.local_runtime import runtime_source_active
+    from NodeForge.environment.local_runtime import runtime_source_active
     path = write_python(example_root)
     foreign = write_python(tmp_path / 'outside')
     assert runtime_source_active('examples', path)
@@ -116,11 +118,11 @@ def test_python_symlinks_and_non_declarations_do_not_enter_catalog(example_root,
 
 def test_source_edit_and_removal_use_fresh_root_snapshots(example_root):
     """A source edit changes its fingerprint and deletion invalidates owner membership."""
-    from NodeForge.local_runtime import runtime_source_active
+    from NodeForge.environment.local_runtime import runtime_source_active
     file = write_python(example_root)
     first = environment_resolution._make_compilation_environment()
     _prepare(root_code(), first)
-    owner = ('examples-runtime', 'core', catalog._path_key(file))
+    owner = ('examples-runtime', 'core', _path_key(file))
     fingerprint = first.extension_registry.owner_fingerprint(owner)
     file.write_text(file.read_text().replace('2.0', '3.0'))
     second = environment_resolution._make_compilation_environment()
@@ -147,7 +149,7 @@ def test_top_level_python_is_explicit_only_not_legacy_wildcard(example_root):
 
 def test_examples_owner_rechecked_for_live_stages(example_root):
     """Source availability is checked without any stored permission flags."""
-    from NodeForge.local_runtime import runtime_source_active
+    from NodeForge.environment.local_runtime import runtime_source_active
     source = write_python(example_root)
     assert runtime_source_active('examples', source)
     assert not runtime_source_active('local', source)
@@ -178,7 +180,7 @@ def install_example_python(tmp_path, *, allow):
 
 def test_package_runtime_requires_active_install_owner(tmp_path, isolated_package_root, example_root):
     """Package Examples remain callable while installed, not after package removal."""
-    from NodeForge.local_runtime import runtime_source_active
+    from NodeForge.environment.local_runtime import runtime_source_active
     installed = install_example_python(tmp_path, allow=False)
     view = environment_resolution._make_compilation_environment()
     record = next(r for r in view.catalog('examples').records()

@@ -5,8 +5,8 @@ import pytest
 
 from NodeForge.blender.ir_lowering import BlenderIRLoweringContext, lower_body
 from NodeForge.blender.values import make_value
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 from NodeForge.tests.unit.test_root_input_semantics import _prepare
 
 

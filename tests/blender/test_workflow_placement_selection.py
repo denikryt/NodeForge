@@ -2,8 +2,8 @@
 import bpy
 import pytest
 
-from NodeForge import catalog, local_sources
-from NodeForge.blender import compile_workflow as workflow
+from NodeForge.environment import catalog, local_sources
+from NodeForge.workflow import compile_workflow as workflow
 from NodeForge.tests.blender.test_catalog_script_workflow import select_script
 from NodeForge.tests.blender.test_text_compile_operator import text_editor
 

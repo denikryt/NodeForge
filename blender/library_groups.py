@@ -8,9 +8,15 @@ from typing import TYPE_CHECKING
 
 import bpy
 
-from ..errors import CompileError, InternalCompilerError
-from .group_authority import is_authority_ineligible_group
-from ..compiler_identities import CORE_PACKAGE_ID, FunctionId, GroupCompilationIdentity, library_function_id_for_record, normalize_library_package_id
+from ..core.errors import CompileError, InternalCompilerError
+from .group_authority import is_authority_ineligible_group, find_unique_authoritative_group
+from ..core.compiler_identities import (
+    CORE_PACKAGE_ID,
+    FunctionId,
+    GroupCompilationIdentity,
+    library_function_id_for_record,
+    normalize_library_package_id,
+)
 from ..semantic.ir import IRFunctionMaterialization
 from .function_materializer import (
     FunctionMaterializationContext,
@@ -19,14 +25,16 @@ from .function_materializer import (
     LibraryFunctionMaterializationSpec,
     LibraryFunctionUpdateSpec,
 )
-from ..function_instances import (
-    FUNCTION_INSTANCE_KEY_PROP,
-    direct_library_owner_scope_for_id,
+from ..semantic.function_instances import (
+    FUNCTION_INSTANCE_KEY_PROP, direct_library_owner_scope_for_id,
+    FUNCTION_DEFINITION_OWNER_PROP,
 )
-from ..catalog import LibraryEntryRecord, _validate_resolved_record, load_library_entry_source_for_record
+from ..core.source_catalog import LibraryEntryRecord
+from ..environment.catalog import _validate_resolved_record, load_library_entry_source_for_record
+
 
 if TYPE_CHECKING:
-    from ..resolved_environment import ResolvedEnvironment
+    from ..environment.resolved_environment import ResolvedEnvironment
 
 _logger = logging.getLogger(__name__)
 
@@ -155,9 +163,9 @@ def _group_catalog_provenance(group) -> tuple[str, str]:
 
 def resolve_reloadable_library_entry(
     group, namespace: str | None = None, name: str | None = None,
-    *, resolved_environment: ResolvedEnvironment | None = None,
+    *, resolved_environment: ResolvedEnvironment,
 ) -> LibraryEntryRecord:
-    """Resolve persisted ownership from the supplied compilation snapshot or UI discovery."""
+    """Resolve persisted ownership from the supplied compilation snapshot."""
     stored_namespace, stored_name = _group_catalog_provenance(group)
     namespace = stored_namespace if namespace is None else namespace
     name = stored_name if name is None else name
@@ -173,9 +181,6 @@ def resolve_reloadable_library_entry(
             raise CompileError("Selected package function has no readable package provenance") from exc
         if not package_id or package_id == CORE_PACKAGE_ID:
             raise CompileError("Selected package function has no canonical package owner")
-    if resolved_environment is None:
-        from ..environment_resolution import resolve_environment
-        resolved_environment = resolve_environment()
     if namespace == "local":
         origin = str(group.get("nodeforge_library_source_origin") or "")
         if not origin:
@@ -332,7 +337,6 @@ def _library_metadata_matches(group, record: LibraryEntryRecord, *, instance_key
 
 def _find_owned_library_entry_group(record: LibraryEntryRecord, *, instance_key: str | None = None, transaction=None):
     """Find the sole live imported function group by ownership metadata."""
-    from .group_authority import find_unique_authoritative_group
     return find_unique_authoritative_group(
         lambda group: _library_metadata_matches(group, record, instance_key=instance_key),
         description=f"{record.namespace} {record.package_id or 'core'}/{record.name} "
@@ -343,8 +347,6 @@ def _find_owned_library_entry_group(record: LibraryEntryRecord, *, instance_key:
 
 def _validate_selected_library_owner(group, record, *, instance_key: str):
     """Reject ambiguous copies or a detached selected group before source mutation."""
-    from .group_authority import find_unique_authoritative_group
-    from ..function_instances import FUNCTION_DEFINITION_OWNER_PROP
     function_id = library_function_id_for_record(record)
     authoritative = group.get(FUNCTION_DEFINITION_OWNER_PROP)
     if authoritative and authoritative != function_id.stable_key():

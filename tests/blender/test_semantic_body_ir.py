@@ -2,7 +2,7 @@
 
 from helpers import *
 
-from NodeForge import compiler as compiler_module
+from NodeForge.workflow import compiler as compiler_module
 from NodeForge.blender import group_assembly as blender_group_assembly
 from NodeForge.blender import ir_lowering as blender_ir_lowering
 

@@ -5,9 +5,9 @@ import pytest
 from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.blender import raw_nodes
 from NodeForge.semantic.constants import TYPE_BUNDLE, TYPE_TOKEN_NAMES, TYPE_VECTOR
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 from NodeForge.blender.nodes import _socket_type_for
-from NodeForge.semantic.callable_contracts import source_argument_type_matches
+from NodeForge.core.class_types import source_argument_type_matches
 
 pytestmark = pytest.mark.unit
 

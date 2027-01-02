@@ -23,7 +23,7 @@ mkdir -p quality-reports "$work/unit-home" "$work/unit-tmp"
 ## Unit tests and coverage
 
 Run the entire unit suite in ordinary CPython, without an installed `bpy`
-module. Coverage of `NodeForge.semantic` includes branches; it is a report,
+module. Coverage of `NodeForge.semantic` and `NodeForge.core` includes branches; it is a report,
 not a pass/fail threshold.
 
 ```sh
@@ -32,7 +32,7 @@ not a pass/fail threshold.
     export TMPDIR="$work/unit-tmp" TMP="$work/unit-tmp" TEMP="$work/unit-tmp"
     "$python" -m pytest tests/unit --strict-markers -ra \
         --basetemp="$TMPDIR/pytest" --junitxml=quality-reports/unit.xml \
-        --cov=NodeForge.semantic --cov-branch --cov-report=term-missing \
+        --cov=NodeForge.semantic --cov=NodeForge.core --cov-branch --cov-report=term-missing \
         --cov-report=xml:quality-reports/coverage-unit.xml
 )
 ```
@@ -70,23 +70,50 @@ finished.
 
 ## Runtime quality checks
 
-Run Ruff, Basedpyright and the metrics script from the checkout root.
+Compilation orchestration lives in `workflow/`: it captures source selections,
+prepares semantic compilations and publishes through physical helpers in `blender/`.
+Mesh Compute declarations and buffer validation live in `mesh_compute/`;
+physical runtime bindings and transports live in `blender/mesh_compute/`.
+The public `extension_api.py` re-exports the context and runtime value classes
+owned by `blender/extension_context.py`.
+Reserved-name validation is shared through `semantic/source_bindings.py`, and
+AST path helpers through `semantic/parsing.py`. Native scalar producers live in
+`blender/constant_nodes.py`; `blender/input_delivery.py` owns input realization
+and vector construction.
+
+Run Import-linter, Ruff, Basedpyright and the metrics script from the checkout root.
 Ruff and the metrics script check runtime Python sources: root modules,
-`semantic/`, `blender/`, `extensions/`, `editor/` and `ui/`.
+`core/`, `environment/`, `mesh_compute/`, `semantic/`, `workflow/`, `blender/`, `extensions/`, `editor/` and `ui/`.
 
 ```sh
-runtime_dirs=(semantic/ blender/ extensions/ editor/ ui/)
+runtime_dirs=(core/ environment/ mesh_compute/ semantic/ workflow/ blender/ extensions/ editor/ ui/)
 "$work/venv/bin/ruff" check ./*.py "${runtime_dirs[@]}"
 "$python" tools/quality/metrics.py report
 "$python" tools/quality/metrics.py check
 "$work/venv/bin/basedpyright"
+export PYTHONPATH="$(dirname "$PWD")"
+"$work/venv/bin/lint-imports" --no-cache
 ```
+
+Import-linter checks the ordered owners in `pyproject.toml`: UI, editor,
+workflow, Blender, environment, extension registry, extension interface,
+semantic analysis, Mesh Compute declarations and core. Imports point toward
+lower owners. Forbidden contracts also check indirect paths, function-local
+imports and `TYPE_CHECKING` imports, including dependencies on `bpy` and public
+API facades. Run the command with the checkout parent on `PYTHONPATH` so that
+`NodeForge` resolves to this checkout. Its `.import_linter_cache/` directory is
+excluded from Git and extension builds; CI uses `--no-cache`.
+
+The boundary tests retain module-initialization cycle detection, relative
+import validation and checks against importing root public aliases from
+internal modules. Their production inventory matches Ruff and metrics;
+authoring examples, bundled packages, tests and tools have separate checks.
 
 Ruff checks the selected clean rules in `pyproject.toml`. Rules with
 pre-existing findings are excluded until addressed separately.
 
-Basedpyright checks `semantic/`, `errors.py`, `nf_types.py` and
-`compiler_identities.py` in basic mode. Existing diagnostics are tracked in
+Basedpyright checks `semantic/` and the selected shared contracts in `core/`
+configured in `pyproject.toml` in basic mode. Existing diagnostics are tracked in
 `.basedpyright/baseline.json`. Run the checker locally and commit removed
 baseline entries with their fixes. CI rejects new type errors and stale
 baseline entries. Do not add new errors to the baseline.

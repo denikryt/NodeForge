@@ -5,8 +5,8 @@ from pathlib import Path
 from bpy.types import Operator
 from bpy.props import StringProperty, BoolProperty
 
-from ..blender.source_workflow import current_text_or_none, read_editor_source
-from ..local_sources import (
+from ..workflow.source_workflow import current_text_or_none, read_editor_source
+from ..environment.local_sources import (
     local_source_roots, link_local_source_folder, unlink_local_source_folder,
     unlink_local_source_file, ensure_local_catalog_dir, create_local_folder,
     validate_new_local_name, delete_local_folder, save_local_source, delete_local_source,

@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import pytest
 
-from NodeForge.compiler_identities import (
+from NodeForge.core.compiler_identities import (
     CallSiteId, GroupCompilationIdentity, ModuleId, SourceDefinitionRef,
     inline_expansion_owner_scope, module_definition_function_id,
 )
-from NodeForge.errors import CompileError
-from NodeForge.function_instances import (
+from NodeForge.core.errors import CompileError
+from NodeForge.semantic.function_instances import (
     function_materialization_owner_scope, instance_key_for_materialization,
 )
-from NodeForge.resolved_environment import ResolvedEnvironment, ResolvedCatalog
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
+from NodeForge.semantic.source_environment import ResolvedCatalog
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRCall, IRFunctionMaterialization, IRFunctionMaterializationMode as Mode
 from NodeForge.semantic.source_callable_session import SourceCallableSession
@@ -153,7 +154,7 @@ def test_mixed_grouped_inline_recursive_cycle_is_rejected_before_backend(source)
 
 def test_inline_dependency_fingerprint_stable_until_semantic_body_or_default_changes():
     """An inline source change invalidates the physical parent without a new group."""
-    from NodeForge.function_instances import FunctionCompilationTrace, inline_semantic_fingerprint
+    from NodeForge.semantic.function_instances import FunctionCompilationTrace, inline_semantic_fingerprint
 
     original = '''def inner(value: Float, offset: Float = 2.0, __inline__=True) -> Float:
     return value + offset
@@ -176,7 +177,7 @@ result = inner(3.0)
 
 def test_inline_dependency_rejects_grouped_or_invalid_materialization():
     """Trace recording must never create an inline owner for physical SHARED calls."""
-    from NodeForge.function_instances import FunctionCompilationTrace, inline_semantic_fingerprint
+    from NodeForge.semantic.function_instances import FunctionCompilationTrace, inline_semantic_fingerprint
 
     calls, session = _analyze('''def leaf(value: Float, __inline__=True) -> Float:
     return value
@@ -197,7 +198,7 @@ result = leaf(3.0)
 def test_inline_fingerprint_includes_extension_revision():
     """A changed extension digest invalidates the same prepared source body."""
     from dataclasses import replace
-    from NodeForge.function_instances import inline_semantic_fingerprint
+    from NodeForge.semantic.function_instances import inline_semantic_fingerprint
     from NodeForge.semantic.source_callables import PreparedSourceCallable
 
     calls, session = _analyze('''def leaf(value: Float, __inline__=True) -> Float:

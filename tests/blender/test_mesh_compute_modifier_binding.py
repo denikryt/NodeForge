@@ -7,9 +7,9 @@ from array import array
 import bpy
 import pytest
 
-from NodeForge import local_sources
-from NodeForge.compiler import create_mesh_compute_modifier
-from NodeForge.blender import mesh_compute_runtime as runtime
+from NodeForge.environment import local_sources
+from NodeForge.workflow.compiler import create_mesh_compute_modifier
+from NodeForge.blender.mesh_compute import runtime
 
 pytestmark = pytest.mark.blender
 
@@ -110,14 +110,14 @@ def test_private_modifier_compile_and_explicit_evaluation(configured_local, mesh
 
 def test_modifier_binding_failure_rolls_back_before_commit(configured_local, mesh_object, monkeypatch):
     """A failing isolated source preparation leaves no published group/modifier."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     before_groups = {g.as_pointer() for g in bpy.data.node_groups}
     before_scenes = {s.as_pointer() for s in bpy.data.scenes}
 
     def reject(*args, **kwargs):
         raise RuntimeError("injected binding failure")
 
-    monkeypatch.setattr(runtime, "prepare_modifier_binding", reject)
+    monkeypatch.setattr(compiler, "prepare_modifier_binding", reject)
     with pytest.raises(RuntimeError, match="injected binding failure"):
         compiler.create_mesh_compute_modifier(SOURCE, mesh_object)
     assert not mesh_object.modifiers
@@ -221,7 +221,7 @@ def test_cutover_side_effects_rollback_with_group_savepoint():
 def test_typed_modifier_rejects_unsupported_source_before_blender_mutation(
         configured_local, mesh_object, source, reason):
     """Old interface syntax, wrong typed contracts and hidden runtime stages fail closed."""
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     before_groups = {item.as_pointer() for item in bpy.data.node_groups}
     before_scenes = {item.as_pointer() for item in bpy.data.scenes}

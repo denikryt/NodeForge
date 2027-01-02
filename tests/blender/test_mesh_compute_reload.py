@@ -5,8 +5,8 @@ from __future__ import annotations
 import bpy
 import pytest
 
-from NodeForge.compiler import create_mesh_compute_modifier, update_mesh_compute_modifier
-from NodeForge.blender import mesh_compute_runtime as runtime
+from NodeForge.workflow.compiler import create_mesh_compute_modifier, update_mesh_compute_modifier
+from NodeForge.blender.mesh_compute import runtime
 from NodeForge.tests.blender.test_mesh_compute_modifier_binding import (
     SOURCE, configured_local, mesh_object, _evaluated_positions,
 )
@@ -39,7 +39,7 @@ def test_reload_updates_python_kernel_preserving_gn_group_and_modifier(configure
     (configured_local / 'shift.py').write_text(_new_kernel_source())
     updated = update_mesh_compute_modifier(SOURCE, mesh_object)
     assert updated.as_pointer() != original_group
-    from NodeForge.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
+    from NodeForge.semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
     assert updated.get(FUNCTION_ROOT_OWNER_ID_PROP)
     assert mesh_object.modifiers[0].as_pointer() == original_modifier
     binding = runtime.get_modifier_binding(mesh_object)
@@ -65,7 +65,7 @@ def test_reload_precommit_error_restores_previous_group_callback_and_output(conf
 
     monkeypatch.setattr(runtime, 'prepare_modifier_binding', rejected)
     # Compiler imported this function by symbol, so monkeypatch its owner too.
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     monkeypatch.setattr(compiler, 'prepare_modifier_binding', rejected, raising=False)
     with pytest.raises(RuntimeError, match='injected Reload'):
         update_mesh_compute_modifier(SOURCE, mesh_object)
@@ -107,7 +107,7 @@ def test_reload_keeps_animated_modifier_input_path(configured_local, mesh_object
 
 def test_reload_partial_migration_raises_and_restores_exact_old_output(configured_local, mesh_object, monkeypatch):
     """A failure after a real modifier pointer/FCurve edit must restore all outputs."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     group = create_mesh_compute_modifier(SOURCE, mesh_object)
     binding = runtime.get_modifier_binding(mesh_object)
     runtime.evaluate_modifier_binding(mesh_object)
@@ -172,7 +172,7 @@ def test_reload_rejects_external_group_user_without_touching_state(configured_lo
 
 def test_reload_migrates_animated_parameters_and_restores_paths_after_precommit_failure(configured_local, mesh_object, monkeypatch):
     """Post-migration binding failure restores keyed frame values and GN geometry."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
     group = create_mesh_compute_modifier(SOURCE, mesh_object)
     mod = mesh_object.modifiers[0]
     amount_id = next(x.identifier for x in group.interface.items_tree
@@ -191,7 +191,7 @@ def test_reload_migrates_animated_parameters_and_restores_paths_after_precommit_
     (configured_local / 'shift.py').write_text(_new_kernel_source())
     def fail(*args, **kwargs):
         raise RuntimeError('injected failure after animated migration')
-    monkeypatch.setattr(runtime, 'prepare_modifier_binding', fail)
+    monkeypatch.setattr(compiler, 'prepare_modifier_binding', fail)
     with pytest.raises(RuntimeError, match='after animated migration'):
         update_mesh_compute_modifier(SOURCE, mesh_object)
     assert runtime.get_modifier_binding(mesh_object) is original

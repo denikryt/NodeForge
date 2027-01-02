@@ -4,8 +4,9 @@ import json
 
 import pytest
 
-from NodeForge import compiler, packages
-from NodeForge.catalog import _path_key
+from NodeForge.workflow import compiler
+from NodeForge.environment import packages
+from NodeForge.core.source_catalog import _path_key
 
 pytestmark = pytest.mark.blender
 
@@ -53,7 +54,7 @@ def test_package_add_selects_individual_definition_and_reuses_owner(tmp_path):
 
 def test_local_add_requires_unambiguous_entry(tmp_path, monkeypatch):
     """Single-definition Add succeeds; a file with two entries cannot pick one arbitrarily."""
-    from NodeForge import local_sources
+    from NodeForge.environment import local_sources
     root = tmp_path / 'local'
     root.mkdir()
     single = root / 'single.nf'
@@ -69,7 +70,7 @@ def test_local_add_requires_unambiguous_entry(tmp_path, monkeypatch):
 
 def test_package_module_definition_selected_reload_in_place(tmp_path):
     """Reload uses an exported def identity, not the containing .nf library file."""
-    from NodeForge.environment_resolution import resolve_environment
+    from NodeForge.environment.environment_resolution import resolve_environment
     packages.set_packages_dir_for_tests(tmp_path / 'packages')
     try:
         packages.install_package_directory(_manifest(tmp_path))
@@ -92,7 +93,7 @@ def test_package_module_definition_selected_reload_in_place(tmp_path):
 
 def test_local_catalog_add_reuses_one_resolved_environment(tmp_path, monkeypatch):
     """Catalog discovery and function Add must use the same environment revision."""
-    from NodeForge import local_sources
+    from NodeForge.environment import local_sources
     root = tmp_path / 'local'
     root.mkdir()
     (root / 'one.nf').write_text(

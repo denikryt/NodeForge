@@ -2,14 +2,14 @@ from helpers import *
 
 from NodeForge.blender import library_groups
 
-from NodeForge import local_sources
+from NodeForge.environment import local_sources
 
 import json
 import tempfile
 from pathlib import Path
 
-from NodeForge import packages
-from NodeForge import environment_resolution
+from NodeForge.environment import packages
+from NodeForge.environment import environment_resolution
 from NodeForge.semantic import source_callable_session
 
 
@@ -259,7 +259,9 @@ def test_native_only_library_entry_is_not_reloadable():
             group["nodeforge_library_name"] = "reload_native"
             group["nodeforge_package_id"] = "vendor.native_reload"
             try:
-                library_groups.resolve_reloadable_library_entry(group)
+                library_groups.resolve_reloadable_library_entry(
+                    group, resolved_environment=environment_resolution.resolve_environment(),
+                )
             except CompileError as exc:
                 check("no reloadable .nf source" in str(exc), f"unexpected native-only reload error: {exc}")
             else:

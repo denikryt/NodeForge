@@ -2,9 +2,9 @@
 
 import pytest
 
-from NodeForge import environment_resolution, local_sources
-from NodeForge.compiler_identities import GroupCompilationIdentity
-from NodeForge.errors import CompileError
+from NodeForge.environment import environment_resolution, local_sources
+from NodeForge.core.compiler_identities import GroupCompilationIdentity
+from NodeForge.core.errors import CompileError
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.runtime_capabilities import RuntimeRole
 from NodeForge.semantic.source_callable_session import SourceCallableSession

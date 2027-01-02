@@ -2,8 +2,8 @@
 
 import pytest
 
-from NodeForge.compiler_identities import BindingId
-from NodeForge.errors import InternalCompilerError
+from NodeForge.core.compiler_identities import BindingId
+from NodeForge.core.errors import InternalCompilerError
 from NodeForge.semantic.object_semantics import ObjectSemanticRegistry
 from NodeForge.semantic.values import ObjectInfoState, ObjectSemanticId, ObjectSemanticSnapshot
 

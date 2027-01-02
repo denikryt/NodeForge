@@ -12,18 +12,12 @@ from pathlib import Path
 import pytest
 
 import NodeForge
-from NodeForge import packages
-from NodeForge.errors import CompileError
-from NodeForge.compiler_identities import library_function_id, local_function_id
-from NodeForge.resolved_environment import (
-    PackageCallableExport,
-    ResolvedCatalog,
-    ResolvedCompileErrorFailure,
-    ResolvedEnvironment,
-    ResolvedOSErrorFailure,
-    ResolvedPackageNamespace,
-)
-from NodeForge.environment_resolution import resolve_environment
+from NodeForge.environment import packages
+from NodeForge.core.errors import CompileError
+from NodeForge.core.compiler_identities import library_function_id, local_function_id
+from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedCatalog, ResolvedCompileErrorFailure, ResolvedOSErrorFailure, ResolvedPackageNamespace
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
+from NodeForge.environment.environment_resolution import resolve_environment
 
 
 @dataclass(frozen=True)
@@ -183,7 +177,7 @@ def test_resolve_environment_reads_manifest_snapshot_once_and_builds_owner_names
         calls["snapshot"] += 1
         return (manifest,)
 
-    from NodeForge import catalog, local_sources
+    from NodeForge.environment import catalog, local_sources
 
     monkeypatch.setattr(packages, "active_package_manifest_snapshot", snapshot)
     monkeypatch.setattr(packages, "library_roots_from_manifests", lambda namespace, manifests: ())
@@ -218,7 +212,7 @@ def test_existing_environment_is_stable_and_later_resolution_observes_new_owner_
             contents={},
             ),)
 
-    from NodeForge import catalog, local_sources
+    from NodeForge.environment import catalog, local_sources
 
     monkeypatch.setattr(packages, "active_package_manifest_snapshot", snapshot)
     monkeypatch.setattr(packages, "library_roots_from_manifests", lambda namespace, manifests: ())
@@ -242,7 +236,7 @@ def test_malformed_local_registry_is_captured_once_and_replayed_without_discover
 ):
     """Actual Local registry parsing becomes one completed deferred failure result."""
     _import_compiler_with_fake_bpy(monkeypatch)
-    from NodeForge import local_sources
+    from NodeForge.environment import local_sources
 
     registry_path = tmp_path / "local_sources.json"
     local_root = tmp_path / "local"
@@ -276,7 +270,7 @@ def _import_compiler_with_fake_bpy(monkeypatch):
     fake_bpy.app = types.SimpleNamespace(driver_namespace={})
     fake_bpy.data = types.SimpleNamespace(node_groups=[])
     monkeypatch.setitem(sys.modules, "bpy", fake_bpy)
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
 
     return compiler
 
@@ -338,7 +332,7 @@ def test_source_call_migration_removes_v1_extension_execution_and_keeps_v2_bound
     assert not (root / "statement_compiler.py").exists()
     local_source = (root / "blender/local_functions.py").read_text(encoding="utf-8")
     semantic_source = (root / "semantic/analysis.py").read_text(encoding="utf-8")
-    catalog_source = (root / "catalog.py").read_text(encoding="utf-8")
+    catalog_source = (root / "environment" / "catalog.py").read_text(encoding="utf-8")
     library_group_source = (root / "blender" / "library_groups.py").read_text(encoding="utf-8")
     assert "def compile_local_function_call" not in local_source
     assert "CallableKind.SYSTEM" not in semantic_source
@@ -349,17 +343,18 @@ def test_source_call_migration_removes_v1_extension_execution_and_keeps_v2_bound
 
 def test_source_callable_session_uses_exact_resolved_record_without_live_discovery(tmp_path):
     """Local module preparation reuses the exact indexed source snapshot during one attempt."""
-    from NodeForge.catalog import LibraryEntryRecord
-    from NodeForge.compiler_identities import ModuleId, GroupCompilationIdentity, module_definition_function_id
-    from NodeForge.local_index import LocalSourceIndex
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.core.source_catalog import LibraryEntryRecord
+    from NodeForge.core.compiler_identities import ModuleId, GroupCompilationIdentity, module_definition_function_id
+    from NodeForge.core.local_index import LocalSourceIndex
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.source_callable_session import SourceCallableSession
     from NodeForge.semantic.call_resolution import CallableEnvironment
     from NodeForge.semantic.builtin_registry import BUILTIN_NAMES
 
     source_path = tmp_path / 'selected.nf'
     source_path.write_text('def selected(x: Float) -> Float:\n    return x\n', encoding='utf-8')
-    from NodeForge.local_sources import _path_key
+    from NodeForge.environment.local_sources import _path_key
     record = LibraryEntryRecord('local', 'selected', 'source', source_path,
                                 source_path=source_path, source_origin=_path_key(source_path))
     environment = ResolvedEnvironment({
@@ -433,7 +428,7 @@ def test_compilation_modules_do_not_call_live_resolution_apis():
     sources = {
         name: (root / name).read_text(encoding="utf-8")
         for name in (
-            "compiler.py",
+            "workflow/compiler.py",
             "semantic/analysis.py",
             "semantic/expression_facts.py",
             "semantic/extension_calls.py",

@@ -4,8 +4,8 @@ from types import MappingProxyType
 
 import pytest
 
-from NodeForge.nf_types import NFType
-from NodeForge.type_capabilities import (
+from NodeForge.core.nf_types import NFType
+from NodeForge.core.type_capabilities import (
     ATTRIBUTE_DATA_TYPES,
     CAPTURE_ITEM_TYPES,
     REPEAT_ITEM_TYPES,
@@ -14,7 +14,7 @@ from NodeForge.type_capabilities import (
 from NodeForge.semantic.builtin_calls import _capture_result_type
 from NodeForge.blender.geometry import _attribute_data_type
 from NodeForge.blender.ir_lowering import _repeat_item_type_for_nf_type
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 pytestmark = pytest.mark.unit
 

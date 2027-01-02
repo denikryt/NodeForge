@@ -24,3 +24,4 @@ package_install/nodeforge.nodes*.zip
 # Inspector runs and node-generation test reports are local build artifacts.
 tools/nodegen/data/inspection/
 nodegen-results/
+.import_linter_cache/

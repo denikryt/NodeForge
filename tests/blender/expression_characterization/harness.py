@@ -20,9 +20,10 @@ for _path in (ROOT, PACKAGE_PARENT):
 
 import bpy
 
-from NodeForge import compiler, local_sources, packages
-from NodeForge.function_instances import FUNCTION_INSTANCE_KEY_PROP, FUNCTION_DEFINITION_OWNER_PROP
-from NodeForge.errors import CompileError
+from NodeForge.workflow import compiler
+from NodeForge.environment import local_sources, packages
+from NodeForge.semantic.function_instances import FUNCTION_INSTANCE_KEY_PROP, FUNCTION_DEFINITION_OWNER_PROP
+from NodeForge.core.errors import CompileError
 
 HERE = Path(__file__).resolve().parent
 CASES_DIR = HERE / "cases"
@@ -92,8 +93,8 @@ def _socket_ref(sockets, socket):
 
 def _interface_snapshot(group):
     """Return ordered interface-socket state relevant to compilation behavior."""
-    from NodeForge.class_socket_contracts import read_class_socket_contracts
-    from NodeForge.semantic.class_types import runtime_type_payload
+    from NodeForge.semantic.class_socket_contracts import read_class_socket_contracts
+    from NodeForge.core.class_types import runtime_type_payload
     class_contracts = read_class_socket_contracts(group)
     result = []
     for item in group.interface.items_tree:
@@ -495,9 +496,9 @@ def _case_local_sources(case_id):
 
 def _normalize_local_class_identity(result, fixture):
     """Keep Local class snapshots portable while preserving distinct owner/schema IDs."""
-    from NodeForge.catalog import _path_key
-    from NodeForge.compiler_identities import ModuleId
-    from NodeForge.semantic.class_types import ClassType, class_type_marker
+    from NodeForge.core.source_catalog import _path_key
+    from NodeForge.core.compiler_identities import ModuleId
+    from NodeForge.core.class_types import ClassType, class_type_marker
     origins = {}
     markers = {}
     schemas = {}

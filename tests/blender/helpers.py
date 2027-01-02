@@ -16,13 +16,13 @@ import bpy
 import pytest
 
 import NodeForge
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 from NodeForge.blender.group_build_request import BlenderGroupBuildRequest
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.blender import generated_resources
 from NodeForge.blender import group_backend as blender_group_backend
 from NodeForge.blender.values import Value
-from NodeForge.environment_resolution import resolve_environment
+from NodeForge.environment.environment_resolution import resolve_environment
 from NodeForge.semantic import builtin_registry as registry
 
 
@@ -109,11 +109,11 @@ def prepared_create_or_update(source, name, *, existing_group=None, build_option
     synthesizes legacy input_*/output() declarations.
     """
     from uuid import uuid4
-    from NodeForge.compiler_identities import (
+    from NodeForge.core.compiler_identities import (
         ModuleId, GroupCompilationIdentity, module_definition_function_id,
         parse_module_definition_function_id,
     )
-    from NodeForge.function_instances import module_definition_owner_scope
+    from NodeForge.semantic.function_instances import module_definition_owner_scope
     from NodeForge.semantic.source_modules import parse_source_module, resolve_source_module
     from NodeForge.semantic.function_signatures import compile_function_signature
     from NodeForge.semantic.source_callables import serialize_local_signature

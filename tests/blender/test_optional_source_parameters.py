@@ -4,6 +4,7 @@ import bpy
 import pytest
 
 from helpers import compile_root
+from NodeForge.workflow import root_update
 from NodeForge.blender.interface import _get_group_input_declarations
 from NodeForge.semantic.constants import TYPE_TOKEN_NAMES
 from NodeForge.blender.nodes import _socket_type_for
@@ -273,7 +274,7 @@ def test_bool_compare_absence_preserves_native_compare():
 @pytest.mark.parametrize("selector,diagnostic", [("Geometry", "expects GEOMETRY"), ("Missing", "Missing")])
 def test_absent_raw_operand_does_not_bypass_destination_validation(selector, diagnostic):
     """Missing or incompatible raw sockets remain compile errors."""
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
     with pytest.raises(CompileError, match=diagnostic):
         _compile(f"def f(x: Float=None, __inline__=True):\n"
                  f"    return node('GeometryNodeTransform', inputs={{'{selector}':x}}, output='Geometry',typ=Geometry)\n"
@@ -283,7 +284,7 @@ def test_absent_raw_operand_does_not_bypass_destination_validation(selector, dia
 def test_grouped_extension_absence_is_not_exposed_to_python(tmp_path):
     """Grouped extension receives real child socket; inline failure precedes backend."""
     import builtins
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
     from test_extension_boundary_matrix import _package
     _package(tmp_path, name="optional_transport", interface="""from typing import Annotated
 from NodeForge import Geometry, EvaluationMode
@@ -393,7 +394,7 @@ def test_root_promotion_none_default_keeps_manual_root_socket():
 def test_failed_root_output_after_child_preparation_keeps_published_state(monkeypatch):
     """Failure after candidate child construction must leave all old native IDs intact."""
     from NodeForge.blender import root_outputs
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
     prefix = "def f(x: Geometry=None):\n    return {}\n"
     tree = _compile(prefix.format("x") + "output(f(input(Geometry)))")
     node, = _nodes(tree, "GeometryNodeGroup")
@@ -412,7 +413,7 @@ def test_failed_root_output_after_child_preparation_keeps_published_state(monkey
     def fail(*args):
         original(*args)
         raise CompileError("injected failure after prepared optional child")
-    monkeypatch.setattr(root_outputs, "bind_root_outputs", fail)
+    monkeypatch.setattr(root_update, "bind_root_outputs", fail)
     with pytest.raises(CompileError, match="injected failure"):
         _compile(prefix.format("transform(x)") + "output(f())", tree)
     assert (snapshot(tree), snapshot(child)) == before
@@ -437,8 +438,8 @@ def test_delivery_intent_map_is_tree_local_and_absence_never_removes_links():
     """Ordinary real delivery leaves no intent, absence protects the exact destination."""
     from NodeForge.blender.input_delivery import deliver_input, input_intent_key
     from NodeForge.blender.values import AbsentOperand, Value
-    from NodeForge.nf_types import NFType
-    from NodeForge.errors import CompileError
+    from NodeForge.core.nf_types import NFType
+    from NodeForge.core.errors import CompileError
 
     tree = bpy.data.node_groups.new("NF_intent_test", "GeometryNodeTree")
     other = bpy.data.node_groups.new("NF_intent_other", "GeometryNodeTree")
@@ -462,7 +463,7 @@ def test_delivery_intent_map_is_tree_local_and_absence_never_removes_links():
 
 def test_sibling_inline_calls_share_actual_and_absent_intent(monkeypatch):
     """Map ownership is shared through the exact working tree, not by call occurrence."""
-    from NodeForge.blender import root_update
+    from NodeForge.workflow import root_update
     from NodeForge.blender.input_delivery import input_intent_key
     original = root_update.reconcile_working_root
     inspected = []
@@ -494,7 +495,7 @@ def test_optional_native_defaults_and_socket_identity_survive_save_reopen(tmp_pa
         import sys
         sys.path.insert(0, {parent!r})
         import bpy
-        from NodeForge import compiler
+        from NodeForge.workflow import compiler
         from NodeForge.blender.interface import _get_group_input_declarations
         prefix = "def f(x: Float=None):\\n    return cube(x)\\noutput(f())"
         tree = bpy.data.node_groups.new("NF_optional_reopen", "GeometryNodeTree")

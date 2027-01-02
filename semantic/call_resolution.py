@@ -7,16 +7,33 @@ from enum import Enum, auto
 from types import MappingProxyType
 from typing import Mapping, TYPE_CHECKING
 
-from ..compiler_identities import FunctionId, SourceDefinitionRef, library_function_id, library_function_id_for_record
-from ..errors import CompileError
+from ..core.compiler_identities import (
+    FunctionId,
+    SourceDefinitionRef,
+    library_function_id,
+    library_function_id_for_record,
+)
+from ..core.source_catalog import ambiguous_callable_error
+from ..core.errors import CompileError
 from .group_context import GROUP_CONTEXT_SPECS, GroupContextSlot
-from ..extensions.contracts import ExtensionCallableId, TypeSpec, validate_extension_argument_positions, validate_structured_static_positions
-from ..nf_types import NFType
-from .class_types import ClassType, RuntimeType
+from ..core.extension_contracts import (
+    ExtensionCallableId,
+    TypeSpec,
+    validate_extension_argument_positions,
+    validate_structured_static_positions,
+)
+from ..core.nf_types import NFType
+from ..core.class_types import ClassType, RuntimeType
 from .ir import IRFunctionMaterialization, IRExtensionMaterialization
 
+from .source_bindings import (
+    SourceDefinitionBinding, LocalDirectoryNamespaceBinding, SourceModuleNamespaceBinding,
+    LibraryBinding,
+)
+from ..core.local_index import LocalDirectoryCandidate
+
 if TYPE_CHECKING:
-    from ..resolved_environment import PackageCallableExport
+    from .source_environment import PackageCallableExport
 
 
 class CallableKind(Enum):
@@ -50,7 +67,6 @@ class ResolvedCallable:
             if self.target is None or not isinstance(self.library_function_id, FunctionId):
                 raise ValueError("library call resolution requires binding and FunctionId")
         elif self.kind is CallableKind.MODULE_DEFINITION:
-            from .source_bindings import SourceDefinitionBinding
             if not isinstance(self.target, SourceDefinitionBinding) or self.library_function_id is not None:
                 raise TypeError("module source call requires an exact SourceDefinitionBinding")
         elif self.kind is CallableKind.EXTENSION:
@@ -93,7 +109,6 @@ class CallableEnvironment:
             if not isinstance(alias, str) or not alias or getattr(binding, "source_name", None) != alias:
                 raise TypeError("package_namespaces must map source aliases to package bindings")
         object.__setattr__(self, "package_namespaces", MappingProxyType(package_namespaces))
-        from .source_bindings import LocalDirectoryNamespaceBinding, SourceModuleNamespaceBinding
         local_namespaces = dict(self.local_namespaces)
         for alias, binding in local_namespaces.items():
             if not isinstance(binding, (LocalDirectoryNamespaceBinding, SourceModuleNamespaceBinding)) or binding.source_name != alias:
@@ -350,7 +365,6 @@ class AnalyzedCall:
             raise TypeError("result must be a call result specification")
 
 
-
 @dataclass(frozen=True)
 class _UnresolvedCallable:
     """Sentinel preserving established diagnostics after pure name resolution."""
@@ -361,7 +375,6 @@ UNRESOLVED = _UnresolvedCallable()
 
 def _resolved_from_library_binding(source_name: str, binding) -> ResolvedCallable:
     """Build the existing canonical call target for one exact library binding."""
-    from .source_bindings import SourceDefinitionBinding
     if isinstance(binding, SourceDefinitionBinding):
         return ResolvedCallable(CallableKind.MODULE_DEFINITION, source_name, binding)
     extension_callable_id = getattr(binding, "extension_callable_id", None)
@@ -388,10 +401,8 @@ def _resolved_from_package_export(source_name: str, export) -> ResolvedCallable:
     if record is None:
         raise ValueError("package export has no semantic target")
     if getattr(export, "definition", None) is not None:
-        from .source_bindings import SourceDefinitionBinding
         binding = SourceDefinitionBinding("functions", export.name, record, export.definition, export.source_snapshot)
         return ResolvedCallable(CallableKind.MODULE_DEFINITION, source_name, binding)
-    from .source_bindings import LibraryBinding
 
     binding = LibraryBinding("functions", export.name, record, None)
     function_id = library_function_id("functions", export.package_id, export.name)
@@ -438,8 +449,6 @@ def _local_candidate_spelling(alias, binding, environment):
 
 def local_directory_candidates_for_unqualified(name, environment):
     """Select canonical .nf candidates from opted-in frozen directory namespaces."""
-    from ..local_index import LocalDirectoryCandidate
-    from .source_bindings import LibraryBinding
 
     if name in environment.callable_builtins or name in {"output", "store", "panel"}:
         return ()
@@ -468,7 +477,6 @@ def _qualified_local_spellings(name, environment):
     """Return verified Local qualifications for a value-bound or ambiguous name."""
     return tuple(spelling for alias, binding in local_directory_candidates_for_unqualified(name, environment)
                  if (spelling := _local_candidate_spelling(alias, binding, environment)) is not None)
-
 
 
 def non_callable_source_binding_error(name: str, environment: CallableEnvironment) -> CompileError:
@@ -525,26 +533,10 @@ def resolve_package_callable(
     return _resolved_from_package_export(f"{package_alias}.{member}", export)
 
 
-def ambiguous_callable_error(name, labels, suggestions=(), *, package=False):
-    """Format candidate ambiguity at the shared Local/package resolution boundary."""
-    if package:
-        return CompileError(
-            f"Ambiguous callable {name!r}: {', '.join(labels)}. "
-            "Use a qualified package call or an import alias to select one candidate."
-        )
-    message = f"Ambiguous callable {name!r}.\n\nCandidates:\n" + "\n".join(f"  {label}" for label in labels)
-    if suggestions:
-        message += "\n\nUse an explicit import:\n" + "\n".join(f"  {item}" for item in suggestions)
-    return CompileError(message)
-
-
 def resolve_local_callable(alias, member, environment):
     """Resolve one frontend-only directory alias to an existing library call target."""
-    from .source_bindings import LibraryBinding
-    from ..local_index import LocalDirectoryCandidate
 
     binding = environment.local_namespaces[alias]
-    from .source_bindings import SourceModuleNamespaceBinding
     if isinstance(binding, SourceModuleNamespaceBinding):
         return ResolvedCallable(CallableKind.MODULE_DEFINITION, f"{alias}.{member}", binding.member(member))
     record = binding.index_snapshot.resolve_member(binding.directory, member)

@@ -5,11 +5,13 @@ from __future__ import annotations
 import bpy
 import pytest
 
-from NodeForge import catalog, local_sources, ui
+from NodeForge.environment import local_runtime
+from NodeForge.environment import catalog, local_sources
+from NodeForge import ui
 from NodeForge.ui import context as ui_context
 from NodeForge.ui import lists as ui_lists
 from NodeForge.ui import panels as ui_panels
-from NodeForge.blender import mesh_compute_runtime as runtime
+from NodeForge.blender.mesh_compute import runtime
 from NodeForge.tests.blender.test_mesh_compute_modifier_binding import (
     SOURCE, mesh_object, _evaluated_positions,
 )
@@ -25,6 +27,7 @@ def selected_examples(tmp_path, monkeypatch):
     folder.mkdir(parents=True)
     existing = catalog.catalog_dir
     monkeypatch.setattr(catalog, 'catalog_dir', lambda ns: bundled if ns == 'examples' else existing(ns))
+    monkeypatch.setattr(local_runtime, 'catalog_dir', catalog.catalog_dir)
     monkeypatch.setattr(local_sources, '_local_sources_registry_path', lambda: tmp_path / 'consent.json')
     (folder / 'shift.py').write_text('from NodeForge import mesh_compute\n'
         '@mesh_compute(writes=("height",))\n'
@@ -71,7 +74,7 @@ def _select_source(nf):
 def test_selected_examples_compiles_modifier_and_removed_owner_fails_closed(
         selected_examples, registered_ui, mesh_object):
     """Examples compile without grants and invalidate when the source disappears."""
-    from NodeForge.local_runtime import runtime_source_active
+    from NodeForge.environment.local_runtime import runtime_source_active
     bundled, nf = selected_examples
     _select_mesh(mesh_object)
     _select_source(nf)
@@ -108,8 +111,8 @@ def test_examples_modifier_poll_and_stale_source_failure(
 
 def test_examples_python_cannot_be_published_as_regular_library_group(selected_examples):
     """An explicitly selected Python callback cannot bypass root modifier authority."""
-    from NodeForge.compiler import create_examples_source_group
-    from NodeForge.errors import CompileError
+    from NodeForge.workflow.compiler import create_examples_source_group
+    from NodeForge.core.errors import CompileError
     bundled, nf = selected_examples
 
     with pytest.raises(CompileError, match='unavailable'):

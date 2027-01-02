@@ -6,7 +6,7 @@ import ast
 from types import SimpleNamespace
 
 import pytest
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
 
@@ -16,9 +16,9 @@ from NodeForge.semantic.call_resolution import (
     UNRESOLVED,
     resolve_simple_callable,
 )
-from NodeForge.compiler_identities import library_function_id
+from NodeForge.core.compiler_identities import library_function_id
 from NodeForge.semantic.call_modifiers import extract_function_call_modifiers
-from NodeForge.extensions.contracts import ExtensionCallableId
+from NodeForge.core.extension_contracts import ExtensionCallableId
 
 
 pytestmark = pytest.mark.unit
@@ -36,7 +36,7 @@ def _extension_id(name: str, package_id: str = "vendor.pkg") -> ExtensionCallabl
 
 def _package_binding(alias: str, exports: dict[str, ExtensionCallableId], *, package_id="vendor.pkg"):
     """Return one exact source package binding for pure resolver tests."""
-    from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
+    from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedPackageNamespace
     from NodeForge.semantic.source_bindings import PackageNamespaceBinding
 
     namespace = ResolvedPackageNamespace(
@@ -224,8 +224,8 @@ def test_local_or_explicit_import_collision_with_package_is_ambiguous(tmp_path, 
     with pytest.raises(Exception, match="Ambiguous callable 'foo'"):
         resolve_simple_callable("foo", CallableEnvironment(frozenset(), {}, {"foo": binding}, {"pkg": package}))
 
-    from NodeForge import catalog
-    from NodeForge.local_index import LocalSourceIndex
+    from NodeForge.environment import catalog
+    from NodeForge.core.local_index import LocalSourceIndex
     from NodeForge.semantic import call_resolution
     from NodeForge.semantic.source_bindings import LocalDirectoryNamespaceBinding
     (tmp_path / 'terrain').mkdir()
@@ -261,6 +261,7 @@ def test_resolver_module_has_no_live_catalog_package_or_system_discovery_imports
     source = Path(module.__file__).read_text(encoding="utf-8")
     assert "from .library import" not in source
     assert "from .packages import" not in source
+    assert "from ..environment" not in source
     assert "from .systems.registry import" not in source
     assert "import bpy" not in source
     assert "from .values import" not in source
@@ -270,7 +271,7 @@ def test_resolver_module_has_no_live_catalog_package_or_system_discovery_imports
 def test_object_info_method_syntax_is_classified_by_semantic_analysis():
     """Object.info is represented as a resolved compiler-owned call, not dynamic dispatch."""
     from types import MappingProxyType
-    from NodeForge.compiler_identities import BindingId
+    from NodeForge.core.compiler_identities import BindingId
     from NodeForge.semantic.constants import TYPE_OBJECT
     from NodeForge.semantic.analysis import (
         RuntimeBindingSymbol,

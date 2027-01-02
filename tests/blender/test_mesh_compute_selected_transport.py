@@ -7,9 +7,9 @@ import importlib.util
 import bpy
 import pytest
 
-from NodeForge.compiler import create_mesh_compute_modifier
-from NodeForge.blender import mesh_compute_runtime as runtime
-from NodeForge.blender.mesh_compute_transports import direct_mesh_update
+from NodeForge.workflow.compiler import create_mesh_compute_modifier
+from NodeForge.blender.mesh_compute import runtime
+from NodeForge.blender.mesh_compute.transports import direct_mesh_update
 from test_mesh_compute_modifier_binding import SOURCE, configured_local, mesh_object
 
 
@@ -54,7 +54,7 @@ def test_single_proxy_prepare_failure_clears_output_without_partial_pointer(conf
 
 def test_no_experimental_carrier_backends_remain():
     """Selected publication is importable; removed benchmark candidates are not."""
-    parent = 'NodeForge.blender.mesh_compute_transports'
+    parent = 'NodeForge.blender.mesh_compute.transports'
     assert importlib.util.find_spec(parent + '.direct_mesh_update') is not None
     assert importlib.util.find_spec(parent + '.attribute_transfer') is None
     assert importlib.util.find_spec(parent + '.cached_attribute_transfer') is None

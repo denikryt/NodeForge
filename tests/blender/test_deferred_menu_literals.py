@@ -5,7 +5,7 @@ import pytest
 
 from helpers import compile_root
 from NodeForge.blender import raw_nodes
-from NodeForge.blender.root_update import RootUpdateError
+from NodeForge.workflow.root_update import RootUpdateError
 
 pytestmark = pytest.mark.blender
 
@@ -65,8 +65,8 @@ def test_menu_rejects_deferred_non_string_type_at_physical_boundary():
     """A typed numeric constant cannot bypass the strict Menu String contract."""
     from NodeForge.blender.input_delivery import validate_input
     from NodeForge.blender.values import DeferredConstant
-    from NodeForge.errors import CompileError
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.errors import CompileError
+    from NodeForge.core.nf_types import NFType
 
     tree = bpy.data.node_groups.new('NFTest_Menu_Deferred_Type', 'GeometryNodeTree')
     node = tree.nodes.new('GeometryNodeResampleCurve')

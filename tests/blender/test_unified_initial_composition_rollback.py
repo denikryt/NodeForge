@@ -42,7 +42,7 @@ def test_late_mixed_statement_failure_removes_partially_created_level_zero_nodes
         return result
 
     monkeypatch.setattr(ir_lowering, '_cube_geometry', fail_second_cube)
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow.root_update import RootUpdateError
     with pytest.raises(RootUpdateError, match='second cube failure') as error:
         tree = compile_root('a = cube(1)\nb = cube(2)\n', tree).published_tree
     assert not error.value.may_have_mutated

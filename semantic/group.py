@@ -4,25 +4,37 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
+from typing import cast
 
 from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 from . import builtin_registry
 from .call_resolution import CallableEnvironment
 from .callable_contracts import GroupInterfaceContract
-from ..compiler_identities import GroupCompilationIdentity, ModuleId
+from ..core.compiler_identities import GroupCompilationIdentity, ModuleId, library_owner_key
 from .constants import TYPE_TOKEN_NAMES, _ALLOWED_CONSTS
-from ..errors import CompileError, InternalCompilerError
-from ..extensions.contracts import ExtensionCallableId
+from ..core.errors import CompileError, InternalCompilerError
+from ..core.extension_contracts import ExtensionCallableId
 from .source_bindings import (
     LibraryBinding, PackageNamespaceBinding, LocalDirectoryNamespaceBinding,
+    _validate_registered_name_bindings,
     SourceModuleNamespaceBinding, SourceDefinitionBinding,
 )
-from ..extensions.registry import library_owner_key
 from .parsing import _assigned_names, _binding_names, _extract_function_imports, normalized_statements
-from .source_modules import SourceModuleSnapshot, SourceCallGraph, parse_source_module, resolve_source_module, resolve_source_call_graph
-from .runtime_bindings import allows_existing_top_level_shadow, format_reserved_binding_label
+from .source_modules import (
+    SourceModuleSnapshot,
+    SourceCallGraph,
+    parse_source_module,
+    resolve_source_module,
+    resolve_source_call_graph,
+)
 from .body import BodyOwner, BodyEntryState, CompileTimeEffects, BodyServices, BodyMode, lower_basic_body
 from .ir import IRBody
+from .services import LocalRuntimeAdmission, SourceEnvironment
+
+from ..core.local_index import LocalDirectoryCandidate
+from .source_callable_session import SourceCallableSession
+from .runtime_capabilities import RuntimeRole
+from .source_definition_contract import validate_source_definition_contract
 
 
 @dataclass(frozen=True)
@@ -68,7 +80,7 @@ def _validate_import_bindings(
     import_pairs,
     body_stmts,
     local_function_defs,
-    resolved_environment,
+    resolved_environment: SourceEnvironment,
     inherited_imports=None,
     additional_reserved_names=frozenset(),
     inherited_local_namespaces=None,
@@ -111,7 +123,6 @@ def _validate_import_bindings(
                 if getattr(runtime, "kind", None) != "runtime":
                     raise
                 selected = runtime
-            from ..local_index import LocalDirectoryCandidate
             if path and not isinstance(selected, LocalDirectoryCandidate):
                 # The module itself is a file; the imported name selects a def.
                 record = selected
@@ -129,7 +140,6 @@ def _validate_import_bindings(
                 # position simultaneously. Explicit directory-member imports
                 # resolve the directory; a file-qualified member resolves the
                 # module only when the path is not a directory.
-                from ..local_index import LocalDirectoryCandidate
                 try:
                     directory = index.resolve_directory(path)
                 except CompileError:
@@ -157,13 +167,11 @@ def _validate_import_bindings(
             raise CompileError(f"Unknown {namespace} import: {canonical_name}")
         if inherited_record is not None and inherited_record is not record:
             raise InternalCompilerError("Internal error: inherited library binding does not match resolved environment")
-        from ..local_index import LocalDirectoryCandidate
+        source_path = getattr(record, "source_path", None)
         if (base_namespace in {"local", "examples"}
-                and getattr(record, "source_path", None) is not None
-                and record.source_path.suffix == ".nf"):
+                and source_path is not None and source_path.suffix == ".nf"):
 
             if source_callable_session is None:
-                from .source_callable_session import SourceCallableSession
                 capture_session = SourceCallableSession(resolved_environment=resolved_environment)
             else:
                 capture_session = source_callable_session
@@ -195,8 +203,8 @@ def _validate_import_bindings(
                 namespace=base_namespace,
             )
             return
-        if (base_namespace == "local" and getattr(record, "source_path", None) is not None
-                and record.source_path.suffix == ".nodeforge"):
+        if (base_namespace == "local" and source_path is not None
+                and source_path.suffix == ".nodeforge"):
             raise CompileError("Legacy .nodeforge modules are unsupported; use .nf")
         namespace = base_namespace
         extension_callable_id = None
@@ -208,7 +216,7 @@ def _validate_import_bindings(
                     "Python Mesh Compute must be compiled from a root .nf script "
                     "with Install Mesh Compute; it cannot be added as a library node group"
                 )
-            extension_callable_id = resolved_environment.admit_local_runtime(record)
+            extension_callable_id = cast(LocalRuntimeAdmission, resolved_environment).admit_local_runtime(record)
         elif getattr(record, "interface_path", None) is not None and getattr(record, "source_path", None) is None:
             extension_callable_id = ExtensionCallableId(library_owner_key(record), canonical_name)
             if not resolved_environment.extension_registry.contains(extension_callable_id):
@@ -230,11 +238,6 @@ def _validate_import_bindings(
             if namespace.split(".")[0] == "local":
                 raise CompileError("Local star imports are unsupported; select a file module or an explicit function member")
             for library_name in sorted(resolved_environment.catalog(namespace).names(), key=str.lower):
-                if namespace == "local":
-                    flat = resolved_environment.catalog("local").local_index.flat_candidates.get(library_name, ())
-                    # Local runtime sources need a particular explicit import.
-                    if flat and all(resolved_environment.catalog("local").local_index.by_origin[origin].kind == "runtime" for origin in flat):
-                        continue
                 validate_pair(namespace, library_name, library_name, flat_only=True)
         else:
             validate_pair(namespace, import_request.canonical_name, import_request.exposed_name,
@@ -280,7 +283,7 @@ def _validate_package_import_bindings(
     requests,
     body_stmts,
     local_function_defs,
-    resolved_environment,
+    resolved_environment: SourceEnvironment,
     inherited_package_bindings=None,
 ):
     """Resolve exact package namespace imports for one source scope."""
@@ -353,100 +356,6 @@ def _registered_name_labels(local_function_defs, imported_library_functions, pac
     return labels
 
 
-def _check_registered_binding(name, labels, *, context="assign", allow_existing_shadow=False, in_local_function=False):
-    """Reject source bindings that collide with non-shadowable registered names."""
-    label = labels.get(name)
-    if label is None:
-        return
-    if allow_existing_shadow and allows_existing_top_level_shadow(label):
-        return
-    if in_local_function and label in {"local function", "imported function", "imported package"}:
-        # A function body owns its parameters and ordinary local targets;
-        # module function/import bindings remain available to other scopes.
-        return
-    if context == "parameter":
-        raise CompileError(f"Local function parameter {name} is {format_reserved_binding_label(label)}")
-    raise CompileError(f"Cannot assign to {name}: name is {format_reserved_binding_label(label)}")
-
-
-def _validate_registered_name_bindings(stmts, labels, *, top_level_function_names=None,
-                                       qualified_package_definitions=False):
-    """Validate raw AST binding sites before preprocessing can erase them.
-
-    Frozen package definitions are addressed by qualified identity, so their
-    declared name may coincide with a core builtin without changing core
-    lookup precedence at the caller. Root/local declarations keep the usual
-    reservation rule.
-    """
-    top_level_function_names = set(top_level_function_names or ())
-
-    def check_target(target, *, allow_existing_shadow=False, in_local_function=False):
-        """Validate one assignment target against reserved compiler-owned names."""
-        if isinstance(target, ast.Name):
-            _check_registered_binding(target.id, labels, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
-        elif isinstance(target, ast.Attribute):
-            from .class_declarations import class_store_target
-            _check_registered_binding(class_store_target(target)[0], labels, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
-        elif isinstance(target, (ast.Tuple, ast.List)):
-            for item in target.elts:
-                check_target(item, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
-
-    def visit(stmt, *, top_level=False, in_local_function=False, method=False):
-        """Traverse one statement while preserving top-level/local shadowing rules."""
-        allow_existing_shadow = not in_local_function
-        if isinstance(stmt, ast.Assign):
-            for target in stmt.targets:
-                check_target(target, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
-            return
-        if isinstance(stmt, ast.AugAssign):
-            check_target(stmt.target, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
-            return
-        if isinstance(stmt, ast.For):
-            check_target(stmt.target, allow_existing_shadow=allow_existing_shadow, in_local_function=in_local_function)
-            for sub in stmt.body:
-                visit(sub, in_local_function=in_local_function)
-            for sub in stmt.orelse:
-                visit(sub, in_local_function=in_local_function)
-            return
-        if isinstance(stmt, ast.If):
-            for sub in stmt.body:
-                visit(sub, in_local_function=in_local_function)
-            for sub in stmt.orelse:
-                visit(sub, in_local_function=in_local_function)
-            return
-        if isinstance(stmt, ast.FunctionDef):
-            package_builtin_definition = (
-                qualified_package_definitions and top_level
-                and stmt.name in top_level_function_names
-                and labels.get(stmt.name) == "DSL builtin"
-            )
-            if not method and not package_builtin_definition and not (
-                top_level and stmt.name in top_level_function_names
-                and labels.get(stmt.name) == "local function"
-            ):
-                _check_registered_binding(stmt.name, labels)
-            for arg in list(stmt.args.posonlyargs) + list(stmt.args.args) + list(stmt.args.kwonlyargs):
-                if arg.arg == "__inline__":
-                    continue  # Validated by the canonical signature frontend.
-                if arg.arg == "__unique__":
-                    raise CompileError("Local function parameter __unique__ is reserved by the compiler")
-                _check_registered_binding(arg.arg, labels, context="parameter", in_local_function=True)
-            if stmt.args.vararg is not None:
-                _check_registered_binding(stmt.args.vararg.arg, labels, context="parameter", in_local_function=True)
-            if stmt.args.kwarg is not None:
-                _check_registered_binding(stmt.args.kwarg.arg, labels, context="parameter", in_local_function=True)
-            for sub in stmt.body:
-                visit(sub, in_local_function=True)
-
-    for stmt in stmts:
-        if isinstance(stmt, ast.ClassDef):
-            for member in stmt.body:
-                if isinstance(member, ast.FunctionDef):
-                    visit(member, method=True)
-        else:
-            visit(stmt, top_level=True)
-
-
 def _without_definition_alias_declarations(stmts, resolved):
     """Exclude only validated alias declarations from reserved-name checking.
 
@@ -483,7 +392,7 @@ def _validate_interface_directive_placement(stmts):
                 raise CompileError("panel() is a top-level interface declaration")
 
 
-def resolve_module_callable_environment(source_module, resolved_environment, source_callable_session):
+def resolve_module_callable_environment(source_module, resolved_environment: SourceEnvironment, source_callable_session):
     """Build import/definition bindings for a captured module without executing its body.
 
     The same import validators as direct source compilation supply the lexical
@@ -531,7 +440,7 @@ def analyze_group_source(
     source: str,
     *,
     compilation_identity: GroupCompilationIdentity,
-    resolved_environment,
+    resolved_environment: SourceEnvironment,
     inherited_local_functions=None,
     inherited_imported_library_functions=None,
     inherited_package_namespaces=None,
@@ -551,7 +460,6 @@ def analyze_group_source(
             'The generated-root DSL is unsupported; compile top-level statements '
             'directly into an existing base tree or materialize a typed def'
         )
-    from .runtime_capabilities import RuntimeRole
     role = RuntimeRole.ROOT if runtime_role is None else RuntimeRole(runtime_role)
     if source_module is None:
         source_module = parse_source_module(
@@ -560,7 +468,6 @@ def analyze_group_source(
     elif source_module.source != source:
         raise CompileError("Source module snapshot does not match the requested source revision")
     if source_callable_session is None and (source_module.classes or source_module.imports):
-        from .source_callable_session import SourceCallableSession
         source_callable_session = SourceCallableSession(resolved_environment=resolved_environment)
     if source_callable_session is not None:
         stored = source_callable_session.module_snapshots.setdefault(source_module.module_id, source_module)
@@ -636,7 +543,6 @@ def analyze_group_source(
             source_module, preprocessed.final_compile_time.values,
         )
     else:
-        from .source_definition_contract import validate_source_definition_contract
         for name, fn in source_module.definitions.items():
             owner = source_module.definition_ref(name).stable_key()
             validate_source_definition_contract(

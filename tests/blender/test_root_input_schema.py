@@ -5,7 +5,7 @@ import pytest
 
 from NodeForge.blender.ir_lowering import BlenderIRLoweringContext, RootInputEndpoint, lower_body
 from NodeForge.blender.root_inputs import reconcile_root_inputs, bind_root_inputs, verify_root_input_schema
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.tests.unit.test_root_input_semantics import _prepare, _prepare_module
 
 

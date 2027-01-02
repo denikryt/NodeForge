@@ -13,12 +13,12 @@ from NodeForge.semantic.callable_contracts import (
     GroupOutputContract,
     SourceCallableParameter,
     bind_imported_source_arguments,
-    canonicalize_group_input_default,
     normalize_callable_keyword,
     project_group_input_layout,
-    source_argument_type_matches,
 )
-from NodeForge.compiler_identities import (
+from NodeForge.core.value_defaults import canonicalize_group_input_default
+from NodeForge.core.class_types import source_argument_type_matches
+from NodeForge.core.compiler_identities import (
     BindingId,
     GroupCompilationIdentity,
     InputDeclarationId,
@@ -26,12 +26,11 @@ from NodeForge.compiler_identities import (
     library_function_id_for_record,
 )
 from NodeForge.semantic.residualization import _preprocess_compile_time
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.parsing import normalized_statements
-from NodeForge.resolved_environment import (
-    PackageCallableExport, ResolvedCatalog, ResolvedEnvironment, ResolvedPackageNamespace,
-)
+from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedCatalog, ResolvedPackageNamespace
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRPanelDeclaration
 from NodeForge.semantic.source_callables import SourceCallablePreparationKey
@@ -82,7 +81,7 @@ def _identity(owner_scope: str, declaration_owner: str = "decl") -> GroupCompila
 
 def _prepare_definition_session(source, name, *, module=None, owner='TEST/definition', session=None):
     """Prepare exactly one captured new-DSL definition, without the legacy file parser."""
-    from NodeForge.compiler_identities import ModuleId, module_definition_function_id
+    from NodeForge.core.compiler_identities import ModuleId, module_definition_function_id
     from NodeForge.semantic.source_modules import parse_source_module
     from NodeForge.semantic.call_resolution import CallableEnvironment
     from NodeForge.semantic.builtin_registry import BUILTIN_NAMES
@@ -235,7 +234,7 @@ def test_canonical_group_defaults_cover_public_scalar_and_vector_types():
 
 def test_source_session_caches_snapshot_by_function_and_preparation_by_owner(tmp_path):
     """Owner-specific compilation cannot mix module revisions during one attempt."""
-    from NodeForge.compiler_identities import ModuleId
+    from NodeForge.core.compiler_identities import ModuleId
     module = ModuleId('ROOT_TEXT', 'snapshot-session-test')
     session = SourceCallableSession(resolved_environment=_environment())
     before = 'def demo(x: Float["X"] = 1.0) -> Float:\n    return x\n'
@@ -324,7 +323,7 @@ def test_materialization_specs_have_one_prepared_source_authority():
 def test_local_catalog_cache_miss_supplies_real_fingerprint_inputs_and_hit_reuses_group():
     """Local physical reuse is build-local and observes the child's persisted fingerprint."""
     from types import SimpleNamespace
-    from NodeForge.function_instances import (
+    from NodeForge.semantic.function_instances import (
         FUNCTION_COMPILATION_FINGERPRINT_PROP,
         FunctionCompilationTrace,
         function_group_owner_scope,
@@ -361,8 +360,8 @@ def test_local_catalog_cache_miss_supplies_real_fingerprint_inputs_and_hit_reuse
             return group
 
     source = 'x = input_float("X")\noutput(x)\n'
-    from NodeForge.catalog import _path_key
-    from NodeForge.function_instances import direct_library_owner_scope_for_id
+    from NodeForge.core.source_catalog import _path_key
+    from NodeForge.semantic.function_instances import direct_library_owner_scope_for_id
     record = _Record("local", "demo", Path("demo.nf").resolve(), package_id="", package_version="", source_origin=_path_key("demo.nf"))
     function_id = library_function_id_for_record(record)
     owner = direct_library_owner_scope_for_id(function_id)
@@ -403,7 +402,7 @@ def test_local_catalog_cache_miss_supplies_real_fingerprint_inputs_and_hit_reuse
 def test_selected_library_update_forwards_prepared_semantics_only():
     """Selected-root reload cannot reintroduce a raw-source backend authority."""
     from types import SimpleNamespace
-    from NodeForge.function_instances import function_group_owner_scope
+    from NodeForge.semantic.function_instances import function_group_owner_scope
     from NodeForge.blender.function_materializer import FunctionMaterializer, LibraryFunctionUpdateSpec
 
     class Backend:
@@ -531,7 +530,7 @@ def test_local_source_call_ir_owns_monotonic_shared_and_unique_identity():
 @pytest.mark.parametrize('namespace', ['PACKAGE', 'EXAMPLES', 'LOCAL'])
 def test_pure_source_catalog_namespaces_route_through_source_function_ir(tmp_path, namespace):
     """Standalone typed definitions preserve canonical origins across module kinds."""
-    from NodeForge.compiler_identities import ModuleId
+    from NodeForge.core.compiler_identities import ModuleId
     module = ModuleId(namespace, str(tmp_path / 'demo.nf'), package_id='vendor.pkg' if namespace == 'PACKAGE' else '')
     prepared, session, snapshot = _prepare_definition_session(
         'def demo(x: Float = 1.0) -> Float:\n    return x\n',

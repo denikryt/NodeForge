@@ -1,6 +1,6 @@
 from helpers import *
 
-from NodeForge import local_sources
+from NodeForge.environment import local_sources
 from NodeForge.blender import update as blender_update
 
 
@@ -800,7 +800,7 @@ def nf_fixture(x: Float):
 def test_rotation_update_preserves_binary32_user_edits_and_updates_untouched_defaults(changed_angle):
     """Any representable Rotation edit survives while an untouched peer gets the new default."""
     from NodeForge.blender.interface import _get_group_input_defaults, _get_group_input_declarations
-    from NodeForge.semantic.numeric_semantics import normalize_float_constant
+    from NodeForge.core.value_defaults import normalize_float_constant
 
     before = '''def nf_fixture(angle: Rotation['Angle'] = (0.0, 0.0, 0.0)) -> Rotation:
     return angle
@@ -841,7 +841,7 @@ def test_rotation_update_preserves_binary32_user_edits_and_updates_untouched_def
 def test_required_rotation_update_retains_representable_edits(changed_angle):
     """Required Rotation inputs detect tiny edits against Blender's native zero default."""
     from NodeForge.blender.interface import _get_group_input_declarations
-    from NodeForge.semantic.numeric_semantics import normalize_float_constant
+    from NodeForge.core.value_defaults import normalize_float_constant
 
     before = "def nf_fixture(angle: Rotation['Angle']) -> Rotation:\n    return angle\n"
     after = ("def nf_fixture(angle: Rotation['Angle']) -> Rotation:\n"
@@ -875,7 +875,7 @@ def test_required_rotation_update_retains_representable_edits(changed_angle):
 def test_rotation_override_compare_rejects_malformed_metadata_and_keeps_other_type_tolerance():
     """Missing/malformed triples are captured conservatively; Float comparison stays tolerant."""
     from NodeForge.blender.update import _rotation_defaults_equal, _defaults_equal
-    from NodeForge.semantic.numeric_semantics import normalize_float_constant
+    from NodeForge.core.value_defaults import normalize_float_constant
 
     assert _rotation_defaults_equal((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
     assert not _rotation_defaults_equal((normalize_float_constant(1e-7), 0.0, 0.0), (0.0, 0.0, 0.0))
@@ -888,7 +888,7 @@ def test_rotation_override_compare_rejects_malformed_metadata_and_keeps_other_ty
 def test_rotation_update_failure_keeps_group_node_user_override(monkeypatch):
     """Backup and cutover failures retain authoritative Rotation values and links."""
     from NodeForge.blender import group_backend
-    from NodeForge.semantic.numeric_semantics import normalize_float_constant
+    from NodeForge.core.value_defaults import normalize_float_constant
 
     before = '''def nf_fixture(angle: Rotation = (0.0, 0.0, 0.0)) -> Rotation:
     return angle
@@ -919,7 +919,7 @@ def test_rotation_update_failure_keeps_group_node_user_override(monkeypatch):
 def test_rotation_default_and_user_edit_persist_after_blend_reopen(tmp_path):
     """A native .blend retains the typed default and small per-instance override."""
     from NodeForge.blender.interface import _get_group_input_defaults
-    from NodeForge.semantic.numeric_semantics import normalize_float_constant
+    from NodeForge.core.value_defaults import normalize_float_constant
 
     before = "def nf_fixture(angle: Rotation = (0.0, 0.0, 0.0)) -> Rotation:\n    return angle\n"
     after = "def nf_fixture(angle: Rotation = (0.25, 0.0, 0.0)) -> Rotation:\n    return angle\n"
@@ -1032,7 +1032,7 @@ def test_named_marker_survives_save_and_reopen(tmp_path):
 def test_equivalent_candidate_cannot_skip_named_shape_change():
     """Physical equivalence and identical fingerprints do not imply carrier equivalence."""
     from NodeForge.blender.interface import NAMED_RESULTS_PROP, set_named_results
-    from NodeForge.function_instances import stamp_function_metadata
+    from NodeForge.semantic.function_instances import stamp_function_metadata
     group = bpy.data.node_groups.new('NFTest_equivalent_named', 'GeometryNodeTree')
     group.interface.new_socket(name='Result', in_out='OUTPUT', socket_type='NodeSocketFloat')
     stamp_function_metadata(group, instance_key=None, definition_owner=None, fingerprint='same')

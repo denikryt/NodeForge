@@ -4,7 +4,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from NodeForge import packages
+from NodeForge.environment import packages
 
 
 

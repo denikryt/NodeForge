@@ -2,10 +2,11 @@
 
 from helpers import *
 
+from NodeForge.workflow import root_update
 from NodeForge.blender.direct_composition import materialize_definition_entries
 from NodeForge.blender.function_materializer import FunctionMaterializationContext, FunctionMaterializer
 from NodeForge.blender.group_backend import BlenderGroupBuildTransaction
-from NodeForge.function_instances import FunctionCompilationTrace
+from NodeForge.semantic.function_instances import FunctionCompilationTrace
 
 
 def _base(name):
@@ -149,7 +150,7 @@ def test_unified_groups_only_places_once_and_reuses_authority():
     assert result.outcome == 'GROUPS_ONLY' and len(root.nodes) == 2
     manual = root.nodes[saved[0]]
     assert root.nodes.active.bl_idname == "GeometryNodeGroup"
-    from NodeForge.function_instances import FUNCTION_DEFINITION_OWNER_PROP
+    from NodeForge.semantic.function_instances import FUNCTION_DEFINITION_OWNER_PROP
     fn_group, = [g for g in bpy.data.node_groups if g.get('nodeforge_module_name') == 'calc'
                  and g.get(FUNCTION_DEFINITION_OWNER_PROP)
                  and 'text:PR1-source' in g.get('nodeforge_module_origin', '')]
@@ -182,7 +183,7 @@ def test_unified_groups_only_places_once_and_reuses_authority():
 
 def test_required_id_default_capture_failure_preserves_original_group(monkeypatch):
     """A failed Object input read must not become a published empty user override."""
-    from NodeForge.blender import root_update
+    from NodeForge.workflow import root_update
 
     source = ("def build(target: Object = None, size: Float = 1.0) -> Geometry:\n"
               "    return cube(size)\n")
@@ -265,7 +266,7 @@ def test_unified_groups_only_rolls_back_partial_placement(monkeypatch):
         place(target, groups[:1], created_nodes)
         raise RuntimeError('injected placement failure')
 
-    monkeypatch.setattr(direct_composition, 'create_definition_entries', fail_after_first)
+    monkeypatch.setattr(root_update, 'create_definition_entries', fail_after_first)
     with pytest.raises(CompileError, match='injected placement failure'):
         root = compiler.compile_source_in_tree(
             'def first() -> Geometry:\n    return cube(1)\n'
@@ -404,7 +405,7 @@ def test_unapproved_group_output_is_rejected_and_rolled_back(monkeypatch):
 
 def test_groups_only_failed_transaction_rollback_requires_undo(monkeypatch):
     """An incomplete group rollback is surfaced through the root UI error type."""
-    from NodeForge.blender.root_update import RootUpdateError
+    from NodeForge.workflow.root_update import RootUpdateError
     root = _base('PR1_group_rollback_failure')
     origin = 'text:PR1-rollback'
     root = compiler.compile_source_in_tree('def a(x: Float) -> Float:\n    return x + 1\n',
@@ -421,7 +422,7 @@ def test_groups_only_failed_transaction_rollback_requires_undo(monkeypatch):
 
     def broken_rollback(self):
         """Expose the existing group transaction's uncertain rollback boundary."""
-        from NodeForge.errors import CompileRecoveryError
+        from NodeForge.core.errors import CompileRecoveryError
         raise CompileRecoveryError(RuntimeError('group restoration failed'), phase='discard')
 
     monkeypatch.setattr(FunctionMaterializer, 'materialize_module', fail_after_update)
@@ -444,15 +445,15 @@ def test_single_compile_operator_preserves_undo_and_selected_text_origin(monkeyp
     from types import SimpleNamespace
     from NodeForge.ui import operators_compile as ui_operators_compile
     from NodeForge.ui import registration as ui_registration
-    from NodeForge.blender.root_update import RootUpdateError
-    from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+    from NodeForge.workflow.root_update import RootUpdateError
+    from NodeForge.core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
     root = _base('PR1_operator')
     text = bpy.data.texts.new('PR1_operator_text')
     text.write('def make() -> Geometry:\n    return cube(1)\n')
     reports = []
     operator = SimpleNamespace(expression='', report=lambda kind, msg: reports.append((kind, msg)))
     ctx = SimpleNamespace(space_data=SimpleNamespace(type='TEXT_EDITOR', text=text))
-    from NodeForge.blender.compile_workflow import TargetPlan
+    from NodeForge.workflow.compile_workflow import TargetPlan
     monkeypatch.setattr(ui_operators_compile, 'resolve_compile_target', lambda context: TargetPlan(tree=bpy.data.node_groups['PR1_operator']))
     assert ui_operators_compile.NF_OT_compile_expression.execute(operator, ctx) == {'FINISHED'}
     origin = text.get(TEXT_MODULE_CONTEXT_PROP)
@@ -527,7 +528,7 @@ def test_compile_operator_retains_undo_on_real_postcommit_cleanup_exception(monk
     reports = []
     operator = SimpleNamespace(expression='', report=lambda kind, msg: reports.append((kind, msg)))
     context = SimpleNamespace(space_data=SimpleNamespace(type='TEXT_EDITOR', text=text))
-    from NodeForge.blender.compile_workflow import TargetPlan
+    from NodeForge.workflow.compile_workflow import TargetPlan
     monkeypatch.setattr(ui_operators_compile, 'resolve_compile_target', lambda _context: TargetPlan(tree=bpy.data.node_groups[name]))
     assert ui_operators_compile.NF_OT_compile_expression.execute(operator, context) == {'FINISHED'}
     text.clear()

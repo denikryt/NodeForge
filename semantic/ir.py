@@ -6,12 +6,31 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TypeAlias
 
-from ..compiler_identities import BindingId, CallSiteId, ExtensionCallSiteId, FunctionId, InputDeclarationId, InterfaceInputOrigin
-from ..nf_types import NFType
-from .class_types import ClassLayout, ClassType, RuntimeType, physical_type
-from ..type_capabilities import REPEAT_ITEM_TYPES, SWITCH_INPUT_TYPES
+from ..core.compiler_identities import (
+    BindingId,
+    CallSiteId,
+    ExtensionCallSiteId,
+    FunctionId,
+    InputDeclarationId,
+    InterfaceInputOrigin,
+)
+from ..core.nf_types import NFType
+from ..core.class_types import (
+    ClassLayout, ClassType, RuntimeType, physical_type, source_argument_type_matches,
+)
+from ..core.type_capabilities import REPEAT_ITEM_TYPES, SWITCH_INPUT_TYPES
 from .group_context import GROUP_CONTEXT_SPECS, GroupContextSlot
-from ..extensions.contracts import ExtensionCallableId, PythonScalarKind, TypeSpec, validate_extension_argument_positions, validate_structured_static_positions
+from ..core.extension_contracts import (
+    ExtensionCallableId,
+    PythonScalarKind,
+    TypeSpec,
+    validate_extension_argument_positions,
+    validate_structured_static_positions,
+)
+
+from ..core.value_defaults import ConstVector
+from ..core.extension_values import ExtensionValue
+from .constants import OBJECT_PROPERTY_TYPES, TYPE_OBJECT
 
 
 def _is_ir_option_value(value) -> bool:
@@ -239,7 +258,6 @@ class IRCallOperandRef:
 
 def _detached_nf_type(value):
     """Infer the canonical NFType of one detached static semantic-state leaf."""
-    from .compile_time import ConstVector
     if type(value) is bool:
         return NFType.BOOL
     if type(value) is int:
@@ -255,8 +273,6 @@ def _detached_nf_type(value):
 
 def validate_extension_ir_state(type_spec: TypeSpec, state, arguments, registry) -> None:
     """Validate detached extension semantic state against TypeSpec and referenced IRValue types."""
-    from .callable_contracts import source_argument_type_matches
-    from ..extensions.values import ExtensionValue
 
     def validate(spec, value):
         if spec.kind == "OPTIONAL":
@@ -722,7 +738,6 @@ class IRObjectProperty:
 
     def __post_init__(self) -> None:
         """Validate Object property type/configuration before Blender lowering."""
-        from .constants import OBJECT_PROPERTY_TYPES, TYPE_OBJECT
         if self.property_name not in OBJECT_PROPERTY_TYPES:
             raise ValueError("unsupported Object property")
         if self.value.typ is not TYPE_OBJECT:
@@ -754,7 +769,6 @@ class IRClassConstruct:
     operands: tuple[IRValue, ...]
 
     def __post_init__(self):
-        from .callable_contracts import source_argument_type_matches
         if self.result.typ != self.layout.typ or len(self.operands) != len(self.layout.fields):
             raise ValueError("Invalid class construction IR")
         if any(not source_argument_type_matches(field.typ, value.typ)
@@ -788,7 +802,6 @@ class IRClassStore:
     leaf_type: RuntimeType
 
     def __post_init__(self):
-        from .callable_contracts import source_argument_type_matches
         if not isinstance(self.value.typ, ClassType) or self.result.typ != self.value.typ:
             raise ValueError("Invalid class store receiver")
         if not self.path or any(not name.isidentifier() or name == "Type" for name in self.path):

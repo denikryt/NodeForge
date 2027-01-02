@@ -10,14 +10,14 @@ import pytest
 from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
-from NodeForge.compiler_identities import BindingId
+from NodeForge.core.compiler_identities import BindingId
 from NodeForge.semantic.residualization import _preprocess_compile_time
-from NodeForge.errors import CompileError
-from NodeForge.extensions.contracts import ExtensionTypeId, TypeSpec
-from NodeForge.extensions.semantics import ExtensionDependencySource, ExtensionSemanticPayload
-from NodeForge.extensions.values import ExtensionDependencySlot, ExtensionValue
-from NodeForge.nf_types import NFType
-from NodeForge.resolved_environment import PackageCallableExport, ResolvedPackageNamespace
+from NodeForge.core.errors import CompileError
+from NodeForge.core.extension_contracts import ExtensionTypeId, TypeSpec
+from NodeForge.semantic.extension_semantics import ExtensionDependencySource, ExtensionSemanticPayload
+from NodeForge.core.extension_values import ExtensionDependencySlot, ExtensionValue
+from NodeForge.core.nf_types import NFType
+from NodeForge.semantic.source_environment import PackageCallableExport, ResolvedPackageNamespace
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
 from NodeForge.semantic.source_bindings import PackageNamespaceBinding
 from NodeForge.semantic.analysis import build_semantic_environment
@@ -684,7 +684,7 @@ def test_persistent_extension_values_core_adds_no_extension_value_ir_or_lsystem_
         "semantic/analysis.py",
         "semantic/expression_facts.py",
         "semantic/extension_calls.py",
-        "extensions/semantics.py",
+        "semantic/extension_semantics.py",
     ):
         source = (root / name).read_text(encoding="utf-8")
         assert "nodeforge.lsystem" not in source.lower()
@@ -721,7 +721,7 @@ def test_persistent_storage_contains_no_package_python_instances(tmp_path):
         extension_registry=registry,
     )
     from NodeForge.semantic.analysis import analyze_expression
-    from NodeForge.extensions.semantics import compact_extension_semantic_payload
+    from NodeForge.semantic.extension_semantics import compact_extension_semantic_payload
 
     root = ast.parse("make(x)", mode="eval").body
     analysis = analyze_expression(root, env)

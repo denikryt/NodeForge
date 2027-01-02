@@ -4,7 +4,10 @@ from helpers import *
 def test_import_and_registry_checks():
     """Permanent compiler modules import and the declarative builtin registry is populated."""
     for modname in [
-        'compiler',
+        'workflow.compiler',
+        'workflow.compile_workflow',
+        'workflow.source_workflow',
+        'workflow.root_update',
         'semantic.analysis',
         'semantic.body',
         'semantic.group',

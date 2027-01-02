@@ -7,7 +7,7 @@ import pytest
 
 from NodeForge import ui
 from NodeForge.ui import lists as ui_lists
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 
 pytestmark = pytest.mark.blender
 
@@ -144,7 +144,7 @@ def test_selected_module_reload_operator_from_bound_text(editor_context):
 def test_local_add_named_nodes_group_from_linked_folder(editor_context, tmp_path):
     """The real Local operator inserts a group using named package and Local results."""
     from pathlib import Path
-    from NodeForge import local_sources, packages
+    from NodeForge.environment import local_sources, packages
     from NodeForge.blender.interface import NAMED_RESULTS_PROP
     area, tree, _ = editor_context
     packages.install_included_packages(Path(__file__).resolve().parents[2])

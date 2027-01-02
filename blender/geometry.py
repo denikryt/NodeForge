@@ -1,15 +1,16 @@
 """Generic geometry helpers such as cube(), transform(), join(), and polyline()."""
 
 from ..semantic.constants import *
-from ..type_capabilities import ATTRIBUTE_DATA_TYPES, CAPTURE_ITEM_TYPES
+from ..core.type_capabilities import ATTRIBUTE_DATA_TYPES, CAPTURE_ITEM_TYPES
 from ..semantic.attribute_domains import normalize_attribute_domain
-from ..errors import CompileError
+from ..core.errors import CompileError
 from .values import Value, DeferredConstant, AbsentOperand, BackendOperand
 from .input_delivery import deliver_input
 from .socket_types import runtime_socket_nf_type
-from .nodes import _new_node, _combine_xyz, _is_number_type
+from .constant_nodes import _new_node, _is_number_type
+from .nodes import _combine_xyz
 from ..semantic.compile_time import _as_float_const, _is_const_number, _is_const_vector, _is_const_vector_like
-from ..semantic.numeric_semantics import normalize_int_constant
+from ..core.value_defaults import normalize_int_constant
 from ..semantic.value_materialization import join_is_identity
 
 

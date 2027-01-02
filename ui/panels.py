@@ -5,7 +5,7 @@ from pathlib import Path
 from bpy.types import Panel
 
 from ..blender.storage import _extract_group_source
-from ..blender.source_workflow import current_text_or_none
+from ..workflow.source_workflow import current_text_or_none
 from .context import _selected_group_node
 from . import lists
 from .lists import NF_UL_function_library, NF_UL_packages, _selected_catalog_item, _selected_package_item
@@ -27,6 +27,8 @@ from .operators_local import (
     NF_OT_remove_local_source, NF_OT_create_local_folder,
     NF_OT_import_local, NF_OT_local_browser_back, NF_OT_save_to_local,
 )
+
+from ..blender.mesh_compute.runtime import get_modifier_binding, saved_runtime_status
 
 
 def _draw_local_selected_action(layout, item) -> None:
@@ -109,13 +111,11 @@ def _draw_mesh_compute_status(layout, context):
     """Draw status and Reload only for an installed Mesh Compute binding."""
     owner = getattr(context, "active_object", None)
     if owner is not None and getattr(owner, "type", None) == "MESH" and owner.modifiers:
-        from ..blender.mesh_compute_runtime import get_modifier_binding
         try:
             stage = get_modifier_binding(owner)
         except ValueError:
             stage = None
         if stage is None:
-            from ..blender.mesh_compute_runtime import saved_runtime_status
             saved = saved_runtime_status(owner)
             if saved:
                 layout = layout.box()

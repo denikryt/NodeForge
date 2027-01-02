@@ -2,7 +2,7 @@
 
 import pytest
 
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.semantic.parsing import FunctionImport, PackageImport, _extract_function_imports, _parse_source
 
 

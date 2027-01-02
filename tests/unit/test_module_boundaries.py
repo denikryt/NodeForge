@@ -11,35 +11,38 @@ import pytest
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 PACKAGE_NAME = "NodeForge"
-_IGNORED_TOP_LEVEL = {"tests", "dev", "plans", "examples", "erosion_study", "local"}
+_RUNTIME_OWNERS = (
+    "core", "environment", "mesh_compute", "semantic", "workflow",
+    "blender", "extensions", "editor", "ui",
+)
 
 # These are ownership boundaries, not an inventory of implementation files. Internal
 # modules may be merged, split, or removed as long as these dependency directions hold.
 _FORBIDDEN_REACHABILITY = (
+    (f"{PACKAGE_NAME}.blender", f"{PACKAGE_NAME}.extension_api"),
+    (f"{PACKAGE_NAME}.blender", f"{PACKAGE_NAME}.workflow"),
     (f"{PACKAGE_NAME}.semantic", f"{PACKAGE_NAME}.blender"),
     (f"{PACKAGE_NAME}.extensions", f"{PACKAGE_NAME}.blender"),
-    (f"{PACKAGE_NAME}.catalog", f"{PACKAGE_NAME}.local_sources"),
-    (f"{PACKAGE_NAME}.catalog", f"{PACKAGE_NAME}.blender"),
+    (f"{PACKAGE_NAME}.environment.catalog", f"{PACKAGE_NAME}.environment.local_sources"),
+    (f"{PACKAGE_NAME}.environment.catalog", f"{PACKAGE_NAME}.blender"),
     (f"{PACKAGE_NAME}.semantic", f"{PACKAGE_NAME}.ui"),
     (f"{PACKAGE_NAME}.blender", f"{PACKAGE_NAME}.ui"),
     (f"{PACKAGE_NAME}.extensions", f"{PACKAGE_NAME}.ui"),
     (f"{PACKAGE_NAME}.editor", f"{PACKAGE_NAME}.ui"),
-    (f"{PACKAGE_NAME}.compiler", f"{PACKAGE_NAME}.ui"),
-    (f"{PACKAGE_NAME}.environment_resolution", f"{PACKAGE_NAME}.ui"),
-    (f"{PACKAGE_NAME}.resolved_environment", f"{PACKAGE_NAME}.ui"),
+    (f"{PACKAGE_NAME}.workflow", f"{PACKAGE_NAME}.ui"),
+    (f"{PACKAGE_NAME}.environment.environment_resolution", f"{PACKAGE_NAME}.ui"),
+    (f"{PACKAGE_NAME}.environment.resolved_environment", f"{PACKAGE_NAME}.ui"),
 )
 
 
 def _production_python_files(root: Path = PACKAGE_ROOT) -> list[Path]:
     """Return production Python sources that participate in internal dependencies."""
-    files: list[Path] = []
-    for path in root.rglob("*.py"):
-        relative = path.relative_to(root)
-        if any(part in {".git", "__pycache__", ".pytest_cache"} for part in relative.parts):
-            continue
-        if relative.parts and relative.parts[0] in _IGNORED_TOP_LEVEL:
-            continue
-        files.append(path)
+    files = list(root.glob("*.py"))
+    for owner in _RUNTIME_OWNERS:
+        files.extend(
+            path for path in (root / owner).rglob("*.py")
+            if "__pycache__" not in path.parts
+        )
     return sorted(files)
 
 
@@ -346,3 +349,105 @@ def test_expression_facts_and_extension_calls_do_not_import_analyzer():
     assert not graph[f"{semantic}.expression_facts"] & {
         f"{semantic}.analysis", f"{semantic}.extension_calls",
     }
+
+
+def test_shared_contracts_and_semantic_do_not_import_extension_implementation():
+    """Extension consumers depend directly on core contracts and semantic services."""
+    graph = _build_import_graph(module_scope_only=False)
+    consumers = _modules_with_prefix(graph, f"{PACKAGE_NAME}.core") + _modules_with_prefix(
+        graph, f"{PACKAGE_NAME}.semantic",
+    )
+    forbidden = set(_modules_with_prefix(graph, f"{PACKAGE_NAME}.extensions"))
+    assert not [(module, target) for module in consumers for target in graph[module] & forbidden]
+
+
+def test_shared_source_models_do_not_import_concrete_environment():
+    """Catalog identities and semantic selection data cannot perform discovery."""
+    graph = _build_import_graph(module_scope_only=False)
+    core = _modules_with_prefix(graph, f"{PACKAGE_NAME}.core")
+    semantic = _modules_with_prefix(graph, f"{PACKAGE_NAME}.semantic")
+    concrete = {f"{PACKAGE_NAME}.environment.{name}" for name in (
+        "catalog", "resolved_environment", "environment_resolution", "local_sources", "local_runtime", "packages",
+    )}
+    assert not [(owner, target) for owner in core + semantic for target in graph[owner] & concrete]
+    assert not [(owner, target) for owner in core for target in graph[owner]
+                if target.startswith(f"{PACKAGE_NAME}.semantic.")]
+
+
+def test_function_interface_contract_has_one_dependency_direction():
+    """Function metadata consumes the shared socket payload without a reciprocal import."""
+    graph = _build_import_graph(module_scope_only=False)
+    instances = f"{PACKAGE_NAME}.semantic.function_instances"
+    contracts = f"{PACKAGE_NAME}.semantic.class_socket_contracts"
+    assert contracts in graph[instances]
+    assert instances not in graph[contracts]
+
+
+def _imports_root_alias(
+    node: ast.Import | ast.ImportFrom,
+    *,
+    current_module: str,
+    is_package: bool,
+    known_modules: set[str],
+) -> bool:
+    """Identify root imports that bypass canonical module ownership."""
+    if isinstance(node, ast.Import):
+        return any(alias.name == PACKAGE_NAME for alias in node.names)
+    base = (
+        _relative_import_base(
+            current_module=current_module, is_package=is_package,
+            level=node.level, module=node.module,
+        )
+        if node.level else node.module
+    )
+    return base == PACKAGE_NAME and any(
+        f"{base}.{alias.name}" not in known_modules for alias in node.names
+    )
+
+
+def test_production_inventory_matches_runtime_quality_scope():
+    """Keep boundary checks aligned with the runtime metrics inventory."""
+    from NodeForge.tools.quality.metrics import runtime_files
+
+    assert set(_production_python_files()) == set(runtime_files(PACKAGE_ROOT))
+    assert {
+        path.relative_to(PACKAGE_ROOT).parts[0]
+        for path in _production_python_files() if path.parent != PACKAGE_ROOT
+    } == set(_RUNTIME_OWNERS)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("from NodeForge import NFType", True),
+        ("from .. import NODEFORGE_VERSION", True),
+        ("import NodeForge", True),
+        ("from . import sibling", False),
+        ("from NodeForge import core", False),
+        ("from .. import core", False),
+    ],
+)
+def test_root_alias_guard_distinguishes_real_submodules(source, expected):
+    """Allow sibling modules while rejecting root public symbol aliases."""
+    node = ast.parse(source).body[0]
+    assert _imports_root_alias(
+        node, current_module="NodeForge.semantic.probe", is_package=False,
+        known_modules={"NodeForge.core", "NodeForge.semantic.sibling"},
+    ) is expected
+
+
+def test_internal_modules_import_canonical_modules_instead_of_root_aliases():
+    """Reject root alias imports in every internal runtime owner."""
+    paths = _production_python_files()
+    known_modules = {_module_name(path) for path in paths}
+    violations = []
+    for path in paths:
+        if path.parent == PACKAGE_ROOT:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, (ast.Import, ast.ImportFrom)) and _imports_root_alias(
+                node, current_module=_module_name(path),
+                is_package=path.name == "__init__.py", known_modules=known_modules,
+            ):
+                violations.append(f"{path.relative_to(PACKAGE_ROOT)}:{node.lineno}")
+    assert not violations, "Root API alias imports: " + ", ".join(violations)

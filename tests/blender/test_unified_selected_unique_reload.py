@@ -8,14 +8,15 @@ import bpy
 import pytest
 
 from helpers import check
-from NodeForge import catalog, compiler, local_sources, packages
+from NodeForge.environment import catalog, local_sources, packages
+from NodeForge.workflow import compiler
 from NodeForge.blender.group_authority import detach_selected_source_owner
-from NodeForge.compiler_identities import parse_module_definition_function_id
-from NodeForge.function_instances import (
+from NodeForge.core.compiler_identities import parse_module_definition_function_id
+from NodeForge.semantic.function_instances import (
     FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP,
     module_definition_owner_scope,
 )
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 
 SOURCE = 'def grow(x: Float) -> Float:\n    return x + 1\n'
@@ -37,7 +38,7 @@ def _source_owner(namespace, tmp_path, monkeypatch):
             'contents': {'functions': 'functions'}, 'permissions': {'python': False},
         }), encoding='utf-8')
         packages.install_package_directory(root)
-        from NodeForge.environment_resolution import resolve_environment
+        from NodeForge.environment.environment_resolution import resolve_environment
         record = resolve_environment().package_by_id('vendor.reload').find('grow').record
         return record.source_path, 'from packages import reloadpkg\n', 'reloadpkg.grow'
     source_root = tmp_path / namespace
@@ -135,7 +136,7 @@ def test_package_unique_reload_keeps_key_after_blend_reopen(tmp_path, monkeypatc
 def test_rotation_shared_and_unique_package_reload_keeps_overrides(tmp_path):
     """Selected Rotation Reload preserves edited instance values and sibling owners."""
     from NodeForge.blender import update as blender_update
-    from NodeForge.semantic.numeric_semantics import normalize_float_constant
+    from NodeForge.core.value_defaults import normalize_float_constant
 
     root = tmp_path / 'rotation_reload'
     functions = root / 'functions'

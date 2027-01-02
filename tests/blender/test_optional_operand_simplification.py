@@ -5,10 +5,10 @@ import pytest
 
 from helpers import compile_root
 from NodeForge.blender.geometry import _points_geometry
-from NodeForge.blender.nodes import _int_value, _value
+from NodeForge.blender.constant_nodes import _int_value, _value
 from NodeForge.blender.values import AbsentOperand, DeferredConstant
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 
 
 @pytest.mark.parametrize("kind,expected", [

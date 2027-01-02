@@ -8,12 +8,12 @@ import types
 import typing
 from collections.abc import Callable, Mapping
 
-from ..semantic.callable_contracts import canonicalize_group_input_default
-from ..errors import CompileError, InternalCompilerError
-from ..evaluation_modes import EvaluationMode
+from ..core.value_defaults import canonicalize_group_input_default
+from ..core.errors import CompileError, InternalCompilerError
+from ..core.evaluation_modes import EvaluationMode
 from ..extension_annotations import MARKER_TO_NF_TYPE
-from .values import select_declared_nf_type, static_nf_type
-from .contracts import (
+from ..core.extension_values import select_declared_nf_type, static_nf_type
+from ..core.extension_contracts import (
     ExtensionCallableId,
     ExtensionCallableSpec,
     ExtensionImplementationRef,
@@ -26,9 +26,9 @@ from .contracts import (
     is_frontend_semantic_type_spec,
     is_structured_parameter_type_spec,
 )
-from ..nf_types import NFType
-from ..extension_result_api import DynamicResults, ResultStaticArg
-from ..result_keys import validate_named_result_key
+from ..core.nf_types import NFType
+from ..core.extension_result_api import DynamicResults, ResultStaticArg
+from ..core.result_keys import validate_named_result_key
 
 
 EXTENSION_API_VERSION = 2

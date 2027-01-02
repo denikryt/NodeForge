@@ -3,14 +3,16 @@
 import ast
 from dataclasses import dataclass
 
-from ..errors import CompileError
-from ..nf_types import NFType
-from ..result_keys import validate_named_result_key
+from ..core.errors import CompileError
+from ..core.nf_types import NFType
+from ..core.result_keys import validate_named_result_key
 from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES
-from .callable_contracts import canonicalize_group_input_default
-from .compile_time import ConstVector
+from ..core.value_defaults import canonicalize_group_input_default, ConstVector
 from .constants import TYPE_TOKEN_NAMES
 from .consteval import ConstEvalUnavailable, _const_eval
+
+from .ir import IRInputDeclaration
+from .callable_contracts import bind_unified_source_arguments
 
 CONFIGURABLE_INPUT_TYPES = frozenset({
     NFType.FLOAT, NFType.INT, NFType.BOOL, NFType.VECTOR, NFType.COLOR,
@@ -210,7 +212,6 @@ class RootInputExpressionEffects:
 
     def geometry_binding(self):
         """Supply the same hidden Geometry binding throughout the body."""
-        from .ir import IRInputDeclaration
         declaration = self.owner.geometry or self.pending_geometry
         if declaration is None:
             identities = self.owner.identities
@@ -244,7 +245,6 @@ class RootInputExpressionEffects:
 
     def allocate_promotion(self, marker, parameter_name, normalized):
         """Allocate or reuse the declaration for one accepted marker and parameter."""
-        from .ir import IRInputDeclaration
         key = marker, parameter_name
         existing = self.promotions.get(key)
         if existing is not None:
@@ -279,7 +279,6 @@ class RootInputExpressionEffects:
 
 def bind_root_source_arguments(parameters, call, name, effects, *, occurrence):
     """Bind explicit operands before inserting typed requests for unbound parameters."""
-    from .callable_contracts import bind_unified_source_arguments
     keywords = []
     bulk = None
     for kw in call.keywords:

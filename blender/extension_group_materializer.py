@@ -8,16 +8,24 @@ import re
 import bpy
 from dataclasses import replace
 
-from ..errors import CompileError, InternalCompilerError
+from ..core.errors import CompileError, InternalCompilerError
 from ..semantic.ir import IRExtensionMaterializationMode
 from .extension_backend import _selected_spec, lower_extension_call, _validate_argument_transport
-from .group_authority import find_unique_authoritative_group
+from .group_authority import (
+    find_unique_authoritative_group, forget, is_authority_ineligible_group,
+    session_published_groups,
+)
 from .socket_types import socket_type_for_nf_type, validate_runtime_value_socket
 from .values import AbsentOperand, make_value
 from .input_delivery import deliver_input
 from .interface import set_named_results, reconcile_group_interface
 from ..semantic.callable_contracts import GroupInputContract, GroupOutputContract
-from ..compiler_identities import InputDeclarationId
+from ..core.compiler_identities import InputDeclarationId
+
+from .generated_resources import (
+        build_manifest, capture_owned_resource_ids, cleanup_previous_after_commit,
+        read_group_manifest,
+    )
 
 
 EXTENSION_AUTHORITY_PROP = 'nodeforge_extension_call_authority_v1'
@@ -203,11 +211,6 @@ def retire_unused_extension_groups():
     copied datablocks retain those strings. Only the backend's session-published
     registry proves this exact Blender ID was created by a committed build.
     """
-    from .generated_resources import (
-        build_manifest, capture_owned_resource_ids, cleanup_previous_after_commit,
-        read_group_manifest,
-    )
-    from .group_authority import forget, is_authority_ineligible_group, session_published_groups
 
     # Removing one child can make its own nested child eligible, so repeat
     # until no additional exact unreferenced extension group remains.

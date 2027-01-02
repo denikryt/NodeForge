@@ -3,13 +3,14 @@
 from collections import Counter
 from dataclasses import dataclass
 
-from ..errors import CompileError
-from ..nf_types import NFType
+from ..core.errors import CompileError
+from ..core.nf_types import NFType
 from ..semantic.ir import IROutput
-from ..result_keys import validate_named_result_key
+from ..core.result_keys import validate_named_result_key
 from .socket_types import validate_runtime_value_socket
 from .values import Value, AbsentOperand
 from .input_delivery import deliver_input
+from .interface import _interface_signature
 
 
 def _outputs(tree):
@@ -20,8 +21,6 @@ def _outputs(tree):
 
 def _untouched_signature(tree):
     """Capture the relative INPUT/panel structure of this working interface."""
-    from .root_update import _interface_signature
-
     return tuple((record, item.as_pointer(), item.parent.as_pointer() if item.parent else None)
                  for item, record in zip(tree.interface.items_tree, _interface_signature(tree))
                  if item.item_type != "SOCKET" or item.in_out != "OUTPUT")

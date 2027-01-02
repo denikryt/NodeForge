@@ -1,5 +1,5 @@
 """Assert that persisted raw-node metadata still describes a native graph copy."""
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.blender.raw_nodes import (
     RAW_SCHEMA_VERSION, INPUT_LITERAL, INPUT_SINGLE_LINK, INPUT_MULTI_LINK,
     raw_node_spec, resolve_socket, _resolve_physical_socket_ref,

@@ -3,17 +3,34 @@
 from __future__ import annotations
 
 from types import MappingProxyType
-from typing import Mapping
+from typing import Mapping, cast
 
 from .callable_contracts import SourceCallableContract, SourceCallableParameter, normalize_callable_keyword
-from ..compiler_identities import FunctionId, GroupCompilationIdentity, ModuleId
-from ..errors import CompileError, InternalCompilerError
+from ..core.compiler_identities import (
+    FunctionId, GroupCompilationIdentity, ModuleId, library_function_id_for_record,
+    inline_expansion_owner_scope,
+)
+from ..core.errors import CompileError, InternalCompilerError
 from .source_callables import PreparedSourceCallable, SourceCallablePreparationKey
+from .services import SelectedTextSource, SourceEnvironment
+
+from .source_modules import parse_source_module, resolve_source_module
+from ..core.source_catalog import _path_key
+from .compile_time import detached_compile_time_mapping
+from .source_definition_contract import validate_source_definition_contract
+from .parsing import annotation_path, _extract_function_imports
+from .class_declarations import resolve_visible_class
+from ..core.class_types import ClassType, ClassField, ClassLayout, class_schema_id
+from .constants import TYPE_TOKEN_NAMES
+from .consteval import _const_eval, ConstEvalUnavailable
+import ast
+from .runtime_capabilities import RuntimeRole
+from .ir import IRInputDeclaration, IRFunctionMaterialization, IRFunctionMaterializationMode
 
 class SourceCallableSession:
     """Own one root-attempt source snapshot and owner-specific preparation cache."""
 
-    def __init__(self, *, resolved_environment) -> None:
+    def __init__(self, *, resolved_environment: SourceEnvironment) -> None:
         """Share one eager environment or compiler demand view through recursive preparation."""
         self.resolved_environment = resolved_environment
         self.source_snapshots: dict[FunctionId, str] = {}
@@ -29,7 +46,6 @@ class SourceCallableSession:
 
     def capture_source_module(self, record):
         """Freeze a selected Local or Examples .nf module within this attempt."""
-        from .source_modules import parse_source_module
         if (record.namespace not in {"local", "examples"}
                 or record.source_path is None or record.source_path.suffix != ".nf"):
             raise CompileError("Selected source module must be a Local/Examples .nf file")
@@ -48,6 +64,7 @@ class SourceCallableSession:
 
     def snapshot_for_selected_definition(
         self, function_id: FunctionId, *, explicit_source=None, module_context=None,
+        reader: SelectedTextSource | None = None,
     ):
         """Resolve the selected definition's current exact module revision once.
 
@@ -55,9 +72,8 @@ class SourceCallableSession:
         use their canonical index origins. ROOT_TEXT needs either an explicitly
         supplied revision/context or a unique live Text ID binding.
         """
-        from .source_modules import parse_source_module
-        from ..catalog import _path_key
-        module = function_id.module
+        # Selected module-definition identities require a ModuleId at construction.
+        module = cast(ModuleId, function_id.module)
         if module.kind == 'PACKAGE':
             package = self.resolved_environment.package_by_id(module.package_id)
             if package is None:
@@ -84,16 +100,13 @@ class SourceCallableSession:
                     raise CompileError('Selected Text/string Reload requires its original module context')
                 snapshot = parse_source_module(explicit_source, module)
             else:
-                from ..compiler_identities import TEXT_MODULE_CONTEXT_PROP
-                import bpy
-                matches = [text for text in bpy.data.texts
-                           if str(text.get(TEXT_MODULE_CONTEXT_PROP) or '') == module.origin]
-                if not module.origin.startswith('text:') or len(matches) != 1:
+                source = reader(module) if reader is not None else None
+                if source is None:
                     raise CompileError(
                         'Selected source has no unique live Text binding; '
                         'supply new source with its original module context'
                     )
-                snapshot = parse_source_module(matches[0].as_string(), module)
+                snapshot = parse_source_module(source, module)
         try:
             snapshot.definition_ref(function_id.name)
         except CompileError as exc:
@@ -124,7 +137,6 @@ class SourceCallableSession:
         This is not the caller's lexical state at any invocation point. Imported
         modules can have a different final value for the same symbol.
         """
-        from .compile_time import detached_compile_time_mapping
         known = self.module_snapshots.setdefault(snapshot.module_id, snapshot)
         if known is not snapshot:
             raise CompileError("Conflicting module snapshot during CT context capture")
@@ -141,12 +153,10 @@ class SourceCallableSession:
         expression typing and extension execution remain demand-driven.
         """
         if final_values is None:
-            from .source_modules import resolve_source_module
             final_values = resolve_source_module(snapshot).preprocessed.final_compile_time.values
         values = self.remember_module_final_compile_time(snapshot, final_values)
         if snapshot.module_id in self.validated_module_contracts:
             return values
-        from .source_definition_contract import validate_source_definition_contract
         for declaration in snapshot.classes.values():
             self.resolve_class_layout(declaration.typ)
         definitions = [(name, fn, None) for name, fn in snapshot.definitions.items()]
@@ -171,8 +181,6 @@ class SourceCallableSession:
 
     def resolve_class_annotation(self, snapshot, token):
         """Resolve only the import named by this type reference, without preflight recursion."""
-        from .class_declarations import annotation_path, resolve_visible_class
-        from .parsing import _extract_function_imports
         from .group import _validate_import_bindings, _validate_package_import_bindings
         path = annotation_path(token)
         if path is None:
@@ -201,11 +209,6 @@ class SourceCallableSession:
 
     def resolve_class_layout(self, typ, *, incoming_field=None):
         """Resolve the finite field graph and memoize transitive layout identities."""
-        from .class_types import ClassType, ClassField, ClassLayout, class_schema_id
-        from .constants import TYPE_TOKEN_NAMES
-        from .source_modules import resolve_source_module
-        from .consteval import _const_eval, ConstEvalUnavailable
-        import ast
         if typ in self.class_layouts:
             return self.class_layouts[typ]
         if any(active == typ for active, _ in self._active_class_layouts):
@@ -262,7 +265,6 @@ class SourceCallableSession:
 
     def type_resolver(self, environment):
         """Create a type resolver using the defining lexical namespace."""
-        from .class_declarations import annotation_path, resolve_visible_class
         def resolve(token):
             path = annotation_path(token)
             typ = resolve_visible_class(path, environment.class_types, environment.local_namespaces,
@@ -275,7 +277,6 @@ class SourceCallableSession:
 
     def interface_class_schemas(self, inputs, outputs):
         """Detach the unique transitive schema IDs needed by the prepared interface."""
-        from .class_types import ClassType
         types = {item.typ for item in (*inputs, *outputs) if isinstance(item.typ, ClassType)}
         for typ in types:
             self.resolve_class_layout(typ)
@@ -312,7 +313,6 @@ class SourceCallableSession:
         self._active_stack.append(function_id)
         try:
             from .group import analyze_group_source
-            from .runtime_capabilities import RuntimeRole
             group = analyze_group_source(
                 source,
                 compilation_identity=identity,
@@ -359,7 +359,6 @@ class SourceCallableSession:
         runtime_role=None,
     ) -> PreparedSourceCallable:
         """Compile one FunctionDef AST directly under its physical shared/unique owner."""
-        import ast
 
         from .function_bodies import compile_function_definition
 
@@ -397,7 +396,6 @@ class SourceCallableSession:
                 raise InternalCompilerError("Internal error: source function compilation stack was corrupted")
         if group.identity.owner_scope != key.owner_scope:
             raise InternalCompilerError("Internal error: function body changed its physical owner")
-        from .ir import IRInputDeclaration
         inputs = {item.source_name: (index, item) for index, item in enumerate(group.interface.inputs)}
         parameters = []
         for declaration in group.body.statements:
@@ -433,7 +431,6 @@ class SourceCallableSession:
         record,
     ) -> PreparedSourceCallable:
         """Prepare one pure source-only catalog entry without importing Python modules."""
-        from ..compiler_identities import library_function_id_for_record
         if function_id != library_function_id_for_record(record):
             raise CompileError("Source preparation FunctionId does not match selected canonical record")
         source_path = getattr(record, "source_path", None)
@@ -453,8 +450,6 @@ class SourceCallableSession:
         The backend consumes the prepared IR; it must never ask a physical
         function-group materializer to create or locate an inline group.
         """
-        from ..compiler_identities import inline_expansion_owner_scope
-        from .ir import IRFunctionMaterialization, IRFunctionMaterializationMode
         if (not isinstance(materialization, IRFunctionMaterialization)
                 or materialization.mode is not IRFunctionMaterializationMode.INLINE):
             raise InternalCompilerError("Internal error: inline preparation requires an INLINE source call")

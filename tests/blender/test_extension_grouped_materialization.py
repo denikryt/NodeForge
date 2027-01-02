@@ -7,7 +7,8 @@ import bpy
 import pytest
 
 from helpers import compile_group
-from NodeForge import packages, compiler
+from NodeForge.environment import packages
+from NodeForge.workflow import compiler
 from NodeForge.blender.extension_group_materializer import EXTENSION_AUTHORITY_PROP
 from test_extension_dynamic_results import _write_package
 
@@ -90,7 +91,7 @@ def nf_fixture(value: Int):
     ('input_socket', 'output sockets'), ('wrong_socket_type', 'physical socket type'),
 ])
 def test_grouped_invalid_backend_result_rolls_back_owned_group_and_resources(bad,pattern):
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
     with tempfile.TemporaryDirectory() as temp:
         directory = Path(temp) / 'package'
         _write_package(directory, bad=bad)

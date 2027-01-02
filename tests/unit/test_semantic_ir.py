@@ -21,13 +21,13 @@ from NodeForge.semantic.constants import (
     TYPE_STRING,
     TYPE_VECTOR,
 )
-from NodeForge.errors import CompileError, InternalCompilerError
+from NodeForge.core.errors import CompileError, InternalCompilerError
 from NodeForge.blender import ir_lowering as blender_ir_lowering
-from NodeForge.blender import nodes as node_factories
+from NodeForge.blender import input_delivery as node_factories
 from NodeForge.blender import geometry as geometry_backend
 from NodeForge.blender.values import Value
 from NodeForge.semantic.group_context import GROUP_CONTEXT_SPECS, GroupContextSlot
-from NodeForge.compiler_identities import BindingId, CallSiteId, local_function_id
+from NodeForge.core.compiler_identities import BindingId, CallSiteId, local_function_id
 from NodeForge.semantic.ir import (
     IRArray,
     IRBinary,
@@ -680,7 +680,7 @@ def test_obsolete_structural_array_fallback_markers_are_retired():
     """Removed structural-array fallback categories do not reappear as production mechanisms."""
     root = Path(__file__).resolve().parents[2]
     obsolete = {
-        "compiler.py": ("COMPILE_TIME_STATE_LEGACY_STRUCTURAL_COMPAT", "STRUCTURAL_ARRAYS_LEGACY_STRUCTURAL_COMPAT"),
+        "workflow/compiler.py": ("COMPILE_TIME_STATE_LEGACY_STRUCTURAL_COMPAT", "STRUCTURAL_ARRAYS_LEGACY_STRUCTURAL_COMPAT"),
         **{
             str(path.relative_to(root)): (
                 "CONTROL_FLOW_IR_BODY_REMAINING_FALLBACK",

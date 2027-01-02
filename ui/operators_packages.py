@@ -3,7 +3,7 @@
 from bpy.types import Operator
 from bpy.props import StringProperty, BoolProperty
 
-from .. import packages
+from ..environment import packages
 from .lists import _refresh_catalog_items, _refresh_package_items, _selected_package_item
 
 

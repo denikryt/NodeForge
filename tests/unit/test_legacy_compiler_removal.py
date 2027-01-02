@@ -15,9 +15,9 @@ from NodeForge.semantic.builtin_calls import (
 from NodeForge.semantic import builtin_registry
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
-from NodeForge.compiler_identities import BindingId
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.compiler_identities import BindingId
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
 from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
 from NodeForge.semantic.ir import IRIf, IRRepeat
@@ -77,7 +77,7 @@ def _production_python_sources():
 # I1 — one supported production compilation route.
 def test_i1_positive_compiler_facade_routes_through_semantic_preparation():
     """The public group-build facade prepares typed semantic compilation before backend publication."""
-    source = (ROOT / "compiler.py").read_text(encoding="utf-8")
+    source = (ROOT / "workflow/compiler.py").read_text(encoding="utf-8")
     assert "analyze_group_source(" in source
     assert "BlenderGroupBackend" in source
     assert "prepared_compilation" in source
@@ -228,7 +228,7 @@ def test_i6_negative_repeat_still_rejects_type_changing_carried_state():
 def test_i7_positive_persisted_and_unsupported_owner_boundaries_remain_present():
     """Persisted Blender compatibility and mixed source/interface rejection remain explicit."""
     interface_source = (ROOT / "blender/interface.py").read_text(encoding="utf-8")
-    catalog_source = (ROOT / "catalog.py").read_text(encoding="utf-8")
+    catalog_source = (ROOT / "environment" / "catalog.py").read_text(encoding="utf-8")
     semantic_source = (ROOT / "semantic/analysis.py").read_text(encoding="utf-8")
     assert "def _legacy_socket_type(" in interface_source
     assert "both source.nf and interface.py is intentionally unsupported" in catalog_source

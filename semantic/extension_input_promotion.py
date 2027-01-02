@@ -4,10 +4,10 @@ import ast
 from dataclasses import dataclass
 import inspect
 
-from ..errors import CompileError
-from ..evaluation_modes import EvaluationMode
-from ..extensions.values import select_declared_nf_type, static_nf_type
-from ..nf_types import NFType
+from ..core.errors import CompileError
+from ..core.evaluation_modes import EvaluationMode
+from ..core.extension_values import select_declared_nf_type, static_nf_type
+from ..core.nf_types import NFType
 from .root_inputs import (
     InputDeclarationSemantics, PromotionRequest, is_geometry_request, is_input_call,
     normalize_promotion, parse_promotion_request,

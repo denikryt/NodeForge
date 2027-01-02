@@ -1,7 +1,7 @@
 """Module-defined functions use the established nested Blender backend."""
 
 from helpers import *
-from NodeForge.function_instances import FUNCTION_INSTANCE_KEY_PROP
+from NodeForge.semantic.function_instances import FUNCTION_INSTANCE_KEY_PROP
 
 
 def _module_groups(name):
@@ -80,7 +80,7 @@ value = value
     root = _compose_module(before, 'NFTest_module_in_place_update')
     group = _module_groups('update_module_leaf')[0]
     pointer = group.as_pointer()
-    from NodeForge.compiler_identities import parse_module_definition_function_id
+    from NodeForge.core.compiler_identities import parse_module_definition_function_id
     origin = parse_module_definition_function_id(group['nodeforge_module_definition']).module.origin
     group = compiler.update_library_catalog_group(group, source=after, module_context=origin)
     updated = _module_groups('update_module_leaf')
@@ -91,7 +91,7 @@ value = value
 
 def test_imported_package_module_definition_is_nested_and_import_has_no_effect(tmp_path):
     import json
-    from NodeForge import packages
+    from NodeForge.environment import packages
     root = tmp_path / 'package_source'
     source_dir = root / 'functions'
     source_dir.mkdir(parents=True)
@@ -125,9 +125,10 @@ v = v
 
 
 def test_explicit_local_module_import_materializes_canonical_definition(tmp_path):
-    from NodeForge import catalog
-    from NodeForge.local_index import LocalSourceIndex
-    from NodeForge.resolved_environment import ResolvedEnvironment, ResolvedCatalog
+    from NodeForge.environment import catalog
+    from NodeForge.core.local_index import LocalSourceIndex
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
     local_file = tmp_path / 'local_geometry.nf'
     local_file.write_text('''def local_mod_leaf(x: Float) -> Float:
     return x + 5

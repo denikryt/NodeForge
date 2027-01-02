@@ -22,7 +22,7 @@ from NodeForge.semantic.constants import (
     TYPE_BOOL, TYPE_BUNDLE, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT, TYPE_MATERIAL,
     TYPE_OBJECT, TYPE_ROTATION, TYPE_STRING, TYPE_VECTOR,
 )
-from NodeForge.errors import CompileError, InternalCompilerError
+from NodeForge.core.errors import CompileError, InternalCompilerError
 from NodeForge.semantic.group_context import GroupContextSlot
 
 
@@ -752,7 +752,7 @@ def test_transform_validates_runtime_options_in_backend_order_after_compiling_al
 
 def test_bundle_semantics_remain_opaque_runtime_type_without_schema_inference():
     """Bundle semantics keep Bundle as one ordinary runtime leaf and require explicit get typing."""
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
 
     assert TYPE_BUNDLE is NFType.BUNDLE
     assert not hasattr(NFType, "TUPLE")

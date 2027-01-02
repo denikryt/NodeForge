@@ -1,6 +1,6 @@
 """Regression tests for instance_on_points(selection=...)."""
 
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 from helpers import check, compile_group
 

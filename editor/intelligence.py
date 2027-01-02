@@ -20,9 +20,22 @@ from pathlib import Path
 
 from ..semantic.builtin_registry import BUILTIN_NAMES
 from ..semantic.constants import TYPE_TOKEN_NAMES
-from ..result_keys import is_exact_attribute_key, validate_named_result_key
-from ..errors import CompileError, InternalCompilerError
-from ..extensions.contracts import is_structured_parameter_type_spec
+from ..core.result_keys import is_exact_attribute_key, validate_named_result_key
+from ..core.errors import CompileError, InternalCompilerError
+from ..core.extension_contracts import is_structured_parameter_type_spec
+
+from ..core.compiler_identities import (
+    ModuleId, GroupCompilationIdentity, module_definition_function_id,
+)
+from ..semantic.source_modules import parse_source_module
+from ..semantic.source_callable_session import SourceCallableSession
+from ..core.local_index import LocalDirectoryCandidate
+from ..semantic.call_resolution import CallableKind, UNRESOLVED, resolve_simple_callable
+from ..semantic.group import resolve_module_callable_environment, analyze_group_source
+from ..semantic.parsing import annotation_path
+from ..semantic.source_bindings import collect_function_lexical_inventory
+from ..semantic.ir import IRAssign, IRBindLeaves, IRNamedOutputs, IRValue
+from ..core.class_types import ClassType
 
 _logger = logging.getLogger(__name__)
 
@@ -336,8 +349,6 @@ def _class_source_snapshot(source, session):
     A broken expression at the caret must not hide earlier class declarations.
     Retain complete assignments because field defaults may use module constants.
     """
-    from ..compiler_identities import ModuleId
-    from ..semantic.source_modules import parse_source_module
 
     lines = source.splitlines()
     while lines:
@@ -507,7 +518,6 @@ class SymbolIndex:
 
     def _class_session(self):
         """Create one detached compiler session for an editor declaration query."""
-        from ..semantic.source_callable_session import SourceCallableSession
         return SourceCallableSession(resolved_environment=self.environment)
 
     def _record_classes(self, record):
@@ -618,7 +628,6 @@ class SymbolIndex:
 
     def _directory_members(self, index, directory, alias, namespaces):
         """Expose module and directory members without treating files as callables."""
-        from ..local_index import LocalDirectoryCandidate
 
         members = {}
         for name in index.path_members.get(directory.import_path, {}):
@@ -658,7 +667,6 @@ class SymbolIndex:
 
     def _source_import(self, module, name):
         """Resolve an imported module/directory or a definition inside a file."""
-        from ..local_index import LocalDirectoryCandidate
         base, *path = module.split('.')
         catalog = self.environment.catalog(base)
         index = self._source_index(module)
@@ -683,7 +691,6 @@ class SymbolIndex:
 
     def import_names(self, module):
         """Offer actual importable members of a root, directory, or source module."""
-        from ..local_index import LocalDirectoryCandidate
         if module == 'packages':
             return {ns.import_name for ns in self.environment.package_namespaces.values()
                     if ns.failure is None}
@@ -711,7 +718,6 @@ class SymbolIndex:
 
     def import_paths(self, module):
         """Complete only physical path components after 'from local/examples.'."""
-        from ..local_index import LocalDirectoryCandidate
         base, *path = module.split('.')
         index = self._source_index(module)
         if index is None:
@@ -758,7 +764,6 @@ class SymbolIndex:
                         continue
                     self._package_members(namespace, item.asname or item.name, namespaces)
             elif module.split('.')[0] in {"local", "examples"}:
-                from ..local_index import LocalDirectoryCandidate
                 for item in statement.names:
                     if item.name == '*':
                         continue
@@ -872,11 +877,6 @@ def _bare_signature_lookup(source, names, index):
     if not any(statement.module == 'packages' for statement in imports):
         return lambda name: names[''].get(name, ())
 
-    from ..compiler_identities import ModuleId
-    from ..semantic.call_resolution import CallableKind, UNRESOLVED, resolve_simple_callable
-    from ..semantic.group import resolve_module_callable_environment
-    from ..semantic.source_callable_session import SourceCallableSession
-    from ..semantic.source_modules import parse_source_module
 
     try:
         # Name resolution needs only declarations. Do not compile incomplete
@@ -922,8 +922,6 @@ def _bare_signature_lookup(source, names, index):
 
 def _receiver_owns_namespace_name(context):
     """A lexical receiver binding takes precedence over an imported qualifier."""
-    from ..semantic.class_declarations import annotation_path
-    from ..semantic.source_bindings import collect_function_lexical_inventory
     receiver, _, _, function, _, _ = context
     path = annotation_path(receiver)
     return bool(function is not None and path and
@@ -936,7 +934,6 @@ def _straight_line_result(context, names, bare_signatures):
     bindings = {}
     shadowed = set()
     if function is not None:
-        from ..semantic.source_bindings import collect_function_lexical_inventory
         shadowed.update(collect_function_lexical_inventory(function).owned_names)
     def schema(expr):
         """Look up a definite local binding or a declared call schema."""
@@ -965,11 +962,6 @@ def _straight_line_result(context, names, bare_signatures):
 
 def _resolved_receiver(context, index):
     """Use the existing pure compiler on a complete, straight-line receiver fragment."""
-    from ..compiler_identities import GroupCompilationIdentity, ModuleId, module_definition_function_id
-    from ..semantic.group import analyze_group_source
-    from ..semantic.ir import IRAssign, IRBindLeaves
-    from ..semantic.source_callable_session import SourceCallableSession
-    from ..semantic.source_modules import parse_source_module
     receiver, _, module_prior, function, prior, owner = context
     allowed = (ast.ImportFrom, ast.FunctionDef, ast.ClassDef, ast.Assign, ast.Pass)
     if any(not isinstance(statement, allowed) for statement in module_prior):
@@ -1024,8 +1016,6 @@ def _resolved_receiver(context, index):
 
 def _resolved_dynamic_outputs(resolved):
     """Display dynamic result types without treating classes as raw Bundle sockets."""
-    from ..semantic.class_types import ClassType
-    from ..semantic.ir import IRNamedOutputs, IRValue
     if not resolved:
         return ()
     result, _ = resolved
@@ -1041,8 +1031,6 @@ def _resolved_dynamic_outputs(resolved):
 
 def _resolved_class_members(resolved):
     """Return fields and private instance methods of a known nominal receiver."""
-    from ..semantic.class_types import ClassType
-    from ..semantic.ir import IRValue
     if not resolved:
         return None
     result, session = resolved

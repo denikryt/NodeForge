@@ -4,9 +4,10 @@ from pathlib import Path
 import bpy
 import pytest
 
-from NodeForge import catalog, local_sources, ui
-from NodeForge.blender import source_workflow as wf
-from NodeForge.errors import CompileError
+from NodeForge.environment import catalog, local_sources
+from NodeForge import ui
+from NodeForge.workflow import source_workflow as wf
+from NodeForge.core.errors import CompileError
 
 
 @pytest.fixture
@@ -35,7 +36,7 @@ def test_managed_file_reuses_dirty_text_and_native_save(editor, tmp_path, monkey
     path = tmp_path / 'managed.nf'
     path.write_text('x = cube(1)', encoding='utf-8')
     monkeypatch.setattr(local_sources, '_catalog_input_paths', lambda: ((tmp_path,), ()))
-    monkeypatch.setattr(local_sources, 'ensure_local_catalog_dir', lambda: tmp_path)
+    monkeypatch.setattr(wf, 'ensure_local_catalog_dir', lambda: tmp_path)
     with bpy.context.temp_override(area=area):
         text = wf.open_catalog_script(bpy.context, 'local', str(path))
         assert text.filepath == str(path) and not text.is_in_memory
@@ -168,8 +169,8 @@ def test_reveal_failure_removes_only_new_text(editor, monkeypatch):
 def test_selected_group_source_recovery_opens_new_text_without_rebinding(editor, legacy_scratch):
     """Load Script creates an independent Text and leaves the original source identity intact."""
     from NodeForge.blender.storage import _store_group_source
-    from NodeForge.compiler import ensure_source_text_context
-    from NodeForge.compiler_identities import TEXT_MODULE_CONTEXT_PROP
+    from NodeForge.workflow.compiler import ensure_source_text_context
+    from NodeForge.core.compiler_identities import TEXT_MODULE_CONTEXT_PROP
     area, previous = editor
     assert bpy.data.texts.get('NodeForge_Current') is None
     if legacy_scratch:

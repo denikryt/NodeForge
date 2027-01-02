@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge import packages
+from NodeForge.environment import packages
 
 pytestmark = pytest.mark.unit
 

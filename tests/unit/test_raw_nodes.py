@@ -14,7 +14,7 @@ from NodeForge.semantic.constants import (
     TYPE_BOOL, TYPE_BUNDLE, TYPE_COLOR, TYPE_FLOAT, TYPE_GEOMETRY, TYPE_INT,
     TYPE_MATERIAL, TYPE_OBJECT, TYPE_ROTATION, TYPE_STRING, TYPE_TOKEN_NAMES, TYPE_VECTOR,
 )
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.semantic.parsing import _collect_inputs, _parse_source
 from NodeForge.blender.values import Value
 

@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from NodeForge import packages
+from NodeForge.environment import packages
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -99,7 +99,7 @@ def test_emitted_collection_validator_and_phase_isolation(generator_modules):
     import ast
     import inspect
     from NodeForge.extension_result_api import ResultStaticArg, ResultRuntimeArg
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
     from NodeForge.extensions.registry import ExtensionOwnerSession, capture_owner_code_snapshot
     build, generator, inspector = generator_modules
     root = PACKAGE / 'systems' / 'blender'
@@ -469,7 +469,7 @@ def test_generated_result_carriers_follow_complete_schemas(generator_modules):
     import ast
     from NodeForge.extensions.registry import ExtensionOwnerSession, capture_owner_code_snapshot
     from NodeForge.extension_result_api import ResultStaticArg
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
     from collections import Counter
     build, generator, _ = generator_modules
     root = PACKAGE / 'systems/blender'

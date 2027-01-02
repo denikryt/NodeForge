@@ -5,15 +5,17 @@ from dataclasses import fields, is_dataclass
 
 import pytest
 
-from NodeForge import catalog
-from NodeForge.compiler_identities import GroupCompilationIdentity
-from NodeForge.errors import CompileError
-from NodeForge.local_index import LocalSourceIndex
-from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+from NodeForge.environment import catalog
+from NodeForge.core.compiler_identities import GroupCompilationIdentity
+from NodeForge.core.errors import CompileError
+from NodeForge.core.local_index import LocalSourceIndex
+from NodeForge.semantic.source_environment import ResolvedCatalog
+from NodeForge.environment.resolved_environment import ResolvedEnvironment
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRCall, IRCallableKind
 from NodeForge.semantic.source_callable_session import SourceCallableSession
 from NodeForge.semantic.parsing import _parse_source
+from NodeForge.core.source_catalog import LibraryEntryRecord, _path_key
 
 pytestmark = pytest.mark.unit
 
@@ -81,7 +83,7 @@ def test_invalid_import_grammar_uses_existing_parser_error(text):
 def test_missing_index_never_reinterprets_qualified_import_as_flat(tmp_path):
     """A malformed supplied environment cannot bypass qualified selection boundaries."""
     path = source(tmp_path, 'noise.nf')
-    record = catalog.LibraryEntryRecord('local', 'noise', 'script', path, source_path=path, source_origin=catalog._path_key(path))
+    record = LibraryEntryRecord('local', 'noise', 'script', path, source_path=path, source_origin=_path_key(path))
     env = ResolvedEnvironment({n: ResolvedCatalog(n, {'noise': record} if n == 'local' else {}) for n in ('functions', 'examples', 'local')})
     with pytest.raises(CompileError, match='captured Local source index'):
         compile_source('from local.missing import noise\nresult = noise(1.0)', env)

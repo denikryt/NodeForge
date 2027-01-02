@@ -5,9 +5,9 @@ from dataclasses import replace
 
 import pytest
 
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
-from NodeForge.result_keys import is_exact_attribute_key, validate_named_result_key
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
+from NodeForge.core.result_keys import is_exact_attribute_key, validate_named_result_key
 from NodeForge.semantic.callable_contracts import GroupInterfaceContract, GroupOutputContract
 from NodeForge.semantic.group import analyze_group_source
 from NodeForge.semantic.ir import IRBinding, IRCall, IRCallableKind, IRNamedOutputs
@@ -174,7 +174,7 @@ def test_invalid_static_extension_named_annotation(tmp_path, annotation):
 def test_named_type_spec_cannot_be_nested_or_parameter(tmp_path):
     """Named executable schemas do not participate in semantic-state or parameter types."""
     import inspect
-    from NodeForge.extensions.contracts import TypeSpec, ExtensionParameterSpec
+    from NodeForge.core.extension_contracts import TypeSpec, ExtensionParameterSpec
     spec = TypeSpec('NAMED_RESULTS', named_items=(('x', NFType.FLOAT),))
     with pytest.raises(ValueError):
         TypeSpec('LIST', item=spec)

@@ -8,19 +8,20 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge import catalog, local_sources
-from NodeForge.compiler_identities import library_function_id, library_function_id_for_record
-from NodeForge.environment_resolution import resolve_environment
-from NodeForge.errors import CompileError
-from NodeForge.local_index import LocalSourceIndex
-from NodeForge.function_instances import direct_library_owner_scope_for_id
+from NodeForge.environment import catalog, local_sources
+from NodeForge.core.compiler_identities import library_function_id, library_function_id_for_record
+from NodeForge.environment.environment_resolution import resolve_environment
+from NodeForge.core.errors import CompileError
+from NodeForge.core.local_index import LocalSourceIndex
+from NodeForge.semantic.function_instances import direct_library_owner_scope_for_id
+from NodeForge.core.source_catalog import _is_public_function_name, _path_key, is_public_local_name
 
 pytestmark = pytest.mark.unit
 
 
 def origin(path):
     """Return the production platform-normalized canonical test origin."""
-    return catalog._path_key(path)
+    return _path_key(path)
 
 
 def write(root, relative, source='output(1.0)\n'):
@@ -182,8 +183,8 @@ def test_valid_names_and_preexisting_invalid_parents(storage, name):
         assert folder == managed / parent / name
         path = local_sources.save_local_source(name, 'output(1.0)', folder_path=parent)
         assert path == managed / parent / f'{name}.nf'
-    assert catalog._is_public_function_name('noise\n')
-    assert not catalog.is_public_local_name('noise\n')
+    assert _is_public_function_name('noise\n')
+    assert not is_public_local_name('noise\n')
 
 
 def test_deduplication_symlinks_hardlinks_and_immutable_views(tmp_path):
@@ -352,11 +353,12 @@ def test_local_browser_and_selected_source_ui_keep_duplicate_paths(storage, monk
     rows = local_sources.local_browser_records('')
     assert {row['path'] for row in rows if row['name'] == 'noise'} == {str(a), str(b)}
     root = Path(__file__).resolve().parents[2]
-    tree = ast.parse((root / 'compiler.py').read_text())
+    tree = ast.parse((root / 'workflow/compiler.py').read_text())
     method = next(x for x in tree.body if isinstance(x, ast.FunctionDef) and x.name == 'create_local_source_group')
     env = resolve_environment()
     calls = []
-    namespace = {'resolve_environment': lambda: env, 'CompileError': CompileError,
+    # This isolated FunctionDef uses the compiler's module-level os import.
+    namespace = {'os': os, 'resolve_environment': lambda: env, 'CompileError': CompileError,
                  '_new_group_backend': lambda selected: selected,
                  'materialize_library_entry_group_for_record': lambda record, backend: calls.append((record, backend)),
                  'create_selected_library_group_auto': lambda namespace, origin, **kw: (calls.append((namespace, origin, kw['resolved_environment'])), False)}
@@ -376,7 +378,7 @@ def test_local_browser_and_selected_source_ui_keep_duplicate_paths(storage, monk
 def test_string_candidate_filter_matches_path_eligibility(name):
     """The allocation-free filter preserves exact suffix/stem public-name rules."""
     path = Path(name)
-    expected = path.stem if path.suffix in catalog._SOURCE_EXTENSIONS and catalog.is_public_local_name(path.stem) else None
+    expected = path.stem if path.suffix in catalog._SOURCE_EXTENSIONS and is_public_local_name(path.stem) else None
     assert catalog._eligible_local_stem(name) == expected
 
 

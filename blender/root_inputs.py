@@ -2,15 +2,17 @@
 
 from dataclasses import dataclass
 
-from ..errors import CompileError
-from ..nf_types import NFType
-from ..semantic.callable_contracts import canonicalize_group_input_default
+from ..core.errors import CompileError
+from ..core.nf_types import NFType
+from ..core.value_defaults import canonicalize_group_input_default
 from ..semantic.ir import IRInputDeclaration
 from ..semantic.root_inputs import CONFIGURABLE_INPUT_TYPES
-from ..result_keys import validate_named_result_key
-from .interface import _set_socket_default, _is_root_interface_item
+from ..core.result_keys import validate_named_result_key
+from .interface import _set_socket_default, _is_root_interface_item, _interface_signature
 from .socket_types import socket_type_for_nf_type, validate_runtime_value_socket
 from .values import make_value
+
+from .constant_nodes import _new_node
 
 
 def _inputs(tree):
@@ -21,7 +23,6 @@ def _inputs(tree):
 
 def _signature(tree, *, inputs, include_outputs=True):
     """Capture only interface contract metadata of this private working tree."""
-    from .root_update import _interface_signature
     records = []
     for item, record in zip(tree.interface.items_tree, _interface_signature(tree)):
         is_input = item.item_type == "SOCKET" and item.in_out == "INPUT"
@@ -147,7 +148,6 @@ def bind_root_inputs(tree, plan, endpoint):
     if plan is None or not plan.bindings:
         return {}
     if endpoint.node is None:
-        from .nodes import _new_node
         if any(node.bl_idname == "NodeGroupInput" for node in tree.nodes):
             raise CompileError("input(): canonical Group Input was not selected")
         endpoint.node = _new_node(tree, "NodeGroupInput", -1100, 0)

@@ -5,7 +5,7 @@ from helpers import *
 import math
 import struct
 
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 
 def _nodes(group, bl_idname, operation=None):
@@ -265,7 +265,7 @@ def test_numeric_semantics_power_remains_runtime_capable():
 
 def test_negative_literals_in_source_calls_use_socket_defaults_not_math_nodes():
     """The actual source-function call path must not build 0 - 2.0 for -2.0."""
-    from NodeForge import compiler
+    from NodeForge.workflow import compiler
 
     source = '''
 def move_x(geometry: Geometry, x_shift: Float["X Shift"] = 0.0) -> Geometry:

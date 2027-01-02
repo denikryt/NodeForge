@@ -8,13 +8,13 @@ import bpy
 import pytest
 
 from NodeForge.blender.generated_resources import GeneratedResourceTransaction
-from NodeForge.blender.mesh_compute_runtime import (
+from NodeForge.blender.mesh_compute.runtime import (
     evaluate_mesh_callback, mesh_inputs_from_evaluated,
     prefix_from_geometry_socket, runtime_parameters_from_evaluated,
 )
-from NodeForge.blender.mesh_compute_transports import direct_mesh_update
+from NodeForge.blender.mesh_compute.transports import direct_mesh_update
 from NodeForge.extension_api import ExtensionBackendValue
-from NodeForge.nf_types import NFType
+from NodeForge.core.nf_types import NFType
 
 pytestmark = pytest.mark.blender
 
@@ -161,7 +161,7 @@ def test_prefix_extracts_uniform_scalar_parameter_without_leaking_to_output():
 
 def test_private_prefix_never_inherits_authoritative_root_identity():
     """Copied prefixes keep inputs but not authoritative group ownership metadata."""
-    from NodeForge.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
+    from NodeForge.semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
     from NodeForge.blender.generated_resources import (
         GROUP_MANIFEST_PROP, build_manifest, write_group_manifest,
     )
@@ -419,9 +419,9 @@ def test_const_scalar_inputs_in_private_prefix_are_typed_and_uniform():
 
 def test_regular_group_compile_rejects_unbound_local_python_before_blender_mutation(tmp_path, monkeypatch):
     """Ordinary create_expression_group cannot accidentally publish an empty runtime group."""
-    from NodeForge import local_sources
-    from NodeForge.compiler import create_expression_group
-    from NodeForge.errors import CompileError
+    from NodeForge.environment import local_sources
+    from NodeForge.workflow.compiler import create_expression_group
+    from NodeForge.core.errors import CompileError
 
     root = tmp_path / "Local"
     root.mkdir()

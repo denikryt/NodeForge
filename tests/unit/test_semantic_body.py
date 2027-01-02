@@ -9,9 +9,9 @@ from NodeForge.semantic.compile_time import CompileTimeSnapshot
 
 from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment
-from NodeForge.compiler_identities import BindingId, InputDeclarationId
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType
+from NodeForge.core.compiler_identities import BindingId, InputDeclarationId
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType
 from NodeForge.semantic.runtime_bindings import RuntimeBindingSymbol
 from NodeForge.semantic.values import StructuralArrayRef, StructuralRuntimeLeaf
 from NodeForge.semantic.body.statements import _runtime_if_invalidated_incoming_runtime_bindings
@@ -378,8 +378,9 @@ def test_reserved_target_validation_is_shared_language_semantics():
 
 def test_group_semantic_preparation_rejects_undeclared_root_inputs():
     """Top-level source never synthesizes implicit input sockets."""
-    from NodeForge.compiler_identities import GroupCompilationIdentity
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.core.compiler_identities import GroupCompilationIdentity
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     from NodeForge.semantic.group import analyze_group_source
 
     environment = ResolvedEnvironment(

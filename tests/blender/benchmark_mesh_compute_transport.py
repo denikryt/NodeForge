@@ -32,8 +32,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from NodeForge.mesh_compute import normalize_mesh_result
-from NodeForge.blender.mesh_compute_runtime import EvaluatedMeshCompute, mesh_inputs_from_evaluated
-from NodeForge.blender.mesh_compute_transports import direct_mesh_update
+from NodeForge.blender.mesh_compute.contracts import EvaluatedMeshCompute
+from NodeForge.blender.mesh_compute.runtime import mesh_inputs_from_evaluated
+from NodeForge.blender.mesh_compute.transports import direct_mesh_update
 
 
 def _now():

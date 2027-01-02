@@ -6,13 +6,13 @@ import ast
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable, Mapping
 
-from ...compiler_identities import BindingId
-from ...errors import CompileError, InternalCompilerError
-from ...extensions.semantics import ExtensionSemanticPayload
-from ...nf_types import NFType
-from ...type_capabilities import REPEAT_ITEM_TYPES
+from ...core.compiler_identities import BindingId
+from ...core.errors import CompileError, InternalCompilerError
+from ..extension_semantics import ExtensionSemanticPayload
+from ...core.nf_types import NFType
+from ...core.type_capabilities import REPEAT_ITEM_TYPES
 from ..builtin_calls import _check_extra, _kw_dict
-from ..class_types import ClassType, RuntimeType, physical_type
+from ...core.class_types import ClassType, RuntimeType, physical_type
 from ..constants import TYPE_OBJECT
 from ..compile_time import CompileTimeState
 from ..consteval import ConstEvalUnavailable, _const_eval, _is_compile_time_owned_assignment_rhs
@@ -31,11 +31,21 @@ from ..ir import (
 from ..parsing import _literal_string
 from ..runtime_bindings import RuntimeBindingSymbol, validate_runtime_binding_target
 from ..source_callables import LocalReturnShape
-from ..values import ArrayResultShape, NamedOutputsResultShape, RuntimeResultShape, SemanticResultShape, StructuralArrayRef, StructuralArrayState, TupleResultShape
-from . import arrays as array_ops
-from . import bindings as binding_ops
-from . import builders as builder_ops
+from ..values import (
+    ArrayResultShape,
+    NamedOutputsResultShape,
+    RuntimeResultShape,
+    SemanticResultShape,
+    StructuralArrayRef,
+    StructuralArrayState,
+    TupleResultShape,
+)
+from . import arrays as array_ops, bindings as binding_ops, builders as builder_ops
 from .state import _AnalyzedBodyExpression, _BodySemanticState
+
+from ..root_inputs import is_input_call, is_geometry_request, normalize_independent_input
+from ..class_declarations import ClassStoreExpression
+from ..root_outputs import output_items
 
 if TYPE_CHECKING:
     from .lowerer import BodyLowerer
@@ -430,7 +440,6 @@ def _program_binding_source(program: IRProgram) -> BindingId | None:
 
 def lower_assign(lowerer: BodyLowerer, cursor: _BlockCursor, stmt: ast.Assign) -> None:
     """Dispatch assignments after target and ownership validation."""
-    from ..root_inputs import is_input_call, is_geometry_request
 
     active = cursor.active
     control_policy = cursor.control_policy
@@ -474,7 +483,6 @@ def _lower_attribute_assignment(
     target_node: ast.Attribute,
 ) -> None:
     """Lower a class field store and publish its runtime root binding."""
-    from ..class_declarations import ClassStoreExpression
 
     active = cursor.active
     active_compile_time = cursor.active_compile_time
@@ -526,7 +534,6 @@ def _lower_input_assignment(
     target_node: ast.Name,
 ) -> None:
     """Publish an authorized root input and record its declaration origin."""
-    from ..root_inputs import normalize_independent_input
 
     active = cursor.active
     active_compile_time = cursor.active_compile_time
@@ -737,7 +744,6 @@ def lower_expr(lowerer: BodyLowerer, cursor: _BlockCursor, stmt: ast.Expr, is_fi
 
 def _lower_output(lowerer: BodyLowerer, cursor: _BlockCursor, call: ast.Call) -> None:
     """Validate root output declarations and emit their geometry values in order."""
-    from ..root_outputs import output_items
 
     active = cursor.active
     active_compile_time = cursor.active_compile_time

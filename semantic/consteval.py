@@ -2,15 +2,12 @@
 
 import ast
 from .constants import _ALLOWED_CONSTS, _BIN_OPS, _COMPARE_OPS
-from ..errors import CompileError
-from .compile_time import (
-    ConstVector,
-    _as_float_const,
-    _is_const_vector,
-)
-from ..nf_types import NFType
+from ..core.errors import CompileError
+from ..core.value_defaults import ConstVector
+from .compile_time import _as_float_const, _is_const_vector
+from ..core.nf_types import NFType
+from ..core.value_defaults import INT_MIN, normalize_float_constant, normalize_int_constant
 from .numeric_semantics import (
-    INT_MIN,
     evaluate_float_basic,
     evaluate_float_comparison,
     evaluate_float_divide,
@@ -19,8 +16,6 @@ from .numeric_semantics import (
     evaluate_float_negate,
     evaluate_int_floor_divide,
     evaluate_int_floored_modulo,
-    normalize_float_constant,
-    normalize_int_constant,
     resolve_numeric_binary,
 )
 

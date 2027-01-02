@@ -4,9 +4,9 @@ import ast
 
 import pytest
 
-from NodeForge.errors import CompileError
-from NodeForge.nf_types import NFType, deserialize_nf_type, serialize_nf_type
-from NodeForge.semantic.callable_contracts import source_argument_type_matches
+from NodeForge.core.errors import CompileError
+from NodeForge.core.nf_types import NFType, deserialize_nf_type, serialize_nf_type
+from NodeForge.core.class_types import source_argument_type_matches
 from NodeForge.semantic.builtin_calls import analyze_builtin_call
 from NodeForge.semantic.call_resolution import NamedOutputsCallResult, RuntimeCallResult
 from NodeForge.semantic.constants import OBJECT_PROPERTY_TYPES, TYPE_TOKEN_NAMES
@@ -64,7 +64,7 @@ def test_rotation_is_reserved_and_runtime_vector_is_not_rotation():
 ])
 def test_rotation_source_defaults_store_canonical_xyz_and_declaration_identity(value, expected):
     """A declared optional Rotation retains one binary32 triple across IR/contract."""
-    from NodeForge.semantic.numeric_semantics import normalize_float_constant
+    from NodeForge.core.value_defaults import normalize_float_constant
 
     signature = _signature(f'def echo(value: Rotation = {value}) -> Rotation:\n    return value')
     actual = tuple(normalize_float_constant(v) for v in expected)
@@ -102,7 +102,7 @@ def test_rotation_source_default_cannot_reference_runtime_parameter():
 ])
 def test_rotation_detached_default_rejects_invalid_shape_or_components(value):
     """Shared normalizer rejects malformed detached Extension and source values."""
-    from NodeForge.semantic.callable_contracts import canonicalize_group_input_default
+    from NodeForge.core.value_defaults import canonicalize_group_input_default
 
     with pytest.raises(CompileError, match='Rotation default'):
         canonicalize_group_input_default(NFType.ROTATION, value)
@@ -121,7 +121,7 @@ def test_required_rotation_default_guard_remains_strict():
 
 def test_rotation_public_token_does_not_expand_other_operation_capabilities():
     """Typed Rotation sockets remain distinct from operation-specific supported types."""
-    from NodeForge.type_capabilities import (
+    from NodeForge.core.type_capabilities import (
         SWITCH_INPUT_TYPES, REPEAT_ITEM_TYPES, CAPTURE_ITEM_TYPES, ATTRIBUTE_DATA_TYPES,
     )
 

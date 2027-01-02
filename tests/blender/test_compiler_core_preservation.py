@@ -3,7 +3,7 @@
 import bpy
 import pytest
 
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 
 SOURCE = """def entry(x: Float = 2.0, y: Float = 2.0, z: Float = 2.0) -> Geometry:
     return cube(x + y + z)
@@ -78,7 +78,7 @@ def test_ambiguous_calls_do_not_receive_guessed_overrides():
 
 def test_discard_after_final_reconciliation_leaves_prior_state(monkeypatch):
     """Final local reconciliation touches only working IDs, including selection."""
-    from NodeForge.blender import root_update
+    from NodeForge.workflow import root_update
     root = setup_root("Core discard reconciled", SOURCE + "result = entry()\n", "text:core-discard-reconciled")
     old = next(node for node in root.nodes if node.bl_idname == "GeometryNodeGroup")
     before = tuple(socket.default_value for socket in old.inputs)

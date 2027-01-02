@@ -3,7 +3,7 @@
 from helpers import compile_root
 
 from helpers import compile_group, expect_compile_error, has_package_function
-from NodeForge import compiler
+from NodeForge.workflow import compiler
 import bpy
 
 import json
@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from NodeForge import packages
+from NodeForge.environment import packages
 
 
 def _make_package(root: Path, *, version: str = "1.0.0", value: float = 1.0) -> None:

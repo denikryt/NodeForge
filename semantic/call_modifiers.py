@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 
-from ..errors import CompileError
+from ..core.errors import CompileError
 from .consteval import ConstEvalUnavailable, _const_eval
 
 

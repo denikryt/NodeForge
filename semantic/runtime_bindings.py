@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..compiler_identities import BindingId
-from .class_types import RuntimeType
+from ..core.compiler_identities import BindingId
+from ..core.class_types import RuntimeType
+
+from ..core.errors import CompileError
 
 
 @dataclass(frozen=True)
@@ -57,7 +59,6 @@ def validate_runtime_binding_target(
     }:
         return
     if label is not None and not allows_existing_top_level_shadow(label):
-        from ..errors import CompileError
         raise CompileError(f"Cannot assign to {name}: name is {format_reserved_binding_label(label)}")
 
 

@@ -5,13 +5,12 @@ from __future__ import annotations
 import math
 import struct
 
-from ..errors import CompileError
-from ..nf_types import NFType, NUMERIC_NF_TYPES
+from ..core.errors import CompileError
+from ..core.nf_types import NFType, NUMERIC_NF_TYPES
+from ..core.value_defaults import (
+    INT_MIN, INT_MAX, FLOAT_MAX, normalize_int_constant, normalize_float_constant,
+)
 
-
-INT_MIN = -2_147_483_648
-INT_MAX = 2_147_483_647
-FLOAT_MAX = 3.4028234663852886e38
 
 _INT_PRESERVING_BINARY_OPS = frozenset({
     "ADD",
@@ -53,41 +52,6 @@ def resolve_numeric_unary_minus(operand_type: NFType) -> NFType | None:
     if operand_type in NUMERIC_NF_TYPES:
         return operand_type
     return None
-
-
-def normalize_int_constant(value: int) -> int:
-    """Validate and return one statically known NodeForge signed-32 Int value."""
-    if type(value) is not int or not INT_MIN <= value <= INT_MAX:
-        raise CompileError(
-            "NodeForge Int value must be in signed 32-bit range "
-            "[-2147483648, 2147483647]"
-        )
-    return value
-
-
-def _to_host_float(value: int | float) -> float:
-    """Convert an exact numeric carrier to host float while rejecting Bool."""
-    if type(value) not in {int, float}:
-        raise CompileError("NodeForge Float value must be numeric")
-    try:
-        return float(value)
-    except OverflowError as exc:
-        raise CompileError("NodeForge Float value must be finite and binary32-representable") from exc
-
-
-def normalize_float_constant(value: int | float) -> float:
-    """Return the canonical finite binary32 carrier for a known NodeForge Float."""
-    host = _to_host_float(value)
-    if not math.isfinite(host) or abs(host) > FLOAT_MAX:
-        raise CompileError("NodeForge Float value must be finite and binary32-representable")
-    try:
-        packed = struct.pack("!f", host)
-    except (OverflowError, struct.error) as exc:
-        raise CompileError("NodeForge Float value must be finite and binary32-representable") from exc
-    result = struct.unpack("!f", packed)[0]
-    if not math.isfinite(result):
-        raise CompileError("NodeForge Float value must be finite and binary32-representable")
-    return result
 
 
 def try_normalize_float_operation_result(value: float) -> float | None:

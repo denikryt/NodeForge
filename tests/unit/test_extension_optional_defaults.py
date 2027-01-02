@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 from NodeForge.extensions.registry import ExtensionOwnerSession, capture_owner_code_snapshot
-from NodeForge.evaluation_modes import EvaluationMode
+from NodeForge.core.evaluation_modes import EvaluationMode
 
 pytestmark = pytest.mark.unit
 
@@ -150,7 +150,7 @@ def sample(*args, **kwargs): ...
 
 def test_backend_resolver_omission_is_plain_none(tmp_path):
     """Resolver receives an untyped omitted slot and typed supplied/default arguments."""
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
     from NodeForge.extension_result_api import ResultRuntimeArg, ResultStaticArg
     interface = _BACKEND_INTERFACE.replace("-> Geometry: ...", "-> DynamicResults: ...")
     interface = interface.replace("from NodeForge import Float,", "from NodeForge import DynamicResults, Float,")
@@ -199,8 +199,8 @@ def sample(base, *, optional=None) -> Part:
 
 def test_semantic_only_omission_has_no_dependency_and_explicit_value_does(tmp_path):
     """Semantic records retain the one required runtime value and any supplied optional."""
-    from NodeForge.nf_types import NFType
-    from NodeForge.extensions.values import ExtensionDependencySlot
+    from NodeForge.core.nf_types import NFType
+    from NodeForge.core.extension_values import ExtensionDependencySlot
     owner = _owner(tmp_path, _SEMANTIC_ONLY_INTERFACE, semantic=_SEMANTIC_ONLY)
     from NodeForge.tests.unit.test_extension_dynamic_results import _dynamic_semantic_environment
     from NodeForge.semantic.analysis import analyze_expression
@@ -247,7 +247,7 @@ def _result_types_sample(arguments):
 def test_semantic_then_backend_omission_is_compact_and_dynamic_resolver_is_typed(tmp_path):
     """Resolver and semantic state independently retain omission and supplied dependencies."""
     from NodeForge.extension_result_api import ResultRuntimeArg
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.ir import IRCall
     owner = _owner(tmp_path, _SEMANTIC_BACKEND_INTERFACE, semantic=_SEMANTIC_BACKEND)
     analyzed, program = _analyzed(owner, "sample(f)")

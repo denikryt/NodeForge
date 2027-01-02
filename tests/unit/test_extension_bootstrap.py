@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge import packages
-from NodeForge.errors import CompileError
-from NodeForge.environment_resolution import resolve_environment
+from NodeForge.environment import packages
+from NodeForge.core.errors import CompileError
+from NodeForge.environment.environment_resolution import resolve_environment
 
 pytestmark = pytest.mark.unit
 

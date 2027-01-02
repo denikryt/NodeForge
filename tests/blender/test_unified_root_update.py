@@ -2,7 +2,9 @@
 
 from helpers import *
 
-from NodeForge.blender import root_update
+from NodeForge.blender import root_candidate
+from NodeForge.workflow import root_update
+from NodeForge.blender.interface import _interface_signature
 
 
 def _root(name):
@@ -21,7 +23,7 @@ def _root(name):
 
 def _interface(tree):
     """Return socket contract preserving identifiers, order and default values."""
-    return root_update._interface_signature(tree)
+    return _interface_signature(tree)
 
 
 def test_update_preserves_root_interface_io_custom_props_and_replaces_manual_group_chain():
@@ -376,7 +378,7 @@ def test_private_root_staging_preserves_manual_group_chain(monkeypatch):
         assert sum(node.bl_idname == 'GeometryNodeMeshCube' for node in stage.nodes) == 1
         return result
 
-    monkeypatch.setattr(direct_composition, 'lower_prepared_root_body', observe)
+    monkeypatch.setattr(root_candidate, 'lower_prepared_root_body', observe)
     tree = compile_root('a = cube(9)\n', tree).published_tree
     assert seen
     assert not old_ptrs.intersection(node.as_pointer() for node in tree.nodes)
@@ -423,7 +425,7 @@ def test_repeat_pair_stages_and_survives_physical_cutover_twice():
 
 def test_update_accepts_import_and_rejects_missing_import_without_root_change(tmp_path, monkeypatch):
     """Update reuses the Local module resolver and preflights unresolved imports."""
-    from NodeForge import local_sources
+    from NodeForge.environment import local_sources
     monkeypatch.setattr(local_sources, '_default_local_catalog_dir', lambda: tmp_path)
     monkeypatch.setattr(local_sources, '_local_sources_registry_path', lambda: tmp_path / 'registry.json')
     (tmp_path / 'shapes.nf').write_text('def model() -> Geometry:\n    return cube(2)\n')

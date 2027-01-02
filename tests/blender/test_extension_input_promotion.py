@@ -6,8 +6,9 @@ from pathlib import Path
 import bpy
 import pytest
 
-from NodeForge import compiler, packages
-from NodeForge.blender.root_update import RootUpdateError
+from NodeForge.workflow import compiler
+from NodeForge.environment import packages
+from NodeForge.workflow.root_update import RootUpdateError
 from NodeForge.tests.blender.test_root_input_schema import _inputs
 from NodeForge.tests.unit.test_extension_input_promotion import _SEMANTIC_INTERFACE, _SEMANTIC_IMPL
 
@@ -205,7 +206,7 @@ def _object_with_cube(root):
 @pytest.mark.parametrize("bulk", [False, True])
 def test_modeling_hole_promotion_changes_evaluated_geometry(inline, bulk):
     """Real package contract, indexed IR, native inputs and edited runtime geometry."""
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.nf_types import NFType
     from NodeForge.semantic.ir import IRCall, IRInputDeclaration
 
     packages.install_package_directory(Path(__file__).resolve().parents[2] / "packages" / "modeling")
@@ -256,7 +257,7 @@ def test_modeling_hole_promotion_changes_evaluated_geometry(inline, bulk):
 
 def test_modeling_recompile_native_values_and_rollback():
     """Retain native IDs and user values, remove obsolete slots, and roll back failures."""
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     packages.install_package_directory(Path(__file__).resolve().parents[2] / "packages" / "modeling")
     root = bpy.data.node_groups.new("Modeling Promotion Recompile", "GeometryNodeTree")
@@ -352,7 +353,7 @@ def test_all_configurable_types_reach_backend_as_real_values(tmp_path, inline):
 
 def test_ambiguous_promotion_overload_leaves_original_native_tree(tmp_path):
     """An unresolved overload cannot author inputs or disturb the live tree."""
-    from NodeForge.errors import CompileError
+    from NodeForge.core.errors import CompileError
 
     _install_semantic(tmp_path)
     root, old, output, panel = _manual_root()

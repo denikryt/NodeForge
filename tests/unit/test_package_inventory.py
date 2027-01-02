@@ -11,8 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge import packages
-from NodeForge.errors import CompileError
+from NodeForge.environment import packages
+from NodeForge.core.errors import CompileError
+from NodeForge.core.source_catalog import LibraryEntryRecord
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +36,8 @@ class _FakeGroupBackend:
     def _environment(self):
         """Return one minimal immutable environment for source-only adapter fixtures."""
         if self._resolved_environment is None:
-            from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+            from NodeForge.semantic.source_environment import ResolvedCatalog
+            from NodeForge.environment.resolved_environment import ResolvedEnvironment
             self._resolved_environment = ResolvedEnvironment(
                 {
                     "functions": ResolvedCatalog("functions", {}),
@@ -91,7 +93,7 @@ class _FakeGroupBackend:
     def compile_group_callback(self, source, name="NodeForge Group", **kwargs):
         """Provide the package-facing callback while keeping source out of physical publication."""
         from NodeForge.blender.group_backend import BlenderGroupBuildRequest
-        from NodeForge.compiler_identities import GroupCompilationIdentity
+        from NodeForge.core.compiler_identities import GroupCompilationIdentity
         existing_group = kwargs.pop("existing_group", None)
         preserve = bool(kwargs.pop("preserve_if_equivalent", False))
         source_callable_session = kwargs.pop("source_callable_session", None)
@@ -732,7 +734,7 @@ def test_directory_install_accepts_module_and_directory_with_same_stem(package_i
 
     installed = packages.install_package_directory(source)
     assert installed.package_id == "vendor.dupefunc"
-    from NodeForge.package_function_index import scan_package_functions
+    from NodeForge.environment.package_function_index import scan_package_functions
     owners = scan_package_functions(installed.root / "functions")
     assert [(owner.canonical_owner, owner.kind) for owner in owners] == [
         ("foo", "script"), ("foo", "script"),
@@ -991,8 +993,8 @@ def test_uninstall_removes_invalid_record_without_deleting_untrusted_target(pack
 
 def test_local_catalog_adapter_uses_build_local_transaction_cache(monkeypatch, tmp_path):
     """Unified MODULE_DEF materialization reuses a transaction cache and reports dependencies."""
-    from NodeForge.compiler_identities import ModuleId, GroupCompilationIdentity, module_definition_function_id
-    from NodeForge.function_instances import function_materialization_owner_scope, FUNCTION_COMPILATION_FINGERPRINT_PROP
+    from NodeForge.core.compiler_identities import ModuleId, GroupCompilationIdentity, module_definition_function_id
+    from NodeForge.semantic.function_instances import function_materialization_owner_scope, FUNCTION_COMPILATION_FINGERPRINT_PROP
     from NodeForge.blender.function_materializer import FunctionMaterializer, FunctionMaterializationContext
     from NodeForge.semantic.source_modules import parse_source_module
     from NodeForge.semantic.source_callable_session import SourceCallableSession
@@ -1016,7 +1018,8 @@ def test_local_catalog_adapter_uses_build_local_transaction_cache(monkeypatch, t
     fake_bpy = types.SimpleNamespace(data=types.SimpleNamespace(node_groups=groups),
                                      app=types.SimpleNamespace(driver_namespace={}))
     monkeypatch.setitem(sys.modules, 'bpy', fake_bpy)
-    from NodeForge.resolved_environment import ResolvedCatalog, ResolvedEnvironment
+    from NodeForge.semantic.source_environment import ResolvedCatalog
+    from NodeForge.environment.resolved_environment import ResolvedEnvironment
     environment = ResolvedEnvironment({key: ResolvedCatalog(key, {})
                                        for key in ('functions', 'examples', 'local')})
     source = 'def demo(value: Float) -> Float:\n    return value\n'
@@ -1058,12 +1061,12 @@ def test_local_catalog_adapter_uses_build_local_transaction_cache(monkeypatch, t
 
 def test_functions_catalog_keeps_duplicate_member_rows_owner_qualified(monkeypatch, tmp_path):
     """Functions records retain owner identity instead of collapsing duplicate public names."""
-    from NodeForge import catalog
+    from NodeForge.environment import catalog
 
-    def record(package_id: str, name: str) -> catalog.LibraryEntryRecord:
+    def record(package_id: str, name: str) -> LibraryEntryRecord:
         path = tmp_path / f"{package_id.replace('.', '_')}_{name}.nf"
         path.write_text("output(value=1)\n", encoding="utf-8")
-        return catalog.LibraryEntryRecord(
+        return LibraryEntryRecord(
             namespace="functions", name=name, kind="source", path=path, source_path=path,
             package_id=package_id, package_name=package_id, package_version="1.0.0",
         )
@@ -1083,14 +1086,14 @@ def test_package_function_reload_uses_persisted_owner_and_never_substitutes_same
     )
     monkeypatch.setitem(sys.modules, "bpy", fake_bpy)
     import NodeForge.blender.library_groups as library_groups
-    from NodeForge import catalog
+    from NodeForge.environment import catalog
     library_groups = importlib.reload(library_groups)
 
-    def record(package_id: str, name: str) -> catalog.LibraryEntryRecord:
+    def record(package_id: str, name: str) -> LibraryEntryRecord:
         """Create one reloadable owner-specific source record."""
         path = tmp_path / f"{package_id.replace('.', '_')}_{name}.nf"
         path.write_text("output(value=1)\n", encoding="utf-8")
-        return catalog.LibraryEntryRecord(
+        return LibraryEntryRecord(
             namespace="functions",
             name=name,
             kind="source",

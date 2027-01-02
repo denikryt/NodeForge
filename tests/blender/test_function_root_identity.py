@@ -1,6 +1,6 @@
 from helpers import *
 
-from NodeForge.function_instances import (
+from NodeForge.semantic.function_instances import (
     FUNCTION_DEFINITION_OWNER_PROP,
     FUNCTION_INSTANCE_KEY_PROP,
     FUNCTION_ROOT_OWNER_ID_PROP,

@@ -5,12 +5,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
-from ..errors import CompileError
-from .numeric_semantics import normalize_float_constant
-
-
-class ConstVector(tuple):
-    """Immutable three-component compile-time vector carrier."""
+from ..core.errors import CompileError
+from ..core.value_defaults import ConstVector, normalize_float_constant
 
 
 def _is_const_vector(value):

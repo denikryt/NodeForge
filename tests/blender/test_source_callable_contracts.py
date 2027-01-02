@@ -4,10 +4,11 @@ import bpy
 import pytest
 
 from helpers import check, compile_group, prepared_create_or_update
-from NodeForge import compiler, local_sources
+from NodeForge.workflow import compiler
+from NodeForge.environment import local_sources
 from NodeForge.blender import group_assembly as blender_group_assembly
 from NodeForge.blender import ir_lowering as blender_ir_lowering
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 
 def _remove_group(group):
@@ -74,7 +75,7 @@ def test_public_materialize_group_callback_prepares_before_backend_publication()
 
 def test_trace_context_is_released_when_physical_lowering_raises(monkeypatch):
     """Physical lowering errors leave no active compilation frame or false cycle state."""
-    from NodeForge.function_instances import FunctionCompilationTrace
+    from NodeForge.semantic.function_instances import FunctionCompilationTrace
 
     trace = FunctionCompilationTrace()
     observed = {}

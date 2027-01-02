@@ -3,7 +3,7 @@
 import pytest
 
 from NodeForge.semantic.attribute_domains import ATTRIBUTE_DOMAINS, normalize_attribute_domain
-from NodeForge.errors import CompileError
+from NodeForge.core.errors import CompileError
 
 
 pytestmark = pytest.mark.unit

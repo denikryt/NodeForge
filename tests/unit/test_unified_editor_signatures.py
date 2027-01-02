@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge import packages
+from NodeForge.environment import packages
 from NodeForge.editor.intelligence import SymbolIndex, cursor_assistance
-from NodeForge.environment_resolution import resolve_environment
+from NodeForge.environment.environment_resolution import resolve_environment
 
 pytestmark = pytest.mark.unit
 
@@ -29,7 +29,7 @@ def index(tmp_path, monkeypatch):
 def _resize(geo: Geometry, scale: Float = 1.5) -> Geometry:
     return transform(geo, scale=scale)
 ''', encoding='utf-8')
-    monkeypatch.setattr('NodeForge.local_sources._catalog_input_paths', lambda: ((local,), ()))
+    monkeypatch.setattr('NodeForge.environment.local_sources._catalog_input_paths', lambda: ((local,), ()))
     packages.set_packages_dir_for_tests(tmp_path / 'packages')
     try:
         yield SymbolIndex(resolve_environment())
@@ -75,9 +75,14 @@ def test_extension_signature_displays_none_as_optional_without_changing_required
     """Editor signatures distinguish omission from required and concrete defaults."""
     import inspect
     from NodeForge.editor.intelligence import _extension_signatures
-    from NodeForge.extensions.contracts import ExtensionCallableId, ExtensionCallableSpec, ExtensionParameterSpec, TypeSpec
-    from NodeForge.evaluation_modes import EvaluationMode
-    from NodeForge.nf_types import NFType
+    from NodeForge.core.extension_contracts import (
+        ExtensionCallableId,
+        ExtensionCallableSpec,
+        ExtensionParameterSpec,
+        TypeSpec,
+    )
+    from NodeForge.core.evaluation_modes import EvaluationMode
+    from NodeForge.core.nf_types import NFType
 
     typ = TypeSpec("NF_SET", frozenset({NFType.FLOAT}))
     spec = ExtensionCallableSpec(

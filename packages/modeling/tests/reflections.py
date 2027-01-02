@@ -12,7 +12,8 @@ parser.add_argument('--nodeforge', type=Path, required=True)
 parser.add_argument('--package', type=Path, required=True)
 args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
 sys.path.insert(0, str(args.nodeforge.resolve().parent))
-from NodeForge import compiler, packages
+from NodeForge.workflow import compiler
+from NodeForge.environment import packages
 
 with tempfile.TemporaryDirectory() as directory:
     packages.set_packages_dir_for_tests(Path(directory))
