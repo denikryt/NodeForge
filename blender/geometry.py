@@ -16,8 +16,6 @@ if TYPE_CHECKING:
         NodeSocketBool,
         NodeSocketInt,
         NodeSocketMaterial,
-        NodeSocketVector,
-        NodeSocketRotation,
         FunctionNodeEulerToRotation,
         GeometryNodeCaptureAttribute,
         GeometryNodeCurvePrimitiveLine,

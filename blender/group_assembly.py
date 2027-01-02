@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Iterable, cast
 
 if TYPE_CHECKING:
-    from bpy.types import NodeTree, NodeGroupInput, NodeGroupOutput, NodeTreeInterfaceSocket, NodeSocket
+    from bpy.types import NodeTree, NodeGroupInput, NodeGroupOutput, NodeTreeInterfaceSocket
     from .group_backend import BlenderGroupBackend
     from .generated_resources import GeneratedResourceTransaction
     from ..extensions.registry import ExtensionRegistry
@@ -21,7 +21,7 @@ from ..core.errors import InternalCompilerError
 from ..core.compiler_identities import BindingId
 from .values import Value, AbsentOperand, make_value
 from .input_delivery import deliver_input, _WritableDefaultSocket
-from .socket_types import node_inputs, node_outputs
+from .socket_types import node_inputs
 from .interface import _tree_interface
 from .constant_nodes import _new_node
 from .nodes import _socket_type_for

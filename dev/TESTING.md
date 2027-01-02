@@ -3,6 +3,8 @@
 Run commands in Bash from a checkout named `NodeForge`.
 CI uses CPython 3.13.13 and Blender 5.2.0.
 
+Find tests by feature in the [test index](../tests/README.md).
+
 ## Preparation
 
 Activate your test environment and install the pinned dependencies if needed:

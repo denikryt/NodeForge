@@ -185,10 +185,12 @@ def test_contextual_geometry_statement_outside_geometry_mode_is_user_error(sourc
     assert not str(caught.value).startswith("Internal error:")
 
 
-def test_unknown_input_prefixed_name_uses_normal_callable_resolution():
-    """An unknown input_-prefixed name is not classified as an input declaration."""
-    with pytest.raises(CompileError, match="Unsupported function: input_not_registered"):
-        _lower("input_not_registered()")
+@pytest.mark.parametrize("name", ["input_not_registered", "input_float"])
+def test_unknown_input_prefixed_name_uses_normal_callable_resolution(name):
+    """Unknown input_-prefixed calls use the ordinary unsupported-function diagnostic."""
+    with pytest.raises(CompileError) as caught:
+        _lower(f'{name}("X")')
+    assert str(caught.value) == f"Unsupported function: {name}"
 
 
 def test_statement_grammar_errors_are_direct_and_never_request_legacy_routing():

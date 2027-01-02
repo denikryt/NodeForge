@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Iterable, cast
 
 if TYPE_CHECKING:
     from .ir_lowering import RootInputEndpoint
-    from bpy.types import NodeTree, NodeSocket, NodeGroupInput, NodeGroupOutput, NodeTreeInterfaceSocket
+    from bpy.types import NodeTree, NodeGroupInput, NodeTreeInterfaceSocket
 
 from dataclasses import dataclass
 
@@ -14,7 +14,7 @@ from ..core.compiler_identities import BindingId
 from ..semantic.ir import IRBody
 from .input_delivery import _WritableDefaultSocket
 from .interface import _is_socket_item, _new_interface_socket, _tree_interface
-from .socket_types import node_inputs, node_outputs
+from .socket_types import node_outputs
 from ..core.errors import CompileError
 from ..core.nf_types import NFType
 from ..core.value_defaults import canonicalize_group_input_default

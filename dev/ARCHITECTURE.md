@@ -18,6 +18,19 @@
 | [tests/](../tests/) | Unit, Blender and installed-extension tests |
 | [tools/](../tools/) | Node generation and quality checks |
 
+## Import direction
+
+The layer order runs from UI to shared contracts:
+
+`ui → editor → workflow → blender → environment → extensions.registry → extensions.interface → semantic → mesh_compute → core`
+
+Imports point toward lower layers. Additional restrictions, including Blender-independent
+semantic analysis and declaration modules, are defined in the
+[Import-linter contracts](../pyproject.toml). Runtime module initialization is acyclic;
+recursive source compilation stays inside `semantic` through local imports.
+See [boundary tests](../tests/unit/test_module_boundaries.py) and
+[public contract tests](../tests/unit/test_layer_contracts.py).
+
 ## Entry points and contracts
 
 | Find | Location |

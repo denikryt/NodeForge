@@ -13,13 +13,14 @@ from .callable_contracts import GroupInterfaceContract
 from ..core.compiler_identities import GroupCompilationIdentity, ModuleId, library_owner_key
 from .constants import TYPE_TOKEN_NAMES, _ALLOWED_CONSTS
 from ..core.errors import CompileError, InternalCompilerError
+from ..core.class_types import ClassType
 from ..core.extension_contracts import ExtensionCallableId
 from .source_bindings import (
     LibraryBinding, PackageNamespaceBinding, LocalDirectoryNamespaceBinding,
     _validate_registered_name_bindings,
     SourceModuleNamespaceBinding, SourceDefinitionBinding,
 )
-from .parsing import _assigned_names, _binding_names, _extract_function_imports, normalized_statements
+from .parsing import FunctionImport, PackageImport, _assigned_names, _binding_names, _extract_function_imports, normalized_statements
 from .source_modules import (
     SourceCallGraph, ResolvedSourceModule,
     parse_source_module,
@@ -556,7 +557,43 @@ def _capture_group_source(
     return role, source_module, source_callable_session
 
 
-def _resolve_group_definitions(source_module: SourceModuleSnapshot, inherited_local_functions):
+@dataclass(frozen=True)
+class _GroupSource:
+    """Captured source revision with its resolved declarations and raw import forms."""
+
+    module: SourceModuleSnapshot
+    resolved: ResolvedSourceModule
+    local_functions: dict[str, ast.FunctionDef]
+    raw_stmts: list[ast.stmt]
+    raw_body_stmts: list[ast.stmt]
+    import_pairs: list[FunctionImport]
+    package_imports: list[PackageImport]
+
+
+@dataclass(frozen=True)
+class _GroupImports:
+    """Admitted import bindings and reserved names for one group compilation."""
+
+    imported: dict[str, LibraryBinding | SourceDefinitionBinding]
+    package_bindings: dict[str, PackageNamespaceBinding]
+    local_directories: dict[str, LocalDirectoryNamespaceBinding | SourceModuleNamespaceBinding]
+    classes: dict[str, ClassType]
+    reserved_name_labels: dict[str, str]
+
+
+@dataclass(frozen=True)
+class _GroupRun:
+    """Borrowed identity, session and environment shared by every analysis phase."""
+
+    compilation_identity: GroupCompilationIdentity
+    helper_namespace: str
+    source_callable_session: SourceCallableSession | None
+    resolved_environment: SourceEnvironment
+    role: RuntimeRole
+    allow_root_input: bool
+
+
+def _resolve_group_definitions(source_module: SourceModuleSnapshot, inherited_local_functions) -> _GroupSource:
     """Resolve source declarations and aliases after original import parsing."""
     raw_stmts = source_module.tree.body
     raw_body_stmts, import_pairs, package_imports = _extract_function_imports(raw_stmts)
@@ -569,34 +606,34 @@ def _resolve_group_definitions(source_module: SourceModuleSnapshot, inherited_lo
                 f"column {fn.col_offset + 1}"
             )
         local_function_defs[name] = fn
-    body_stmts = list(source_module.statements)
     resolved_source_module = resolve_source_module(source_module, inherited_definitions=inherited_local_functions)
     for alias, ref in resolved_source_module.definition_aliases.items():
         if alias in local_function_defs:
             raise CompileError(f"Source function alias {alias!r} conflicts with a declaration")
         local_function_defs[alias] = local_function_defs[ref.name]
 
-    return resolved_source_module, local_function_defs, raw_stmts, raw_body_stmts, import_pairs, package_imports
+    return _GroupSource(
+        module=source_module, resolved=resolved_source_module, local_functions=local_function_defs,
+        raw_stmts=raw_stmts, raw_body_stmts=raw_body_stmts, import_pairs=import_pairs,
+        package_imports=package_imports,
+    )
 
 
-def _validate_group_import_scope(
-    source_module: SourceModuleSnapshot, resolved_source_module: ResolvedSourceModule, raw_stmts, raw_body_stmts,
-    local_function_defs, imported, package_bindings, classes,
-):
+def _validate_group_import_scope(source: _GroupSource, imported, package_bindings, classes):
     """Validate registered names and direct-composition directives after import admission."""
-    reserved_name_labels = _registered_name_labels(local_function_defs, imported, package_bindings, classes)
+    reserved_name_labels = _registered_name_labels(source.local_functions, imported, package_bindings, classes)
     binding_validation_stmts = _without_definition_alias_declarations(
-        raw_body_stmts, resolved_source_module,
+        source.raw_body_stmts, source.resolved,
     )
     _validate_registered_name_bindings(
-        binding_validation_stmts + [stmt for stmt in raw_stmts if isinstance(stmt, ast.ClassDef)],
+        binding_validation_stmts + [stmt for stmt in source.raw_stmts if isinstance(stmt, ast.ClassDef)],
         reserved_name_labels,
-        top_level_function_names=local_function_defs,
+        top_level_function_names=source.local_functions,
     )
-    _validate_interface_directive_placement(raw_body_stmts)
+    _validate_interface_directive_placement(source.raw_body_stmts)
     # The existing user-owned base tree has no implicit root interface.
     # A source function has its own independent signature/return interface.
-    for statement in source_module.statements:
+    for statement in source.module.statements:
         for node in ast.walk(statement):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                     and node.func.id == "panel"):
@@ -609,50 +646,44 @@ def _validate_group_import_scope(
 
 
 def _prepare_group_imports(
-    source_module: SourceModuleSnapshot, resolved_source_module: ResolvedSourceModule, raw_stmts, raw_body_stmts,
-    local_function_defs, import_pairs, package_imports, resolved_environment: SourceEnvironment,
-    source_callable_session, inherited_imported_library_functions, inherited_package_namespaces,
-    inherited_local_namespaces,
-):
+    source: _GroupSource, run: _GroupRun, inherited_imported_library_functions,
+    inherited_package_namespaces, inherited_local_namespaces,
+) -> _GroupImports:
     """Select packages and source imports without moving discovery or freezing into semantics."""
-    resolved_environment.catalog("examples").names()
+    run.resolved_environment.catalog("examples").names()
     package_bindings = _validate_package_import_bindings(
-        package_imports,
-        raw_body_stmts,
-        local_function_defs,
-        resolved_environment,
+        source.package_imports,
+        source.raw_body_stmts,
+        source.local_functions,
+        run.resolved_environment,
         inherited_package_bindings=inherited_package_namespaces,
     )
     local_directories = {}
-    classes = {name: decl.typ for name, decl in source_module.classes.items()}
+    classes = {name: decl.typ for name, decl in source.module.classes.items()}
     if classes.keys() & package_bindings.keys():
         raise CompileError("Class name conflicts with package import")
     imported = _validate_import_bindings(
-        import_pairs,
-        raw_body_stmts,
-        local_function_defs,
-        resolved_environment,
+        source.import_pairs,
+        source.raw_body_stmts,
+        source.local_functions,
+        run.resolved_environment,
         inherited_imports=inherited_imported_library_functions,
         additional_reserved_names=frozenset(package_bindings) | frozenset(classes),
         class_bindings=classes, inherited_local_namespaces=inherited_local_namespaces,
         directory_bindings=local_directories,
         allow_local_runtime=True,
-        source_callable_session=source_callable_session,
+        source_callable_session=run.source_callable_session,
     )
-    reserved_name_labels = _validate_group_import_scope(
-        source_module, resolved_source_module, raw_stmts, raw_body_stmts, local_function_defs, imported, package_bindings, classes,
-    )
-    return imported, package_bindings, local_directories, classes, reserved_name_labels
+    reserved_name_labels = _validate_group_import_scope(source, imported, package_bindings, classes)
+    return _GroupImports(imported, package_bindings, local_directories, classes, reserved_name_labels)
 
 
-def _prepare_group_entries(
-    source_module: SourceModuleSnapshot, resolved_source_module: ResolvedSourceModule,
-    source_callable_session,
-):
+def _prepare_group_entries(source: _GroupSource, run: _GroupRun):
     """Preflight captured definitions and construct the graph before lowering the root body."""
-    preprocessed = resolved_source_module.preprocessed
-    if source_callable_session is not None:
-        source_callable_session.preflight_module_contracts(
+    source_module = source.module
+    preprocessed = source.resolved.preprocessed
+    if run.source_callable_session is not None:
+        run.source_callable_session.preflight_module_contracts(
             source_module, preprocessed.final_compile_time.values,
         )
     else:
@@ -663,26 +694,25 @@ def _prepare_group_entries(
                 compile_time_values=preprocessed.final_compile_time.values,
                 module_origin=source_module.module_id.origin,
             )
-    source_call_graph = resolve_source_call_graph(resolved_source_module)
+    source_call_graph = resolve_source_call_graph(source.resolved)
     return preprocessed, source_call_graph
 
 
 def _lower_group_body(
-    stmts, source_module: SourceModuleSnapshot, compilation_identity: GroupCompilationIdentity,
-    helper_namespace, preprocessed: PreprocessedBody, reserved_name_labels, callable_environment,
-    source_callable_session, resolved_environment: SourceEnvironment, geometry_mode, role,
-    allow_root_input,
+    stmts, source: _GroupSource, preprocessed: PreprocessedBody, reserved_name_labels, callable_environment,
+    run: _GroupRun,
 ):
     """Build the original body contexts and lower with the same borrowed environment/session."""
+    identity = run.compilation_identity
     return lower_basic_body(
         stmts,
         owner=BodyOwner(
-            owner_scope=compilation_identity.owner_scope,
-            declaration_owner=compilation_identity.declaration_owner,
-            physical_owner_scope=compilation_identity.physical_owner_scope,
-            source_definition_owner=compilation_identity.definition_owner,
-            helper_namespace=helper_namespace,
-            root_source=source_module.source,
+            owner_scope=identity.owner_scope,
+            declaration_owner=identity.declaration_owner,
+            physical_owner_scope=identity.physical_owner_scope,
+            source_definition_owner=identity.definition_owner,
+            helper_namespace=run.helper_namespace,
+            root_source=source.module.source,
         ),
         entry=BodyEntryState(
             runtime_bindings={},
@@ -695,41 +725,35 @@ def _lower_group_body(
         ),
         services=BodyServices(
             callable_environment=callable_environment,
-            source_callable_session=source_callable_session,
-            extension_registry=resolved_environment.extension_registry,
+            source_callable_session=run.source_callable_session,
+            extension_registry=run.resolved_environment.extension_registry,
         ),
         mode=BodyMode(
-            geometry_mode=geometry_mode,
-            runtime_role=role,
+            geometry_mode=False,
+            runtime_role=run.role,
             allow_root_output=True,
-            allow_root_input=allow_root_input,
+            allow_root_input=run.allow_root_input,
         ),
     )
 
 
 def _prepare_group_body(
-    source_module: SourceModuleSnapshot, resolved_source_module: ResolvedSourceModule, local_function_defs,
-    imported, package_bindings, local_directories, classes, preprocessed: PreprocessedBody,
-    reserved_name_labels, compilation_identity: GroupCompilationIdentity, helper_namespace,
-    source_callable_session, resolved_environment: SourceEnvironment, role, allow_root_input,
+    source: _GroupSource, imports: _GroupImports, preprocessed: PreprocessedBody, run: _GroupRun,
 ):
     """Construct callable and body inputs only after entry preflight and graph validation."""
     stmts = list(preprocessed.statements)
     # Root statements have no implicit inputs or outputs. Only typed def
     # signatures and final return values create physical function interfaces.
-    geometry_mode = False
     callable_environment = CallableEnvironment(
         callable_builtins=frozenset(IR_CAPABLE_BUILTIN_NAMES),
-        local_functions=local_function_defs,
-        imported_functions=imported,
-        package_namespaces=package_bindings,
-        local_namespaces=local_directories,
-        local_definition_refs=resolved_source_module.definition_refs, class_types=classes,
+        local_functions=source.local_functions,
+        imported_functions=imports.imported,
+        package_namespaces=imports.package_bindings,
+        local_namespaces=imports.local_directories,
+        local_definition_refs=source.resolved.definition_refs, class_types=imports.classes,
     )
     body_compilation = _lower_group_body(
-        stmts, source_module, compilation_identity, helper_namespace, preprocessed,
-        reserved_name_labels, callable_environment, source_callable_session, resolved_environment,
-        geometry_mode, role, allow_root_input,
+        stmts, source, preprocessed, imports.reserved_name_labels, callable_environment, run,
     )
     return stmts, body_compilation
 
@@ -772,19 +796,17 @@ def analyze_group_source(
         source, compilation_identity, resolved_environment, source_callable_session,
         source_module, direct_composition, runtime_role,
     )
-    resolved, definitions, raw_stmts, raw_body, imports, packages = _resolve_group_definitions(
-        source_module, inherited_local_functions,
+    run = _GroupRun(
+        compilation_identity, helper_namespace, source_callable_session, resolved_environment,
+        role, allow_root_input,
     )
-    imported, package_bindings, directories, classes, labels = _prepare_group_imports(
-        source_module, resolved, raw_stmts, raw_body, definitions, imports, packages, resolved_environment,
-        source_callable_session, inherited_imported_library_functions, inherited_package_namespaces, inherited_local_namespaces,
+    group_source = _resolve_group_definitions(source_module, inherited_local_functions)
+    imports = _prepare_group_imports(
+        group_source, run, inherited_imported_library_functions, inherited_package_namespaces,
+        inherited_local_namespaces,
     )
-    preprocessed, graph = _prepare_group_entries(source_module, resolved, source_callable_session)
-    stmts, body = _prepare_group_body(
-        source_module, resolved, definitions, imported, package_bindings, directories, classes,
-        preprocessed, labels, compilation_identity, helper_namespace, source_callable_session,
-        resolved_environment, role, allow_root_input,
-    )
+    preprocessed, graph = _prepare_group_entries(group_source, run)
+    stmts, body = _prepare_group_body(group_source, imports, preprocessed, run)
     return _finish_group_compilation(source, compilation_identity, stmts, body, graph)
 
 

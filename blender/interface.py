@@ -26,7 +26,6 @@ INPUT_DECLARATIONS_SCHEMA_VERSION = 1
 NAMED_RESULTS_PROP = "nodeforge_named_results_v1"
 from collections.abc import Iterable, Mapping, Sequence
 from .input_delivery import _WritableDefaultSocket
-from .socket_types import node_inputs, node_outputs
 from ..core.errors import CompileError, InternalCompilerError
 from .socket_types import socket_type_for_nf_type
 from ..core.compiler_identities import InputDeclarationId

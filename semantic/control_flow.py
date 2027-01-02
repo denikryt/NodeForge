@@ -22,7 +22,6 @@ from ..core.nf_types import NFType
 from ..core.class_types import RuntimeType, physical_type
 from ..core.type_capabilities import SWITCH_INPUT_TYPES
 from .ir import IRBody, IRProgram, IRBranchMerge, IRIf
-from .runtime_bindings import RuntimeBindingSymbol
 
 from .parsing import class_store_target
 

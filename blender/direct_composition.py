@@ -10,7 +10,6 @@ if TYPE_CHECKING:
     from ..semantic.source_callable_session import SourceCallableSession
     from ..semantic.source_snapshots import SourceModuleSnapshot
     from ..core.compiler_identities import BindingId
-    from ..core.class_types import RuntimeType
     from ..extensions.registry import ExtensionRegistry
     from .group_backend import BlenderGroupBuildTransaction
     from .generated_resources import GeneratedResourceTransaction

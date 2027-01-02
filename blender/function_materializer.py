@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Callable, Mapping, MutableMapping, cast
+from typing import TYPE_CHECKING, Callable, Mapping, cast
 
 if TYPE_CHECKING:
     from bpy.types import NodeTree

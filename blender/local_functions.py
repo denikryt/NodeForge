@@ -17,7 +17,7 @@ import re
 
 import bpy
 
-from .group_authority import is_authority_ineligible_group, find_unique_authoritative_group
+from .group_authority import find_unique_authoritative_group
 from ..core.errors import InternalCompilerError
 from ..semantic.function_instances import (
     FUNCTION_DEFINITION_OWNER_PROP,

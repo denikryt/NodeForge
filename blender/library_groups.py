@@ -6,7 +6,6 @@ import logging
 import re
 from typing import TYPE_CHECKING, cast
 
-import bpy
 
 if TYPE_CHECKING:
     from bpy.types import NodeTree, GeometryNodeGroup, NodeSocket

@@ -2,11 +2,11 @@
 
 ## 0.49.51
 
-- Added the `Material` DSL type, runtime material support in `set_material()`, Material sockets for local/library functions and raw nodes, plus regression tests.
+- Added the `Material` DSL type, `input_material()`, runtime material support in `set_material()`, Material sockets for local/library functions and raw nodes, plus regression tests.
 
 ## 0.49.52
 
-- Added the `Object` DSL type, lazy `obj.info()` configuration, and `.geometry`, `.location`, `.rotation`, and `.scale` Object Info properties across raw, local, and library sockets.
+- Added the `Object` DSL type, `input_object()`, lazy `obj.info()` configuration, and `.geometry`, `.location`, `.rotation`, and `.scale` Object Info properties across raw, local, and library sockets.
 
 ## 0.49.53
 
@@ -106,7 +106,7 @@ Fixed transactional node-group updates for capture_attribute() by preserving Ble
 
 ## 0.49.77
 
-- Added runtime `String` values with String sockets across raw/local/library calls, and runtime String attribute names for `store_named_attribute()` and `store()`.
+- Added runtime `String` values with `input_string()`, String sockets across raw/local/library calls, and runtime String attribute names for `store_named_attribute()` and `store()`.
 
 ## 0.49.78
 
@@ -197,10 +197,10 @@ Fixed transactional node-group updates for capture_attribute() by preserving Ble
 ## 0.51.0
 
 - Added compiler-owned straight-line function/group body IR for ordinary assignments, direct explicit inputs, augmented assignments, outputs, and final expressions, with body-local `BindingId -> Value` Blender materialization and whole-body fallback for remaining structural/control-flow/stateful categories.
-- Corrected explicit input declaration identity so the string argument is display text only: every call creates its own interface socket, duplicate labels retain independent defaults, and reusable calls reject ambiguous duplicate-label keywords while preserving positional binding.
+- Corrected explicit `input_*` identity so the string argument is display text only: every call creates its own interface socket, duplicate labels retain independent defaults, and reusable calls reject ambiguous duplicate-label keywords while preserving positional binding.
 - Added durable `InputDeclarationId` metadata for direct explicit inputs so transactional updates preserve links and overrides by compiler-owned declaration identity rather than duplicate-label occurrence, with fail-closed migration for ambiguous legacy live state.
-- Made explicit-input declaration metadata mandatory for publication and restricted input declaration to a complete simple-assignment RHS, rejecting nested/general expression use before Blender effects.
-- Preserved user overrides for groups that mix implicit runtime inputs with explicit input declarations by merging both persisted script-default metadata stores during update capture.
+- Made explicit-input declaration metadata mandatory for publication and restricted `input_*` to a complete simple-assignment RHS, rejecting nested/general expression use before Blender effects.
+- Preserved user overrides for groups that mix implicit runtime inputs with explicit `input_*` declarations by merging both persisted script-default metadata stores during update capture.
 ## 0.51.1
 
 - Moved fixed tuple/raw named-output body bindings and migrated Object Info configuration/alias locking into compiler-owned semantic state, while preserving legacy whole-body fallback behavior and keeping Bundle as the existing opaque runtime type.
@@ -1122,5 +1122,11 @@ lifecycle.
 
 ## 0.113.3
 
-- Consolidate compiler stages, semantic preparation, Blender lifecycle ownership and editor state while preserving source behavior and public authoring APIs.
+- Consolidate compiler stages, semantic preparation, Blender lifecycle ownership and editor state while preserving supported source behavior and public authoring APIs.
 - Expand checked type contracts and enforce complexity, function-size, annotation and exception-handling limits in CI.
+- Remove special recognition of obsolete typed `input_*()` declarations. These calls now use the ordinary `Unsupported function: <name>` diagnostic; `input()` and `output()` remain supported.
+
+## 0.113.4
+
+- Group semantic analysis inputs into private phase records, remove unused imports and redundant casts, and enforce unused-import checks in runtime modules.
+- Add test navigation and document dependency direction between runtime layers.

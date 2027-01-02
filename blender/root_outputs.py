@@ -5,12 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Iterable, cast
 
 if TYPE_CHECKING:
-    from bpy.types import Node, NodeTree, NodeSocket, NodeGroupInput, NodeGroupOutput, NodeTreeInterfaceSocket
+    from bpy.types import Node, NodeTree, NodeSocket, NodeGroupOutput, NodeTreeInterfaceSocket
 
 from collections import Counter
 from dataclasses import dataclass
 
-from ..core.compiler_identities import BindingId
 from ..semantic.ir import IRBody
 from .interface import _is_socket_item, _new_interface_socket, _tree_interface
 from .socket_types import node_inputs, node_outputs

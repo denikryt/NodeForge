@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Iterable, Literal, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 if TYPE_CHECKING:
     from bpy.types import NodeTree, NodeSocket, NodeInputs, NodeOutputs, NodeSocketBool, GeometryNodeObjectInfo

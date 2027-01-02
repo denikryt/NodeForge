@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 
 from ..core.class_types import RuntimeType
-from .socket_types import node_inputs, node_outputs
+from .socket_types import node_outputs
 from ..core.errors import CompileError
 from ..core.value_defaults import (
     normalize_float_constant, normalize_int_constant, canonicalize_color_components,

@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from bpy.types import Context, Event, NodeTree
+    from bpy.types import Context, NodeTree
     from ..workflow.compile_workflow import CompileOutcome
 
 import logging

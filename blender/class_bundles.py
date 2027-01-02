@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Literal, MutableMapping, Sequence, cast
 
 if TYPE_CHECKING:
     from bpy.stub_internal.rna_enums import NodeSocketDataTypeItems
-    from bpy.types import NodeTree, Node, NodeSocket, NodeCombineBundle, NodeSeparateBundle, NodeStoreBundleItem
+    from bpy.types import NodeTree, NodeSocket, NodeCombineBundle, NodeSeparateBundle, NodeStoreBundleItem
 from .socket_types import node_inputs, node_outputs
 from ..core.class_types import ClassLayout, ClassType
 from ..semantic.ir import IRClassStore

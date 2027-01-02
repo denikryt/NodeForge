@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Sequence, cast
 
 if TYPE_CHECKING:
-    from bpy.types import NodeTree, NodeSocket, GeometryNodeTree
+    from bpy.types import NodeTree, NodeSocket
     from .ir_lowering import BlenderIRLoweringContext
     from ..extensions.registry import ExtensionRegistry
 

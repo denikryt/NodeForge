@@ -12,13 +12,12 @@ import hashlib
 import math
 from dataclasses import dataclass
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Iterable, TypeAlias, TypedDict, Literal, cast
+from typing import TYPE_CHECKING, TypeAlias, TypedDict, Literal, cast
 
 if TYPE_CHECKING:
     from bpy.types import (
-        ID, Attribute, Depsgraph, DepsgraphUpdate, Mesh, Modifier, NodesModifier,
+        Attribute, Depsgraph, DepsgraphUpdate, Mesh, Modifier, NodesModifier,
         Node, NodeSocket, NodeTree, Object, Scene, bpy_prop_collection, FCurve,
-        GeometryNodeTree, GeometryNodeObjectInfo, GeometryNodeGroup,
         NodeGroupOutput, NodeSocketFloat, NodeSocketString, NodeSocketObject,
         FunctionNodeInputBool, FunctionNodeInputInt, ShaderNodeValue, GeometryNodeStoreNamedAttribute,
         BoolAttribute, ByteColorAttribute, ByteIntAttribute, Float2Attribute, Float4Attribute,
@@ -415,9 +414,9 @@ def _invalidate_saved_runtime_roots() -> None:
         if modifier.type != 'NODES' or modifier.node_group is None:
             continue
         live = _ACTIVE_BINDINGS.get(_modifier_identity(modifier))
-        if live is not None and live.owner.as_pointer() == owner.as_pointer() and live.group.as_pointer() == cast("NodeTree", modifier.node_group).as_pointer():
+        if live is not None and live.owner.as_pointer() == owner.as_pointer() and live.group.as_pointer() == modifier.node_group.as_pointer():
             continue
-        group = cast("NodeTree", modifier.node_group)
+        group = modifier.node_group
         if not group.get('nodeforge_mesh_compute_stage_v1'):
             continue
         try:
