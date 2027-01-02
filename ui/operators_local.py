@@ -1,5 +1,11 @@
 """Local catalog navigation and source management operators."""
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from bpy.types import Context, Event
+    from .properties import NF_Properties
+
 from pathlib import Path
 
 from bpy.types import Operator
@@ -14,7 +20,7 @@ from ..environment.local_sources import (
 from .lists import _managed_local_browser_directory, _refresh_catalog_items
 
 
-def _managed_local_browser_poll(props):
+def _managed_local_browser_poll(props: "NF_Properties | None") -> bool:
     """Use the refreshed browser state for UI eligibility; execute revalidates ownership."""
     return props is not None and (not getattr(props, "local_browser_path", "")
                                   or getattr(props, "local_browser_managed", False))
@@ -42,7 +48,7 @@ class NF_OT_open_local_folder(Operator):
 
     path: StringProperty(name="Folder", subtype="DIR_PATH", default="")
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         props = getattr(context.scene, "nf_ui", None)
         target = Path(self.path).expanduser().resolve(strict=False)
         if props is None or not target.is_dir() or _local_browser_source_root(target) is None:
@@ -61,11 +67,11 @@ class NF_OT_local_browser_back(Operator):
     bl_options = {'INTERNAL'}
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: "Context") -> bool:
         props = getattr(getattr(context, "scene", None), "nf_ui", None)
         return props is not None and bool(getattr(props, "local_browser_path", ""))
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         props = context.scene.nf_ui
         current = Path(props.local_browser_path).expanduser().resolve(strict=False)
         root = _local_browser_source_root(current)
@@ -88,11 +94,11 @@ class NF_OT_import_local(Operator):
 
     directory: StringProperty(subtype="DIR_PATH", default="")
 
-    def invoke(self, context, event):
+    def invoke(self, context: "Context", event: "Event") -> set[str]:
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         props = getattr(context.scene, "nf_ui", None)
         folder = Path(self.directory).expanduser()
         try:
@@ -119,7 +125,7 @@ class NF_OT_delete_local_file(Operator):
 
     path: StringProperty(name="Path", default="", options={'HIDDEN'})
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         props = getattr(context.scene, "nf_ui", None)
         try:
             deleted = delete_local_source(self.path)
@@ -142,7 +148,7 @@ class NF_OT_delete_local_folder(Operator):
 
     path: StringProperty(name="Path", default="", options={'HIDDEN'})
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         props = getattr(context.scene, "nf_ui", None)
         try:
             deleted = delete_local_folder(self.path)
@@ -166,7 +172,7 @@ class NF_OT_remove_local_source(Operator):
     path: StringProperty(name="Path", default="", options={'HIDDEN'})
     kind: StringProperty(name="Kind", default="folder", options={'HIDDEN'})
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         props = getattr(context.scene, "nf_ui", None)
         try:
             target = Path(self.path).expanduser().resolve(strict=False)
@@ -203,14 +209,14 @@ class NF_OT_create_local_folder(Operator):
     folder_name: StringProperty(name="Name", default="")
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: "Context") -> bool:
         props = getattr(getattr(context, "scene", None), "nf_ui", None)
         return _managed_local_browser_poll(props)
 
-    def invoke(self, context, event):
+    def invoke(self, context: "Context", event: "Event") -> set[str]:
         return context.window_manager.invoke_props_dialog(self)
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         props = context.scene.nf_ui
         current = _managed_local_browser_directory(props)
         if current is None:
@@ -242,11 +248,11 @@ class NF_OT_save_to_local(Operator):
     overwrite: BoolProperty(name="Overwrite", default=False)
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: "Context") -> bool:
         props = getattr(getattr(context, "scene", None), "nf_ui", None)
         return current_text_or_none(context) is not None and _managed_local_browser_poll(props)
 
-    def invoke(self, context, event):
+    def invoke(self, context: "Context", event: "Event") -> set[str]:
         props = context.scene.nf_ui
         text = current_text_or_none(context)
         if not self.script_name and text is not None:
@@ -255,7 +261,7 @@ class NF_OT_save_to_local(Operator):
         self.overwrite = bool(getattr(props, "local_overwrite", False))
         return context.window_manager.invoke_props_dialog(self)
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         props = getattr(getattr(context, "scene", None), "nf_ui", None)
         if props is None:
             self.report({'ERROR'}, "NodeForge properties are unavailable")

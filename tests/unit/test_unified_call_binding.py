@@ -115,7 +115,7 @@ def test_typed_promotion_keeps_logical_order_and_physical_indices(inherited):
     if inherited:
         # Exercise the local AST definition path without creating a module reference.
         from NodeForge.tests.unit.body_fixture import lower_body_fixture
-        from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
+        from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
         from NodeForge.semantic.call_resolution import CallableEnvironment
         from NodeForge.semantic.compile_time import CompileTimeSnapshot
 

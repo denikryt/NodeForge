@@ -104,9 +104,8 @@ def _math_keyword_expr(name, params):
 def prepared_create_or_update(source, name, *, existing_group=None, build_options=None, backend=None):
     """Compile typed FunctionDef IR before testing the physical Blender transaction.
 
-    This is a semantic preparation fixture, not the removed root-language
-    source compiler: it requires exactly one new-DSL definition and never
-    synthesizes legacy input_*/output() declarations.
+    This semantic preparation fixture requires exactly one typed definition
+    and compiles its original AST into function IR.
     """
     from uuid import uuid4
     from NodeForge.core.compiler_identities import (

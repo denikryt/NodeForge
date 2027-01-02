@@ -1,6 +1,7 @@
 """Canonical discovery, collision locality, names and storage contracts."""
 
 import ast
+import __future__
 import json
 import os
 from dataclasses import replace
@@ -357,12 +358,13 @@ def test_local_browser_and_selected_source_ui_keep_duplicate_paths(storage, monk
     method = next(x for x in tree.body if isinstance(x, ast.FunctionDef) and x.name == 'create_local_source_group')
     env = resolve_environment()
     calls = []
-    # This isolated FunctionDef uses the compiler's module-level os import.
+    # Preserve the compiler module's postponed annotations when executing this isolated function.
     namespace = {'os': os, 'resolve_environment': lambda: env, 'CompileError': CompileError,
                  '_new_group_backend': lambda selected: selected,
                  'materialize_library_entry_group_for_record': lambda record, backend: calls.append((record, backend)),
                  'create_selected_library_group_auto': lambda namespace, origin, **kw: (calls.append((namespace, origin, kw['resolved_environment'])), False)}
-    exec(compile(ast.Module(body=[method], type_ignores=[]), 'compiler.selected_source', 'exec'), namespace)
+    exec(compile(ast.Module(body=[method], type_ignores=[]), 'compiler.selected_source', 'exec',
+                 flags=__future__.annotations.compiler_flag), namespace)
     namespace['create_local_source_group'](str(a))
     assert calls[0] == ('local', origin(a), env)
     with pytest.raises(CompileError, match='unavailable'):

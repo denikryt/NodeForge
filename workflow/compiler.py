@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Never, cast
+
+if TYPE_CHECKING:
+    from bpy.types import NodeTree, Object, Text
 
 from .root_update import publish_prepared_root
+from ..semantic.services import SourceEnvironment
+from ..core.source_catalog import LibraryEntryRecord
 
 from ..core.errors import CompileError
 from ..blender.library_groups import (
@@ -15,36 +21,30 @@ from ..blender.library_groups import (
 from ..semantic.source_callable_session import SourceCallableSession
 from ..semantic.group import SemanticGroupCompilation, analyze_group_source
 from ..semantic.source_modules import (
-    SourceModuleSnapshot, parse_source_module, resolve_source_module, resolve_source_call_graph,
+    parse_source_module,
+    resolve_source_module,
+    resolve_source_call_graph,
 )
+from ..semantic.source_snapshots import SourceModuleSnapshot
 from ..blender.direct_composition import (
     PreparedDefinitionEntry, validate_prepared_direct, prepare_definition_entries,
 )
 from ..core.compiler_identities import (
-    ModuleId, module_definition_function_id, GroupCompilationIdentity, TEXT_MODULE_CONTEXT_PROP,
+    ModuleId, SourceDefinitionRef, GroupCompilationIdentity, TEXT_MODULE_CONTEXT_PROP,
     parse_module_definition_function_id,
 )
 from ..blender.group_assembly import _populate_group
 from ..blender.group_backend import BlenderGroupBackend, BlenderGroupBuildTransaction
 from ..blender.group_build_request import BlenderGroupBuildRequest
-from ..environment.resolved_environment import ResolvedEnvironment
 from ..environment.environment_resolution import resolve_environment, _make_compilation_environment
 
-from ..semantic.function_signatures import compile_function_signature
-from ..semantic.source_callables import (
-    serialize_local_signature, deserialize_module_parameter_signature,
-)
-from ..semantic.runtime_capabilities import RuntimeRole
-from ..core.nf_types import NFType
-from ..core.class_types import ClassType
 from uuid import uuid4
 from ..semantic.function_instances import (
     COMPOSITION_ROOT_ID_PROP, function_group_owner_scope, new_root_owner_id,
-    validate_root_owner_id, function_materialization_owner_scope, FunctionCompilationTrace,
-    FUNCTION_DEFINITION_OWNER_PROP, FUNCTION_INSTANCE_KEY_PROP, module_definition_owner_scope,
+    validate_root_owner_id, FunctionCompilationTrace,
 )
 from ..blender.group_authority import (
-    validate_base_target, _validate_composition_root_owner_id, find_unique_authoritative_group,
+    validate_base_target, _validate_composition_root_owner_id, resolve_selected_module_authority,
 )
 from ..core.source_catalog import _path_key
 from ..semantic.root_outputs import root_compile_mode
@@ -56,103 +56,57 @@ from ..environment.catalog import exact_catalog_record, read_selected_nf_script
 import os
 import uuid
 from ..blender.mesh_compute.runtime import (
-    prepare_modifier_binding, release_modifier_binding, commit_modifier_binding,
     suspend_modifier_binding, suspend_saved_runtime_binding, resume_modifier_binding,
-    saved_runtime_status, prepare_modifier_input_migration,
+    saved_runtime_status,
 )
-import warnings
 from ..blender import generated_resources
+from ..blender.mesh_compute.modifier_lifecycle import (
+    validate_install_target, validate_reload_target, attach_install_candidate,
+    attach_reload_candidate, retire_previous_root,
+)
+from ..semantic.source_preparation import (
+    resolve_mesh_compute_entry, prepare_mesh_compute_definition, prepare_standalone_definition,
+    prepare_selected_module_definition, requires_mesh_compute,
+)
 
 
-class _ResolvedEnvironmentBoundBackend(BlenderGroupBackend):
-    """Bind root-session environment selection to preparation and publication."""
-
-    def __init__(self, *, populate_candidate, prepare_compilation, resolved_environment_for_session):
-        """Bind population, preparation, and one compiler-session environment provider."""
-        super().__init__(populate_candidate=populate_candidate, prepare_compilation=prepare_compilation)
-        self._resolved_environment_for_session = resolved_environment_for_session
-
-    def new_source_callable_session(self):
-        """Create one root-attempt source/preparation session over the bound environment."""
-        return SourceCallableSession(resolved_environment=self._resolved_environment_for_session())
-
-def _new_group_backend(resolved_environment: ResolvedEnvironment | None = None):
+def _new_group_backend(resolved_environment: SourceEnvironment | None = None) -> BlenderGroupBackend:
     """Build a root environment per session, or reuse a supplied eager snapshot."""
-    def environment_for_session():
-        """Reuse a supplied eager value or resolve a fresh compiler root view."""
-        return resolved_environment if resolved_environment is not None else _make_compilation_environment()
+    def new_session() -> SourceCallableSession:
+        """Reuse the eager snapshot or capture a fresh demand view when requested."""
+        environment = resolved_environment if resolved_environment is not None else _make_compilation_environment()
+        return SourceCallableSession(resolved_environment=environment)
 
-    def prepare(source, *, compilation_identity, source_callable_session=None, **kwargs):
+    def prepare(
+        source: str, *, compilation_identity: GroupCompilationIdentity,
+        source_callable_session: SourceCallableSession | None = None, **kwargs: object,
+    ) -> Never:
         """Raw-source backend compilation no longer has a supported root contract."""
         raise CompileError(
             'Raw-source backend preparation is unsupported; '
             'compile an individual def to typed IR before Blender publication'
         )
 
-    return _ResolvedEnvironmentBoundBackend(
+    return BlenderGroupBackend(
         populate_candidate=_populate_group,
         prepare_compilation=prepare,
-        resolved_environment_for_session=environment_for_session,
+        source_callable_session_factory=new_session,
     )
 
 
-def _prepare_mesh_compute_root(backend, source: str, *, name: str, existing_group=None):
-    """Prepare one typed modifier entry as a physical ROOT, never a nested group.
-
-    An explicitly installed Mesh Compute modifier owns its own GeometryNodeTree.
-    Unlike an ordinary function Node Group it can therefore host root-only
-    Extension API callbacks, while every function it calls remains NESTED.
-    """
-
+def _prepare_mesh_compute_root(
+    backend: BlenderGroupBackend, source: str, *, name: str, existing_group: NodeTree | None = None,
+) -> tuple[SemanticGroupCompilation, SourceCallableSession]:
+    """Resolve physical identity, select the entry, then prepare it in one source session."""
     identity = backend.resolve_root_compilation_identity(existing_group)
     module_id = ModuleId("ROOT_TEXT", f"mesh-compute:{identity.root_owner_id}")
-    snapshot = parse_source_module(source, module_id)
-    resolved = resolve_source_module(snapshot)
-    if resolved.has_executable_statements:
-        raise CompileError(
-            "Mesh Compute modifier requires a typed function entry; "
-            "executable top-level statements and old input_*()/output() are unsupported"
-        )
-    graph = resolve_source_call_graph(resolved)
-    if len(graph.entries) != 1:
-        raise CompileError(
-            f"Mesh Compute modifier requires exactly one entry function; found {len(graph.entries)}"
-        )
-    definition = graph.entries[0]
-    fn = snapshot.definition(definition)
+    snapshot, definition = resolve_mesh_compute_entry(source, module_id)
     session = backend.new_source_callable_session()
-    environment, compile_time_values = session.callable_environment_for_module(snapshot)
-    signature = compile_function_signature(
-        fn, owner_scope=identity.owner_scope,
-        declaration_owner=identity.declaration_owner,
-        compile_time_values=compile_time_values, type_resolver=session.type_resolver(environment),
-    )
-    types = {item.target_name: item.typ for item in signature.declarations}
-    function_id = module_definition_function_id(
-        definition, serialize_local_signature(tuple(item.target_name for item in signature.declarations), types),
-    )
-    prepared = session.prepare_definition(
-        function_id=function_id, identity=identity, fn=fn,
-        callable_environment=environment, compile_time_values=compile_time_values,
-        source_module=snapshot, helper_namespace=name,
-        runtime_role=RuntimeRole.ROOT,
-    ).group
-    inputs, outputs = prepared.interface.inputs, prepared.interface.outputs
-    if any(isinstance(item.typ, ClassType) for item in (*inputs, *outputs)):
-        raise CompileError("Mesh Compute modifier entry cannot expose class sockets")
-    if _requires_mesh_compute(prepared) and (
-            not inputs or inputs[0].typ is not NFType.GEOMETRY
-            or inputs[0].has_default
-            or any(item.typ is NFType.GEOMETRY for item in inputs[1:])
-            or len(outputs) != 1 or outputs[0].typ is not NFType.GEOMETRY):
-        raise CompileError(
-            "Mesh Compute modifier entry must accept a required first Geometry parameter "
-            "and return exactly one Geometry value"
-        )
+    prepared = prepare_mesh_compute_definition(snapshot, definition, session, identity, name=name)
     return prepared, session
 
 
-def create_expression_group(source: str, name: str = "NodeForge Group"):
+def create_expression_group(source: str, name: str = "NodeForge Group") -> NodeTree:
     """Materialize exactly one standalone unified `.nf` definition.
 
     This API no longer accepts a generated-root script or implicit root I/O.
@@ -182,14 +136,16 @@ class PreparedDirectSource:
     snapshot: SourceModuleSnapshot
     entries: tuple[PreparedDefinitionEntry, ...]
     physical_root_id: str
-    expected_target: object | None
+    expected_target: NodeTree | None
     original_root_id: str | None
     mode: str
     _consumed: bool = field(default=False, init=False, repr=False, compare=False)
 
 
-def prepare_direct_source(source: str, target=None, *, module_context: str | None = None,
-                          source_module_id: ModuleId | None = None, resolved_environment=None) -> PreparedDirectSource:
+def prepare_direct_source(
+    source: str, target: NodeTree | None = None, *, module_context: str | None = None,
+    source_module_id: ModuleId | None = None, resolved_environment: SourceEnvironment | None = None,
+) -> PreparedDirectSource:
     """Validate the root and required entries before any physical graph construction."""
 
     if not isinstance(source, str) or not source.strip():
@@ -210,7 +166,7 @@ def prepare_direct_source(source: str, target=None, *, module_context: str | Non
                     and module_context == module_context.strip())
         if not anchored and target is None:
             raise CompileError('Targetless preparation requires a stable module_context')
-        module_id = ModuleId('ROOT_TEXT', module_context if anchored else f'base-tree:{target.name}')
+        module_id = ModuleId('ROOT_TEXT', cast(str, module_context) if anchored else f'base-tree:{cast("NodeTree", target).name}')
     snapshot = parse_source_module(source, module_id)
     if snapshot.definitions and not anchored:
         raise CompileError('Source definitions require a stable module_context')
@@ -233,7 +189,7 @@ def prepare_direct_source(source: str, target=None, *, module_context: str | Non
     )
     validate_prepared_direct(prepared)
     entries = prepare_definition_entries(prepared, session, snapshot)
-    mode = root_compile_mode(prepared.body, session)
+    mode = root_compile_mode(prepared.body, session.get_inline_prepared)
     if target is not None and mode == 'ROOT_REPLACEMENT':
         _validate_composition_root_owner_id(target, physical_root_id)
     return PreparedDirectSource(prepared, backend, session, snapshot, entries,
@@ -244,19 +200,21 @@ def prepare_direct_source(source: str, target=None, *, module_context: str | Non
 class RootCompileResult:
     """One compilation outcome, with boundary-link losses and newly placed groups."""
 
-    target: object
+    target: NodeTree
     outcome: str
     skipped_boundary_links: int = 0
     placed_function_groups: tuple[str, ...] = ()
 
     @property
-    def published_tree(self):
+    def published_tree(self) -> NodeTree:
         """Return the actual live authoritative root, including on a no-op."""
         return self.target
 
 
-def compile_source_in_tree(source: str, target, *, module_context: str | None = None,
-                           resolved_environment=None) -> RootCompileResult:
+def compile_source_in_tree(
+    source: str, target: NodeTree, *, module_context: str | None = None,
+    resolved_environment: SourceEnvironment | None = None,
+) -> RootCompileResult:
     """Replace root nodes for physical statements or place missing definition groups.
 
     The semantic body is the sole mode selector; no source text or historical
@@ -268,7 +226,7 @@ def compile_source_in_tree(source: str, target, *, module_context: str | None = 
     return publish_prepared_source(attempt, target)
 
 
-def publish_prepared_source(attempt: PreparedDirectSource, target) -> RootCompileResult:
+def publish_prepared_source(attempt: PreparedDirectSource, target: NodeTree) -> RootCompileResult:
     """Consume the exact prepared attempt against its admitted base tree."""
 
     if not isinstance(attempt, PreparedDirectSource) or attempt._consumed:
@@ -291,14 +249,10 @@ def publish_prepared_source(attempt: PreparedDirectSource, target) -> RootCompil
                              updated.placed_function_groups)
 
 
-def _requires_mesh_compute(prepared) -> bool:
-    """Classify used runtime dependencies after semantic resolution, not import text."""
-    return any(owner and owner[0] in {"local-runtime", "examples-runtime"}
-               for owner, _ in prepared.extension_dependencies)
-
-
-def compile_script_auto(source: str, owner=None, name: str = "NodeForge Group",
-                        *, module_context: str | None = None):
+def compile_script_auto(
+    source: str, owner: NodeTree | None = None, name: str = "NodeForge Group", *,
+    module_context: str | None = None,
+) -> tuple[NodeTree, bool]:
     """Compile top-level `.nf` only into the explicitly supplied base node tree.
 
     ``name`` is retained for callers, not used to create a generated root.
@@ -310,11 +264,13 @@ def compile_script_auto(source: str, owner=None, name: str = "NodeForge Group",
             'Unified Compile Script requires an existing base GeometryNodeTree; '
             'generated-root and modifier compilation are unsupported'
         )
-    result = compile_source_in_tree(source, owner, module_context=module_context)
+    result = compile_source_in_tree(source, cast("NodeTree", owner), module_context=module_context)
     return result.published_tree, False
 
 
-def _materialize_standalone_module_definition(snapshot, definition, backend):
+def _materialize_standalone_module_definition(
+    snapshot: SourceModuleSnapshot, definition: SourceDefinitionRef, backend: BlenderGroupBackend,
+) -> NodeTree:
     """Build one selected `.nf` definition through the shared nested-group owner.
 
     This is a user-requested Add, not a module import or initial base-tree
@@ -323,24 +279,7 @@ def _materialize_standalone_module_definition(snapshot, definition, backend):
 
     fn = snapshot.definition(definition)
     session = backend.new_source_callable_session()
-    environment, compile_time = session.callable_environment_for_module(snapshot)
-    signature = compile_function_signature(
-        fn, owner_scope=definition.stable_key(),
-        declaration_owner=definition.stable_key(),
-        compile_time_values=compile_time, type_resolver=session.type_resolver(environment),
-    )
-    types = {item.target_name: item.typ for item in signature.declarations}
-    function_id = module_definition_function_id(
-        definition, serialize_local_signature(tuple(item.target_name for item in signature.declarations), types),
-    )
-    materialization = IRFunctionMaterialization(function_id, IRFunctionMaterializationMode.SHARED)
-    owner_scope = function_materialization_owner_scope(materialization)
-    identity = GroupCompilationIdentity(None, owner_scope, definition.stable_key(), function_id.stable_key())
-    prepared = session.prepare_definition(
-        function_id=function_id, identity=identity, fn=fn,
-        callable_environment=environment, compile_time_values=compile_time,
-        source_module=snapshot, helper_namespace=fn.name,
-    )
+    prepared, materialization = prepare_standalone_definition(snapshot, definition, fn, session)
     tx = BlenderGroupBuildTransaction()
     context = FunctionMaterializationContext(
         function_group_cache={}, function_group_transaction=tx,
@@ -358,7 +297,10 @@ def _materialize_standalone_module_definition(snapshot, definition, backend):
     return materialized.group
 
 
-def _resolve_selected_catalog_record(namespace, source_origin, package_id="", *, resolved_environment=None):
+def _resolve_selected_catalog_record(
+    namespace: str, source_origin: str, package_id: str = "", *,
+    resolved_environment: SourceEnvironment | None = None,
+) -> tuple[LibraryEntryRecord, SourceEnvironment]:
     """Resolve the exact selection in one admitted environment, never by display name."""
     if namespace not in {"local", "examples"}:
         raise CompileError("Expected a selected Local or Examples source")
@@ -371,16 +313,20 @@ def _resolve_selected_catalog_record(namespace, source_origin, package_id="", *,
     return record, environment
 
 
-def resolve_catalog_script(namespace, source_origin, package_id="", *, resolved_environment=None):
+def resolve_catalog_script(
+    namespace: str, source_origin: str, package_id: str = "", *,
+    resolved_environment: SourceEnvironment | None = None,
+) -> tuple[LibraryEntryRecord, str, SourceEnvironment]:
     """Capture one admitted ordinary .nf source plus its exact environment."""
     record, environment = _resolve_selected_catalog_record(
         namespace, source_origin, package_id, resolved_environment=resolved_environment)
     return record, read_selected_nf_script(record), environment
 
 
-def create_selected_library_group_auto(namespace: str, source_origin: str, owner=None,
-                                       package_id: str = "", *, editor_available: bool = True,
-                                       resolved_environment=None):
+def create_selected_library_group_auto(
+    namespace: str, source_origin: str, owner: Object | None = None, package_id: str = "", *,
+    editor_available: bool = True, resolved_environment: SourceEnvironment | None = None,
+) -> tuple[NodeTree, bool]:
     """Compile the exact selected Local/Examples root without guessing its owner.
 
     Ordinary catalog entries keep their existing reusable materialization path;
@@ -408,7 +354,7 @@ def create_selected_library_group_auto(namespace: str, source_origin: str, owner
             prepared, runtime_session = _prepare_mesh_compute_root(
                 backend, source, name=record.name,
             )
-            if _requires_mesh_compute(prepared):
+            if requires_mesh_compute(prepared):
                 if getattr(owner, "type", None) != "MESH":
                     raise CompileError("Mesh Compute requires a selected Mesh Object")
                 return _install_prepared_mesh_compute_modifier(
@@ -424,7 +370,7 @@ def create_selected_library_group_auto(namespace: str, source_origin: str, owner
     return materialize_library_entry_group_for_record(record, _new_group_backend(environment)), False
 
 
-def create_library_catalog_group(namespace: str, name: str):
+def create_library_catalog_group(namespace: str, name: str) -> NodeTree:
     """Create a name-unique catalog group; Functions callers should pass owner identity."""
     environment = resolve_environment()
     if namespace == "functions":
@@ -455,7 +401,7 @@ def create_library_catalog_group(namespace: str, name: str):
     return materialize_library_entry_group_for_record(record, _new_group_backend(environment))
 
 
-def create_examples_source_group(source_origin: str, package_id: str = ""):
+def create_examples_source_group(source_origin: str, package_id: str = "") -> NodeTree:
     """Materialize exactly the Examples leaf/owner selected by its UI source path."""
     environment = resolve_environment()
     selected = environment.catalog("examples")
@@ -474,13 +420,13 @@ def create_examples_source_group(source_origin: str, package_id: str = ""):
     return materialize_library_entry_group_for_record(record, _new_group_backend(environment))
 
 
-def create_examples_mesh_compute_modifier(source_origin: str, package_id: str, owner):
+def create_examples_mesh_compute_modifier(source_origin: str, package_id: str, owner: Object) -> NodeTree:
     """Compile an exact Examples .nf source as a root Mesh Compute modifier."""
     record, source, environment = resolve_catalog_script("examples", source_origin, package_id)
     return create_mesh_compute_modifier(source, owner, resolved_environment=environment)
 
 
-def create_local_source_group(source_origin: str):
+def create_local_source_group(source_origin: str) -> NodeTree:
     """Materialize the exact Local source selected by its canonical browser path."""
     environment = resolve_environment()
     selected = environment.catalog("local")
@@ -498,7 +444,7 @@ def create_local_source_group(source_origin: str):
     return materialize_library_entry_group_for_record(record, _new_group_backend(environment))
 
 
-def create_package_function_group(package_id: str, name: str):
+def create_package_function_group(package_id: str, name: str) -> NodeTree:
     """Add one exact package function, using its frozen `.nf` definition when present."""
     environment = resolve_environment()
     namespace = environment.package_by_id(package_id)
@@ -515,11 +461,11 @@ def create_package_function_group(package_id: str, name: str):
         )
     backend = _new_group_backend(environment)
     return _materialize_standalone_module_definition(
-        export.source_snapshot, export.definition, backend,
+        cast(SourceModuleSnapshot, export.source_snapshot), cast(SourceDefinitionRef, export.definition), backend,
     )
 
 
-def ensure_source_text_context(text, *, persist=True) -> str:
+def ensure_source_text_context(text: Text | None, *, persist: bool = True) -> str:
     """Return one save/reopen-stable live Text origin for new source definitions.
 
     The Text ID owns the binding, not the user-managed base node tree. Copied
@@ -555,59 +501,15 @@ def _read_selected_text_source(module: ModuleId) -> str | None:
 
 
 def _reload_selected_module_definition(
-    group, backend, *, explicit_source=None, module_context=None,
-):
+    group: NodeTree, backend: BlenderGroupBackend, *,
+    explicit_source: str | None = None, module_context: str | None = None,
+) -> NodeTree:
     """Reload an exact MODULE_DEF specialization into its selected datablock."""
-
-    if getattr(group, 'bl_idname', None) != 'GeometryNodeTree':
-        raise CompileError('Select an existing GeometryNodeTree function')
-    stored_definition = str(group.get('nodeforge_module_definition') or '')
-    function_id = parse_module_definition_function_id(stored_definition)
-    instance_key = str(group.get(FUNCTION_INSTANCE_KEY_PROP) or '')
-    if (str(group.get(FUNCTION_DEFINITION_OWNER_PROP) or '') != stored_definition
-            or group.get('nodeforge_module_origin') != function_id.module.stable_key()
-            or group.get('nodeforge_module_name') != function_id.name
-            or (instance_key and (len(instance_key) != 32
-                                  or any(ch not in '0123456789abcdef' for ch in instance_key)))):
-        raise CompileError('Selected MODULE_DEF metadata is incomplete, detached or inconsistent')
-    # This lookup is the authoritative pre-source boundary, including user ID copies.
-    find_unique_authoritative_group(
-        lambda candidate: (
-            candidate.get(FUNCTION_DEFINITION_OWNER_PROP) == stored_definition
-            and str(candidate.get(FUNCTION_INSTANCE_KEY_PROP) or '') == instance_key
-        ),
-        description=f'MODULE_DEF {function_id.name} / {instance_key or "SHARED"}',
-        selected=group,
-    )
-
+    function_id, instance_key = resolve_selected_module_authority(group)
     session = backend.new_source_callable_session()
-    snapshot = session.snapshot_for_selected_definition(
-        function_id, explicit_source=explicit_source, module_context=module_context,
-        reader=_read_selected_text_source,
-    )
-    fn = snapshot.definition(snapshot.definition_ref(function_id.name))
-    signature_items = deserialize_module_parameter_signature(function_id.signature)
-    types = dict(signature_items)
-    environment, compile_time = session.callable_environment_for_module(snapshot)
-    owner_scope = module_definition_owner_scope(function_id, instance_key=instance_key)
-    identity = GroupCompilationIdentity(
-        None, owner_scope, snapshot.definition_ref(function_id.name).stable_key(),
-        function_id.stable_key(),
-    )
-    verified = compile_function_signature(
-        fn, owner_scope=owner_scope, declaration_owner=function_id.stable_key(),
-        compile_time_values=compile_time, type_resolver=session.type_resolver(environment),
-        self_type=session.method_self_type(snapshot, function_id.name),
-    )
-    if tuple(item.target_name for item in verified.declarations) != tuple(name for name, _ in signature_items):
-        raise CompileError('Selected module function signature is incompatible with saved specialization')
-    if any(item.typ != types[item.target_name] for item in verified.declarations):
-        raise CompileError('Selected module function types are incompatible with saved specialization')
-    prepared = session.prepare_definition(
-        function_id=function_id, identity=identity, fn=fn,
-        callable_environment=environment,
-        compile_time_values=compile_time, source_module=snapshot,
-        helper_namespace=fn.name,
+    prepared, owner_scope = prepare_selected_module_definition(
+        session, function_id, instance_key,
+        explicit_source=explicit_source, module_context=module_context, reader=_read_selected_text_source,
     )
     transaction = BlenderGroupBuildTransaction()
     context = FunctionMaterializationContext(
@@ -630,8 +532,10 @@ def _reload_selected_module_definition(
     return result.group
 
 
-def update_library_catalog_group(group, namespace: str | None = None, name: str | None = None,
-                                 *, source: str | None = None, module_context: str | None = None):
+def update_library_catalog_group(
+    group: NodeTree, namespace: str | None = None, name: str | None = None, *, source: str | None = None,
+    module_context: str | None = None,
+) -> NodeTree:
     """Reload the exact selected source function and return its live native group."""
     environment = resolve_environment()
     if str(group.get('nodeforge_module_definition') or ''):
@@ -651,7 +555,7 @@ def update_library_catalog_group(group, namespace: str | None = None, name: str 
     )
 
 
-def update_expression_group(group, source: str):
+def update_expression_group(group: NodeTree, source: str) -> NodeTree:
     """Update a selected standalone Function Node Group from unified source.
 
     Updating generated-root scripts is deliberately unsupported. Canonical
@@ -663,110 +567,43 @@ def update_expression_group(group, source: str):
             'legacy generated-root scripts are unsupported'
         )
     function_id = parse_module_definition_function_id(group['nodeforge_module_definition'])
-    if function_id.module.kind != 'ROOT_TEXT':
+    if cast(ModuleId, function_id.module).kind != 'ROOT_TEXT':
         raise CompileError('Use source Reload for Local, Examples and package definitions')
     return update_library_catalog_group(
-        group, source=source, module_context=function_id.module.origin,
+        group, source=source, module_context=cast(ModuleId, function_id.module).origin,
     )
 
 
-def _blank_mesh_compute_modifier(owner):
-    """Return an unused GN modifier only when its graph is Blender's default passthrough.
-
-    Never edit the existing node group. Replacing its modifier reference is
-    reversible, and other users of the original group remain unaffected.
-    """
-    if not owner.modifiers:
-        return None
-    if len(owner.modifiers) != 1:
-        raise CompileError("Mesh Compute requires a Mesh Object without previous modifiers or with one empty Geometry Nodes modifier")
-    modifier = owner.modifiers[0]
-    if modifier.type != 'NODES':
-        raise CompileError("Mesh Compute requires a Mesh Object without previous modifiers or with one empty Geometry Nodes modifier")
-    group = modifier.node_group
-    if group is None:
-        return modifier
-    nodes = tuple(group.nodes)
-    sockets = tuple(group.interface.items_tree)
-    if (group.bl_idname != 'GeometryNodeTree' or group.keys() or
-            len(nodes) != 2 or
-            {node.bl_idname for node in nodes} != {'NodeGroupInput', 'NodeGroupOutput'} or
-            len(sockets) != 2 or
-            {(item.item_type, item.in_out, item.name, item.socket_type) for item in sockets} != {
-                ('SOCKET', 'INPUT', 'Geometry', 'NodeSocketGeometry'),
-                ('SOCKET', 'OUTPUT', 'Geometry', 'NodeSocketGeometry'),
-            } or len(group.links) != 1):
-        raise CompileError("Mesh Compute requires a Mesh Object without previous modifiers or with one empty Geometry Nodes modifier")
-    link = group.links[0]
-    if (link.from_node.bl_idname != 'NodeGroupInput' or
-            link.to_node.bl_idname != 'NodeGroupOutput' or
-            link.from_socket.name != 'Geometry' or link.to_socket.name != 'Geometry'):
-        raise CompileError("Mesh Compute requires a Mesh Object without previous modifiers or with one empty Geometry Nodes modifier")
-    return modifier
-
-
-def create_mesh_compute_modifier(source: str, owner, name: str = "NodeForge Mesh Compute", *,
-                                 resolved_environment=None):
+def create_mesh_compute_modifier(
+    source: str, owner: Object | None, name: str = "NodeForge Mesh Compute", *,
+    resolved_environment: SourceEnvironment | None = None,
+) -> NodeTree:
     """Compile a trusted root onto a private modifier with transactional rollback."""
     if owner is None or getattr(owner, "type", None) != "MESH":
         raise CompileError("Mesh Compute requires a selected Mesh Object")
-    _blank_mesh_compute_modifier(owner)
+    validate_install_target(owner)
     backend = _new_group_backend(resolved_environment)
     prepared, session = _prepare_mesh_compute_root(backend, source, name=name)
-    if not _requires_mesh_compute(prepared):
+    if not requires_mesh_compute(prepared):
         raise CompileError("Mesh Compute modifier requires an imported Mesh Compute function")
     return _install_prepared_mesh_compute_modifier(backend, prepared, session, owner, name=name)
 
 
-def _install_prepared_mesh_compute_modifier(backend, prepared, session, owner, *, name: str):
+def _install_prepared_mesh_compute_modifier(
+    backend: BlenderGroupBackend, prepared: SemanticGroupCompilation, session: SourceCallableSession,
+    owner: Object | None, *, name: str,
+) -> NodeTree:
     """Install an already-prepared runtime root using the existing atomic cutover."""
     if owner is None or getattr(owner, "type", None) != "MESH":
         raise CompileError("Mesh Compute requires a selected Mesh Object")
-    target_modifier = _blank_mesh_compute_modifier(owner)
-    if not _requires_mesh_compute(prepared):
+    target_modifier = validate_install_target(owner)
+    if not requires_mesh_compute(prepared):
         raise CompileError("Mesh Compute modifier requires an imported runtime function")
     build_tx = BlenderGroupBuildTransaction()
 
-    def finalize(group):
-        """Complete the modifier/runtime candidate and register exact rollback."""
-        resources = build_tx.resources_for(group)
-        stage = getattr(resources, "mesh_compute_stage", None)
-        if stage is None or owner.type != "MESH":
-            raise CompileError("Mesh Compute target or generated stage changed before finalization")
-        # Revalidate after compilation: a user may have edited the target meanwhile.
-        current = _blank_mesh_compute_modifier(owner)
-        if (target_modifier is None and current is not None or
-                target_modifier is not None and (current is None or
-                current.as_pointer() != target_modifier.as_pointer())):
-            raise CompileError("Mesh Compute target modifier changed before finalization")
-        created = current is None
-        modifier = owner.modifiers.new(name, "NODES") if created else current
-        previous_group = None if created else modifier.node_group
-        binding = None
-
-        def restore_modifier():
-            """Undo only the modifier reference installed by this compilation."""
-            if any(item.as_pointer() == modifier.as_pointer() for item in owner.modifiers):
-                if created:
-                    owner.modifiers.remove(modifier)
-                else:
-                    modifier.node_group = previous_group
-
-        try:
-            modifier.node_group = group
-            binding = prepare_modifier_binding(owner, modifier, group, stage)
-        except BaseException:
-            if binding is not None:
-                release_modifier_binding(binding)
-            restore_modifier()
-            raise
-
-        def revert():
-            """Restore the original modifier on a failed transaction."""
-            restore_modifier()
-            release_modifier_binding(binding)
-
-        build_tx.register_external_cutover(rollback=revert, commit=lambda: commit_modifier_binding(binding))
+    def finalize(group: NodeTree) -> None:
+        """Attach the candidate modifier and runtime to this build transaction."""
+        attach_install_candidate(group, owner, target_modifier, build_tx, name=name)
 
     request = BlenderGroupBuildRequest(
         prepared_compilation=prepared,
@@ -785,29 +622,13 @@ def _install_prepared_mesh_compute_modifier(backend, prepared, session, owner, *
         raise
 
 
-__all__ = [
-    "CompileError",
-    "create_expression_group",
-    "compile_script_auto",
-    "create_selected_library_group_auto",
-    "create_mesh_compute_modifier",
-    "update_mesh_compute_modifier",
-    "update_expression_group",
-    "update_library_catalog_group",
-    "create_library_catalog_group",
-    "create_package_function_group",
-]
-
-
-def update_mesh_compute_modifier(source: str, owner):
+def update_mesh_compute_modifier(source: str, owner: Object) -> NodeTree:
     """Reload a private Mesh Compute root by swapping a fresh, prepared group.
 
     The previous root's nodes, published proxy Mesh and callback remain untouched
     through compilation. The existing group transaction coordinates the reversible
     modifier/FCurve cutover with binding activation at its single commit PONR.
     """
-    import bpy
-
     # An ordinary Reload retains the existing callback until commit. After a
     # .blend reopen there is no trusted callback; the validated saved root is
     # instead held in MISSING_RUNTIME with an already empty published Mesh.
@@ -821,21 +642,7 @@ def update_mesh_compute_modifier(source: str, owner):
     captured_old = ()
     old_manifest = None
     try:
-        if (len(owner.modifiers) != 1 or owner.modifiers[0].as_pointer() != modifier.as_pointer() or
-                modifier.node_group.as_pointer() != old_group.as_pointer()):
-            raise CompileError("Reload Compute requires the current trusted private first modifier")
-        # A user-held root, copied runtime group or foreign GroupNode referencing
-        # the old root is not eligible for exclusive replacement/retirement.
-        owners = [(obj, m) for obj in bpy.data.objects for m in obj.modifiers
-                  if m.type == "NODES" and m.node_group is not None and
-                  m.node_group.as_pointer() == old_group.as_pointer()]
-        external_nodes = [node for group in bpy.data.node_groups for node in group.nodes
-                          if getattr(node, "node_tree", None) is not None and
-                          node.node_tree.as_pointer() == old_group.as_pointer()]
-        if (len(owners) != 1 or owners[0][0].as_pointer() != owner.as_pointer() or
-                owners[0][1].as_pointer() != modifier.as_pointer() or
-                external_nodes or old_group.use_fake_user or old_group.users != 1):
-            raise CompileError("Reload Compute requires one exclusively owned root group")
+        validate_reload_target(owner, modifier, old_group)
         old_manifest = generated_resources.read_group_manifest(old_group)
         captured_old = generated_resources.capture_owned_resource_ids(old_group, old_manifest)
         backend = _new_group_backend()
@@ -844,37 +651,12 @@ def update_mesh_compute_modifier(source: str, owner):
         prepared, session = _prepare_mesh_compute_root(
             backend, source, name=old_group.name, existing_group=old_group,
         )
-        if not _requires_mesh_compute(prepared):
+        if not requires_mesh_compute(prepared):
             raise CompileError("Reload Compute requires an imported Mesh Compute function")
 
-        def finalize(new_group):
-            """Migrate and validate all fallible inputs before runtime commit."""
-            if (modifier.node_group is None or modifier.node_group.as_pointer() != old_group.as_pointer() or
-                    owner.modifiers[0].as_pointer() != modifier.as_pointer()):
-                raise CompileError("Mesh Compute modifier was replaced during Reload")
-            resources = build_tx.resources_for(new_group)
-            stage = getattr(resources, "mesh_compute_stage", None)
-            if stage is None:
-                raise CompileError("Reload Compute requires one candidate runtime stage")
-            journal = prepare_modifier_input_migration(owner, modifier, old_group, new_group)
-            candidate = None
-            try:
-                journal.install()
-                candidate = prepare_modifier_binding(owner, modifier, new_group, stage)
-            except BaseException:
-                if candidate is not None:
-                    release_modifier_binding(candidate)
-                journal.rollback()
-                raise
-
-            def revert():
-                """Return to old modifier/FCurve values before deleting candidates."""
-                journal.rollback()
-                release_modifier_binding(candidate)
-
-            build_tx.register_external_cutover(
-                rollback=revert, commit=lambda: commit_modifier_binding(candidate),
-            )
+        def finalize(new_group: NodeTree) -> None:
+            """Attach migrated inputs and runtime activation to this build transaction."""
+            attach_reload_candidate(new_group, owner, modifier, old_group, build_tx)
 
         request = BlenderGroupBuildRequest(
             prepared_compilation=prepared, name=old_group.name,
@@ -895,21 +677,21 @@ def update_mesh_compute_modifier(source: str, owner):
     # Commit has completed; failures from resource retirement are warnings, not
     # precommit rollbacks. This stage cannot touch the active new runtime group.
     try:
-        if previous is not None:
-            release_modifier_binding(previous)
-        if any(group is old_group for group in bpy.data.node_groups):
-            if old_group.users == 0:
-                bpy.data.node_groups.remove(old_group)
-            else:
-                warnings.warn("Mesh Compute retained old root with external users", RuntimeWarning)
-        if old_manifest is not None and not any(group is old_group for group in bpy.data.node_groups):
-            new_manifest = generated_resources.read_group_manifest(result)
-            generated_resources.cleanup_previous_after_commit(
-                old_manifest, new_manifest or generated_resources.build_manifest(old_manifest["owner_group_uuid"], []),
-                captured_ids=captured_old,
-            )
-    except Exception as exc:
-        warnings.warn(f"Mesh Compute Reload committed; old resources retained: {exc}", RuntimeWarning)
+        retire_previous_root(previous, old_group, result, old_manifest, captured_old)
     finally:
         resume_modifier_binding(modifier)
     return result
+
+
+__all__ = [
+    "CompileError",
+    "create_expression_group",
+    "compile_script_auto",
+    "create_selected_library_group_auto",
+    "create_mesh_compute_modifier",
+    "update_mesh_compute_modifier",
+    "update_expression_group",
+    "update_library_catalog_group",
+    "create_library_catalog_group",
+    "create_package_function_group",
+]

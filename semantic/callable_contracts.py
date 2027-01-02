@@ -71,7 +71,7 @@ class GroupOutputContract:
                 raise ValueError("Named output key must equal its display label")
 
 
-def _validate_output_contracts(outputs):
+def _validate_output_contracts(outputs: tuple[GroupOutputContract, ...]) -> None:
     """Require contiguous positions and a wholly named or wholly positional schema."""
     if [item.index for item in outputs] != list(range(len(outputs))):
         raise ValueError("Output indices must be contiguous final positions")

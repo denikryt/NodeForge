@@ -2,24 +2,31 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Sequence, cast
+
+if TYPE_CHECKING:
+    from bpy.types import NodeTree, NodeSocket
+    from .ir_lowering import BlenderIRLoweringContext
+    from ..extensions.registry import ExtensionRegistry
+
 import inspect
 from collections import OrderedDict
 
 from .socket_types import validate_runtime_value_socket
 from ..core.errors import CompileError, InternalCompilerError
 from .extension_context import ExtensionBackendContext, ExtensionBackendValue
-from ..core.extension_contracts import (ExtensionCallableSpec, TypeSpec,
+from ..core.extension_contracts import (ExtensionCallableId, ExtensionCallableSpec, TypeSpec,
     is_structured_parameter_type_spec, validate_structured_static_leaf)
 from ..core.evaluation_modes import EvaluationMode
 from ..core.extension_result_api import ResultStaticArg
 from ..core.extension_values import type_spec_accepts_nf
 from ..core.extension_values import unpack_value
-from ..semantic.ir import IRCallOperandRef
+from ..semantic.ir import IRCall, IRCallOperandRef
 from ..core.nf_types import NFType
 from ..core.class_types import ClassType
-from .values import Value, AbsentOperand, make_value
+from .values import Value, AbsentOperand, BackendOperand, make_value
 
-def _selected_spec(registry, operation) -> ExtensionCallableSpec:
+def _selected_spec(registry: ExtensionRegistry, operation: IRCall) -> ExtensionCallableSpec:
     """Return the semantic alternative already selected before physical lowering."""
     callable_id = operation.target.extension_callable_id
     if callable_id is None:
@@ -35,7 +42,7 @@ def _selected_spec(registry, operation) -> ExtensionCallableSpec:
     return family[index]
 
 
-def _validate_physical_argument_value(value: Value, group) -> None:
+def _validate_physical_argument_value(value: Value, group: NodeTree) -> None:
     """Validate one compiler-owned runtime value before exposing it to an extension."""
     if not isinstance(value, Value):
         raise InternalCompilerError("Internal error: extension runtime operand is not a Value")
@@ -48,7 +55,14 @@ def _validate_physical_argument_value(value: Value, group) -> None:
     )
 
 
-def _validate_argument_transport(spec, operation, operands, group, *, allow_absent=False):
+def _validate_argument_transport(
+    spec: ExtensionCallableSpec,
+    operation: IRCall,
+    operands: Sequence[BackendOperand],
+    group: NodeTree,
+    *,
+    allow_absent: bool = False,
+) -> None:
     """Validate selected declaration, slots and physical operands before realization."""
     layout = dict(operation.structured_arguments)
     structured = {i: p for i, p in enumerate(spec.parameters) if is_structured_parameter_type_spec(p.type_spec)}
@@ -65,11 +79,11 @@ def _validate_argument_transport(spec, operation, operands, group, *, allow_abse
             raise CompileError("Extension runtime operand type does not match Call IR")
         if argument.parameter_index not in range(len(spec.parameters)):
             raise CompileError("Invalid extension argument parameter position")
-        parameter = spec.parameters[argument.parameter_index]
+        parameter = spec.parameters[cast(int, argument.parameter_index)]
         if argument.parameter_index in structured:
             if (argument.parameter_name != parameter.name
                     or parameter.evaluation_mode is EvaluationMode.COMPILE_TIME_ONLY
-                    or not type_spec_accepts_nf(parameter.type_spec.item, operand.typ)):
+                    or not type_spec_accepts_nf(cast(TypeSpec, parameter.type_spec.item), cast(NFType, operand.typ))):
                 raise CompileError("Invalid structured runtime argument mode or type")
         if isinstance(operand, AbsentOperand):
             operand.bind_group(group)
@@ -83,12 +97,14 @@ def _validate_argument_transport(spec, operation, operands, group, *, allow_abse
             if parameter.evaluation_mode is EvaluationMode.RUNTIME_ONLY:
                 raise CompileError("Runtime-only structured argument cannot carry a static value")
             try:
-                validate_structured_static_leaf(ResultStaticArg(argument.static_type, argument.value), parameter.type_spec.item)
+                validate_structured_static_leaf(ResultStaticArg(cast(NFType, argument.static_type), argument.value), cast(TypeSpec, parameter.type_spec.item))
             except (TypeError, ValueError) as exc:
                 raise CompileError(f"Invalid structured static argument: {exc}") from exc
 
 
-def _bound_arguments(spec: ExtensionCallableSpec, operation, operands, group) -> inspect.BoundArguments:
+def _bound_arguments(
+    spec: ExtensionCallableSpec, operation: IRCall, operands: Sequence[Value], group: NodeTree
+) -> inspect.BoundArguments:
     """Reconstruct canonical public BoundArguments from static/runtime IR carriers."""
     _validate_argument_transport(spec, operation, operands, group)
     signature = spec.python_signature()
@@ -98,7 +114,7 @@ def _bound_arguments(spec: ExtensionCallableSpec, operation, operands, group) ->
         if argument.parameter_index is None:
             raise InternalCompilerError("Internal error: extension runtime operand has no parameter position")
         by_position.setdefault(argument.parameter_index, []).append(
-            (argument.variadic_index, ExtensionBackendValue(value.socket, value.typ))
+            (argument.variadic_index, ExtensionBackendValue(cast("NodeSocket", value.socket), cast(NFType, value.typ)))
         )
     for argument in operation.static_arguments:
         by_position.setdefault(argument.parameter_index, []).append((argument.variadic_index, argument.value))
@@ -116,7 +132,7 @@ def _bound_arguments(spec: ExtensionCallableSpec, operation, operands, group) ->
         if parameter.kind is inspect.Parameter.VAR_POSITIONAL:
             if any(var_index is None for var_index, _value in items):
                 raise InternalCompilerError("Internal error: extension variadic parameter lost variadic indices")
-            ordered = sorted(items, key=lambda item: int(item[0]))
+            ordered = sorted(items, key=lambda item: int(cast(int, item[0])))
             arguments[parameter.name] = tuple(value for _var_index, value in ordered)
             continue
         if len(items) != 1 or items[0][0] is not None:
@@ -126,7 +142,7 @@ def _bound_arguments(spec: ExtensionCallableSpec, operation, operands, group) ->
     return inspect.BoundArguments(signature, arguments)
 
 
-def _validate_result_leaf(value, expected_type: NFType, context: ExtensionBackendContext):
+def _validate_result_leaf(value: object, expected_type: NFType, context: ExtensionBackendContext) -> Value:
     """Validate one public result wrapper against semantic and physical backend truth."""
     if not isinstance(value, ExtensionBackendValue):
         raise CompileError("Extension implementation must return ExtensionBackendValue runtime leaves")
@@ -144,7 +160,9 @@ def _validate_result_leaf(value, expected_type: NFType, context: ExtensionBacken
     return make_value(value.socket, expected_type)
 
 
-def _validate_result(value, result_spec: TypeSpec, context: ExtensionBackendContext):
+def _validate_result(
+    value: object, result_spec: TypeSpec, context: ExtensionBackendContext
+) -> Value | tuple[Value, ...]:
     """Compare physical return shape against the exact typed Call IR result tuple."""
     expected_types = context.result_types
     names = context.result_names
@@ -166,6 +184,7 @@ def _validate_result(value, result_spec: TypeSpec, context: ExtensionBackendCont
     if expected_types != declared_types:
         raise CompileError("Extension Call IR results disagree with the selected callable contract")
     if result_spec.kind == "NAMED_RESULTS" or (result_spec.kind == "DYNAMIC_RESULTS" and names is not None):
+        names = cast(tuple[str, ...], names)
         if type(value) is not dict or set(value) != set(names):
             raise CompileError(f"Extension implementation must return a dict with exact result keys {names!r}")
         return tuple(_validate_result_leaf(value[name], typ, context)
@@ -180,7 +199,9 @@ def _validate_result(value, result_spec: TypeSpec, context: ExtensionBackendCont
                  for index, item in enumerate(value))
 
 
-def lower_extension_call(context, operation, operands, x, y):
+def lower_extension_call(
+    context: BlenderIRLoweringContext, operation: IRCall, operands: Sequence[Value], x: float, y: float
+) -> Value | tuple[Value, ...]:
     """Resolve and invoke one extension implementation from the current registry snapshot."""
     if any(isinstance(getattr(value, "typ", None), ClassType) for value in operands):
         raise CompileError("Class values cannot cross the extension backend boundary")
@@ -192,12 +213,12 @@ def lower_extension_call(context, operation, operands, x, y):
         raise InternalCompilerError("Internal error: EXTENSION Call IR reached backend without generated-resource transaction")
 
     spec = _selected_spec(registry, operation)
-    callable_id = operation.target.extension_callable_id
+    callable_id = cast(ExtensionCallableId, operation.target.extension_callable_id)
     backend_context = ExtensionBackendContext(
         group=context.group,
         location=(x, y),
         generated_resource_transaction=transaction,
-        result_types=tuple(item.typ for item in operation.results),
+        result_types=cast(tuple[NFType, ...], tuple(item.typ for item in operation.results)),
         result_names=operation.result_names,
     )
     try:
@@ -207,7 +228,7 @@ def lower_extension_call(context, operation, operands, x, y):
                 callable_id, backend_context, *bound.args, **bound.kwargs
             )
         else:
-            def resolve_runtime_leaf(stored):
+            def resolve_runtime_leaf(stored: object) -> tuple[NFType, ExtensionBackendValue] | None:
                 """Resolve one IR operand reference into the public backend runtime wrapper."""
                 if not isinstance(stored, IRCallOperandRef):
                     return None
@@ -215,7 +236,7 @@ def lower_extension_call(context, operation, operands, x, y):
                     raise InternalCompilerError("Internal error: extension semantic state operand reference is out of range")
                 value = operands[stored.operand_index]
                 _validate_physical_argument_value(value, context.group)
-                return value.typ, ExtensionBackendValue(value.socket, value.typ)
+                return cast(NFType, value.typ), ExtensionBackendValue(cast("NodeSocket", value.socket), cast(NFType, value.typ))
 
             semantic_state = unpack_value(
                 operation.extension_state_type,

@@ -28,6 +28,7 @@ CANONICAL_OWNER_ANCHORS = (
     "core/local_index.py",
     "core/version.py",
     "semantic/source_environment.py",
+    "semantic/source_snapshots.py",
     "semantic/function_instances.py",
     "semantic/class_socket_contracts.py",
     "nf_types.py",

@@ -1,14 +1,57 @@
 """Shared prepared-IR inline argument mapping and deferred delivery policy."""
 
+from typing import cast
+
 from ..core.compiler_identities import InputDeclarationId
 from ..core.errors import InternalCompilerError
 from .ir import (
-    IRBinary, IRBinding, IRBoolBinary, IRCall, IRCallableKind, IRCompare,
+    IRBody, IRProgram, IRBinary, IRBinding, IRBoolBinary, IRCall, IRCallableKind, IRCompare,
     IRConditional, IRIf, IRInputDeclaration, IRRepeat, IRUnary, IRVectorComponent, IRClassConstruct, IRClassField, IRClassStore,
 )
 
 
-def inline_parameter_is_direct_single_sink(body, declaration_id):
+def _inline_reference_has_single_sink(program: IRProgram, ref: int) -> bool:
+    """Admit exactly one supported immediate consumer of a parameter reference."""
+    used = 0
+    for op in program.operations:
+        if isinstance(op, IRBinding):
+            continue
+        if isinstance(op, IRCall):
+            hits = [index for index, arg in enumerate(op.arguments) if arg.value.id == ref]
+            if hits:
+                if op.target.kind is not IRCallableKind.BUILTIN or len(hits) != 1:
+                    return False
+                if op.target.name not in {
+                    "node", "vector", "cube", "points", "point", "line", "grid",
+                    "set_position", "transform", "instance_on_points",
+                    "store_named_attribute", "sample_index",
+                } and "vector_operation" not in dict(op.options):
+                    return False
+                if op.target.name == "node":
+                    # IRCall._validate_raw_inputs has already validated tuple pairs.
+                    raw = cast(tuple[tuple[object, object], ...], dict(op.options).get("inputs", ()))
+                    if sum(spec == ("runtime", hits[0]) for _selector, spec in raw) != 1:
+                        return False
+                used += 1
+            continue
+        if isinstance(op, IRClassStore):
+            used += int(op.value.id == ref) + int(op.item.id == ref)
+            continue
+        if isinstance(op, IRClassConstruct):
+            used += sum(value.id == ref for value in op.operands)
+            continue
+        for attribute in ("operand", "left", "right", "condition", "true_value", "false_value", "value"):
+            if getattr(getattr(op, attribute, None), "id", None) == ref:
+                if not isinstance(op, (IRUnary, IRBinary, IRBoolBinary, IRCompare,
+                                       IRConditional, IRVectorComponent, IRClassField)):
+                    return False
+                used += 1
+    # A reference without an admitted consumer may be part of a structural
+    # expression; avoid assuming that such a value is unused.
+    return used == 1
+
+
+def inline_parameter_is_direct_single_sink(body: IRBody, declaration_id: InputDeclarationId) -> bool:
     """Prove one parameter reaches at most one supported, immediate IR consumer.
 
     Only the prepared typed body is inspected. Loops/branches, nested source
@@ -34,44 +77,9 @@ def inline_parameter_is_direct_single_sink(body, declaration_id):
         if len(refs) > 1 or getattr(program.result, "id", None) in refs:
             return False
         ref = refs[0]
-        used = 0
-        for op in program.operations:
-            if isinstance(op, IRBinding):
-                continue
-            if isinstance(op, IRCall):
-                hits = [index for index, arg in enumerate(op.arguments) if arg.value.id == ref]
-                if hits:
-                    if op.target.kind is not IRCallableKind.BUILTIN or len(hits) != 1:
-                        return False
-                    if op.target.name not in {
-                        "node", "vector", "cube", "points", "point", "line", "grid",
-                        "set_position", "transform", "instance_on_points",
-                        "store_named_attribute", "sample_index",
-                    } and "vector_operation" not in dict(op.options):
-                        return False
-                    if op.target.name == "node":
-                        raw = dict(op.options).get("inputs", ())
-                        if sum(spec == ("runtime", hits[0]) for _selector, spec in raw) != 1:
-                            return False
-                    used += 1
-                continue
-            if isinstance(op, IRClassStore):
-                used += int(op.value.id == ref) + int(op.item.id == ref)
-                continue
-            if isinstance(op, IRClassConstruct):
-                used += sum(value.id == ref for value in op.operands)
-                continue
-            for attribute in ("operand", "left", "right", "condition", "true_value", "false_value", "value"):
-                if getattr(getattr(op, attribute, None), "id", None) == ref:
-                    if not isinstance(op, (IRUnary, IRBinary, IRBoolBinary, IRCompare,
-                                           IRConditional, IRVectorComponent, IRClassField)):
-                        return False
-                    used += 1
-        # A reference without an admitted consumer may be part of a structural
-        # expression; avoid assuming that such a value is unused.
-        if used != 1:
+        if not _inline_reference_has_single_sink(program, ref):
             return False
-        consumers += used
+        consumers += 1
         if consumers > 1:
             return False
     return consumers <= 1

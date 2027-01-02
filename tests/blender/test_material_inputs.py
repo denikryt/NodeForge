@@ -23,7 +23,7 @@ def nf_fixture(mat: Material['Surface Material']):
     return (geometry,)
 ''', "NFTest_runtime_material")
     iface = _interface_socket(group, "Surface Material", "INPUT")
-    check(iface.socket_type == "NodeSocketMaterial", "input_material did not create a Material interface socket")
+    check(iface.socket_type == "NodeSocketMaterial", "input(Material) did not create a Material interface socket")
     set_node = next(node for node in group.nodes if node.bl_idname == "GeometryNodeSetMaterial")
     check(set_node.inputs["Material"].is_linked, "runtime Material input was not linked")
     check(set_node.inputs["Material"].bl_idname == "NodeSocketMaterial", "Material socket type changed")

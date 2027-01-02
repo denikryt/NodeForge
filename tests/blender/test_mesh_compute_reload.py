@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from NodeForge.blender.mesh_compute import modifier_lifecycle
+
 import bpy
 import pytest
 
@@ -64,9 +66,8 @@ def test_reload_precommit_error_restores_previous_group_callback_and_output(conf
         raise RuntimeError('injected Reload binding failure')
 
     monkeypatch.setattr(runtime, 'prepare_modifier_binding', rejected)
-    # Compiler imported this function by symbol, so monkeypatch its owner too.
-    from NodeForge.workflow import compiler
-    monkeypatch.setattr(compiler, 'prepare_modifier_binding', rejected, raising=False)
+    # Patch the lifecycle helper that attaches the candidate binding.
+    monkeypatch.setattr(modifier_lifecycle, 'prepare_modifier_binding', rejected)
     with pytest.raises(RuntimeError, match='injected Reload'):
         update_mesh_compute_modifier(SOURCE, mesh_object)
     assert group.as_pointer() == old_group
@@ -172,7 +173,6 @@ def test_reload_rejects_external_group_user_without_touching_state(configured_lo
 
 def test_reload_migrates_animated_parameters_and_restores_paths_after_precommit_failure(configured_local, mesh_object, monkeypatch):
     """Post-migration binding failure restores keyed frame values and GN geometry."""
-    from NodeForge.workflow import compiler
     group = create_mesh_compute_modifier(SOURCE, mesh_object)
     mod = mesh_object.modifiers[0]
     amount_id = next(x.identifier for x in group.interface.items_tree
@@ -191,7 +191,7 @@ def test_reload_migrates_animated_parameters_and_restores_paths_after_precommit_
     (configured_local / 'shift.py').write_text(_new_kernel_source())
     def fail(*args, **kwargs):
         raise RuntimeError('injected failure after animated migration')
-    monkeypatch.setattr(compiler, 'prepare_modifier_binding', fail)
+    monkeypatch.setattr(modifier_lifecycle, 'prepare_modifier_binding', fail)
     with pytest.raises(RuntimeError, match='after animated migration'):
         update_mesh_compute_modifier(SOURCE, mesh_object)
     assert runtime.get_modifier_binding(mesh_object) is original

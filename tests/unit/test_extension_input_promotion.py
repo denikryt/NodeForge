@@ -2,6 +2,7 @@
 
 import ast
 import inspect
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -145,6 +146,49 @@ def _accepted(root, analysis, buffer):
     declarations = []
     buffer.commit({op.binding_id for op in program.operations if isinstance(op, IRBinding)}, declarations, nodes)
     return program, declarations
+
+
+def test_accepted_occurrences_extend_the_caller_set_and_survive_repeated_lowering(tmp_path: Path) -> None:
+    """Lowering retains prior occurrences and marks the original bulk call by identity."""
+    from NodeForge.tests.unit.test_extension_optional_defaults import _owner, _BACKEND_INTERFACE
+    from NodeForge.semantic.ir import IRBinding
+    from NodeForge.semantic.lowering import lower_analyzed_expression
+
+    owner = _owner(tmp_path, _BACKEND_INTERFACE)
+    source = "sample(geo, optional=1, runtime_optional=f, **input(), __inline__=False)"
+    root, analysis, buffer = _analyze(owner, source)
+    clone = ast.parse(source, mode="eval").body
+    assert ast.dump(root) == ast.dump(clone) and root is not clone
+    accepted = {clone}
+    first = lower_analyzed_expression(root, analysis, accepted_nodes=accepted)
+    runtime_value = next(keyword.value for keyword in root.keywords if keyword.arg == "runtime_optional")
+    assert accepted == {clone, root, root.args[0], runtime_value}
+    assert not buffer.owner.authored and not buffer.pending
+
+    repeated = lower_analyzed_expression(root, analysis, accepted_nodes=accepted)
+    assert accepted == {clone, root, root.args[0], runtime_value}
+    assert repeated == first and repeated is not first
+    assert first.operations[0].result.id == repeated.operations[0].result.id == 0
+    declarations = []
+    buffer.commit({op.binding_id for op in first.operations if isinstance(op, IRBinding)}, declarations, accepted)
+    assert buffer.owner.authored and not declarations
+
+
+def test_an_equal_ast_clone_cannot_authorize_the_original_bulk_occurrence(tmp_path: Path) -> None:
+    """A structurally identical call cannot publish effects of an unaccepted occurrence."""
+    from NodeForge.tests.unit.test_extension_optional_defaults import _owner, _BACKEND_INTERFACE
+    from NodeForge.semantic.ir import IRBinding
+    from NodeForge.semantic.lowering import lower_analyzed_expression
+
+    owner = _owner(tmp_path, _BACKEND_INTERFACE)
+    source = "sample(geo, optional=1, runtime_optional=f, **input(), __inline__=False)"
+    root, analysis, buffer = _analyze(owner, source)
+    clone = ast.parse(source, mode="eval").body
+    assert ast.dump(root) == ast.dump(clone) and root is not clone
+    program = lower_analyzed_expression(root, analysis)
+    declarations = []
+    buffer.commit({op.binding_id for op in program.operations if isinstance(op, IRBinding)}, declarations, {clone})
+    assert not declarations and not buffer.owner.authored
 
 
 def test_backend_explicit_bulk_runtime_and_static_default(tmp_path):

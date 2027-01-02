@@ -8,10 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from NodeForge.semantic.builtin_calls import (
-    INPUT_DECLARATION_BUILTIN_NAMES,
-    IR_CAPABLE_BUILTIN_NAMES,
-)
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic import builtin_registry
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
@@ -47,7 +44,7 @@ _DELETED_BUILTIN_MODULES = (
 def _callables() -> CallableEnvironment:
     """Return the permanent core callable inventory for pure body tests."""
     return CallableEnvironment(
-        frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES),
+        frozenset(IR_CAPABLE_BUILTIN_NAMES),
         {},
         {},
         {},
@@ -137,7 +134,7 @@ def test_i2_relocated_backend_helpers_retain_live_dependencies():
 # I3 — builtin namespace is declarative, not executable.
 def test_i3_positive_builtin_registry_exactly_matches_permanent_semantic_inventory():
     """Reserved/callable names derive only from permanent semantic builtin inventories."""
-    expected_callable = frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES)
+    expected_callable = frozenset(IR_CAPABLE_BUILTIN_NAMES)
     assert builtin_registry.CALLABLE_BUILTIN_NAMES == expected_callable
     assert builtin_registry.BUILTIN_NAMES == expected_callable | {"range", "repeat_range"}
     assert "cube" in builtin_registry.CALLABLE_BUILTIN_NAMES
@@ -225,13 +222,20 @@ def test_i6_negative_repeat_still_rejects_type_changing_carried_state():
 
 
 # I7 — legacy package/data recognition remains diagnostic-only and separate from execution.
-def test_i7_positive_persisted_and_unsupported_owner_boundaries_remain_present():
+def test_i7_positive_persisted_and_unsupported_owner_boundaries_remain_present(tmp_path):
     """Persisted Blender compatibility and mixed source/interface rejection remain explicit."""
     interface_source = (ROOT / "blender/interface.py").read_text(encoding="utf-8")
-    catalog_source = (ROOT / "environment" / "catalog.py").read_text(encoding="utf-8")
     semantic_source = (ROOT / "semantic/analysis.py").read_text(encoding="utf-8")
     assert "def _legacy_socket_type(" in interface_source
-    assert "both source.nf and interface.py is intentionally unsupported" in catalog_source
+    from NodeForge.environment.package_function_index import scan_package_functions
+
+    owner = tmp_path / "mixed"
+    owner.mkdir()
+    (owner / "source.nf").write_text("def mixed(x: Float) -> Float:\n    return x\n", encoding="utf-8")
+    (owner / "interface.py").write_text("EXTENSION_API = 2\nEXTENSIONS = {}\n", encoding="utf-8")
+    with pytest.raises(CompileError) as caught:
+        scan_package_functions(tmp_path)
+    assert str(caught.value) == f"Unsupported mixed source.nf and interface.py owner: {owner}"
     assert "Mixed source.nf + interface.py owners are outside the supported callable model" in semantic_source
     assert "uses an unsupported mixed source.nf + interface.py package owner" in semantic_source
 

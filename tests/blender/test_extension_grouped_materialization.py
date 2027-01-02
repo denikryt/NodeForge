@@ -131,3 +131,92 @@ def nf_fixture(v: Float):
         grouped = [node for node in group.nodes if node.bl_idname == 'GeometryNodeGroup']
         assert len(grouped) == 1
         assert [s.name for s in grouped[0].outputs] == ['double']
+
+
+def test_grouped_cache_hit_skips_authority_fingerprint_and_child_backend(tmp_path, monkeypatch):
+    """A repeated physical occurrence reuses its cached child without rebuilding or rescanning."""
+    from NodeForge.blender import extension_group_materializer as materializer
+
+    directory = tmp_path / 'package'
+    _write_package(directory)
+    packages.install_package_directory(directory)
+    calls = {'authority': 0, 'fingerprint': 0, 'backend': 0}
+    for key, name in [('authority', 'find_unique_authoritative_group'),
+                      ('fingerprint', '_fingerprint'), ('backend', 'lower_extension_call')]:
+        original = getattr(materializer, name)
+
+        def counted(*args, _key=key, _original=original, **kwargs):
+            """Observe the original operation without changing its result or execution order."""
+            calls[_key] += 1
+            return _original(*args, **kwargs)
+        monkeypatch.setattr(materializer, name, counted)
+    original_materialize = materializer.materialize_extension_call
+    reused = []
+
+    def twice(context, operation, operands, x, y):
+        """Exercise the same occurrence twice within one live materialization transaction."""
+        first = original_materialize(context, operation, operands, x, y)
+        before = dict(calls)
+        second = original_materialize(context, operation, operands, x, y - 300)
+        assert calls == before == {'authority': 1, 'fingerprint': 1, 'backend': 1}
+        first_group = first[0].socket.node.node_tree
+        second_group = second[0].socket.node.node_tree
+        assert first_group.as_pointer() == second_group.as_pointer()
+        reused.append(first_group.as_pointer())
+        return first
+
+    monkeypatch.setattr(materializer, 'materialize_extension_call', twice)
+    compile_group('''from packages import dynamic
+
+def nf_fixture(v: Float):
+    return foo(v, __inline__=False).double
+''', 'NFExt_cached_occurrence')
+    assert len(reused) == 1
+
+
+def test_populate_failure_after_wiring_keeps_child_out_of_cache_and_rolls_back(tmp_path, monkeypatch):
+    """A failed publication callback cannot expose its fully wired candidate through the cache."""
+    from NodeForge.blender import extension_group_materializer as materializer
+    from NodeForge.blender.group_backend import BlenderGroupBackend
+
+    directory = tmp_path / 'package'
+    _write_package(directory)
+    packages.install_package_directory(directory)
+    original_materialize = materializer.materialize_extension_call
+    original_publish = BlenderGroupBackend.publish_candidate
+    state = {}
+    failure = RuntimeError('extension populate failure after wiring')
+
+    def observe(context, operation, operands, x, y):
+        """Retain the borrowed cache so publication timing remains observable after failure."""
+        state['cache'] = context.function_materialization_context.function_group_cache
+        return original_materialize(context, operation, operands, x, y)
+
+    def failing_publish(self, **kwargs):
+        """Fail inside the real transaction callback after the original population completes."""
+        populate = kwargs['populate']
+
+        def fail(candidate, resources):
+            """Reject a prepared candidate before the backend can publish or cache it."""
+            populate(candidate, resources)
+            assert candidate.get(materializer.EXTENSION_AUTHORITY_PROP)
+            assert not any(key[0] == 'extension' for key in state['cache'])
+            state['candidate'] = candidate.as_pointer()
+            raise failure
+        return original_publish(self, **{**kwargs, 'populate': fail})
+
+    monkeypatch.setattr(materializer, 'materialize_extension_call', observe)
+    monkeypatch.setattr(BlenderGroupBackend, 'publish_candidate', failing_publish)
+    groups_before = {group.as_pointer() for group in bpy.data.node_groups}
+    meshes_before = {mesh.as_pointer() for mesh in bpy.data.meshes}
+    with pytest.raises(RuntimeError) as caught:
+        compile_group('''from packages import dynamic
+
+def nf_fixture(v: Float):
+    return foo(v, __inline__=False).double
+''', 'NFExt_populate_failure')
+    assert caught.value is failure
+    assert 'candidate' in state
+    assert not any(key[0] == 'extension' for key in state['cache'])
+    assert {group.as_pointer() for group in bpy.data.node_groups} == groups_before
+    assert {mesh.as_pointer() for mesh in bpy.data.meshes} == meshes_before

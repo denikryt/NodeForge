@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable, Mapping, Protocol
+from typing import Callable, Iterable, Mapping, Protocol, TypeAlias
 
 from ..core.compiler_identities import ModuleId
 from ..core.extension_contracts import ExtensionCallableId, ExtensionCallableSpec, ExtensionTypeId, TypeSpec
@@ -71,12 +71,7 @@ class SourceEnvironment(Protocol):
         ...
 
 
-class SelectedTextSource(Protocol):
-    """Read one exact live Text revision at the workflow boundary."""
-
-    def __call__(self, module: ModuleId) -> str | None:
-        """Return the bound source or None when no unique live binding exists."""
-        ...
+SelectedTextSource: TypeAlias = Callable[[ModuleId], str | None]
 
 
 class LocalRuntimeAdmission(Protocol):

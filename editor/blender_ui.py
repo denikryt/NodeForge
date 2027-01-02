@@ -7,8 +7,15 @@ text.insert keymaps remain untouched, unlike some third-party completers.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+from collections.abc import Sequence
+
+if TYPE_CHECKING:
+    from bpy.types import Text, Area, Event, Context, Header, Menu, Operator, KeyMap, KeyMapItem
+    from gpu.types import GPUShader
+
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import ceil
 
 import bpy
@@ -29,30 +36,39 @@ _logger = logging.getLogger(__name__)
 class _EditorState:
     """Track the last cursor snapshot and popup selection for one editor area."""
 
-    key: tuple | None = None
+    key: tuple[int, str, int, int, int, int] | None = None
     help: Assistance = Assistance()
     selection: int = 0
     pending_edit: bool = False
     error: str = ""
 
 
-_STATES: dict[int, _EditorState] = {}
-_RUNNING_AREAS: set[int] = set()
-_SYMBOLS: SymbolIndex | None = None
-_DRAW_HANDLE = None
-_ENABLED = False
-_REGISTERED_CLASSES: list[type] = []
-_HEADER_REGISTERED = False
-_PROPERTY_REGISTERED = False
+@dataclass
+class _EditorRuntimeState:
+    """Own area assistance, the symbol cache and successful UI registrations."""
+
+    states: dict[int, _EditorState] = field(default_factory=dict)
+    running_areas: set[int] = field(default_factory=set)
+    symbols: SymbolIndex | None = None
+    draw_handle: object | None = None
+    enabled: bool = False
+    registered_classes: list[type[Operator]] = field(default_factory=list)
+    header_registered: bool = False
+    property_registered: bool = False
+    text_menu_registered: bool = False
+    compile_keymap_items: list[tuple[KeyMap, KeyMapItem]] = field(default_factory=list)
 
 
-def _snapshot(text):
+_runtime = _EditorRuntimeState()
+
+
+def _snapshot(text: Text) -> tuple[int, str, int, int, int, int]:
     """Capture the text, caret and selection used by a visible suggestion."""
     return (text.as_pointer(), text.as_string(), text.current_line_index, text.current_character,
             text.select_end_line_index, text.select_end_character)
 
 
-def _dismiss(state, key):
+def _dismiss(state: _EditorState, key: tuple[int, str, int, int, int, int] | None) -> None:
     """Hide both kinds of assistance and consume pending automatic triggers."""
     state.key = key
     state.help = Assistance()
@@ -61,14 +77,14 @@ def _dismiss(state, key):
     state.error = ""
 
 
-def _refresh_state(area, *, manual=False) -> None:
+def _refresh_state(area: Area, *, manual: bool = False) -> None:
     """Show assistance after actual editor edits or an explicit request, never caret movement."""
     space = area.spaces.active
     if space.type != 'TEXT_EDITOR' or not bpy.context.window_manager.nodeforge_assist_enabled or space.text is None:
-        _STATES.pop(area.as_pointer(), None)
+        _runtime.states.pop(area.as_pointer(), None)
         return
     key = _snapshot(space.text)
-    state = _STATES.setdefault(area.as_pointer(), _EditorState())
+    state = _runtime.states.setdefault(area.as_pointer(), _EditorState())
     previous = state.key
     if previous == key and not manual:
         state.pending_edit = False
@@ -78,10 +94,9 @@ def _refresh_state(area, *, manual=False) -> None:
     _dismiss(state, key)
     if key[2:4] == key[4:6] and (manual or edited):
         try:
-            global _SYMBOLS
-            if _SYMBOLS is None:
-                _SYMBOLS = SymbolIndex(resolve_environment())
-            state.help = cursor_assistance(key[1], key[2], key[3], _SYMBOLS, manual=manual)
+            if _runtime.symbols is None:
+                _runtime.symbols = SymbolIndex(resolve_environment())
+            state.help = cursor_assistance(key[1], key[2], key[3], _runtime.symbols, manual=manual)
         except Exception as exc:
             if isinstance(exc, InternalCompilerError) or not isinstance(exc, CompileError):
                 _logger.exception("Editor assistance failed: %s", exc)
@@ -91,9 +106,9 @@ def _refresh_state(area, *, manual=False) -> None:
             region.tag_redraw()
 
 
-def _editor_tick():
+def _editor_tick() -> float | None:
     """Poll opt-in Text Editors without modifying Blender's insertion keymap."""
-    if not _ENABLED:
+    if not _runtime.enabled:
         return None
     active = set()
     for window in bpy.context.window_manager.windows:
@@ -103,7 +118,7 @@ def _editor_tick():
             pointer = area.as_pointer()
             active.add(pointer)
             _refresh_state(area)
-            if pointer in _RUNNING_AREAS:
+            if pointer in _runtime.running_areas:
                 continue
             region = next((r for r in area.regions if r.type == 'WINDOW'), None)
             if region is None:
@@ -113,14 +128,16 @@ def _editor_tick():
                     bpy.ops.nf.editor_session('INVOKE_DEFAULT')
             except RuntimeError:
                 continue
-    for pointer in tuple(_STATES):
+    for pointer in tuple(_runtime.states):
         if pointer not in active:
-            _STATES.pop(pointer, None)
-    _RUNNING_AREAS.intersection_update(active)
+            _runtime.states.pop(pointer, None)
+    _runtime.running_areas.intersection_update(active)
     return 0.10
 
 
-def _rect(shader, x, y, width, height, color):
+def _rect(
+    shader: GPUShader, x: float, y: float, width: float, height: float, color: tuple[float, float, float, float],
+) -> None:
     """Draw one GPU rectangle in Text Editor region coordinates."""
     coords = ((x, y), (x + width, y), (x + width, y + height), (x, y + height))
     batch = batch_for_shader(shader, 'TRIS', {'pos': coords}, indices=((0, 1, 2), (0, 2, 3)))
@@ -129,7 +146,7 @@ def _rect(shader, x, y, width, height, color):
     batch.draw(shader)
 
 
-def _popup_rows(hint: Assistance, selection: int, region_height: int):
+def _popup_rows(hint: Assistance, selection: int, region_height: int) -> list[tuple[str, bool, str]]:
     """Build compact, scroll-windowed rows without duplicating keyword parameters."""
     rows = []
     parameter_candidates = hint.candidates and all(item.kind == "parameter" for item in hint.candidates)
@@ -234,20 +251,20 @@ def _fit_text(label: str, max_width: float) -> str:
     return label[:low] + ellipsis
 
 
-def _popup_width(rows, region_width):
+def _popup_width(rows: Sequence[tuple[str, bool, str]], region_width: int) -> int:
     """Size the popup to its rendered rows, bounded by the available editor width."""
     content = ceil(max((blf.dimensions(0, label)[0] for label, _, _ in rows), default=0)) + 18
     return min(520, max(1, region_width - 12), max(80, content))
 
 
-def _draw_overlay():
+def _draw_overlay() -> None:
     """Draw parameter rows and typed results beside the Blender text cursor."""
     context = bpy.context
     area = context.area
     region = context.region
     if area is None or region is None:
         return
-    state = _STATES.get(area.as_pointer())
+    state = _runtime.states.get(area.as_pointer())
     if state is None:
         return
     hint = state.help
@@ -296,7 +313,7 @@ def _draw_overlay():
         gpu.state.blend_set('NONE')
 
 
-def _editing_event(event):
+def _editing_event(event: Event) -> bool:
     """Recognize native text changes without taking over Blender's insertion keymap."""
     if event.type == 'TEXTINPUT':
         return True
@@ -323,27 +340,27 @@ class NF_OT_editor_session(bpy.types.Operator):
     bl_label = 'NodeForge Completion Session'
     bl_options = {'INTERNAL'}
 
-    def invoke(self, context, event):
+    def invoke(self, context: Context, event: Event) -> set[str]:
         """Start one modal listener per Text Editor area."""
         self.area_pointer = context.area.as_pointer()
-        if self.area_pointer in _RUNNING_AREAS:
+        if self.area_pointer in _runtime.running_areas:
             return {'CANCELLED'}
-        _RUNNING_AREAS.add(self.area_pointer)
+        _runtime.running_areas.add(self.area_pointer)
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
 
-    def modal(self, context, event):
+    def modal(self, context: Context, event: Event) -> set[str]:
         """Accept fresh completions, navigate suggestions, and dismiss on Escape."""
         pointer = self.area_pointer
-        if not _ENABLED or pointer not in _RUNNING_AREAS:
-            _RUNNING_AREAS.discard(pointer)
+        if not _runtime.enabled or pointer not in _runtime.running_areas:
+            _runtime.running_areas.discard(pointer)
             return {'CANCELLED'}
         if context.area is None or context.area.as_pointer() != pointer:
             return {'PASS_THROUGH'}
         space = context.area.spaces.active
         if space.type != 'TEXT_EDITOR' or not bpy.context.window_manager.nodeforge_assist_enabled or space.text is None:
-            _RUNNING_AREAS.discard(pointer)
-            _STATES.pop(pointer, None)
+            _runtime.running_areas.discard(pointer)
+            _runtime.states.pop(pointer, None)
             return {'CANCELLED'}
         region = getattr(context, 'region', None)
         if region is None or region.type != 'WINDOW':
@@ -351,7 +368,7 @@ class NF_OT_editor_session(bpy.types.Operator):
         if event.value != 'PRESS' and event.type != 'TEXTINPUT':
             return {'PASS_THROUGH'}
         text = space.text
-        state = _STATES.setdefault(pointer, _EditorState())
+        state = _runtime.states.setdefault(pointer, _EditorState())
         key = _snapshot(text)
         if state.key is None:
             state.key = key
@@ -415,16 +432,16 @@ class NF_OT_refresh_editor_symbols(bpy.types.Operator):
     bl_idname = 'nf.refresh_editor_symbols'
     bl_label = 'Refresh NodeForge Completions'
 
-    def execute(self, context):
+    def execute(self, context: Context) -> set[str]:
         """Discard captured environment and cursor assistance snapshots."""
-        global _SYMBOLS
-        _SYMBOLS = None
-        for state in _STATES.values():
+
+        _runtime.symbols = None
+        for state in _runtime.states.values():
             _dismiss(state, None)
         return {'FINISHED'}
 
 
-def _draw_header(self, context):
+def _draw_header(self: Header, context: Context) -> None:
     """Expose one window-manager toggle and explicit catalog refresh."""
     layout = self.layout
     layout.prop(context.window_manager, 'nodeforge_assist_enabled', text='NodeForge IntelliSense', toggle=True)
@@ -432,48 +449,45 @@ def _draw_header(self, context):
         layout.operator('nf.refresh_editor_symbols', text='', icon='FILE_REFRESH')
 
 
-def _draw_text_menu(self, context):
+def _draw_text_menu(self: Menu, context: Context) -> None:
     """Expose dedicated .nf file filters alongside native Text operations."""
     self.layout.operator('nf.open_nf_file', text='Open NodeForge Script...')
     self.layout.operator('nf.save_nf_file', text='Save NodeForge Script As...')
 
 
-_TEXT_MENU_REGISTERED = False
-_COMPILE_KEYMAP_ITEMS = []
 
-
-def register():
+def register() -> None:
     """Register only NodeForge-owned editor UI, rolling back partial setups."""
-    global _ENABLED, _DRAW_HANDLE, _HEADER_REGISTERED, _PROPERTY_REGISTERED, _TEXT_MENU_REGISTERED
-    if _ENABLED:
+
+    if _runtime.enabled:
         return
     try:
-        if not _PROPERTY_REGISTERED:
+        if not _runtime.property_registered:
             bpy.types.WindowManager.nodeforge_assist_enabled = bpy.props.BoolProperty(
                 name='NodeForge Completion',
                 description='Show NodeForge call and argument suggestions', default=False,
             )
-            _PROPERTY_REGISTERED = True
+            _runtime.property_registered = True
         for cls in (NF_OT_editor_session, NF_OT_refresh_editor_symbols):
-            if cls not in _REGISTERED_CLASSES:
+            if cls not in _runtime.registered_classes:
                 bpy.utils.register_class(cls)
-                _REGISTERED_CLASSES.append(cls)
-        if not _HEADER_REGISTERED:
+                _runtime.registered_classes.append(cls)
+        if not _runtime.header_registered:
             bpy.types.TEXT_HT_header.append(_draw_header)
-            _HEADER_REGISTERED = True
-        if not _TEXT_MENU_REGISTERED:
+            _runtime.header_registered = True
+        if not _runtime.text_menu_registered:
             bpy.types.TEXT_MT_text.append(_draw_text_menu)
-            _TEXT_MENU_REGISTERED = True
+            _runtime.text_menu_registered = True
         keyconfig = bpy.context.window_manager.keyconfigs.addon
-        if keyconfig is not None and not _COMPILE_KEYMAP_ITEMS:
+        if keyconfig is not None and not _runtime.compile_keymap_items:
             keymap = keyconfig.keymaps.new(name='Text', space_type='TEXT_EDITOR', region_type='WINDOW')
             item = keymap.keymap_items.new('nf.compile_expression', 'RET', 'PRESS', ctrl=True, shift=True)
-            _COMPILE_KEYMAP_ITEMS.append((keymap, item))
-        if _DRAW_HANDLE is None:
-            _DRAW_HANDLE = bpy.types.SpaceTextEditor.draw_handler_add(
+            _runtime.compile_keymap_items.append((keymap, item))
+        if _runtime.draw_handle is None:
+            _runtime.draw_handle = bpy.types.SpaceTextEditor.draw_handler_add(
                 _draw_overlay, (), 'WINDOW', 'POST_PIXEL',
             )
-        _ENABLED = True
+        _runtime.enabled = True
         if not bpy.app.background and not bpy.app.timers.is_registered(_editor_tick):
             bpy.app.timers.register(_editor_tick, first_interval=0.2)
     except BaseException:
@@ -481,31 +495,31 @@ def register():
         raise
 
 
-def unregister():
+def unregister() -> None:
     """Undo only the editor registrations this module successfully owns."""
-    global _ENABLED, _DRAW_HANDLE, _SYMBOLS, _HEADER_REGISTERED, _PROPERTY_REGISTERED, _TEXT_MENU_REGISTERED
-    _ENABLED = False
+
+    _runtime.enabled = False
     if bpy.app.timers.is_registered(_editor_tick):
         bpy.app.timers.unregister(_editor_tick)
-    if _DRAW_HANDLE is not None:
-        bpy.types.SpaceTextEditor.draw_handler_remove(_DRAW_HANDLE, 'WINDOW')
-        _DRAW_HANDLE = None
-    while _COMPILE_KEYMAP_ITEMS:
-        keymap, item = _COMPILE_KEYMAP_ITEMS.pop()
+    if _runtime.draw_handle is not None:
+        bpy.types.SpaceTextEditor.draw_handler_remove(_runtime.draw_handle, 'WINDOW')
+        _runtime.draw_handle = None
+    while _runtime.compile_keymap_items:
+        keymap, item = _runtime.compile_keymap_items.pop()
         keymap.keymap_items.remove(item)
-    if _TEXT_MENU_REGISTERED:
+    if _runtime.text_menu_registered:
         bpy.types.TEXT_MT_text.remove(_draw_text_menu)
-        _TEXT_MENU_REGISTERED = False
-    if _HEADER_REGISTERED:
+        _runtime.text_menu_registered = False
+    if _runtime.header_registered:
         bpy.types.TEXT_HT_header.remove(_draw_header)
-        _HEADER_REGISTERED = False
-    while _REGISTERED_CLASSES:
-        cls = _REGISTERED_CLASSES[-1]
+        _runtime.header_registered = False
+    while _runtime.registered_classes:
+        cls = _runtime.registered_classes[-1]
         bpy.utils.unregister_class(cls)
-        _REGISTERED_CLASSES.pop()
-    if _PROPERTY_REGISTERED:
+        _runtime.registered_classes.pop()
+    if _runtime.property_registered:
         del bpy.types.WindowManager.nodeforge_assist_enabled
-        _PROPERTY_REGISTERED = False
-    _STATES.clear()
-    _RUNNING_AREAS.clear()
-    _SYMBOLS = None
+        _runtime.property_registered = False
+    _runtime.states.clear()
+    _runtime.running_areas.clear()
+    _runtime.symbols = None

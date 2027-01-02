@@ -1119,3 +1119,14 @@ lifecycle.
 
 - Separate shared contracts, source environments, compilation workflows and Blender runtime ownership while preserving public authoring APIs and generated data.
 - Enforce dependency layers and public import boundaries in CI.
+
+## 0.113.3
+
+- Consolidate compiler stages, semantic preparation, Blender lifecycle ownership and editor state while preserving supported source behavior and public authoring APIs.
+- Expand checked type contracts and enforce complexity, function-size, annotation and exception-handling limits in CI.
+- Remove special recognition of obsolete typed `input_*()` declarations. These calls now use the ordinary `Unsupported function: <name>` diagnostic; `input()` and `output()` remain supported.
+
+## 0.113.4
+
+- Group semantic analysis inputs into private phase records, remove unused imports and redundant casts, and enforce unused-import checks in runtime modules.
+- Add test navigation and document dependency direction between runtime layers.

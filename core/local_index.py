@@ -17,7 +17,7 @@ class LocalDirectoryCandidate:
     import_path: tuple[str, ...]
     physical_directory_origin: str
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Freeze exact path components and reject non-importable descriptors."""
         path = tuple(self.import_path)
         if not path or not all(is_public_local_name(x) for x in path) or not self.physical_directory_origin:
@@ -32,7 +32,7 @@ class LocalMember:
     source_origins: tuple[str, ...] = ()
     directory_candidates: tuple[LocalDirectoryCandidate, ...] = ()
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Freeze competing candidates in deterministic canonical origin order."""
         object.__setattr__(self, 'source_origins', tuple(sorted(set(self.source_origins))))
         object.__setattr__(self, 'directory_candidates', tuple(sorted(set(self.directory_candidates), key=lambda x: x.physical_directory_origin)))
@@ -48,7 +48,7 @@ class DirectorySourceIndex:
     flat_candidates: Mapping[str, tuple[str, ...]]
     path_members: Mapping[tuple[str, ...], Mapping[str, LocalMember]]
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Defensively freeze and validate source/position referential integrity."""
         origins = dict(self.by_origin)
         flat = {name: tuple(sorted(set(values))) for name, values in self.flat_candidates.items()}

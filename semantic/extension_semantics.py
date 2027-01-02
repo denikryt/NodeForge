@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import ast
 from dataclasses import dataclass
 from enum import Enum
@@ -104,7 +106,7 @@ class ExtensionDependencySource:
 
 
 
-def _dependency_slot_indices(value: object):
+def _dependency_slot_indices(value: object) -> Iterator[tuple[int, NFType]]:
     """Yield dependency slot indices in deterministic detached-storage traversal order."""
     if isinstance(value, ExtensionDependencySlot):
         yield value.dependency_index, value.typ

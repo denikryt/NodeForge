@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
-from types import MappingProxyType
-from typing import Mapping
+
+from .source_snapshots import ClassDeclaration
 
 from ..core.errors import CompileError
 from ..core.result_keys import validate_named_result_key
@@ -18,20 +17,6 @@ from .function_signatures import validate_function_parameters
 from .source_bindings import SourceModuleNamespaceBinding, LocalDirectoryNamespaceBinding
 from ..core.local_index import LocalDirectoryCandidate
 from .callable_contracts import SourceCallableParameter, bind_unified_source_arguments
-
-
-@dataclass(frozen=True)
-class ClassDeclaration:
-    """Capture AST fields and methods in declaration order for one source revision."""
-
-    typ: ClassType
-    fields: tuple[ast.AnnAssign, ...]
-    methods: Mapping[str, ast.FunctionDef]
-
-    def __post_init__(self):
-        """Freeze source members without copying or executing their ASTs."""
-        object.__setattr__(self, "fields", tuple(self.fields))
-        object.__setattr__(self, "methods", MappingProxyType(dict(self.methods)))
 
 
 def parse_class_declaration(node: ast.ClassDef, module) -> ClassDeclaration:
@@ -92,7 +77,8 @@ def resolve_visible_class(path, class_types, local_namespaces, package_namespace
             if not isinstance(record, LocalDirectoryCandidate):
                 return None
             record = binding.index_snapshot.resolve_member(record, name)
-        if getattr(record, "source_path", None) is None or record.source_path.suffix != ".nf":
+        source_path = getattr(record, "source_path", None)
+        if source_path is None or source_path.suffix != ".nf":
             return None
         snapshot = session.capture_source_module(record)
         decl = snapshot.classes.get(rest[-1])
@@ -116,7 +102,7 @@ class ClassStoreExpression(ast.expr):
     """Internal expression for one transactionally analyzed functional field store."""
     _fields = ("root", "value")
 
-    def __init__(self, target, value):
+    def __init__(self, target: ast.Attribute, value: ast.expr) -> None:
         name, self.path = class_store_target(target)
         self.root = ast.copy_location(ast.Name(id=name, ctx=ast.Load()), target)
         self.value = value

@@ -6,6 +6,9 @@ evaluation but does not redefine expression semantics or runtime-fold policy.
 
 from __future__ import annotations
 
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from typing import TypeGuard, cast
+
 import ast
 from dataclasses import dataclass
 
@@ -60,15 +63,15 @@ class PreprocessedBody:
     statements: tuple[ast.stmt, ...]
     effects_before: tuple[tuple[CompileTimeEffect, ...], ...]
     trailing_effects: tuple[CompileTimeEffect, ...]
-    initial_compile_time: object
-    final_compile_time: object
-    compile_time_before: tuple[object, ...] = ()
+    initial_compile_time: CompileTimeSnapshot
+    final_compile_time: CompileTimeSnapshot
+    compile_time_before: tuple[CompileTimeSnapshot, ...] = ()
 
 
 class _PreprocessRecorder:
     """Collect retained statements and pending erased CT effects in source order."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.statements = []
         self.effects_before = []
         self.pending_effects = []
@@ -89,11 +92,11 @@ class _PreprocessRecorder:
 
 
 
-def _collect_preprocessing_written_names(stmts):
+def _collect_preprocessing_written_names(stmts: Iterable[ast.stmt]) -> set[str]:
     """Return binding names that retained runtime control flow may write."""
     names = set()
 
-    def visit(stmt):
+    def visit(stmt: ast.stmt) -> None:
         if isinstance(stmt, ast.Assign):
             for target in stmt.targets:
                 names.update(_target_binding_names(target))
@@ -118,7 +121,7 @@ def _collect_preprocessing_written_names(stmts):
     return names
 
 
-def _contains_collection_mutation_stmt(stmts):
+def _contains_collection_mutation_stmt(stmts: Iterable[ast.stmt]) -> bool:
     """Detect builder or array mutation requiring runtime loop lowering."""
     for stmt in stmts:
         if isinstance(stmt, ast.Expr):
@@ -153,60 +156,198 @@ def _rollback_compile_time_list_appends_to(journal: CompileTimeListAppendJournal
         del target[old_len:]
 
 
+def _handle_compile_time_assignment(
+    stmt: ast.Assign, state: CompileTimeState, recorder: _PreprocessRecorder, preserve_names: Collection[str],
+    env: Mapping[str, object],
+) -> None:
+    """Bind known values and erase only compile-time-owned or safely foldable assignments."""
+    target = stmt.targets[0]
+    if isinstance(target, (ast.Tuple, ast.List)):
+        for nested in target.elts:
+            if isinstance(nested, ast.Name):
+                state.discard(nested.id)
+        recorder.retain(stmt)
+        return
+    if not isinstance(target, ast.Name):
+        if isinstance(target, ast.Attribute):
+            state.discard(class_store_target(target)[0])
+        recorder.retain(stmt)
+        return
+    if target.id in preserve_names:
+        state.discard(target.id)
+        recorder.retain(stmt)
+        return
+    if isinstance(stmt.value, ast.List) and not stmt.value.elts:
+        state.discard(target.id)
+        recorder.retain(stmt)
+        return
+    try:
+        value = _const_eval(stmt.value, env)
+    except ConstEvalUnavailable:
+        state.discard(target.id)
+        recorder.retain(stmt)
+        return
+    except CompileError:
+        raise
+    state.bind(target.id, value)
+    if _is_compile_time_owned_assignment_rhs(stmt.value):
+        recorder.effect(CompileTimeBindExpression(target.id, stmt.value))
+        return
+    replacement = try_runtime_fold(stmt.value, env)
+    if replacement is not NOT_FOLDABLE:
+        state.bind(target.id, replacement)
+        recorder.effect(CompileTimeBindExpression(target.id, stmt.value))
+        return
+    # A known compile-time value does not authorize removal of a runtime-capable assignment.
+    # Keep the source residual unless the explicit runtime-fold policy proves replacement safe;
+    # compile-time-only consumers may still use the independently known value.
+    recorder.retain(stmt)
+    return
+
+
+def _handle_compile_time_expression(
+    stmt: ast.Expr, state: CompileTimeState, recorder: _PreprocessRecorder, env: Mapping[str, object],
+    list_append_journal: CompileTimeListAppendJournal | None,
+) -> None:
+    """Record a proven compile-time append or retain the original expression."""
+    call = stmt.value
+    if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+            and call.func.attr == "append" and isinstance(call.func.value, ast.Name)):
+        list_name = call.func.value.id
+        current = state.get(list_name)
+        if isinstance(current, list):
+            if len(call.args) != 1:
+                raise CompileError("append must look like items.append(value)")
+            try:
+                append_value = _const_eval(call.args[0], env)
+            except ConstEvalUnavailable:
+                pass
+            except CompileError:
+                raise
+            else:
+                if list_append_journal is not None:
+                    list_append_journal.append((current, len(current)))
+                current.append(append_value)
+                recorder.effect(CompileTimeAppendExpression(list_name, call.args[0]))
+                return
+        recorder.retain(stmt)
+        return
+    recorder.retain(stmt)
+    return
+
+
+def _handle_compile_time_branch(stmt: ast.If, state: CompileTimeState, recorder: _PreprocessRecorder) -> None:
+    """Retain ordinary branches and invalidate all compile-time names they may write."""
+    written_names = _collect_preprocessing_written_names((*stmt.body, *stmt.orelse))
+    recorder.retain(stmt)
+    # Ordinary if remains runtime control flow. Discard compile-time facts for every name
+    # either retained branch may write so later preprocessing cannot observe a stale pre-branch value.
+    for name in written_names:
+        state.discard(name)
+    return
+
+
+def _record_compile_time_iterations(
+    stmt: ast.For, iterable: Iterable[object], trial_state: CompileTimeState, recorder: _PreprocessRecorder,
+    preserve_names: Collection[str], journal: CompileTimeListAppendJournal, savepoint: int,
+    iteration_effects: list[tuple[CompileTimeEffect, ...]],
+) -> bool:
+    """Collect erased iteration effects, rolling back speculative appends before retaining a loop."""
+    # The caller admitted only a simple compile-time loop target.
+    target = cast(ast.Name, stmt.target)
+    for item in iterable:
+        trial_state.bind(target.id, item)
+        iteration_recorder = recorder.fork()
+        for sub in stmt.body:
+            _handle_compile_time_stmt(
+                sub,
+                trial_state,
+                iteration_recorder,
+                preserve_names,
+                list_append_journal=journal,
+            )
+        if iteration_recorder.statements:
+            _rollback_compile_time_list_appends_to(journal, savepoint)
+            recorder.retain(stmt)
+            return False
+        iteration_effects.append(tuple(iteration_recorder.pending_effects))
+    return True
+
+
+def _run_compile_time_loop(
+    stmt: ast.For, iterable: Iterable[object], state: CompileTimeState, recorder: _PreprocessRecorder,
+    preserve_names: Collection[str], list_append_journal: CompileTimeListAppendJournal | None,
+) -> None:
+    """Speculate against a fork and publish effects only after a fully erased loop."""
+    owns_journal = list_append_journal is None
+    journal = [] if owns_journal else list_append_journal
+    savepoint = _compile_time_list_append_savepoint(journal)
+    trial_state = state.fork()
+    target = cast(ast.Name, stmt.target)
+    had_old = trial_state.contains(target.id)
+    old = trial_state.get(target.id)
+    iteration_effects = []
+    try:
+        if not _record_compile_time_iterations(
+            stmt, iterable, trial_state, recorder, preserve_names, journal, savepoint, iteration_effects,
+        ):
+            return
+        if had_old:
+            trial_state.bind(target.id, old)
+        else:
+            trial_state.discard(target.id)
+    except Exception:
+        _rollback_compile_time_list_appends_to(journal, savepoint)
+        raise
+
+    state.replace(trial_state)
+    recorder.effect(
+        CompileTimeForEffect(
+            target=target.id,
+            iterable_expression=stmt.iter,
+            iteration_effects=tuple(iteration_effects),
+        )
+    )
+    if owns_journal:
+        journal.clear()
+    return
+
+
+def _handle_compile_time_loop(
+    stmt: ast.For, state: CompileTimeState, recorder: _PreprocessRecorder, preserve_names: Collection[str],
+    env: Mapping[str, object], list_append_journal: CompileTimeListAppendJournal | None,
+) -> None:
+    """Check iterable and target ownership before speculative loop preprocessing."""
+    try:
+        iterable = _const_eval(stmt.iter, env)
+    except ConstEvalUnavailable:
+        recorder.retain(stmt)
+        return
+    except CompileError:
+        raise
+    if _contains_collection_mutation_stmt(stmt.body) and not isinstance(stmt.target, ast.Name):
+        # Collection loops retain their flat targets for semantic lowering.
+        recorder.retain(stmt)
+        return
+    if not isinstance(iterable, (list, tuple)):
+        recorder.retain(stmt)
+        return
+    if not isinstance(stmt.target, ast.Name):
+        raise CompileError("Only simple compile-time for targets are supported")
+
+    return _run_compile_time_loop(stmt, iterable, state, recorder, preserve_names, list_append_journal)
+
+
 def _handle_compile_time_stmt(
-    stmt,
-    state: CompileTimeState,
-    recorder: _PreprocessRecorder,
-    preserve_names=None,
-    *,
+    stmt: ast.stmt, state: CompileTimeState, recorder: _PreprocessRecorder,
+    preserve_names: Collection[str] | None = None, *,
     list_append_journal: CompileTimeListAppendJournal | None = None,
-):
+) -> None:
     """Fold one statement into explicit compile-time state when current semantics allow it."""
     preserve_names = preserve_names or set()
     env = state.values
     if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
-        target = stmt.targets[0]
-        if isinstance(target, (ast.Tuple, ast.List)):
-            for nested in target.elts:
-                if isinstance(nested, ast.Name):
-                    state.discard(nested.id)
-            recorder.retain(stmt)
-            return
-        if not isinstance(target, ast.Name):
-            if isinstance(target, ast.Attribute):
-                state.discard(class_store_target(target)[0])
-            recorder.retain(stmt)
-            return
-        if target.id in preserve_names:
-            state.discard(target.id)
-            recorder.retain(stmt)
-            return
-        if isinstance(stmt.value, ast.List) and not stmt.value.elts:
-            state.discard(target.id)
-            recorder.retain(stmt)
-            return
-        try:
-            value = _const_eval(stmt.value, env)
-        except ConstEvalUnavailable:
-            state.discard(target.id)
-            recorder.retain(stmt)
-            return
-        except CompileError:
-            raise
-        state.bind(target.id, value)
-        if _is_compile_time_owned_assignment_rhs(stmt.value):
-            recorder.effect(CompileTimeBindExpression(target.id, stmt.value))
-            return
-        replacement = try_runtime_fold(stmt.value, env)
-        if replacement is not NOT_FOLDABLE:
-            state.bind(target.id, replacement)
-            recorder.effect(CompileTimeBindExpression(target.id, stmt.value))
-            return
-        # A known compile-time value does not authorize removal of a runtime-capable assignment.
-        # Keep the source residual unless the explicit runtime-fold policy proves replacement safe;
-        # compile-time-only consumers may still use the independently known value.
-        recorder.retain(stmt)
-        return
+        return _handle_compile_time_assignment(stmt, state, recorder, preserve_names, env)
     if isinstance(stmt, ast.AugAssign):
         if isinstance(stmt.target, ast.Name):
             state.discard(stmt.target.id)
@@ -218,102 +359,14 @@ def _handle_compile_time_stmt(
         recorder.retain(stmt)
         return
     if isinstance(stmt, ast.Expr):
-        call = stmt.value
-        if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
-                and call.func.attr == "append" and isinstance(call.func.value, ast.Name)):
-            list_name = call.func.value.id
-            current = state.get(list_name)
-            if isinstance(current, list):
-                if len(call.args) != 1:
-                    raise CompileError("append must look like items.append(value)")
-                try:
-                    append_value = _const_eval(call.args[0], env)
-                except ConstEvalUnavailable:
-                    pass
-                except CompileError:
-                    raise
-                else:
-                    if list_append_journal is not None:
-                        list_append_journal.append((current, len(current)))
-                    current.append(append_value)
-                    recorder.effect(CompileTimeAppendExpression(list_name, call.args[0]))
-                    return
-            recorder.retain(stmt)
-            return
-        recorder.retain(stmt)
-        return
+        return _handle_compile_time_expression(stmt, state, recorder, env, list_append_journal)
     if isinstance(stmt, ast.If):
-        written_names = _collect_preprocessing_written_names((*stmt.body, *stmt.orelse))
-        recorder.retain(stmt)
-        # Ordinary if remains runtime control flow. Discard compile-time facts for every name
-        # either retained branch may write so later preprocessing cannot observe a stale pre-branch value.
-        for name in written_names:
-            state.discard(name)
-        return
+        return _handle_compile_time_branch(stmt, state, recorder)
     if isinstance(stmt, ast.For):
-        try:
-            iterable = _const_eval(stmt.iter, env)
-        except ConstEvalUnavailable:
-            recorder.retain(stmt)
-            return
-        except CompileError:
-            raise
-        if _contains_collection_mutation_stmt(stmt.body) and not isinstance(stmt.target, ast.Name):
-            # Collection loops retain their flat targets for semantic lowering.
-            recorder.retain(stmt)
-            return
-        if not isinstance(iterable, (list, tuple)):
-            recorder.retain(stmt)
-            return
-        if not isinstance(stmt.target, ast.Name):
-            raise CompileError("Only simple compile-time for targets are supported")
-
-        owns_journal = list_append_journal is None
-        journal = [] if owns_journal else list_append_journal
-        savepoint = _compile_time_list_append_savepoint(journal)
-        trial_state = state.fork()
-        had_old = trial_state.contains(stmt.target.id)
-        old = trial_state.get(stmt.target.id)
-        iteration_effects = []
-        try:
-            for item in iterable:
-                trial_state.bind(stmt.target.id, item)
-                iteration_recorder = recorder.fork()
-                for sub in stmt.body:
-                    _handle_compile_time_stmt(
-                        sub,
-                        trial_state,
-                        iteration_recorder,
-                        preserve_names,
-                        list_append_journal=journal,
-                    )
-                if iteration_recorder.statements:
-                    _rollback_compile_time_list_appends_to(journal, savepoint)
-                    recorder.retain(stmt)
-                    return
-                iteration_effects.append(tuple(iteration_recorder.pending_effects))
-            if had_old:
-                trial_state.bind(stmt.target.id, old)
-            else:
-                trial_state.discard(stmt.target.id)
-        except Exception:
-            _rollback_compile_time_list_appends_to(journal, savepoint)
-            raise
-
-        state.replace(trial_state)
-        recorder.effect(
-            CompileTimeForEffect(
-                target=stmt.target.id,
-                iterable_expression=stmt.iter,
-                iteration_effects=tuple(iteration_effects),
-            )
-        )
-        if owns_journal:
-            journal.clear()
-        return
+        return _handle_compile_time_loop(stmt, state, recorder, preserve_names, env, list_append_journal)
     recorder.retain(stmt)
 
-def _is_repeat_range_for(stmt):
+def _is_repeat_range_for(stmt: ast.stmt) -> TypeGuard[ast.For]:
     """Return True for the runtime repeat_range(...) for-loop shape."""
     return (
         isinstance(stmt, ast.For)
@@ -325,7 +378,7 @@ def _is_repeat_range_for(stmt):
     )
 
 
-def _flat_assignment_names(target):
+def _flat_assignment_names(target: ast.expr) -> tuple[str, ...]:
     """Return simple names from a flat assignment target used by repeat state."""
     if isinstance(target, ast.Name):
         return (target.id,)
@@ -336,12 +389,12 @@ def _flat_assignment_names(target):
     return ()
 
 
-def _repeat_range_state_names(stmts, *, runtime_range_names=()):
+def _repeat_range_state_names(stmts: Iterable[ast.stmt], *, runtime_range_names: Iterable[str | None] = ()) -> set[str]:
     """Names initialized before repeat_range loops that must remain GN values."""
     preserve = set()
     runtime_range_names = frozenset(runtime_range_names)
 
-    def is_runtime_repeat(stmt):
+    def is_runtime_repeat(stmt: ast.stmt) -> TypeGuard[ast.For]:
         if _is_repeat_range_for(stmt):
             return True
         return (
@@ -354,7 +407,7 @@ def _repeat_range_state_names(stmts, *, runtime_range_names=()):
             and stmt.iter.args[0].id in runtime_range_names
         )
 
-    def assigned_names(sub_stmts):
+    def assigned_names(sub_stmts: Iterable[ast.stmt]) -> set[str]:
         """Collect repeat-visible assignment targets through valid nested control flow."""
         names = set()
         for sub in sub_stmts:
@@ -376,7 +429,11 @@ def _repeat_range_state_names(stmts, *, runtime_range_names=()):
     return preserve
 
 
-def _preprocess_compile_time(stmts, *, initial_compile_time=None, shadowed_names=(), runtime_range_names=(), preserve_names=(), append_journal=None):
+def _preprocess_compile_time(
+    stmts: Sequence[ast.stmt], *, initial_compile_time: CompileTimeSnapshot | Mapping[str, object] | None = None,
+    shadowed_names: Iterable[str] = (), runtime_range_names: Iterable[str | None] = (),
+    preserve_names: Iterable[str] = (), append_journal: CompileTimeListAppendJournal | None = None,
+) -> PreprocessedBody:
     """Residualize against inherited constants, recording each statement's CT state.
 
     Parameter bindings shadow module constants before any body preprocessing.

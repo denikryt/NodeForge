@@ -12,7 +12,6 @@ pytestmark = pytest.mark.blender
 
 
 @pytest.mark.parametrize('source', [
-    'def f():\n    value = input_float("Old")\n    return value\n',
     'def f(x: Float) -> Float:\n    output("Old", x)\n    return x\n',
 ])
 def test_obsolete_function_io_is_rejected_without_publishing(source):

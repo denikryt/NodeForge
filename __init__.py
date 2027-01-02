@@ -22,7 +22,7 @@ from .extension_annotations import (
 
 
 
-def register():
+def register() -> None:
     """Register the NodeForge Blender add-on.
 
     The UI module imports bpy, so import it lazily to keep pure NodeForge
@@ -33,7 +33,7 @@ def register():
     return _register()
 
 
-def unregister():
+def unregister() -> None:
     """Unregister the NodeForge Blender add-on."""
     from .ui import unregister as _unregister
 

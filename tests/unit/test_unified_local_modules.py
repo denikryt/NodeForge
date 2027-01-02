@@ -17,7 +17,7 @@ from NodeForge.semantic.call_resolution import (
 from NodeForge.semantic.group import _validate_import_bindings, analyze_group_source
 from NodeForge.semantic.source_bindings import SourceModuleNamespaceBinding, SourceDefinitionBinding
 from NodeForge.semantic.source_callable_session import SourceCallableSession
-from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.parsing import FunctionImport
 from NodeForge.core.source_catalog import _path_key
 
@@ -196,3 +196,56 @@ def test_imported_local_revision_is_frozen_until_next_attempt(tmp_path):
     newer, _ = _resolve(environment, next_session, ('local.geometry', 'move', 'move'))
     assert newer['move'].snapshot is not frozen
     assert '+ 2' in newer['move'].snapshot.source
+
+
+@pytest.mark.parametrize('kind', ['module', 'function', 'class'])
+@pytest.mark.parametrize('type_only', [False, True])
+def test_import_capture_precedes_preflight_and_type_only_preserves_selected_identity(
+    tmp_path, monkeypatch, kind, type_only,
+):
+    """Type-only imports skip contract preflight while retaining the exact record and captured declarations."""
+    _source(tmp_path, 'geometry.nf', '''class Record:
+    value: Float
+def move(value: Float) -> Float:
+    return value
+''')
+    env = _env(tmp_path)
+    session = SourceCallableSession(resolved_environment=env)
+    record = env.catalog('local').local_index.resolve_path(('geometry',))
+    capture = session.capture_source_module
+    events = []
+
+    def observed_capture(selected):
+        """Retain real source capture while checking the selected record object."""
+        assert selected is record
+        events.append('capture')
+        return capture(selected)
+
+    def rejected_preflight(snapshot):
+        """Reject publication preparation after capture at its authoritative boundary."""
+        assert snapshot is next(iter(session.module_snapshots.values()))
+        events.append('preflight')
+        raise CompileError('blocked contract preflight')
+
+    monkeypatch.setattr(session, 'capture_source_module', observed_capture)
+    monkeypatch.setattr(session, 'preflight_module_contracts', rejected_preflight)
+    namespaces, classes = {}, {}
+    request = (FunctionImport('local', 'geometry', 'selected') if kind == 'module'
+               else FunctionImport('local.geometry', 'Record' if kind == 'class' else 'move', 'selected'))
+    args = dict(directory_bindings=namespaces, class_bindings=classes,
+                source_callable_session=session, type_only=type_only)
+    if not type_only:
+        with pytest.raises(CompileError, match='blocked contract preflight'):
+            _validate_import_bindings([request], [], {}, env, **args)
+        assert events == ['capture', 'preflight']
+        assert namespaces == classes == {}
+    else:
+        imported = _validate_import_bindings([request], [], {}, env, **args)
+        snapshot = next(iter(session.module_snapshots.values()))
+        assert events == ['capture']
+        if kind == 'class':
+            assert classes['selected'] is snapshot.classes['Record'].typ and imported == namespaces == {}
+        else:
+            selected = namespaces['selected'] if kind == 'module' else imported['selected']
+            assert selected.record is record and selected.snapshot is snapshot
+    assert session.prepared == {}

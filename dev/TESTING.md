@@ -1,129 +1,168 @@
-# Testing NodeForge
+# Testing
 
-Run these commands in Bash from the root of a checkout named `NodeForge`.
-The supported test environment is Linux x64, CPython 3.13.13 and Blender 5.2.0
-(with embedded Python 3.13.13 and NumPy 2.3.4).
+Run commands in Bash from a checkout named `NodeForge`.
+CI uses CPython 3.13.13 and Blender 5.2.0.
 
-## Prepare the test environment
+Find tests by feature in the [test index](../tests/README.md).
 
-Use CPython from outside Blender. Keep the virtual environment, pytest target
-and temporary test files outside the checkout: some unit tests scan the
-repository's Python sources.
+## Preparation
 
-```sh
-python3.13 -c 'import sys; assert sys.version_info[:3] == (3, 13, 13)'
-work=$(mktemp -d)
-python3.13 -m venv "$work/venv"
-python="$work/venv/bin/python"
-"$python" -m pip install -r requirements-test.txt
-"$python" -m pip check
-mkdir -p quality-reports "$work/unit-home" "$work/unit-tmp"
-```
-
-## Unit tests and coverage
-
-Run the entire unit suite in ordinary CPython, without an installed `bpy`
-module. Coverage of `NodeForge.semantic` and `NodeForge.core` includes branches; it is a report,
-not a pass/fail threshold.
+Activate your test environment and install the pinned dependencies if needed:
 
 ```sh
-(
-    export HOME="$work/unit-home" PYTHONPATH="$(dirname "$PWD")"
-    export TMPDIR="$work/unit-tmp" TMP="$work/unit-tmp" TEMP="$work/unit-tmp"
-    "$python" -m pytest tests/unit --strict-markers -ra \
-        --basetemp="$TMPDIR/pytest" --junitxml=quality-reports/unit.xml \
-        --cov=NodeForge.semantic --cov=NodeForge.core --cov-branch --cov-report=term-missing \
-        --cov-report=xml:quality-reports/coverage-unit.xml
-)
+source /path/to/venv/bin/activate
+python -m pip install -r requirements-test.txt
+python -m pip check
 ```
 
-## Blender tests
+Make this checkout available to Python imports:
 
-Use the official [Blender 5.2.0 Linux x64 binary](https://download.blender.org/release/Blender5.2/).
-Set `BLENDER` to its absolute executable path. Install only pytest and its
-pinned dependencies into a separate target; do not replace Blender's NumPy.
+```sh
+export PYTHONPATH="$(dirname "$PWD")"
+```
+
+## Full test suites
+
+Run all unit tests in ordinary Python:
+
+```sh
+python -m pytest tests/unit -q
+```
+
+Prepare Blender's test dependencies and temporary user directories. Set `BLENDER`
+to your existing executable. The temporary directory keeps test settings separate
+from your normal Blender configuration:
 
 ```sh
 BLENDER=/absolute/path/to/blender
-"$python" -m pip install --target "$work/pytest" -c requirements-test.txt pytest
-mkdir -p "$work/blender-home" "$work/blender-tmp"
-(
-    export HOME="$work/blender-home"
-    export BLENDER_USER_CONFIG="$HOME/config"
-    export BLENDER_USER_SCRIPTS="$HOME/scripts"
-    export BLENDER_USER_DATAFILES="$HOME/datafiles"
-    export TMPDIR="$work/blender-tmp" TMP="$work/blender-tmp" TEMP="$work/blender-tmp"
-    export PYTHONPATH="$(dirname "$PWD"):$work/pytest"
-    "$BLENDER" -b --factory-startup --python-use-system-env --python-exit-code 1 \
-        --python-expr 'import bpy, sys, numpy, pytest, NodeForge; from pathlib import Path; assert bpy.app.version[:3] == (5, 2, 0); assert sys.version_info[:3] == (3, 13, 13); assert numpy.__version__ == "2.3.4"; assert pytest.__version__ == "9.2.0"; assert Path(NodeForge.__file__).resolve() == Path.cwd() / "__init__.py"; print(numpy.__file__, pytest.__file__)' &&
-    "$BLENDER" -b --factory-startup --python-use-system-env --python-exit-code 1 \
-        --python tests/run_pytest_in_blender.py -- tests/blender --strict-markers -ra \
-        --basetemp="$TMPDIR/pytest" --junitxml=quality-reports/blender.xml
-)
+work=$(mktemp -d)
+mkdir -p "$work/tmp"
+python -m pip install --target "$work/pytest" -c requirements-test.txt pytest
+export PYTHONPATH="$(dirname "$PWD"):$work/pytest"
+export BLENDER_USER_CONFIG="$work/blender/config"
+export BLENDER_USER_SCRIPTS="$work/blender/scripts"
+export BLENDER_USER_DATAFILES="$work/blender/datafiles"
+export TMPDIR="$work/tmp"
 ```
 
-Both suites use the checkout and isolated user directories. Some integration
-tests skip when optional reference packages or an installed extension are
-absent. Review the skip reasons in pytest's summary. Retain the JUnit and
-coverage reports for inspection. Remove the temporary `work` directory when
-finished.
-
-## Runtime quality checks
-
-Compilation orchestration lives in `workflow/`: it captures source selections,
-prepares semantic compilations and publishes through physical helpers in `blender/`.
-Mesh Compute declarations and buffer validation live in `mesh_compute/`;
-physical runtime bindings and transports live in `blender/mesh_compute/`.
-The public `extension_api.py` re-exports the context and runtime value classes
-owned by `blender/extension_context.py`.
-Reserved-name validation is shared through `semantic/source_bindings.py`, and
-AST path helpers through `semantic/parsing.py`. Native scalar producers live in
-`blender/constant_nodes.py`; `blender/input_delivery.py` owns input realization
-and vector construction.
-
-Run Import-linter, Ruff, Basedpyright and the metrics script from the checkout root.
-Ruff and the metrics script check runtime Python sources: root modules,
-`core/`, `environment/`, `mesh_compute/`, `semantic/`, `workflow/`, `blender/`, `extensions/`, `editor/` and `ui/`.
+Run all Blender tests:
 
 ```sh
-runtime_dirs=(core/ environment/ mesh_compute/ semantic/ workflow/ blender/ extensions/ editor/ ui/)
-"$work/venv/bin/ruff" check ./*.py "${runtime_dirs[@]}"
-"$python" tools/quality/metrics.py report
-"$python" tools/quality/metrics.py check
-"$work/venv/bin/basedpyright"
-export PYTHONPATH="$(dirname "$PWD")"
-"$work/venv/bin/lint-imports" --no-cache
+"$BLENDER" -b --factory-startup --python-use-system-env --python-exit-code 1 \
+    --python tests/run_pytest_in_blender.py -- tests/blender -q
 ```
 
-Import-linter checks the ordered owners in `pyproject.toml`: UI, editor,
-workflow, Blender, environment, extension registry, extension interface,
-semantic analysis, Mesh Compute declarations and core. Imports point toward
-lower owners. Forbidden contracts also check indirect paths, function-local
-imports and `TYPE_CHECKING` imports, including dependencies on `bpy` and public
-API facades. Run the command with the checkout parent on `PYTHONPATH` so that
-`NodeForge` resolves to this checkout. Its `.import_linter_cache/` directory is
-excluded from Git and extension builds; CI uses `--no-cache`.
+## Static analysis
 
-The boundary tests retain module-initialization cycle detection, relative
-import validation and checks against importing root public aliases from
-internal modules. Their production inventory matches Ruff and metrics;
-authoring examples, bundled packages, tests and tools have separate checks.
+These commands inspect source code without running the test suites.
 
-Ruff checks the selected clean rules in `pyproject.toml`. Rules with
-pre-existing findings are excluded until addressed separately.
+Check runtime lint rules, including function complexity and silent exception handlers:
 
-Basedpyright checks `semantic/` and the selected shared contracts in `core/`
-configured in `pyproject.toml` in basic mode. Existing diagnostics are tracked in
-`.basedpyright/baseline.json`. Run the checker locally and commit removed
-baseline entries with their fixes. CI rejects new type errors and stale
-baseline entries. Do not add new errors to the baseline.
+```sh
+ruff check ./*.py core environment mesh_compute semantic workflow blender extensions editor ui
+```
 
-The metrics check rejects growth in maximum function length, the sum of each
-function's length in excess of 100 lines, `except Exception` handlers and
-`global` statements.
-The report also lists the count of functions longer than 50 and 100 lines,
-including nested functions and separately excluding them.
+Check types in semantic, Blender, workflow and selected core modules against the
+committed diagnostic baseline:
 
-After a verified reduction in debt, lower the applicable constants in
-`tools/quality/metrics.py` in a separate commit. Do not automatically update
-limits or raise them to make a failing check pass.
+```sh
+basedpyright
+```
+
+Check import-layer contracts, including local and `TYPE_CHECKING` imports:
+
+```sh
+lint-imports --no-cache
+```
+
+Check function sizes, exception handlers, globals and annotation coverage against
+the configured limits:
+
+```sh
+python tools/quality/metrics.py check
+```
+
+Print the same metrics without enforcing the limits:
+
+```sh
+python tools/quality/metrics.py report
+```
+
+## Test coverage
+
+Run the unit suite and record which lines and branches it executes in semantic,
+core and Blender modules. `COVERAGE_FILE` specifies the raw coverage database;
+`coverage.xml` is the report. Both are saved in a temporary directory:
+
+```sh
+coverage_dir=$(mktemp -d)
+COVERAGE_FILE="$coverage_dir/.coverage" python -m pytest tests/unit \
+    --cov=NodeForge.semantic --cov=NodeForge.core --cov=NodeForge.blender \
+    --cov-branch --cov-report=term-missing --cov-report=xml:"$coverage_dir/coverage.xml"
+```
+
+## Selected tests
+
+Run unit tests whose names match an expression:
+
+```sh
+python -m pytest tests/unit -k 'reload' -q
+```
+
+Repeat unit tests that failed in the previous run:
+
+```sh
+python -m pytest tests/unit --lf -q
+```
+
+Run one unit test file; replace the path to select another area:
+
+```sh
+python -m pytest tests/unit/test_editor_intelligence.py -q
+```
+
+Run one named unit test:
+
+```sh
+python -m pytest tests/unit/test_quality_metrics.py::test_complete_scope_passes_both_modes -q
+```
+
+Run one Blender test file using the Blender environment prepared above.
+Arguments after `--` go to pytest; `-k` and `::test_name` select tests here too:
+
+```sh
+"$BLENDER" -b --factory-startup --python-use-system-env --python-exit-code 1 \
+    --python tests/run_pytest_in_blender.py -- tests/blender/test_editor_history.py -q
+```
+
+## Specialized checks
+
+Check editor Undo/Redo and recovery after a publication error in a real Blender
+window. Read the JSON report's `pass` field to determine the result:
+
+```sh
+NODEFORGE_ROOT_UPDATE_HISTORY_REPORT="$work/undo.json" \
+    "$BLENDER" --factory-startup --python-exit-code 1 \
+    --python tests/blender/root_update_undo_redo_ui.py
+cat "$work/undo.json"
+```
+
+Install a built extension ZIP into an isolated Blender repository and run its
+release regressions:
+
+```sh
+"$BLENDER" -b --factory-startup --python-use-system-env --python-exit-code 1 \
+    --python tests/blender/verify_extension_release.py -- /absolute/path/nodeforge.zip
+```
+
+Check generated Nodes sources against the saved Blender specification:
+
+```sh
+python tools/nodegen/cli.py generate --check
+```
+
+Check that the Nodes coverage reference matches the generated contracts:
+
+```sh
+python tools/nodegen/cli.py coverage --check
+```

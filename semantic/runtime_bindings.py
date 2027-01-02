@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Mapping
+
 from dataclasses import dataclass
 
 from ..core.compiler_identities import BindingId
@@ -17,7 +19,7 @@ class RuntimeBindingSymbol:
     binding_id: BindingId
     typ: RuntimeType
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Reject non-canonical compiler identity and runtime type values."""
         if not isinstance(self.binding_id, BindingId):
             raise TypeError("binding_id must be a BindingId")
@@ -26,7 +28,7 @@ class RuntimeBindingSymbol:
 
 
 
-def reserved_binding_label(reserved_name_labels, name: str):
+def reserved_binding_label(reserved_name_labels: Mapping[str, str], name: str) -> str | None:
     """Return the registered-name label for one binding target, if any."""
     return reserved_name_labels.get(name)
 

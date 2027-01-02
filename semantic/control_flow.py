@@ -10,15 +10,18 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable
+from typing import Callable, Collection, Iterable, Mapping, TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from .body.state import _BodySemanticState
 
 from ..core.compiler_identities import BindingId
-from .compile_time import merge_runtime_if_compile_time
+from .compile_time import CompileTimeSnapshot, CompileTimeState, merge_runtime_if_compile_time
 from ..core.errors import CompileError
 from ..core.nf_types import NFType
 from ..core.class_types import RuntimeType, physical_type
 from ..core.type_capabilities import SWITCH_INPUT_TYPES
-from .ir import IRBranchMerge, IRIf
+from .ir import IRBody, IRProgram, IRBranchMerge, IRIf
 
 from .parsing import class_store_target
 
@@ -39,7 +42,7 @@ def require_repeat_state_assignment(name: str, expected_type: RuntimeType, assig
 
 
 
-def parse_repeat_range_for(stmt: ast.For):
+def parse_repeat_range_for(stmt: ast.For) -> tuple[ast.expr, list[ast.stmt], str] | None:
     """Return one validated runtime Repeat header or ``None`` for a non-Repeat loop."""
     call = stmt.iter
     if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "repeat_range"):
@@ -66,16 +69,17 @@ def repeat_body_has_nonruntime_for(stmts) -> bool:
                 return True
     return False
 
-def repeat_mutation_names(stmts, *, builder_names=()) -> tuple[str, ...]:
-    """Return assignment targets in recursive first-mutation traversal order.
+class _RepeatMutationCollector:
+    """Collect mutation names without allocating runtime identities or lowering expressions."""
 
-    This is a classification pre-scan only. It allocates no compiler identities and
-    does not inspect backend state. Only known builders contribute method-call mutations.
-    """
-    names: list[str] = []
-    seen: set[str] = set()
+    def __init__(self, builder_names: Collection[str]) -> None:
+        """Borrow known builder names and start an ordered, deduplicated inventory."""
+        self.builder_names = builder_names
+        self.names: list[str] = []
+        self.seen: set[str] = set()
 
-    def add_target(target) -> None:
+    def add_target(self, target: ast.expr) -> None:
+        """Validate flat targets and retain their first-mutation order."""
         if isinstance(target, ast.Name):
             candidates = [target.id]
         elif isinstance(target, ast.Attribute):
@@ -89,16 +93,17 @@ def repeat_mutation_names(stmts, *, builder_names=()) -> tuple[str, ...]:
         else:
             return
         for name in candidates:
-            if name not in seen:
-                seen.add(name)
-                names.append(name)
+            if name not in self.seen:
+                self.seen.add(name)
+                self.names.append(name)
 
-    def visit(stmt) -> None:
+    def visit(self, stmt: ast.stmt) -> None:
+        """Visit only mutation-bearing statements and recursively admitted Repeat bodies."""
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
-            add_target(stmt.targets[0])
+            self.add_target(stmt.targets[0])
             return
         if isinstance(stmt, ast.AugAssign):
-            add_target(stmt.target)
+            self.add_target(stmt.target)
             return
         if isinstance(stmt, ast.Expr):
             call = stmt.value
@@ -107,29 +112,40 @@ def repeat_mutation_names(stmts, *, builder_names=()) -> tuple[str, ...]:
                 and isinstance(call.func, ast.Attribute)
                 and call.func.attr in {"add", "extend"}
                 and isinstance(call.func.value, ast.Name)
-                and call.func.value.id in builder_names
+                and call.func.value.id in self.builder_names
             ):
                 name = call.func.value.id
-                if name not in seen:
-                    seen.add(name)
-                    names.append(name)
+                if name not in self.seen:
+                    self.seen.add(name)
+                    self.names.append(name)
                 return
         if isinstance(stmt, ast.If):
             for child in list(stmt.body) + list(stmt.orelse):
-                visit(child)
+                self.visit(child)
             return
         if isinstance(stmt, ast.For):
             parsed = parse_repeat_range_for(stmt)
             if parsed is None:
                 raise CompileError("repeat_range body supports assignments, builder methods, if blocks, and nested repeat_range loops")
             for child in parsed[1]:
-                visit(child)
+                self.visit(child)
             return
         # Other statement categories are classified by recursive body lowering.
 
+
+
+def repeat_mutation_names(
+    stmts: Iterable[ast.stmt], *, builder_names: Collection[str] = (),
+) -> tuple[str, ...]:
+    """Return assignment targets in recursive first-mutation traversal order.
+
+    This is a classification pre-scan only. It allocates no compiler identities and
+    does not inspect backend state. Only known builders contribute method-call mutations.
+    """
+    collector = _RepeatMutationCollector(builder_names)
     for stmt in stmts:
-        visit(stmt)
-    return tuple(names)
+        collector.visit(stmt)
+    return tuple(collector.names)
 
 
 @dataclass(frozen=True)
@@ -172,27 +188,25 @@ def _repeat_merge_candidate_ids(carried_ids, true_state, false_state) -> tuple[B
     return changed_carried_ids + tuple(local_ids)
 
 
-def lower_runtime_if(
-    stmt: ast.If,
-    *,
-    base_state,
-    compile_time,
-    policy: BranchMergePolicy,
-    analyze_condition: Callable,
-    lower_branch: Callable,
-    merge_binding_ids=None,
-    merge_symbols=(),
-    identity_assignment_merge_eligible: Callable[[object, object], bool] | None = None,
-):
-    """Construct one runtime IRIf using caller-owned semantic state operations.
+@dataclass(frozen=True)
+class _RuntimeIfBranches:
+    """Capture ordered branch exits without copying their states or identities."""
 
-    Runtime semantic state and compile-time state are intentionally separate.
-    This helper orchestrates their existing branch propagation policy without
-    making either state domain own the other.
-    """
-    if policy is BranchMergePolicy.TOP_LEVEL and not stmt.orelse:
-        raise CompileError("runtime if currently requires an else branch")
+    condition: IRProgram
+    base_compile_time: CompileTimeSnapshot
+    true_state: _BodySemanticState
+    true_compile_time: CompileTimeState
+    true_body: IRBody
+    false_state: _BodySemanticState
+    false_compile_time: CompileTimeState
+    false_body: IRBody
 
+
+def _capture_runtime_if_branches(
+    stmt: ast.If, base_state: _BodySemanticState, compile_time: CompileTimeState,
+    policy: BranchMergePolicy, analyze_condition: Callable, lower_branch: Callable,
+) -> _RuntimeIfBranches:
+    """Analyze the condition, then lower true and false forks in their established order."""
     analyzed_condition = analyze_condition(stmt.test, base_state, compile_time)
     if analyzed_condition.program.result.typ is not NFType.BOOL:
         message = "repeat_range if condition must be Bool" if policy is BranchMergePolicy.REPEAT else "select(cond, true, false): cond must be Bool"
@@ -211,6 +225,18 @@ def lower_runtime_if(
         else lower_branch((), false_state, false_compile_time, policy)
     )
 
+    return _RuntimeIfBranches(
+        analyzed_condition.program, base_compile_time, true_state, true_compile_time, true_body,
+        false_state, false_compile_time, false_body,
+    )
+
+
+def _runtime_if_candidate_ids(
+    policy: BranchMergePolicy, true_state: _BodySemanticState, false_state: _BodySemanticState,
+    merge_binding_ids: Iterable[BindingId] | None,
+    identity_assignment_merge_eligible: Callable[[object, object], bool] | None,
+) -> tuple[set[BindingId], tuple[BindingId, ...]]:
+    """Apply top-level common-change policy or the established Repeat carried/local order."""
     repeat_candidate_ids = ()
     if policy is BranchMergePolicy.TOP_LEVEL:
         changed_ids = true_state.changed_runtime_ids & false_state.changed_runtime_ids
@@ -230,6 +256,15 @@ def lower_runtime_if(
         )
         changed_ids = set(repeat_candidate_ids)
 
+    return changed_ids, repeat_candidate_ids
+
+
+def _ordered_runtime_if_names(
+    policy: BranchMergePolicy, true_state: _BodySemanticState, false_state: _BodySemanticState,
+    changed_ids: set[BindingId], repeat_candidate_ids: tuple[BindingId, ...],
+    merge_symbols: Iterable[RuntimeMergeSymbol],
+) -> tuple[dict[BindingId, RuntimeMergeSymbol], dict[str, BindingId], list[str]]:
+    """Resolve runtime names before ordering them by the active merge policy."""
     symbol_by_id = {symbol.binding_id: symbol for symbol in merge_symbols}
     by_name = {}
     for state in (true_state, false_state):
@@ -251,6 +286,15 @@ def lower_runtime_if(
     else:
         ordered_names = sorted(by_name)
 
+    return symbol_by_id, by_name, ordered_names
+
+
+def _build_runtime_if_merges(
+    ordered_names: list[str], by_name: Mapping[str, BindingId],
+    symbol_by_id: Mapping[BindingId, RuntimeMergeSymbol], true_state: _BodySemanticState,
+    false_state: _BodySemanticState, policy: BranchMergePolicy,
+) -> list[IRBranchMerge]:
+    """Validate each ordered pair before constructing its exact typed merge record."""
     merges = []
     for name in ordered_names:
         binding_id = by_name[name]
@@ -261,8 +305,8 @@ def lower_runtime_if(
             continue
         if false_symbol is None and merge_symbol is None:
             continue
-        true_type = true_symbol.typ if true_symbol is not None else merge_symbol.typ
-        false_type = false_symbol.typ if false_symbol is not None else merge_symbol.typ
+        true_type = true_symbol.typ if true_symbol is not None else cast(RuntimeMergeSymbol, merge_symbol).typ
+        false_type = false_symbol.typ if false_symbol is not None else cast(RuntimeMergeSymbol, merge_symbol).typ
         if true_type != false_type:
             prefix = "repeat_range if" if policy is BranchMergePolicy.REPEAT else "runtime if"
             raise CompileError(f"{prefix} branch values for {name} have different types")
@@ -271,18 +315,55 @@ def lower_runtime_if(
             raise CompileError("runtime if branches must assign node values")
         merges.append(IRBranchMerge(binding_id, name, typ))
 
+    return merges
+
+
+def lower_runtime_if(
+    stmt: ast.If,
+    *,
+    base_state: _BodySemanticState,
+    compile_time: CompileTimeState,
+    policy: BranchMergePolicy,
+    analyze_condition: Callable,
+    lower_branch: Callable,
+    merge_binding_ids: Iterable[BindingId] | None = None,
+    merge_symbols: Iterable[RuntimeMergeSymbol] = (),
+    identity_assignment_merge_eligible: Callable[[object, object], bool] | None = None,
+) -> RuntimeIfResult:
+    """Construct one runtime IRIf using caller-owned semantic state operations.
+
+    Runtime semantic state and compile-time state are intentionally separate.
+    This helper orchestrates their existing branch propagation policy without
+    making either state domain own the other.
+    """
+    if policy is BranchMergePolicy.TOP_LEVEL and not stmt.orelse:
+        raise CompileError("runtime if currently requires an else branch")
+
+    branches = _capture_runtime_if_branches(
+        stmt, base_state, compile_time, policy, analyze_condition, lower_branch,
+    )
+    changed_ids, repeat_candidate_ids = _runtime_if_candidate_ids(
+        policy, branches.true_state, branches.false_state, merge_binding_ids,
+        identity_assignment_merge_eligible,
+    )
+    symbol_by_id, by_name, ordered_names = _ordered_runtime_if_names(
+        policy, branches.true_state, branches.false_state, changed_ids, repeat_candidate_ids, merge_symbols,
+    )
+    merges = _build_runtime_if_merges(
+        ordered_names, by_name, symbol_by_id, branches.true_state, branches.false_state, policy,
+    )
     if policy is BranchMergePolicy.TOP_LEVEL and not merges:
         raise CompileError("runtime if branches must assign at least one common variable")
 
     merged_compile_time = merge_runtime_if_compile_time(
-        base_compile_time,
-        true_compile_time,
-        false_compile_time,
+        branches.base_compile_time,
+        branches.true_compile_time,
+        branches.false_compile_time,
     )
     return RuntimeIfResult(
-        IRIf(analyzed_condition.program, true_body, false_body, tuple(merges)),
-        true_state,
-        false_state,
+        IRIf(branches.condition, branches.true_body, branches.false_body, tuple(merges)),
+        branches.true_state,
+        branches.false_state,
         merged_compile_time,
     )
 

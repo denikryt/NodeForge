@@ -130,3 +130,111 @@ def test_invalid_resource_kind_fails_before_registration():
         assert generated_resources.read_id_metadata(mesh) is None
     finally:
         bpy.data.meshes.remove(mesh)
+
+
+def test_prepared_stage_state_does_not_change_constructor_or_manifest():
+    """Keep invocation-only stage state out of persistent resource ownership metadata."""
+    import inspect
+    from NodeForge.blender.mesh_compute.runtime import PreparedMeshComputeStage
+
+    tx = generated_resources.GeneratedResourceTransaction('stage-owner', generation_uuid='stage-generation')
+    before = tx.manifest()
+    assert tx.mesh_compute_stage is None
+    assert 'mesh_compute_stage' not in inspect.signature(generated_resources.GeneratedResourceTransaction).parameters
+    stage = PreparedMeshComputeStage(object(), object(), {}, (), (), lambda inputs: None)
+    tx.mesh_compute_stage = stage
+    assert tx.mesh_compute_stage is stage
+    assert tx.manifest() == before == {
+        'schema_version': 1, 'owner_group_uuid': 'stage-owner',
+        'generation_uuid': 'stage-generation', 'resources': [],
+    }
+
+
+@pytest.mark.parametrize('kind', ['MESH', 'CURVE', 'OBJECT', 'NODE_GROUP'])
+def test_native_resource_removal_rejects_a_different_id_kind(kind):
+    """A wrong kind/ID pair cannot delete either unrelated Blender datablock."""
+    mesh = bpy.data.meshes.new('NFTest_resource_kind_mesh')
+    obj = bpy.data.objects.new('NFTest_resource_kind_object', None)
+    wrong = mesh if kind == 'OBJECT' else obj
+    try:
+        with pytest.raises(TypeError):
+            generated_resources._remove_owned_id_exact(wrong, kind)
+        assert bpy.data.meshes.get(mesh.name) is mesh
+        assert bpy.data.objects.get(obj.name) is obj
+    finally:
+        bpy.data.objects.remove(obj, do_unlink=True)
+        bpy.data.meshes.remove(mesh, do_unlink=True)
+
+
+def test_deferred_restart_cleanup_retries_without_running_while_restricted(monkeypatch):
+    """The deferred callback waits for native collections and then runs cleanup once."""
+    from types import SimpleNamespace
+
+    accessible = [False]
+    registered = []
+    cleaned = []
+
+    def register(callback, *, first_interval):
+        """Capture the timer without scheduling work in the native event loop."""
+        registered.append((callback, first_interval))
+
+    monkeypatch.setattr(generated_resources, 'bpy', SimpleNamespace(app=SimpleNamespace(
+        timers=SimpleNamespace(register=register),
+    )))
+    monkeypatch.setattr(generated_resources, '_can_access_blender_id_collections', lambda: accessible[0])
+    monkeypatch.setattr(generated_resources, 'cleanup_restart_orphans', lambda: cleaned.append(True))
+    assert generated_resources.cleanup_restart_orphans_deferred() is None
+    callback, interval = registered[0]
+    assert interval == 0.0 and cleaned == []
+    assert callback() == 0.1 and cleaned == []
+    accessible[0] = True
+    assert callback() is None and cleaned == [True]
+
+
+def test_deferred_restart_cleanup_timer_failure_warns_with_original_error(monkeypatch, caplog):
+    """A registration failure remains nonfatal and reports why cleanup was not scheduled."""
+    import logging
+    from types import SimpleNamespace
+
+    error = RuntimeError('cleanup timer sentinel')
+
+    def register(*args, **kwargs):
+        """Simulate failure before native timer registration succeeds."""
+        raise error
+
+    monkeypatch.setattr(generated_resources, 'bpy', SimpleNamespace(app=SimpleNamespace(
+        timers=SimpleNamespace(register=register),
+    )))
+    monkeypatch.setattr(generated_resources, '_can_access_blender_id_collections', lambda: False)
+    monkeypatch.setattr(generated_resources, 'cleanup_restart_orphans', lambda: pytest.fail('cleanup ran while restricted'))
+    with caplog.at_level(logging.WARNING, logger=generated_resources.__name__):
+        assert generated_resources.cleanup_restart_orphans_deferred() is None
+    record, = caplog.records
+    assert record.levelno == logging.WARNING
+    assert 'deferred generated-resource restart cleanup' in record.getMessage()
+    assert record.exc_info[1] is error
+
+
+@pytest.mark.parametrize('deferred', [False, True])
+def test_deferred_restart_cleanup_preserves_cleanup_failure(monkeypatch, deferred):
+    """The timer-registration fallback does not swallow the cleanup operation's error."""
+    from types import SimpleNamespace
+
+    error = RuntimeError('restart cleanup sentinel')
+    registered = []
+
+    def cleanup():
+        """Fail in cleanup itself, independently of timer installation."""
+        raise error
+
+    monkeypatch.setattr(generated_resources, '_can_access_blender_id_collections', lambda: not deferred)
+    monkeypatch.setattr(generated_resources, 'cleanup_restart_orphans', cleanup)
+    monkeypatch.setattr(generated_resources, 'bpy', SimpleNamespace(app=SimpleNamespace(
+        timers=SimpleNamespace(register=lambda callback, **kwargs: registered.append(callback)),
+    )))
+    if deferred:
+        generated_resources.cleanup_restart_orphans_deferred()
+        monkeypatch.setattr(generated_resources, '_can_access_blender_id_collections', lambda: True)
+    with pytest.raises(RuntimeError) as caught:
+        registered[0]() if deferred else generated_resources.cleanup_restart_orphans_deferred()
+    assert caught.value is error

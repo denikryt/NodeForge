@@ -122,7 +122,7 @@ def test_literal_string_and_input_discovery_use_compile_time_fstrings():
     assert dict(semantics.options)["domain"] == "FACE"
     assert dict(semantics.options)["data_type"] == "FLOAT"
 
-    stmts = _parse_source('prefix = "Result"\nvalue = input_float(f"{prefix} Value")\noutput(f"{prefix} Output", value)')
+    stmts = _parse_source('prefix = "Result"\nvalue = input(Float, name=f"{prefix} Value")\noutput(f"{prefix} Output", value)')
     from NodeForge.semantic.residualization import _preprocess_compile_time
 
     preprocessed = _preprocess_compile_time(stmts)
@@ -229,7 +229,7 @@ def test_compile_time_owned_assignment_roots_are_erased_but_ownership_is_root_on
 
 def test_retained_runtime_if_invalidates_written_names_before_following_preprocessing():
     retained, consts = _preprocess_source(
-        'x = 1\nflag = input_bool("Flag")\nif flag:\n    x = 2\nelse:\n    x = 3\nfor i in range(x):\n    y = i\n'
+        'x = 1\nflag = input(Bool, name="Flag")\nif flag:\n    x = 2\nelse:\n    x = 3\nfor i in range(x):\n    y = i\n'
     )
     assert "x" not in consts
     assert any(isinstance(stmt, ast.If) for stmt in retained)
@@ -257,7 +257,7 @@ def test_runtime_if_seed_prescan_is_removed():
 def test_runtime_if_seed_assignment_is_erased_and_write_barrier_still_invalidates_future_preprocessing():
     retained, consts = _preprocess_source(
         'x = 0.0\n'
-        'flag = input_bool("Flag")\n'
+        'flag = input(Bool, name="Flag")\n'
         'if flag:\n'
         '    x = x + 1.0\n'
         'else:\n'
@@ -320,7 +320,7 @@ def test_preprocess_invalidates_integer_range_candidate_after_non_integer_reassi
     retained, consts = _preprocess_source(
         """
 MAX_SEGMENTS = 8
-MAX_SEGMENTS = input_int("Segments")
+MAX_SEGMENTS = input(Int, name="Segments")
 parts = []
 for i in range(MAX_SEGMENTS):
     parts.append(i)
@@ -409,7 +409,7 @@ def test_preprocess_rejects_invalid_constant_range_before_runtime_fallback():
 
 
 def test_preprocess_defers_range_with_runtime_name_to_statement_compiler():
-    retained, consts = _preprocess_source('COUNT = input_int("Count")\nfor i in range(COUNT):\n    output("x", i)\n')
+    retained, consts = _preprocess_source('COUNT = input(Int, name="Count")\nfor i in range(COUNT):\n    output("x", i)\n')
 
     assert "COUNT" not in consts
     assert any(isinstance(stmt, ast.For) for stmt in retained)
@@ -479,7 +479,7 @@ def test_preprocess_failed_runtime_loop_trial_retains_original_for_without_parti
     retained, consts = _preprocess_source(
         "items = []\n"
         "for i in range(2):\n"
-        "    value = input_float('X')\n"
+        "    value = input(Float, name='X')\n"
         "    items.append(i)\n"
         "output('x', 1)\n"
     )
@@ -589,3 +589,100 @@ def test_shared_static_number_and_vector_like_predicates_preserve_backend_shapes
     assert not _is_const_vector_like((1, 2))
     assert not _is_const_vector_like((1, True, 3))
     assert not _is_const_vector_like("bad")
+
+
+class _ReadTrackingEnv(dict):
+    """Record source-order name reads without changing stored compile-time values."""
+
+    def __init__(self, values):
+        """Seed values and start an independent lookup trace."""
+        super().__init__(values)
+        self.reads = []
+
+    def __getitem__(self, name):
+        """Record each reached name before returning its current value."""
+        self.reads.append(name)
+        return super().__getitem__(name)
+
+
+@pytest.mark.parametrize('source,values,result,error', [
+    ('left and right', {'left': False, 'right': True}, False, False),
+    ('left or right', {'left': True, 'right': False}, True, False),
+    ('left and right', {'left': False, 'right': 1}, None, True),
+    ('left or right', {'left': True, 'right': 1}, None, True),
+])
+def test_consteval_boolean_forms_keep_eager_name_reads_and_validation(source, values, result, error):
+    """A decisive first Bool never skips the second operand's evaluation or type error."""
+    env = _ReadTrackingEnv(values)
+    expr = ast.parse(source, mode='eval').body
+    if error:
+        with pytest.raises(CompileError, match='Boolean operations expect Bool values'):
+            _const_eval(expr, env)
+    else:
+        assert _const_eval(expr, env) is result
+    assert env.reads == ['left', 'right']
+
+
+def test_consteval_defers_chained_comparisons_before_reading_any_operand():
+    """Runtime-owned comparison chains are unavailable before name lookup and folding."""
+    env = _ReadTrackingEnv({'left': 1, 'middle': 2, 'right': 3})
+    expr = ast.parse('left < middle < right', mode='eval').body
+    with pytest.raises(ConstEvalUnavailable, match='chained comparison'):
+        _const_eval(expr, env)
+    assert try_runtime_fold(expr, env) is NOT_FOLDABLE
+    assert env.reads == []
+
+
+@pytest.mark.parametrize('body,error', [
+    ('items.append(i)\n    runtime_statement()', None),
+    ('items.append(i)\n    value = not 1', CompileError),
+])
+def test_residualization_trial_rollback_preserves_parent_journal_and_aliases(body, error):
+    """A retained or erroneous trial rolls back its suffix while keeping the caller's journal."""
+    from NodeForge.semantic.residualization import _PreprocessRecorder, _handle_compile_time_stmt
+
+    parent = ['committed']
+    items = []
+    journal = [(parent, 0)]
+    state = CompileTimeState({'items': items, 'alias': items, 'parent': parent})
+    stmt = ast.parse('for i in range(2):\n    ' + body + '\n').body[0]
+    recorder = _PreprocessRecorder()
+    if error is not None:
+        with pytest.raises(error, match='not expects Bool'):
+            _handle_compile_time_stmt(stmt, state, recorder, list_append_journal=journal)
+        assert recorder.statements == []
+    else:
+        _handle_compile_time_stmt(stmt, state, recorder, list_append_journal=journal)
+        assert recorder.statements == [stmt]
+    assert items == [] and state.get('items') is items and state.get('alias') is items
+    assert parent == ['committed'] and journal == [(parent, 0)]
+    assert not state.contains('i')
+    assert recorder.pending_effects == []
+
+
+@pytest.mark.parametrize('left,right,expected', [
+    ([1, 2], [1, 3], True),
+    ((1, 3), (1, 2), False),
+    ('a', 'b', True),
+    (False, True, True),
+])
+def test_consteval_comparison_fallback_preserves_python_carrier_protocol(left, right, expected):
+    """Non-numeric comparisons keep the existing sequence, string and Bool ordering."""
+    expr = ast.parse('left < right', mode='eval').body
+    assert _const_eval(expr, {'left': left, 'right': right}) is expected
+
+
+@pytest.mark.parametrize('left,right', [(None, None), ([1], 'text')])
+def test_consteval_incompatible_comparison_stays_unavailable_with_original_cause(left, right):
+    """Dynamic carrier incompatibility remains an unavailable value with a TypeError cause."""
+    expr = ast.parse('left < right', mode='eval').body
+    with pytest.raises(ConstEvalUnavailable, match='Compile-time comparison is unavailable') as caught:
+        _const_eval(expr, {'left': left, 'right': right})
+    assert isinstance(caught.value.__cause__, TypeError)
+
+
+def test_consteval_subscript_preserves_mapping_lookup_and_returned_container_identity():
+    """The dynamic indexing boundary retains the exact stored object and integer key."""
+    stored = [1, 2]
+    expr = ast.parse('items[1]', mode='eval').body
+    assert _const_eval(expr, {'items': {1: stored}}) is stored

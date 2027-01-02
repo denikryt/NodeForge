@@ -33,8 +33,8 @@ from NodeForge.environment import local_sources
 from NodeForge.blender.mesh_compute import runtime
 
 SOURCE = '''from local import shift
-geo = input_geometry("Geometry")
-amount = input_float("Amount", default=2.0)
+geo = input(Geometry)
+amount = input(2.0, name="Amount")
 geo = store_named_attribute(geo, "height", position().z, domain="POINT", type="FLOAT")
 geo = shift(geo, amount=amount)
 output("Geometry", geo)

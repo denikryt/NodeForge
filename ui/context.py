@@ -1,7 +1,14 @@
 """Resolve editor trees and selected group nodes for the UI."""
 
+from __future__ import annotations
 
-def _active_gn_tree(context):
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from bpy.types import Context, NodeTree, GeometryNodeGroup
+
+
+def _active_gn_tree(context: Context) -> NodeTree | None:
     """Function `_active_gn_tree` used by the NodeForge addon."""
     space = getattr(context, "space_data", None)
     if space and getattr(space, "type", None) == 'NODE_EDITOR':
@@ -11,7 +18,7 @@ def _active_gn_tree(context):
     return None
 
 
-def _base_gn_tree(context):
+def _base_gn_tree(context: Context) -> NodeTree | None:
     """Resolve only the base Geometry Nodes tree from the editor, never edit_tree."""
     space = getattr(context, "space_data", None)
     if (space is None or getattr(space, "type", None) != 'NODE_EDITOR'
@@ -21,7 +28,7 @@ def _base_gn_tree(context):
     return target if getattr(target, "bl_idname", None) == 'GeometryNodeTree' else None
 
 
-def _selected_group_node(context):
+def _selected_group_node(context: Context) -> GeometryNodeGroup | None:
     """Function `_selected_group_node` used by the NodeForge addon."""
     tree = _active_gn_tree(context)
     if tree is None:

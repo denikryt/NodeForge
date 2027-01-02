@@ -213,28 +213,6 @@ def nf_fixture(x: Float['Same'], y: Vector['Same']):
     bpy.data.node_groups.remove(group)
 
 
-def test_nested_input_calls_fail_before_interface_socket_creation():
-    """Invalid input placement is rejected before arbitrary expression dispatch can publish sockets."""
-    before = {group.as_pointer() for group in bpy.data.node_groups}
-    try:
-        compiler.create_expression_group(
-            '''
-def nf_fixture():
-    x = input_float("Scale", default=1.0) + input_float("Scale", default=7.0)
-    value = x
-    return (value,)
-''',
-            "NFTest_nested_input_rejected",
-        )
-    except CompileError as exc:
-        check(
-            "obsolete group interface declaration" in str(exc),
-            f"unexpected nested-input diagnostic: {exc}",
-        )
-    else:
-        raise AssertionError("nested input call unexpectedly compiled")
-    leaked = [group.name for group in bpy.data.node_groups if group.as_pointer() not in before]
-    check(not leaked, f"invalid nested input compilation leaked groups: {leaked}")
 
 
 def test_fixed_tuple_storage_and_unpack_stay_in_one_irbody_and_one_producer(monkeypatch):

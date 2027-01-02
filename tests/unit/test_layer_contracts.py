@@ -338,3 +338,58 @@ def test_extracted_binding_and_constant_helpers_keep_dependency_direction():
     assert "NodeForge.semantic.source_bindings" in graph["NodeForge.semantic.source_modules"]
     assert _find_path(graph, "NodeForge.blender.input_delivery", "NodeForge.blender.nodes") is None
     assert "NodeForge.blender.constant_nodes" in graph["NodeForge.blender.input_delivery"]
+
+
+@pytest.mark.parametrize('leaf', ['source_snapshots', 'builtin_registry'])
+def test_semantic_data_leaves_import_without_compilation_or_blender(leaf):
+    """Data ownership must stay independent of parsing and compiler startup."""
+    root = Path(__file__).resolve().parents[2]
+    code = f"""
+import importlib
+import sys
+importlib.import_module('NodeForge.semantic.{leaf}')
+for name in ('bpy', 'numpy', 'NodeForge.semantic.source_modules',
+             'NodeForge.semantic.class_declarations', 'NodeForge.semantic.parsing',
+             'NodeForge.semantic.builtin_calls', 'NodeForge.semantic.group'):
+    assert name not in sys.modules, name
+"""
+    env = dict(os.environ, PYTHONPATH=str(root.parent))
+    subprocess.run([sys.executable, '-c', code], cwd=root, env=env, check=True)
+
+
+def test_builtin_inventory_is_shared_by_analysis_and_namespace_registration():
+    """The analyzer and derived namespace inventories use the canonical sets."""
+    from NodeForge.semantic import builtin_calls, builtin_registry
+
+    assert builtin_calls.IR_CAPABLE_BUILTIN_NAMES is builtin_registry.IR_CAPABLE_BUILTIN_NAMES
+    assert builtin_registry.CALLABLE_BUILTIN_NAMES is builtin_registry.IR_CAPABLE_BUILTIN_NAMES
+    assert builtin_registry.BUILTIN_NAMES == (
+        builtin_registry.CALLABLE_BUILTIN_NAMES | builtin_registry.RUNTIME_BUILTIN_NAMES
+    )
+    assert isinstance(builtin_registry.BUILTIN_NAMES, frozenset)
+
+
+@pytest.mark.parametrize('module', [
+    'values', 'socket_types', 'input_delivery', 'group_build_request', 'mesh_compute.contracts',
+    'constant_nodes', 'nodes', 'geometry', 'class_bundles', 'object_info', 'raw_nodes',
+    'interface', 'root_inputs', 'root_outputs', 'ir_lowering', 'node_selection',
+    'function_materializer', 'extension_backend', 'extension_context', 'direct_composition',
+    'root_candidate', 'storage', 'update',
+    'mesh_compute.runtime', 'mesh_compute.transports.direct_mesh_update',
+])
+def test_physical_operand_contracts_import_without_runtime_bpy(module):
+    """Typed physical modules import cold without runtime bpy or backend startup."""
+    root = Path(__file__).resolve().parents[2]
+    code = f"""
+import importlib
+import importlib.util
+import sys
+assert importlib.util.find_spec('bpy') is None
+importlib.import_module('NodeForge.blender.{module}')
+assert 'bpy' not in sys.modules
+assert 'bpy.types' not in sys.modules
+assert 'NodeForge.blender.group_backend' not in sys.modules
+assert importlib.util.find_spec('bpy') is None
+"""
+    env = dict(os.environ, PYTHONPATH=str(root.parent))
+    subprocess.run([sys.executable, '-c', code], cwd=root, env=env, check=True)

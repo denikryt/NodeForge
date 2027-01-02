@@ -8,9 +8,9 @@ from NodeForge.environment import local_sources
 from NodeForge.core.errors import CompileError
 from NodeForge.semantic.function_instances import FUNCTION_INSTANCE_KEY_PROP
 
-LEAF = 'x=input_float("X")\noutput("Value", x+1.0)\n'
+LEAF = 'x=input(Float, name="X")\noutput("Value", x+1.0)\n'
 CURVE = """from local import leaf
-x=input_float("X")
+x=input(Float, name="X")
 y=node("ShaderNodeFloatCurve", inputs={"Factor":1.0,"Value":x}, output="Value", typ=Float)
 output("Value", leaf(y))
 """

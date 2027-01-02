@@ -7,7 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from NodeForge.tests.raw_metadata_assertions import validate_raw_node_after_cutover
-from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES, analyze_builtin_call
+from NodeForge.semantic.builtin_calls import analyze_builtin_call
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.blender import raw_nodes
 from NodeForge.semantic.call_resolution import NamedOutputsCallResult, RuntimeCallResult
 from NodeForge.semantic.constants import (
@@ -110,6 +111,17 @@ def _write_v2_metadata(node, *, inputs=(), outputs=(), mode=None):
     node[raw_nodes.RAW_MODE_PROP] = mode or (
         raw_nodes.RAW_MULTI_MODE if len(tuple(outputs)) > 1 else raw_nodes.RAW_SINGLE_MODE
     )
+
+
+@pytest.mark.parametrize("typ", [TYPE_BOOL, TYPE_VECTOR, TYPE_GEOMETRY])
+def test_float_input_type_mismatch_reports_allowed_types(typ):
+    """Report both legal Float input types instead of comparing enum members."""
+    socket = _FakeSocket("Value", "Value")
+    with pytest.raises(CompileError) as error:
+        raw_nodes._validate_runtime_socket_type(
+            socket, typ, direction="input", context="node()", socket_name="Value",
+        )
+    assert str(error.value) == f"node(): input socket 'Value' expects FLOAT or INT, got {typ}"
 
 
 def test_type_token_names_are_authoritative_runtime_types():
@@ -571,3 +583,99 @@ def test_raw_input_precedence_follows_runtime_name_in_expression():
         runtime_binding_names={"size"},
     )
     assert dict(result.options)["inputs"] == (("Size", ("runtime", 0)),)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"bl_idname": "", "props": []}, "test: bl_idname must be a non-empty string"),
+        ({"props": [], "inputs": None}, "test: props must be normalized mapping data"),
+    ],
+)
+def test_raw_preflight_first_failure_precedes_allocation(monkeypatch, changes, message):
+    """Multiple invalid declaration fields retain their original first diagnostic before mutation."""
+    def unexpected(*args, **kwargs):
+        """Reject native allocation before the declaration has passed preflight."""
+        raise AssertionError('invalid raw declaration reached native creation')
+
+    monkeypatch.setattr(raw_nodes, '_new_node', unexpected)
+    fields = dict(bl_idname='ShaderNodeValue', props={}, inputs=[], output=0,
+                  typ=TYPE_FLOAT, outputs=None, context='test')
+    fields.update(changes)
+    with pytest.raises(CompileError) as caught:
+        raw_nodes.build_materialized_raw_node(_FakeGroup(), **fields)
+    assert str(caught.value) == message
+
+
+def test_raw_delivery_failure_does_not_publish_metadata(monkeypatch):
+    """Physical delivery failures propagate before schema metadata publication."""
+    input_socket = _FakeSocket('Value', 'ValueIn')
+    node = _FakeNode('ShaderNodeValue', inputs=[input_socket],
+                     outputs=[_FakeSocket('Value', 'ValueOut', is_output=True)])
+    group = _FakeGroup()
+    node.id_data = group
+    failure = RuntimeError('raw input delivery failed')
+    monkeypatch.setattr(raw_nodes, '_new_node', lambda *args, **kwargs: node)
+
+    def fail(*args, **kwargs):
+        """Inject the native delivery failure after all socket contracts have passed."""
+        raise failure
+
+    monkeypatch.setattr(raw_nodes, 'deliver_input', fail)
+    with pytest.raises(RuntimeError) as caught:
+        raw_nodes.build_materialized_raw_node(group, bl_idname='ShaderNodeValue', props={},
+                                             inputs=[(0, 3.0)], output=0, typ=TYPE_FLOAT, outputs=None)
+    assert caught.value is failure
+    assert raw_nodes.RAW_NODE_PROP not in node and raw_nodes.RAW_SCHEMA_VERSION_PROP not in node
+    assert input_socket.default_value == 0.0 and group.links == []
+
+
+def test_raw_metadata_iteration_failure_keeps_compile_diagnostic(caplog):
+    """Trace the failed conversion while preserving the existing public CompileError."""
+    import logging
+
+    error = RuntimeError('raw metadata iterator sentinel')
+
+    class UnreadableSequence:
+        """Stand in for an RNA sequence whose data is no longer readable."""
+
+        def __iter__(self):
+            """Raise the original native conversion failure."""
+            raise error
+
+    with caplog.at_level(logging.DEBUG, logger=raw_nodes.__name__):
+        with pytest.raises(CompileError, match='Raw props: value is not supported by raw-node metadata') as caught:
+            raw_nodes._normalize_json_value(UnreadableSequence(), 'Raw props')
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
+    record, = caplog.records
+    assert record.levelno == logging.DEBUG
+    assert 'Raw props' in record.getMessage() and 'UnreadableSequence' in record.getMessage()
+    assert record.exc_info[1] is error
+
+
+@pytest.mark.parametrize('right_pointer', [101, 202, None])
+def test_blender_reference_equality_failure_keeps_pointer_fallback(caplog, right_pointer):
+    """Native pointer comparison still decides identity when Python equality raises."""
+    import logging
+
+    error = RuntimeError('proxy equality sentinel')
+
+    class UnreadableEquality(_FakeSocket):
+        """Keep a native pointer available independently of Python equality."""
+
+        def __eq__(self, other):
+            """Simulate an RNA proxy comparison failure."""
+            raise error
+
+    left = UnreadableEquality('A', 'A', pointer=101)
+    right = _FakeSocket('A', 'A', pointer=right_pointer)
+    if right_pointer is None:
+        def unavailable_pointer():
+            """Retain the existing false fallback when both comparisons fail."""
+            raise RuntimeError('pointer sentinel')
+        right.as_pointer = unavailable_pointer
+    with caplog.at_level(logging.DEBUG, logger=raw_nodes.__name__):
+        assert raw_nodes._same_blender_ref(left, right) is (right_pointer == 101)
+    record, = caplog.records
+    assert record.levelno == logging.DEBUG and 'trying native pointers' in record.getMessage()
+    assert record.exc_info[1] is error

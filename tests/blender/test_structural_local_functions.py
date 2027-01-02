@@ -76,7 +76,7 @@ def nf_fixture(length_value: Float['Length'] = 1.0):
 
 def test_structural_created_nested_helpers_roll_back_after_parent_failure():
     expect_compile_error('''
-a = input_float("A")
+a = input(Float, name="A")
 
 def g(x):
     return x + a

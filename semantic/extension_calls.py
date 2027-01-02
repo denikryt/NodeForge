@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 import inspect
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import cast
 
@@ -15,7 +15,7 @@ from ..core.evaluation_modes import EvaluationMode
 from ..core.extension_result_api import ResultRuntimeArg, ResultStaticArg
 from ..core.extension_semantic_api import RuntimeRef
 from ..core.extension_contracts import (
-    ExtensionCallableId, ExtensionCallableSpec, ExtensionTypeId, TypeSpec, is_structured_parameter_type_spec,
+    ExtensionParameterSpec, ExtensionCallableId, ExtensionCallableSpec, ExtensionTypeId, TypeSpec, is_structured_parameter_type_spec,
 )
 from .services import ExtensionRegistryView
 from .extension_semantics import (
@@ -34,7 +34,7 @@ from ..core.extension_values import (
     type_spec_accepts_nf,
 )
 from ..core.nf_types import NFType
-from .call_modifiers import reject_unsupported_modifiers, unsupported_unique
+from .call_modifiers import FunctionCallModifiers, reject_unsupported_modifiers, unsupported_unique
 from .call_resolution import (
     AnalyzedCall,
     AnalyzedCallOperand,
@@ -179,12 +179,10 @@ def _static_leaf(value, item_spec):
     return ResultStaticArg(typ, canonicalize_group_input_default(typ, value))
 
 
-def _acquire_backend_operands(
-    candidates: list[_BackendCandidate], family_size: int, arguments: ExtensionArguments,
-    environment: SemanticEnvironment, name: str, analyze: Callable[[ast.AST], ExpressionFact],
-) -> tuple[_AcquiredOperands, _StructuredOperands]:
-    """Acquire each explicit operand once with the agreed evaluation mode."""
-    explicit_nodes = arguments.ordinary_nodes
+def _required_backend_modes(
+    candidates: list[_BackendCandidate], explicit_nodes: tuple[ast.AST, ...], name: str,
+) -> dict[int, EvaluationMode]:
+    """Require all syntactically bound overloads to agree before acquiring operands."""
     candidate_modes = [_extension_explicit_modes(spec, bound) for _idx, spec, bound in candidates]
     required_modes: dict[int, EvaluationMode] = {}
     for source_node in explicit_nodes:
@@ -197,11 +195,97 @@ def _acquire_backend_operands(
             )
         required_modes[id(source_node)] = next(iter(modes))
 
-    # Acquire each explicit source expression once before type-based selection.
-    # Untyped triples follow each candidate's declared NF_SET.
-    # Defaults are already detached contract data.
-    acquired: dict[int, CompileTimeSelection | ResultRuntimeArg] = {}
-    structured: _StructuredOperands = {}
+    return required_modes
+
+
+@dataclass
+class _BackendOperandAcquisition:
+    """Own acquired operands and structured leaves for one backend call attempt."""
+
+    environment: SemanticEnvironment
+    name: str
+    analyze: Callable[[ast.AST], ExpressionFact]
+    acquired: _AcquiredOperands = field(default_factory=dict)
+    structured: _StructuredOperands = field(default_factory=dict)
+
+    def acquire(self, source_node: ast.expr, mode: EvaluationMode) -> CompileTimeSelection | ResultRuntimeArg:
+        """Acquire a source occurrence once under the already agreed evaluation mode."""
+        try:
+            selection = resolve_argument_evaluation(source_node, self.environment.const_eval_values, mode)
+        except ConstEvalUnavailable as exc:
+            raise CompileError(f"{self.name}() argument must be available at compile time") from exc
+        if isinstance(selection, CompileTimeSelection):
+            return selection
+        if not isinstance(selection, RuntimeRequired):
+            raise InternalCompilerError("Internal error: extension evaluation selector returned unsupported state")
+        fact = self.analyze(source_node)
+        actual_type = _require_runtime_type(fact, f"{self.name}() argument")
+        if isinstance(actual_type, ClassType):
+            raise CompileError(f"{self.name}() cannot accept class-typed runtime arguments")
+        return ResultRuntimeArg(actual_type)
+
+    def dictionary_keys(self, source_node: ast.Dict) -> list[str]:
+        """Validate authored dictionary keys before acquiring any value leaf."""
+        keys = []
+        for key_node in source_node.keys:
+            try:
+                key = _const_eval(key_node, self.environment.const_eval_values)
+                if type(key) is not str:
+                    raise ValueError("Structured keys must be compile-time strings")
+                validate_named_result_key(key)
+            except (ValueError, ConstEvalUnavailable) as exc:
+                raise CompileError(f"Invalid structured dictionary key: {exc}") from exc
+            if key in keys:
+                raise CompileError(f"Duplicate structured dictionary key {key!r}")
+            keys.append(key)
+        return keys
+
+    def structured_operand(self, source_node: ast.AST, mode: EvaluationMode, parameter: ExtensionParameterSpec) -> None:
+        """Acquire structured keys before leaves and preserve their source order."""
+        # Structured TypeSpec construction requires a nonempty item contract.
+        item_spec = cast(TypeSpec, parameter.type_spec.item)
+        if parameter.type_spec.kind == "DICT_STR":
+            if not isinstance(source_node, ast.Dict) or any(key is None for key in source_node.keys):
+                raise CompileError("Structured dictionary requires a dictionary display without expansion")
+            keys = self.dictionary_keys(source_node)
+            leaves = source_node.values
+        elif isinstance(source_node, ast.List):
+            keys = tuple(range(len(source_node.elts)))
+            leaves = source_node.elts
+        else:
+            if mode is EvaluationMode.RUNTIME_ONLY:
+                raise CompileError("Runtime-only structured list requires a list display")
+            try:
+                values = _const_eval(source_node, self.environment.const_eval_values)
+            except ConstEvalUnavailable as exc:
+                raise CompileError("Structured list must be a display or compile-time list") from exc
+            if type(values) is not list:
+                raise CompileError("Structured list requires a list value")
+            self.structured[parameter.name] = (tuple(range(len(values))), tuple(_static_leaf(v, item_spec) for v in values))
+            return
+        acquired_leaves = []
+        for leaf in leaves:
+            if isinstance(leaf, ast.Starred):
+                raise CompileError("Structured list does not support expansion")
+            selection = self.acquire(leaf, mode)
+            if isinstance(selection, CompileTimeSelection):
+                acquired_leaves.append(_static_leaf(selection.value, item_spec))
+            else:
+                if not type_spec_accepts_nf(item_spec, selection.typ):
+                    raise CompileError(f"{self.name}() structured leaf type {str(selection.typ)} is not accepted")
+                self.acquired[id(leaf)] = selection
+                acquired_leaves.append(leaf)
+        self.structured[parameter.name] = (tuple(keys), tuple(acquired_leaves))
+
+
+def _acquire_backend_operands(
+    candidates: list[_BackendCandidate], family_size: int, arguments: ExtensionArguments,
+    environment: SemanticEnvironment, name: str, analyze: Callable[[ast.AST], ExpressionFact],
+) -> tuple[_AcquiredOperands, _StructuredOperands]:
+    """Acquire each explicit operand once with the agreed evaluation mode."""
+    explicit_nodes = arguments.ordinary_nodes
+    required_modes = _required_backend_modes(candidates, explicit_nodes, name)
+    acquisition = _BackendOperandAcquisition(environment, name, analyze)
     structured_sources = {}
     if family_size == 1:
         _, spec, bound = candidates[0]
@@ -213,94 +297,35 @@ def _acquire_backend_operands(
                 else:
                     keys = tuple(key for key, _ in value) if parameter.type_spec.kind == "DICT_STR" else tuple(range(len(value)))
                     leaves = tuple(leaf for _, leaf in value) if parameter.type_spec.kind == "DICT_STR" else value
-                    structured[parameter.name] = (keys, leaves)
-
-    def acquire(source_node, mode):
-        """Acquire one source leaf with the existing scalar evaluation policy."""
-        try:
-            selection = resolve_argument_evaluation(source_node, environment.const_eval_values, mode)
-        except ConstEvalUnavailable as exc:
-            raise CompileError(f"{name}() argument must be available at compile time") from exc
-        if isinstance(selection, CompileTimeSelection):
-            return selection
-        if not isinstance(selection, RuntimeRequired):
-            raise InternalCompilerError("Internal error: extension evaluation selector returned unsupported state")
-        fact = analyze(source_node)
-        actual_type = _require_runtime_type(fact, f"{name}() argument")
-        if isinstance(actual_type, ClassType):
-            raise CompileError(f"{name}() cannot accept class-typed runtime arguments")
-        return ResultRuntimeArg(actual_type)
+                    acquisition.structured[parameter.name] = (keys, leaves)
 
     for source_node in explicit_nodes:
         mode = required_modes[id(source_node)]
         parameter = structured_sources.get(id(source_node))
         if parameter is None:
-            acquired[id(source_node)] = acquire(source_node, mode)
+            # Ordinary nodes originate from the normalized call's AST expression arguments.
+            acquisition.acquired[id(source_node)] = acquisition.acquire(cast(ast.expr, source_node), mode)
             continue
-        item_spec = parameter.type_spec.item
-        if parameter.type_spec.kind == "DICT_STR":
-            if not isinstance(source_node, ast.Dict) or any(key is None for key in source_node.keys):
-                raise CompileError("Structured dictionary requires a dictionary display without expansion")
-            keys = []
-            for key_node in source_node.keys:
-                try:
-                    key = _const_eval(key_node, environment.const_eval_values)
-                    if type(key) is not str:
-                        raise ValueError("Structured keys must be compile-time strings")
-                    validate_named_result_key(key)
-                except (ValueError, ConstEvalUnavailable) as exc:
-                    raise CompileError(f"Invalid structured dictionary key: {exc}") from exc
-                if key in keys:
-                    raise CompileError(f"Duplicate structured dictionary key {key!r}")
-                keys.append(key)
-            leaves = source_node.values
-        elif isinstance(source_node, ast.List):
-            keys = tuple(range(len(source_node.elts)))
-            leaves = source_node.elts
-        else:
-            if mode is EvaluationMode.RUNTIME_ONLY:
-                raise CompileError("Runtime-only structured list requires a list display")
-            try:
-                values = _const_eval(source_node, environment.const_eval_values)
-            except ConstEvalUnavailable as exc:
-                raise CompileError("Structured list must be a display or compile-time list") from exc
-            if type(values) is not list:
-                raise CompileError("Structured list requires a list value")
-            structured[parameter.name] = (tuple(range(len(values))), tuple(_static_leaf(v, item_spec) for v in values))
-            continue
-        acquired_leaves = []
-        for leaf in leaves:
-            if isinstance(leaf, ast.Starred):
-                raise CompileError("Structured list does not support expansion")
-            selection = acquire(leaf, mode)
-            if isinstance(selection, CompileTimeSelection):
-                acquired_leaves.append(_static_leaf(selection.value, item_spec))
-            else:
-                if not type_spec_accepts_nf(item_spec, selection.typ):
-                    raise CompileError(f"{name}() structured leaf type {str(selection.typ)} is not accepted")
-                acquired[id(leaf)] = selection
-                acquired_leaves.append(leaf)
-        structured[parameter.name] = (tuple(keys), tuple(acquired_leaves))
-
-    return acquired, structured
+        acquisition.structured_operand(source_node, mode, parameter)
+    return acquisition.acquired, acquisition.structured
 
 
-def _select_backend_candidate(
-    candidates: list[_BackendCandidate], acquired: _AcquiredOperands,
-    structured: _StructuredOperands, promotion_errors: list[str], name: str,
-) -> _BackendCandidate:
-    """Select an exact match before compatible overloads, preserving ambiguity diagnostics."""
+@dataclass
+class _BackendCandidateMatcher:
+    """Retain candidate-local ambiguity until both overload passes finish."""
+
+    acquired: _AcquiredOperands
+    structured: _StructuredOperands
     deferred_ambiguity: AmbiguousStaticNFType | None = None
 
-    def candidate_matches(item, *, exact: bool) -> bool:
+    def matches(self, item: _BackendCandidate, *, exact: bool) -> bool:
         """Match a complete overload, deferring declared static union ambiguity."""
-        nonlocal deferred_ambiguity
         _index, spec, bound = item
         parameters = {parameter.name: parameter for parameter in spec.parameters}
         candidate_ambiguity: AmbiguousStaticNFType | None = None
         for parameter_name, value in bound.arguments.items():
             parameter = parameters[parameter_name]
-            if parameter_name in structured:
+            if parameter_name in self.structured:
                 # Structured declarations are admitted only in single-signature families;
                 # their leaves were checked during acquisition.
                 continue
@@ -312,7 +337,7 @@ def _select_backend_candidate(
                         continue
                     actual_type = occurrence.evidence
                 elif isinstance(occurrence, ast.AST):
-                    selection = acquired[id(occurrence)]
+                    selection = self.acquired[id(occurrence)]
                     if isinstance(selection, CompileTimeSelection):
                         try:
                             actual_type = static_nf_type(selection.value, declared=parameter.type_spec)
@@ -336,21 +361,29 @@ def _select_backend_candidate(
                 if not type_spec_accepts_nf(parameter.type_spec, actual_type, exact=exact):
                     return False
         if candidate_ambiguity is not None:
-            deferred_ambiguity = candidate_ambiguity
+            self.deferred_ambiguity = candidate_ambiguity
             return False
         return True
 
-    exact_candidates = [item for item in candidates if candidate_matches(item, exact=True)]
+
+
+def _select_backend_candidate(
+    candidates: list[_BackendCandidate], acquired: _AcquiredOperands,
+    structured: _StructuredOperands, promotion_errors: list[str], name: str,
+) -> _BackendCandidate:
+    """Select an exact match before compatible overloads, preserving ambiguity diagnostics."""
+    matcher = _BackendCandidateMatcher(acquired, structured)
+    exact_candidates = [item for item in candidates if matcher.matches(item, exact=True)]
     if len(exact_candidates) == 1:
         selected = exact_candidates[0]
     elif len(exact_candidates) > 1:
         raise CompileError(f"{name}() call is ambiguous between multiple exact extension overloads")
     else:
-        compatible = [item for item in candidates if candidate_matches(item, exact=False)]
+        compatible = [item for item in candidates if matcher.matches(item, exact=False)]
         if len(compatible) != 1:
             if not compatible:
-                if deferred_ambiguity is not None:
-                    raise CompileError(f"{name}() {deferred_ambiguity}") from deferred_ambiguity
+                if matcher.deferred_ambiguity is not None:
+                    raise CompileError(f"{name}() {matcher.deferred_ambiguity}") from matcher.deferred_ambiguity
                 diagnostic = f"{name}() argument types do not match any declared extension overload"
                 if promotion_errors:
                     diagnostic += ": " + "; ".join(dict.fromkeys(promotion_errors))
@@ -361,37 +394,41 @@ def _select_backend_candidate(
     return selected
 
 
-def _backend_call_fact(
-    node: ast.Call, resolved: ResolvedCallable, environment: SemanticEnvironment,
-    arguments: ExtensionArguments, registry: ExtensionRegistryView, family_size: int,
-    selected: _BackendCandidate, acquired: _AcquiredOperands, structured: _StructuredOperands,
-    call_result_shape: Callable[[CallResultSpec], SemanticResultShape], extension_materialization,
-) -> ExpressionFact:
-    """Build ordered physical operands, resolve the result and accept bulk promotions."""
-    effects = environment.root_input_effects
-    selected_index, selected_spec, selected_bound = selected
-    runtime_nodes: list[ast.expr | BindingId] = []
-    runtime_operands: list[AnalyzedCallOperand] = []
-    static_operands: list[AnalyzedStaticCallOperand] = []
-    resolver_arguments: dict[str, object] = {}
-    structured_arguments = []
-    for parameter_index, parameter in enumerate(selected_spec.parameters):
-        if parameter.name in structured:
-            keys, leaves = structured[parameter.name]
-            structured_arguments.append((parameter_index, keys))
-            resolved_leaves = []
-            for ordinal, leaf in enumerate(leaves):
-                if isinstance(leaf, ResultStaticArg):
-                    static_operands.append(AnalyzedStaticCallOperand(parameter_index, leaf.value, ordinal, leaf.typ))
-                    resolved_leaves.append(leaf)
-                else:
-                    selection = acquired[id(leaf)]
-                    runtime_nodes.append(leaf)
-                    runtime_operands.append(AnalyzedCallOperand(parameter.name, selection.typ, parameter_index, ordinal))
-                    resolved_leaves.append(selection)
-            resolver_arguments[parameter.name] = (dict(zip(keys, resolved_leaves))
-                if parameter.type_spec.kind == "DICT_STR" else resolved_leaves)
-            continue
+@dataclass
+class _BackendCallOperands:
+    """Collect physical transport and resolver arguments in declaration order."""
+
+    effects: object | None
+    acquired: _AcquiredOperands
+    structured: _StructuredOperands
+    runtime_nodes: list[ast.expr | BindingId] = field(default_factory=list)
+    runtime_operands: list[AnalyzedCallOperand] = field(default_factory=list)
+    static_operands: list[AnalyzedStaticCallOperand] = field(default_factory=list)
+    resolver_arguments: dict[str, object] = field(default_factory=dict)
+    structured_arguments: list[tuple[int, tuple[int | str, ...]]] = field(default_factory=list)
+
+    def pack_structured(self, parameter_index: int, parameter: ExtensionParameterSpec) -> None:
+        """Pack acquired structured leaves without analyzing their source again."""
+        keys, leaves = self.structured[parameter.name]
+        self.structured_arguments.append((parameter_index, keys))
+        resolved_leaves = []
+        for ordinal, leaf in enumerate(leaves):
+            if isinstance(leaf, ResultStaticArg):
+                self.static_operands.append(AnalyzedStaticCallOperand(parameter_index, leaf.value, ordinal, leaf.typ))
+                resolved_leaves.append(leaf)
+            else:
+                selection = self.acquired[id(leaf)]
+                self.runtime_nodes.append(leaf)
+                self.runtime_operands.append(AnalyzedCallOperand(parameter.name, selection.typ, parameter_index, ordinal))
+                resolved_leaves.append(selection)
+        self.resolver_arguments[parameter.name] = (dict(zip(keys, resolved_leaves))
+            if parameter.type_spec.kind == "DICT_STR" else resolved_leaves)
+
+    def pack_parameter(
+        self, parameter_index: int, parameter: ExtensionParameterSpec, selected_bound: inspect.BoundArguments,
+    ) -> None:
+        """Pack a fixed or variadic parameter, preserving promotions and omitted slots."""
+        effects = self.effects
         value = selected_bound.arguments.get(parameter.name, ()) if parameter.kind is inspect.Parameter.VAR_POSITIONAL else selected_bound.arguments.get(parameter.name)
         occurrences = tuple(value) if parameter.kind is inspect.Parameter.VAR_POSITIONAL else (value,)
         resolved_items = []
@@ -400,56 +437,74 @@ def _backend_call_fact(
             if isinstance(occurrence, PromotedArgument):
                 declaration = occurrence.declaration
                 binding = effects.allocate_promotion(occurrence.marker, parameter.name, declaration)
-                runtime_nodes.append(binding)
-                runtime_operands.append(AnalyzedCallOperand(parameter.name, declaration.typ, parameter_index))
+                self.runtime_nodes.append(binding)
+                self.runtime_operands.append(AnalyzedCallOperand(parameter.name, declaration.typ, parameter_index))
                 resolved_items.append(ResultRuntimeArg(declaration.typ))
                 continue
             if occurrence is None:
                 if parameter.default is not None or parameter.kind is inspect.Parameter.VAR_POSITIONAL:
                     raise InternalCompilerError("Internal error: selected extension binding lost fixed parameter")
                 # A fixed positional slot is retained for physical signature reconstruction.
-                static_operands.append(AnalyzedStaticCallOperand(parameter_index, None, None))
+                self.static_operands.append(AnalyzedStaticCallOperand(parameter_index, None, None))
                 resolved_items.append(None)
                 continue
             if isinstance(occurrence, ast.AST):
-                selection = acquired[id(occurrence)]
+                selection = self.acquired[id(occurrence)]
                 if isinstance(selection, ResultRuntimeArg):
                     resolved_items.append(selection)
-                    runtime_nodes.append(occurrence)
-                    runtime_operands.append(
+                    self.runtime_nodes.append(occurrence)
+                    self.runtime_operands.append(
                         AnalyzedCallOperand(parameter.name, selection.typ, parameter_index, transport_variadic)
                     )
                 else:
                     leaf = _static_leaf(selection.value, parameter.type_spec)
                     resolved_items.append(leaf)
-                    static_operands.append(
+                    self.static_operands.append(
                         AnalyzedStaticCallOperand(parameter_index, leaf.value, transport_variadic)
                     )
             else:
                 if parameter.default_type is None:
                     raise InternalCompilerError("Internal error: selected extension default has no canonical type")
-                static_operands.append(
+                self.static_operands.append(
                     AnalyzedStaticCallOperand(parameter_index, occurrence, transport_variadic)
                 )
                 resolved_items.append(ResultStaticArg(parameter.default_type, occurrence))
-        resolver_arguments[parameter.name] = (
+        self.resolver_arguments[parameter.name] = (
             tuple(resolved_items) if parameter.kind is inspect.Parameter.VAR_POSITIONAL else resolved_items[0]
         )
+
+
+
+def _backend_call_fact(
+    node: ast.Call, resolved: ResolvedCallable, environment: SemanticEnvironment,
+    arguments: ExtensionArguments, registry: ExtensionRegistryView, family_size: int,
+    selected: _BackendCandidate, acquired: _AcquiredOperands, structured: _StructuredOperands,
+    call_result_shape: Callable[[CallResultSpec], SemanticResultShape], extension_materialization: IRExtensionMaterialization | None,
+) -> ExpressionFact:
+    """Build ordered physical operands, resolve the result and accept bulk promotions."""
+    effects = environment.root_input_effects
+    selected_index, selected_spec, selected_bound = selected
+    operands = _BackendCallOperands(effects, acquired, structured)
+    for parameter_index, parameter in enumerate(selected_spec.parameters):
+        if parameter.name in structured:
+            operands.pack_structured(parameter_index, parameter)
+            continue
+        operands.pack_parameter(parameter_index, parameter, selected_bound)
 
     overload_index = selected_index if family_size > 1 else None
     resolved_schema = None
     if selected_spec.result.kind == "DYNAMIC_RESULTS":
         resolved_schema = registry.invoke_result_resolver(
-            selected_spec.id, MappingProxyType(resolver_arguments), overload_index=overload_index,
+            selected_spec.id, MappingProxyType(operands.resolver_arguments), overload_index=overload_index,
         )
     result_spec = _extension_result_spec(selected_spec, resolved_schema)
     analyzed_call = AnalyzedCall(
         target=resolved,
-        runtime_operands=tuple(runtime_operands),
+        runtime_operands=tuple(operands.runtime_operands),
         options=(),
         result=result_spec,
-        static_operands=tuple(static_operands),
-        structured_arguments=tuple(structured_arguments),
+        static_operands=tuple(operands.static_operands),
+        structured_arguments=tuple(operands.structured_arguments),
         extension_overload_index=overload_index,
         extension_materialization=extension_materialization,
     )
@@ -458,7 +513,7 @@ def _backend_call_fact(
     return ExpressionFact(
         call_result_shape(result_spec),
         analyzed_call=analyzed_call,
-        call_operand_nodes=tuple(runtime_nodes),
+        call_operand_nodes=tuple(operands.runtime_nodes),
     )
 
 
@@ -496,6 +551,38 @@ def _infer_semantic_list_literal_payload(
     )
 
 
+def _pack_contextual_semantic_list(
+    expression: ast.List, expected: TypeSpec, *, analyze: Callable[[ast.AST], ExpressionFact],
+    facts: dict[ast.AST, ExpressionFact], invocation: SemanticInvocation,
+    registry: ExtensionRegistryView, call_name: str,
+) -> tuple[object, ...]:
+    """Import recursively typed record leaves in their original source order."""
+    packed_items: list[object] = []
+    for child in expression.elts:
+        if expected.item.kind == "LIST":
+            child_payload = _contextual_semantic_list_payload(
+                child,
+                expected.item,
+                analyze=analyze,
+                facts=facts,
+                invocation=invocation,
+                registry=registry,
+                call_name=call_name,
+            )
+        elif expected.item.kind == "RECORD":
+            child_fact = analyze(child)
+            child_payload = child_fact.semantic_payload
+            if child_payload is None or child_payload.type_spec.kind != "RECORD":
+                raise CompileError(f"{call_name}() semantic list elements must be package-defined semantic records")
+            if not semantic_type_compatible(child_payload.type_spec, expected.item, registry):
+                raise CompileError(f"{call_name}() semantic list element has incompatible record type")
+        else:
+            raise InternalCompilerError("Internal error: public semantic LIST must recursively contain RECORD leaves")
+        packed_items.append(invocation.import_payload_value(child_payload))
+
+    return tuple(packed_items)
+
+
 def _contextual_semantic_list_payload(
     expression: ast.expr,
     expected: TypeSpec,
@@ -526,29 +613,10 @@ def _contextual_semantic_list_payload(
             raise CompileError(f"{call_name}() semantic list argument has incompatible declared record type")
         return payload
 
-    packed_items: list[object] = []
-    for child in expression.elts:
-        if expected.item.kind == "LIST":
-            child_payload = _contextual_semantic_list_payload(
-                child,
-                expected.item,
-                analyze=analyze,
-                facts=facts,
-                invocation=invocation,
-                registry=registry,
-                call_name=call_name,
-            )
-        elif expected.item.kind == "RECORD":
-            child_fact = analyze(child)
-            child_payload = child_fact.semantic_payload
-            if child_payload is None or child_payload.type_spec.kind != "RECORD":
-                raise CompileError(f"{call_name}() semantic list elements must be package-defined semantic records")
-            if not semantic_type_compatible(child_payload.type_spec, expected.item, registry):
-                raise CompileError(f"{call_name}() semantic list element has incompatible record type")
-        else:
-            raise InternalCompilerError("Internal error: public semantic LIST must recursively contain RECORD leaves")
-        packed_items.append(invocation.import_payload_value(child_payload))
-
+    packed_items = _pack_contextual_semantic_list(
+        expression, expected, analyze=analyze, facts=facts, invocation=invocation,
+        registry=registry, call_name=call_name,
+    )
     payload = compact_extension_semantic_payload(expected, tuple(packed_items), invocation.dependencies)
     facts[expression] = ExpressionFact(
         _semantic_result_shape(payload.type_spec, payload.value),
@@ -627,13 +695,93 @@ def _bind_semantic_arguments(
     return arguments, bound
 
 
+@dataclass
+class _SemanticInvocationBinder:
+    """Own one invocation's dependency imports and per-occurrence acquisition services."""
+
+    environment: SemanticEnvironment
+    name: str
+    registry: ExtensionRegistryView
+    invocation: SemanticInvocation
+    analyze: Callable[[ast.AST], ExpressionFact]
+    facts: dict[ast.AST, ExpressionFact]
+    effects: object | None
+
+    def nf_operand(self, occurrence: ast.AST, parameter: ExtensionParameterSpec) -> object:
+        """Resolve evaluation mode once, then bind a constant or persistent runtime reference."""
+        type_spec = parameter.type_spec
+        try:
+            selection = resolve_argument_evaluation(occurrence, self.environment.const_eval_values, parameter.evaluation_mode)
+        except ConstEvalUnavailable as exc:
+            raise CompileError(f'{self.name}() argument must be available at compile time') from exc
+        if isinstance(selection, CompileTimeSelection):
+            actual_type = static_nf_type(selection.value, declared=type_spec)
+            if not type_spec_accepts_nf(type_spec, actual_type):
+                raise CompileError(f'{self.name}() argument type {actual_type} is not accepted by its extension contract')
+            expected_type = select_declared_nf_type(type_spec, actual_type)
+            return canonicalize_group_input_default(expected_type, selection.value)
+        elif isinstance(selection, RuntimeRequired):
+            fact = self.analyze(occurrence)
+            actual_type = _require_runtime_type(fact, f'{self.name}() argument')
+            if not type_spec_accepts_nf(type_spec, actual_type):
+                raise CompileError(f'{self.name}() argument type {actual_type} is not accepted by its extension contract')
+            source = ExtensionDependencySource(occurrence, actual_type)
+            return self.invocation.runtime_ref_for_source(source)
+        else:
+            raise InternalCompilerError('Internal error: unsupported extension evaluation selection')
+
+    def occurrence(self, occurrence: object, parameter: ExtensionParameterSpec) -> object:
+        """Acquire one semantic argument under its declared public TypeSpec."""
+        effects = self.effects
+        type_spec = parameter.type_spec
+        if isinstance(occurrence, PromotedArgument):
+            declaration = occurrence.declaration
+            binding = effects.allocate_promotion(occurrence.marker, parameter.name, declaration)
+            source = ExtensionDependencySource(binding, declaration.typ)
+            return self.invocation.runtime_ref_for_source(source)
+        if occurrence is None:
+            if type_spec.kind != 'NF_SET' or parameter.default is not None:
+                raise InternalCompilerError('Internal error: semantic extension binding lost fixed parameter')
+            # An omitted typed parameter has no semantic dependency or type.
+            return None
+        if isinstance(occurrence, ExtensionSemanticPayload):
+            payload = occurrence
+            if type_spec.kind not in {'RECORD', 'LIST'}:
+                raise CompileError(f'{self.name}() caller-side * semantic item is incompatible with parameter contract')
+            if not semantic_type_compatible(payload.type_spec, type_spec, self.registry):
+                raise CompileError(f'{self.name}() caller-side * semantic item has incompatible declared type')
+            return self.invocation.reconstruct_payload(payload)
+        if not isinstance(occurrence, ast.AST):
+            if parameter.type_spec.kind != 'NF_SET' or parameter.default_type is None:
+                raise InternalCompilerError('Internal error: semantic extension default lost canonical NF contract')
+            return occurrence
+        if type_spec.kind == 'NF_SET':
+            return self.nf_operand(occurrence, parameter)
+        elif type_spec.kind == 'RECORD':
+            fact = self.analyze(occurrence)
+            payload = fact.semantic_payload
+            if payload is None or not isinstance(fact.result_shape, ExtensionResultShape):
+                raise CompileError(f'{self.name}() expects a package-defined semantic record')
+            if not self.registry.is_nominal_subtype(fact.result_shape.type_id, cast(ExtensionTypeId, type_spec.record_type)):
+                raise CompileError(f'{self.name}() semantic record argument has incompatible nominal type')
+            return self.invocation.reconstruct_payload(payload)
+        elif type_spec.kind == 'LIST':
+            payload = _contextual_semantic_list_payload(
+                occurrence, type_spec, analyze=self.analyze, facts=self.facts,
+                invocation=self.invocation, registry=self.registry, call_name=self.name,
+            )
+            return self.invocation.reconstruct_payload(payload)
+        else:
+            raise InternalCompilerError('Internal error: unsupported public semantic extension parameter TypeSpec')
+
+
 def _bind_semantic_invocation(
     bound: inspect.BoundArguments, spec: ExtensionCallableSpec, environment: SemanticEnvironment,
     name: str, registry: ExtensionRegistryView, invocation: SemanticInvocation,
     analyze: Callable[[ast.AST], ExpressionFact], facts: dict[ast.AST, ExpressionFact],
 ) -> None:
     """Acquire bound values in declaration order and populate the invocation."""
-    effects = environment.root_input_effects
+    binder = _SemanticInvocationBinder(environment, name, registry, invocation, analyze, facts, environment.root_input_effects)
     for parameter in spec.parameters:
         bound_value = (
             bound.arguments.get(parameter.name, ())
@@ -642,79 +790,8 @@ def _bind_semantic_invocation(
         )
         occurrences = tuple(bound_value) if parameter.kind is inspect.Parameter.VAR_POSITIONAL else (bound_value,)
         acquired_items: list[object] = []
-        type_spec = parameter.type_spec
         for occurrence in occurrences:
-            if isinstance(occurrence, PromotedArgument):
-                declaration = occurrence.declaration
-                binding = effects.allocate_promotion(occurrence.marker, parameter.name, declaration)
-                source = ExtensionDependencySource(binding, declaration.typ)
-                acquired_items.append(invocation.runtime_ref_for_source(source))
-                continue
-            if occurrence is None:
-                if type_spec.kind != "NF_SET" or parameter.default is not None:
-                    raise InternalCompilerError("Internal error: semantic extension binding lost fixed parameter")
-                # An omitted typed parameter has no semantic dependency or type.
-                acquired_items.append(None)
-                continue
-            if isinstance(occurrence, ExtensionSemanticPayload):
-                payload = occurrence
-                if type_spec.kind not in {"RECORD", "LIST"}:
-                    raise CompileError(f"{name}() caller-side * semantic item is incompatible with parameter contract")
-                if not semantic_type_compatible(payload.type_spec, type_spec, registry):
-                    raise CompileError(f"{name}() caller-side * semantic item has incompatible declared type")
-                acquired_items.append(invocation.reconstruct_payload(payload))
-                continue
-            if not isinstance(occurrence, ast.AST):
-                if parameter.type_spec.kind != "NF_SET" or parameter.default_type is None:
-                    raise InternalCompilerError("Internal error: semantic extension default lost canonical NF contract")
-                acquired_items.append(occurrence)
-                continue
-
-            if type_spec.kind == "NF_SET":
-                try:
-                    selection = resolve_argument_evaluation(
-                        occurrence,
-                        environment.const_eval_values,
-                        parameter.evaluation_mode,
-                    )
-                except ConstEvalUnavailable as exc:
-                    raise CompileError(f"{name}() argument must be available at compile time") from exc
-                if isinstance(selection, CompileTimeSelection):
-                    actual_type = static_nf_type(selection.value, declared=type_spec)
-                    if not type_spec_accepts_nf(type_spec, actual_type):
-                        raise CompileError(f"{name}() argument type {actual_type} is not accepted by its extension contract")
-                    expected_type = select_declared_nf_type(type_spec, actual_type)
-                    acquired_items.append(canonicalize_group_input_default(expected_type, selection.value))
-                elif isinstance(selection, RuntimeRequired):
-                    fact = analyze(occurrence)
-                    actual_type = _require_runtime_type(fact, f"{name}() argument")
-                    if not type_spec_accepts_nf(type_spec, actual_type):
-                        raise CompileError(f"{name}() argument type {actual_type} is not accepted by its extension contract")
-                    source = ExtensionDependencySource(occurrence, actual_type)
-                    acquired_items.append(invocation.runtime_ref_for_source(source))
-                else:
-                    raise InternalCompilerError("Internal error: unsupported extension evaluation selection")
-            elif type_spec.kind == "RECORD":
-                fact = analyze(occurrence)
-                payload = fact.semantic_payload
-                if payload is None or not isinstance(fact.result_shape, ExtensionResultShape):
-                    raise CompileError(f"{name}() expects a package-defined semantic record")
-                if not registry.is_nominal_subtype(fact.result_shape.type_id, cast(ExtensionTypeId, type_spec.record_type)):
-                    raise CompileError(f"{name}() semantic record argument has incompatible nominal type")
-                acquired_items.append(invocation.reconstruct_payload(payload))
-            elif type_spec.kind == "LIST":
-                payload = _contextual_semantic_list_payload(
-                    occurrence,
-                    type_spec,
-                    analyze=analyze,
-                    facts=facts,
-                    invocation=invocation,
-                    registry=registry,
-                    call_name=name,
-                )
-                acquired_items.append(invocation.reconstruct_payload(payload))
-            else:
-                raise InternalCompilerError("Internal error: unsupported public semantic extension parameter TypeSpec")
+            acquired_items.append(binder.occurrence(occurrence, parameter))
 
         if parameter.kind is inspect.Parameter.VAR_POSITIONAL:
             bound.arguments[parameter.name] = tuple(acquired_items)
@@ -800,16 +877,54 @@ def _semantic_call_fact(
     )
 
 
+def _analyze_single_extension_call(
+    node: ast.Call, cleaned_call: ast.Call, resolved: ResolvedCallable, modifiers: FunctionCallModifiers,
+    environment: SemanticEnvironment, analyze: Callable[[ast.AST], ExpressionFact],
+    facts: dict[ast.AST, ExpressionFact], call_result_shape: Callable[[CallResultSpec], SemanticResultShape],
+    registry: ExtensionRegistryView, spec: ExtensionCallableSpec, semantic_return: TypeSpec | None,
+) -> ExpressionFact:
+    """Select the single declaration's execution form before binding or invoking it."""
+    execution_form = classify_extension_execution(
+        spec,
+        semantic_return,
+        has_implementation=registry.has_implementation(spec.id),
+    )
+    if execution_form is ExtensionExecutionForm.SEMANTIC_ONLY:
+        reject_unsupported_modifiers(resolved.source_name, modifiers)
+    physical = (None if execution_form is ExtensionExecutionForm.SEMANTIC_ONLY
+                else _extension_materialization(modifiers, environment, resolved))
+    if execution_form is ExtensionExecutionForm.BACKEND_ONLY:
+        return _analyze_extension_backend_call(
+            node, cleaned_call, resolved, environment, analyze, call_result_shape, physical,
+        )
+    if semantic_return is None:
+        raise InternalCompilerError("Internal error: semantic execution form has no semantic return contract")
+    return _analyze_extension_semantic_call(
+        node,
+        cleaned_call,
+        resolved,
+        modifiers,
+        environment,
+        analyze,
+        facts,
+        call_result_shape,
+        spec,
+        semantic_return,
+        execution_form,
+        physical,
+    )
+
+
 def _analyze_extension_call(
     node: ast.Call,
     cleaned_call: ast.Call,
     resolved: ResolvedCallable,
-    modifiers,
+    modifiers: FunctionCallModifiers,
     environment: SemanticEnvironment,
     analyze: Callable[[ast.AST], ExpressionFact],
     facts: dict[ast.AST, ExpressionFact],
     call_result_shape: Callable[[CallResultSpec], SemanticResultShape],
-):
+) -> ExpressionFact:
     """Dispatch backend-only or semantic-capable extension calls by normalized contract."""
     registry = environment.extension_registry
     if registry is None:
@@ -836,38 +951,7 @@ def _analyze_extension_call(
     # The normalized registry publishes only nonempty callable families.
     assert family
     spec = family[0]
-    execution_form = classify_extension_execution(
-        spec,
-        semantic_return,
-        has_implementation=registry.has_implementation(spec.id),
-    )
-    if execution_form is ExtensionExecutionForm.SEMANTIC_ONLY:
-        reject_unsupported_modifiers(resolved.source_name, modifiers)
-    physical = (None if execution_form is ExtensionExecutionForm.SEMANTIC_ONLY
-                else _extension_materialization(modifiers, environment, resolved))
-    if execution_form is ExtensionExecutionForm.BACKEND_ONLY:
-        return _analyze_extension_backend_call(
-            node,
-            cleaned_call,
-            resolved,
-            environment,
-            analyze,
-            call_result_shape,
-            physical,
-        )
-    if semantic_return is None:
-        raise InternalCompilerError("Internal error: semantic execution form has no semantic return contract")
-    return _analyze_extension_semantic_call(
-        node,
-        cleaned_call,
-        resolved,
-        modifiers,
-        environment,
-        analyze,
-        facts,
-        call_result_shape,
-        spec,
-        semantic_return,
-        execution_form,
-        physical,
+    return _analyze_single_extension_call(
+        node, cleaned_call, resolved, modifiers, environment, analyze, facts, call_result_shape,
+        registry, spec, semantic_return,
     )

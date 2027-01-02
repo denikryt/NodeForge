@@ -535,7 +535,8 @@ def _package_diagnostic_from_state(package_id: str, record: Any, message: str) -
             name = manifest.name
             version = manifest.version
         except Exception:
-            pass
+            _logger.debug("Could not enrich invalid package %s diagnostic from %s; retaining state details",
+                          package_id, path, exc_info=True)
     return PackageDiagnostic(
         package_id=package_id, message=message, path=path,
         name=name, version=version, origin=origin,

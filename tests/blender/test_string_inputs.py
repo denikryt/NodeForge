@@ -50,8 +50,8 @@ def nf_fixture(name: String['Attribute'] = 'Weight_A'):
     return (runtime, literal,)
 ''', "NFTest_string_interface")
     iface = _interface_socket(group, "Attribute")
-    check(iface.socket_type == "NodeSocketString", "input_string did not create NodeSocketString")
-    check(iface.default_value == "Weight_A", f"input_string default mismatch: {iface.default_value!r}")
+    check(iface.socket_type == "NodeSocketString", "input(String) did not create NodeSocketString")
+    check(iface.default_value == "Weight_A", f"input(String) default mismatch: {iface.default_value!r}")
     defaults = _get_group_input_defaults(group)
     default_key = ("Attribute", "NodeSocketString", 0)
     check(default_key in defaults, f"stored String default key mismatch: {defaults}")
@@ -67,7 +67,7 @@ def nf_fixture(x: String['Empty']):
     empty = x
     return (empty,)
 ''', "NFTest_string_empty_default")
-    check(_interface_socket(empty, "Empty").default_value == "", "input_string default should allow an empty string")
+    check(_interface_socket(empty, "Empty").default_value == "", "input(String) default should allow an empty string")
 
 
 def test_raw_node_string_output_type_is_supported():

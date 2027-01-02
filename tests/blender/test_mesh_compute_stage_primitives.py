@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from array import array
+from types import SimpleNamespace
 
 import bpy
 import pytest
@@ -14,6 +15,7 @@ from NodeForge.blender.mesh_compute.runtime import (
 )
 from NodeForge.blender.mesh_compute.transports import direct_mesh_update
 from NodeForge.extension_api import ExtensionBackendValue
+from NodeForge.blender.values import Value
 from NodeForge.core.nf_types import NFType
 
 pytestmark = pytest.mark.blender
@@ -125,7 +127,8 @@ def test_direct_mesh_invalid_output_and_domain_conflict_never_mutate_source():
         _cleanup(scene, obj, mesh, material)
 
 
-def test_prefix_extracts_uniform_scalar_parameter_without_leaking_to_output():
+@pytest.mark.parametrize("carrier", [ExtensionBackendValue, Value, SimpleNamespace])
+def test_prefix_extracts_uniform_scalar_parameter_without_leaking_to_output(carrier):
     """Copied prefix can evaluate one source Geometry branch and its scalar input."""
     scene, obj, mesh, material = _make_source("nf_prefix")
     group = bpy.data.node_groups.new("nf_prefix_root", "GeometryNodeTree")
@@ -138,7 +141,7 @@ def test_prefix_extracts_uniform_scalar_parameter_without_leaking_to_output():
         inp = group.nodes.new("NodeGroupInput")
         out = group.nodes.new("NodeGroupOutput")
         group.links.new(inp.outputs["Geometry"], out.inputs["Geometry"])
-        runtime_value = ExtensionBackendValue(inp.outputs["Amount"], NFType.FLOAT)
+        runtime_value = carrier(socket=inp.outputs["Amount"], typ=NFType.FLOAT)
         prefix, names = prefix_from_geometry_socket(group, inp.outputs["Geometry"], {"amount": runtime_value}, tx)
         assert len(tx.resources) == 1 and tx.resources[0].kind == "NODE_GROUP"
         modifier = obj.modifiers.new("Mesh Prefix", "NODES")
@@ -441,3 +444,82 @@ def test_regular_group_compile_rejects_unbound_local_python_before_blender_mutat
     with pytest.raises(CompileError, match="root-only Mesh Compute"):
         create_expression_group(source)
     assert {group.as_pointer() for group in bpy.data.node_groups} == existing
+
+
+@pytest.mark.parametrize('phase', ['private_tag', 'manifest_clear'])
+def test_prefix_copy_is_transaction_owned_before_private_mutation(monkeypatch, phase):
+    """Either early private mutation can fail without leaking or modifying the source NodeTree."""
+    from NodeForge.blender import generated_resources, group_authority
+    from NodeForge.semantic.function_instances import FUNCTION_ROOT_OWNER_ID_PROP
+
+    group = bpy.data.node_groups.new('NFPrefixOwnedBeforeMutation', 'GeometryNodeTree')
+    group[FUNCTION_ROOT_OWNER_ID_PROP] = 'source-root-owner'
+    group[generated_resources.GROUP_MANIFEST_PROP] = 'copied manifest marker'
+    node = group.nodes.new('GeometryNodeMeshCube')
+    tx = GeneratedResourceTransaction('prefix-mutation-test')
+    copies = []
+    failure = RuntimeError('private prefix mutation failed')
+    module = group_authority if phase == 'private_tag' else generated_resources
+    target = 'mark_transaction_private' if phase == 'private_tag' else 'clear_group_manifest'
+
+    def fail(prefix):
+        """Observe exact ID ownership before the selected mutation is permitted to run."""
+        assert any(owned is prefix and kind == 'NODE_GROUP' for owned, kind in tx._owned_ids)
+        assert prefix.get(generated_resources.GROUP_MANIFEST_PROP) == 'copied manifest marker'
+        if phase == 'private_tag':
+            assert prefix.get(FUNCTION_ROOT_OWNER_ID_PROP) == 'source-root-owner'
+            assert not prefix.get(group_authority.TRANSACTION_PRIVATE_PROP)
+        else:
+            assert FUNCTION_ROOT_OWNER_ID_PROP not in prefix
+            assert prefix.get(group_authority.TRANSACTION_PRIVATE_PROP) is True
+        copies.append(prefix.as_pointer())
+        raise failure
+
+    monkeypatch.setattr(module, target, fail)
+    try:
+        with pytest.raises(RuntimeError) as caught:
+            prefix_from_geometry_socket(group, node.outputs['Mesh'], {'gain': 1.25}, tx)
+        assert caught.value is failure and len(copies) == 1
+        assert group.get(FUNCTION_ROOT_OWNER_ID_PROP) == 'source-root-owner'
+        assert not group.get(group_authority.TRANSACTION_PRIVATE_PROP)
+        assert group.get(generated_resources.GROUP_MANIFEST_PROP) == 'copied manifest marker'
+        assert len(group.nodes) == 1
+        tx.rollback()
+        assert not any(item.as_pointer() in copies for item in bpy.data.node_groups)
+    finally:
+        tx.rollback()
+        bpy.data.node_groups.remove(group)
+
+
+@pytest.mark.parametrize('invalid', ['type', 'foreign', 'input', 'missing-type'])
+def test_prefix_duck_parameters_fail_before_native_copy(invalid):
+    """Duck carriers retain existing type/owner errors and cannot allocate a rejected prefix."""
+    group = bpy.data.node_groups.new('nf_prefix_duck_rejection', 'GeometryNodeTree')
+    foreign = bpy.data.node_groups.new('nf_prefix_duck_foreign', 'GeometryNodeTree')
+    tx = GeneratedResourceTransaction('nf_prefix_duck_owner')
+    try:
+        group.interface.new_socket(name='Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
+        group.interface.new_socket(name='Amount', in_out='INPUT', socket_type='NodeSocketFloat')
+        source = group.nodes.new('NodeGroupInput')
+        value = SimpleNamespace(socket=source.outputs['Amount'], typ=NFType.FLOAT)
+        if invalid == 'type':
+            value.typ = NFType.VECTOR
+            error, diagnostic = ValueError, 'requires scalar input'
+        elif invalid == 'foreign':
+            value.socket = foreign.nodes.new('ShaderNodeValue').outputs[0]
+            error, diagnostic = ValueError, 'outside the source group'
+        elif invalid == 'input':
+            value.socket = group.nodes.new('ShaderNodeMath').inputs[0]
+            error, diagnostic = ValueError, 'outside the source group'
+        else:
+            del value.typ
+            error, diagnostic = AttributeError, 'typ'
+        before = {tree.as_pointer() for tree in bpy.data.node_groups}
+        with pytest.raises(error, match=diagnostic):
+            prefix_from_geometry_socket(group, source.outputs['Geometry'], {'amount': value}, tx)
+        assert tx.resources == []
+        assert {tree.as_pointer() for tree in bpy.data.node_groups} == before
+    finally:
+        tx.rollback()
+        _remove_if_live(bpy.data.node_groups, foreign)
+        _remove_if_live(bpy.data.node_groups, group)

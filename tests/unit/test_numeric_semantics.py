@@ -113,7 +113,7 @@ def test_int_domain_accepts_signed_32_bit_values(value):
     assert normalize_int_constant(value) == value
 
 
-@pytest.mark.parametrize("value", [INT_MIN - 1, INT_MAX + 1, True, 1.0])
+@pytest.mark.parametrize("value", [INT_MIN - 1, INT_MAX + 1, True, 1.0, None, "1"])
 def test_int_domain_rejects_values_outside_exact_int32(value):
     with pytest.raises(CompileError, match="signed 32-bit range"):
         normalize_int_constant(value)
@@ -415,7 +415,7 @@ def test_detached_compile_time_float_and_int_keep_canonical_semantic_types():
 
 def test_compile_time_range_items_materialize_as_int_for_runtime_arithmetic():
     """Compile-time range unrolling publishes Int literals into permanent runtime expressions."""
-    from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+    from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
     from NodeForge.semantic.call_resolution import CallableEnvironment
     from NodeForge.semantic.residualization import _preprocess_compile_time
     from NodeForge.tests.unit.body_fixture import lower_test_body as lower_basic_body
@@ -430,7 +430,7 @@ def test_compile_time_range_items_materialize_as_int_for_runtime_arithmetic():
         initial_compile_time=preprocessed.initial_compile_time,
         reserved_name_labels={},
         callable_environment=CallableEnvironment(
-            frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES),
+            frozenset(IR_CAPABLE_BUILTIN_NAMES),
             {},
             {},
             {},
@@ -778,10 +778,10 @@ def test_backend_compare_uses_int_or_float_data_type_and_explicit_zero_epsilon()
 
 def _body_callables():
     """Return the permanent builtin callable environment used by body numeric tests."""
-    from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+    from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 
     return CallableEnvironment(
-        frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES),
+        frozenset(IR_CAPABLE_BUILTIN_NAMES),
         {},
         {},
         {},

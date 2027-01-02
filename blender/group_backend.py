@@ -5,13 +5,18 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, replace
 from graphlib import CycleError, TopologicalSorter
-from typing import Callable
+from typing import TYPE_CHECKING, Callable, Sequence, TypedDict, cast
+
+if TYPE_CHECKING:
+    from bpy.types import ID, NodeTree, NodesModifier
+    from ..semantic.group import SemanticGroupCompilation
+    from ..semantic.source_callable_session import SourceCallableSession
 
 import bpy
 
 from ..core.errors import CompileError, CompileRecoveryError, InternalCompilerError
 from ..core.compiler_identities import GroupCompilationIdentity
-from .group_build_request import BlenderGroupBuildRequest
+from .group_build_request import BlenderGroupBuildRequest, FunctionGroupCache, FunctionGroupCacheKey
 from .interface import has_named_results, _idprop_to_plain
 from . import generated_resources
 from .group_authority import (
@@ -34,7 +39,7 @@ from ..semantic.function_instances import (
 from .extension_group_materializer import retire_unused_extension_groups
 from .node_selection import select_new_nodes
 
-def _remove_node_group_if_live(group, *, failures=None):
+def _remove_node_group_if_live(group: NodeTree | None, *, failures: list[Exception] | None = None) -> bool:
     """Remove the exact live group; optionally aggregate physical cleanup failure."""
     if group is None or not _node_group_is_live(group):
         return True
@@ -47,7 +52,7 @@ def _remove_node_group_if_live(group, *, failures=None):
         return False
 
 
-def _node_group_is_live(group):
+def _node_group_is_live(group: NodeTree | None) -> bool:
     """Return True when *group* is still present in ``bpy.data.node_groups``."""
     if group is None:
         return False
@@ -65,12 +70,14 @@ def _node_group_is_live(group):
     return False
 
 
-def _transaction_owns_group(transaction, group) -> bool:
+def _transaction_owns_group(transaction: BlenderGroupBuildTransaction | None, group: NodeTree) -> bool:
     """Return True for temporary groups owned by the active transaction."""
     return bool(transaction is not None and hasattr(transaction, "owns_group") and transaction.owns_group(group))
 
 
-def _validate_root_owner_id_uniqueness(root_id, existing_group=None, transaction=None):
+def _validate_root_owner_id_uniqueness(
+    root_id: str, existing_group: NodeTree | None = None, transaction: BlenderGroupBuildTransaction | None = None
+) -> str:
     """Reject duplicate live root-owner identities without allocating a replacement."""
     root_id = validate_root_owner_id(root_id)
     duplicates = []
@@ -89,7 +96,9 @@ def _validate_root_owner_id_uniqueness(root_id, existing_group=None, transaction
     return root_id
 
 
-def _root_owner_id_for_build(existing_group, transaction=None):
+def _root_owner_id_for_build(
+    existing_group: NodeTree | None, transaction: BlenderGroupBuildTransaction | None = None
+) -> str:
     """Return the persistent or candidate root owner ID using the established rules."""
     if existing_group is not None:
         existing = existing_group.get(FUNCTION_ROOT_OWNER_ID_PROP)
@@ -99,7 +108,9 @@ def _root_owner_id_for_build(existing_group, transaction=None):
     return _validate_root_owner_id_uniqueness(root_id, existing_group, transaction)
 
 
-def resolve_root_group_compilation_identity(existing_group=None, transaction=None):
+def resolve_root_group_compilation_identity(
+    existing_group: NodeTree | None = None, transaction: BlenderGroupBuildTransaction | None = None
+) -> GroupCompilationIdentity:
     """Resolve one final durable root identity before semantic group preparation."""
     root_id = _root_owner_id_for_build(existing_group, transaction)
     owner_scope = make_function_group_owner_scope("ROOT", root_id)
@@ -111,17 +122,25 @@ def resolve_root_group_compilation_identity(existing_group=None, transaction=Non
 class _WorkingTree:
     """One native allocation and its final authority/resource obligations."""
 
-    original: object | None
-    tree: object
+    original: NodeTree | None
+    tree: NodeTree
     final_name: str
-    resource_transaction: object | None
-    old_manifest: dict | None = None
-    new_manifest: dict | None = None
-    captured_resources: tuple = ()
+    resource_transaction: generated_resources.GeneratedResourceTransaction | None
+    old_manifest: generated_resources.ResourceManifest | None = None
+    new_manifest: generated_resources.ResourceManifest | None = None
+    captured_resources: tuple[tuple[generated_resources.GeneratedResourceRef, ID], ...] = ()
     ready: bool = False
 
 
-def _projected_dependency_order(records):
+class _BuildSavepoint(TypedDict):
+    """Capture allocation cursors and exact materialization cache snapshots."""
+
+    working: int
+    external: int
+    cache_snapshots: list[tuple[FunctionGroupCache, dict[FunctionGroupCacheKey, NodeTree]]]
+
+
+def _projected_dependency_order(records: Sequence[_WorkingTree]) -> tuple[_WorkingTree, ...]:
     """Return dependency-first native working records, rejecting projected cycles."""
     by_working = {row.tree.as_pointer(): row for row in records}
     replacements = {row.original.as_pointer(): row.tree for row in records if row.original is not None}
@@ -153,22 +172,28 @@ def _projected_dependency_order(records):
 class BlenderGroupBuildTransaction:
     """Own nested GeometryNodeTree mutations for one outer build attempt."""
 
-    def __init__(self):
-        self._cache_owners = []
+    def __init__(self) -> None:
+        self._cache_owners: list[FunctionGroupCache] = []
         self._closed = False
         # Exact modifier/runtime side effects must share the group PONR.
-        self._external_rollback = []
-        self._binding_commit = []
-        self._working = []
-        self._working_by_original = {}
+        self._external_rollback: list[Callable[[], None]] = []
+        self._binding_commit: list[Callable[[], None]] = []
+        self._working: list[_WorkingTree] = []
+        self._working_by_original: dict[int, _WorkingTree] = {}
         self._publication_started = False
 
-    def working_for(self, original):
+    def working_for(self, original: NodeTree) -> NodeTree:
         """Resolve an original to its existing attempt-owned working replacement."""
         row = self._working_by_original.get(self._group_key(original))
         return row.tree if row is not None else original
 
-    def allocate_working(self, *, original=None, name=None, resource_transaction=None):
+    def allocate_working(
+        self,
+        *,
+        original: NodeTree | None = None,
+        name: str | None = None,
+        resource_transaction: generated_resources.GeneratedResourceTransaction | None = None,
+    ) -> NodeTree:
         """Register native copy/fresh allocation immediately, before fallible setup."""
         if self._closed or self._publication_started:
             raise CompileError("Native working trees require an open build attempt")
@@ -180,7 +205,7 @@ class BlenderGroupBuildTransaction:
             final_name = original.name
             tree = original.copy()
         else:
-            tree = bpy.data.node_groups.new(name, "GeometryNodeTree")
+            tree = bpy.data.node_groups.new(cast(str, name), "GeometryNodeTree")
             final_name = tree.name
         row = _WorkingTree(original, tree, final_name, resource_transaction)
         self._working.append(row)
@@ -201,14 +226,16 @@ class BlenderGroupBuildTransaction:
                 raise CompileRecoveryError(error, failures, phase="discard") from error
             raise
 
-    def resources_for(self, tree):
+    def resources_for(self, tree: NodeTree) -> generated_resources.GeneratedResourceTransaction | None:
         """Return the one registered generation for an attempt-owned tree."""
         row = next((row for row in self._working if row.tree is tree), None)
         if row is None:
             raise CompileError("Tree has no attempt-owned resource generation")
         return row.resource_transaction
 
-    def complete_working(self, tree, *, new_manifest=None):
+    def complete_working(
+        self, tree: NodeTree, *, new_manifest: generated_resources.ResourceManifest | None = None
+    ) -> None:
         """Record final readiness only after the owning builder finishes all edits."""
         row = next((row for row in self._working if row.tree is tree), None)
         if row is None or self._publication_started or self._closed:
@@ -216,7 +243,7 @@ class BlenderGroupBuildTransaction:
         row.new_manifest = new_manifest
         row.ready = True
 
-    def _discard_native_from(self, cursor):
+    def _discard_native_from(self, cursor: int) -> list[Exception]:
         """Dispose attempt allocations and resources in reverse order; return cleanup errors."""
         failures = []
         rows = self._working[cursor:]
@@ -228,7 +255,7 @@ class BlenderGroupBuildTransaction:
         del self._working[cursor:]
         return failures
 
-    def _native_readiness(self):
+    def _native_readiness(self) -> tuple[_WorkingTree, ...]:
         """Validate final native IDs, names, authority and projected dependency order."""
         names = set()
         for row in self._working:
@@ -250,26 +277,28 @@ class BlenderGroupBuildTransaction:
                 raise CompileError("Fresh native authority name changed before publication")
         return _projected_dependency_order(self._working)
 
-    def _remap_native(self, original, working):
+    def _remap_native(self, original: NodeTree, working: NodeTree) -> None:
         """Publish a single unchanged original through Blender's native user remap."""
         original.user_remap(working)
 
-    def _finalize_native_authority(self, row):
+    def _finalize_native_authority(self, row: _WorkingTree) -> None:
         """Release the logical name and ownership of an already remapped original."""
-        mark_transaction_private(row.original)
-        row.original.use_fake_user = False
-        row.original.name = "NodeForge Retired " + uuid.uuid4().hex
+        original = cast("NodeTree", row.original)
+        mark_transaction_private(original)
+        original.use_fake_user = False
+        original.name = "NodeForge Retired " + uuid.uuid4().hex
         row.tree.name = row.final_name
         if row.tree.name != row.final_name:
             raise CompileError(f"Cannot finalize native authority name {row.final_name!r}")
 
-    def _retire_native_original(self, row):
+    def _retire_native_original(self, row: _WorkingTree) -> None:
         """Remove only a demoted original with no remaining real native users."""
-        if row.original.users:
+        original = cast("NodeTree", row.original)
+        if original.users:
             raise CompileError(f"Retired original {row.final_name!r} still has native users")
-        bpy.data.node_groups.remove(row.original, do_unlink=False)
+        bpy.data.node_groups.remove(original, do_unlink=False)
 
-    def _publish_native(self):
+    def _publish_native(self) -> None:
         """Publish fully built native IDs; never reverse a started remap."""
         try:
             ordered = self._native_readiness()
@@ -286,7 +315,7 @@ class BlenderGroupBuildTransaction:
         try:
             self._publication_started = True
             for row in pairs:
-                self._remap_native(row.original, row.tree)
+                self._remap_native(cast("NodeTree", row.original), row.tree)
                 completed.append(row.final_name)
             # All remaps completed. Make the actual live consumers' groups
             # authoritative before fallible deletion of any superseded ID.
@@ -337,7 +366,7 @@ class BlenderGroupBuildTransaction:
             self._working.clear()
             self._working_by_original.clear()
 
-    def register_external_cutover(self, *, rollback, commit):
+    def register_external_cutover(self, *, rollback: Callable[[], None], commit: Callable[[], None]) -> None:
         """Register a prepared runtime installation in the existing group transaction.
 
         `commit` must only change prevalidated process-local references and cannot
@@ -350,26 +379,26 @@ class BlenderGroupBuildTransaction:
         self._binding_commit.append(commit)
 
     @staticmethod
-    def _group_key(group):
+    def _group_key(group: NodeTree) -> int:
         """Return process-local physical identity for one Blender group."""
         try:
             return int(group.as_pointer())
         except Exception:
             return id(group)
 
-    def owns_group(self, group) -> bool:
+    def owns_group(self, group: NodeTree | None) -> bool:
         """Return True when *group* is physical state owned by this attempt."""
         if group is None:
             return False
         key = self._group_key(group)
         return any(self._group_key(row.tree) == key for row in self._working)
 
-    def register_cache(self, cache):
+    def register_cache(self, cache: FunctionGroupCache | None) -> None:
         """Track a build-local materialization cache for exact savepoint rollback."""
         if cache is not None and cache not in self._cache_owners:
             self._cache_owners.append(cache)
 
-    def savepoint(self):
+    def savepoint(self) -> _BuildSavepoint:
         """Return a checkpoint for attempt-local allocation/cache cleanup."""
         cache_snapshots = [
             (cache, dict(cache))
@@ -383,7 +412,9 @@ class BlenderGroupBuildTransaction:
         }
 
     @staticmethod
-    def _rollback_resource_transaction(tx, failures):
+    def _rollback_resource_transaction(
+        tx: generated_resources.GeneratedResourceTransaction | None, failures: list[Exception]
+    ) -> None:
         """Rollback one generated-resource transaction and collect failures."""
         if tx is None:
             return
@@ -392,7 +423,7 @@ class BlenderGroupBuildTransaction:
         except Exception as exc:
             failures.append(exc)
 
-    def _rollback_from(self, external_cursor, working_cursor):
+    def _rollback_from(self, external_cursor: int, working_cursor: int) -> list[Exception]:
         """Undo the requested attempt suffix and return all cleanup errors."""
         failures = []
         for action in reversed(self._external_rollback[external_cursor:]):
@@ -405,7 +436,7 @@ class BlenderGroupBuildTransaction:
         failures.extend(self._discard_native_from(working_cursor))
         return failures
 
-    def rollback_to_savepoint(self, savepoint):
+    def rollback_to_savepoint(self, savepoint: _BuildSavepoint) -> None:
         """Undo work after *savepoint* while preserving earlier accepted mutations."""
         if self._closed:
             return
@@ -419,7 +450,7 @@ class BlenderGroupBuildTransaction:
         if failures:
             raise CompileRecoveryError(failures[0], failures[1:], phase="savepoint discard") from failures[0]
 
-    def rollback(self):
+    def rollback(self) -> None:
         """Restore all groups/resources to the outer-attempt state."""
         if self._closed:
             return
@@ -428,7 +459,7 @@ class BlenderGroupBuildTransaction:
         if failures:
             raise CompileRecoveryError(failures[0], failures[1:], phase="discard") from failures[0]
 
-    def commit(self):
+    def commit(self) -> None:
         """Publish prepared native IDs and any registered runtime binding."""
         if self._closed:
             return
@@ -442,22 +473,39 @@ class BlenderGroupBuildTransaction:
 class BlenderGroupBackend:
     """Own physical GeometryNodeTree publication for prepared semantic compilations."""
 
-    def __init__(self, *, populate_candidate: Callable[..., object], prepare_compilation: Callable[..., object] | None = None):
-        """Bind physical population and optional public raw-source orchestration."""
+    def __init__(
+        self,
+        *,
+        populate_candidate: Callable[..., object],
+        prepare_compilation: Callable[..., SemanticGroupCompilation] | None = None,
+        source_callable_session_factory: Callable[[], SourceCallableSession] | None = None,
+    ) -> None:
+        """Bind population and orchestration-owned preparation/session callbacks."""
         self._populate_candidate = populate_candidate
         self._prepare_compilation = prepare_compilation
+        self._source_callable_session_factory = source_callable_session_factory
 
-    def resolve_root_compilation_identity(self, existing_group=None, transaction=None):
+    def new_source_callable_session(self) -> SourceCallableSession:
+        """Obtain a source session from the orchestration-owned factory."""
+        if self._source_callable_session_factory is None:
+            raise InternalCompilerError("Internal error: Blender group backend has no source-session factory")
+        return self._source_callable_session_factory()
+
+    def resolve_root_compilation_identity(
+        self, existing_group: NodeTree | None = None, transaction: BlenderGroupBuildTransaction | None = None
+    ) -> GroupCompilationIdentity:
         """Resolve the final root identity before semantic preparation."""
         return resolve_root_group_compilation_identity(existing_group, transaction)
 
-    def prepare_source_compilation(self, source: str, *, compilation_identity, **kwargs):
+    def prepare_source_compilation(
+        self, source: str, *, compilation_identity: GroupCompilationIdentity, **kwargs: object
+    ) -> SemanticGroupCompilation:
         """Invoke the compiler-owned pure preparation callback for one source snapshot."""
         if self._prepare_compilation is None:
             raise InternalCompilerError("Internal error: Blender group backend has no semantic preparation callback")
         return self._prepare_compilation(source, compilation_identity=compilation_identity, **kwargs)
 
-    def compile_group_callback(self, source: str, name: str = "NodeForge Group", **kwargs):
+    def compile_group_callback(self, source: str, name: str = "NodeForge Group", **kwargs: object) -> None:
         """Reject the removed raw-source backend entry point."""
         raise CompileError(
             'Raw-source backend compilation is unsupported; '
@@ -468,8 +516,8 @@ class BlenderGroupBackend:
         self,
         request: BlenderGroupBuildRequest,
         *,
-        finalize_before_commit: Callable[[object], None] | None = None,
-    ):
+        finalize_before_commit: Callable[[NodeTree], None] | None = None,
+    ) -> NodeTree:
         """Publish one already-prepared semantic compilation atomically."""
         if not isinstance(request, BlenderGroupBuildRequest):
             raise TypeError("request must be BlenderGroupBuildRequest")
@@ -494,7 +542,7 @@ class BlenderGroupBackend:
                     raise CompileError("Mesh Compute fresh replacement requires a root modifier target")
                 owner = request.mesh_compute_modifier_target
                 if (not owner.modifiers or owner.modifiers[0].type != "NODES" or
-                        owner.modifiers[0].node_group is not replaced or
+                        cast("NodesModifier", owner.modifiers[0]).node_group is not replaced or
                         getattr(replaced, "get", lambda key: None)(FUNCTION_ROOT_OWNER_ID_PROP) != identity.root_owner_id):
                     raise CompileError("Mesh Compute replacement no longer owns the original root")
             _validate_root_owner_id_uniqueness(identity.root_owner_id,
@@ -522,10 +570,16 @@ class BlenderGroupBackend:
         )
 
     def publish_candidate(
-        self, *, name: str, existing_group, build_tx: BlenderGroupBuildTransaction,
-        populate: Callable[[object, object], None], preserve_if_equivalent: bool = False,
-        outermost: bool = False, finalize_before_commit: Callable[[object], None] | None = None,
-    ):
+        self,
+        *,
+        name: str,
+        existing_group: NodeTree | None,
+        build_tx: BlenderGroupBuildTransaction,
+        populate: Callable[[NodeTree, generated_resources.GeneratedResourceTransaction], object],
+        preserve_if_equivalent: bool = False,
+        outermost: bool = False,
+        finalize_before_commit: Callable[[NodeTree], None] | None = None,
+    ) -> NodeTree:
         """Publish a populated source or extension group through one shared lifecycle.
 
         The caller resolves unique authority and supplies its metadata builder;
@@ -582,7 +636,7 @@ class BlenderGroupBackend:
             raise
 
     @staticmethod
-    def _equivalent_working(original, working):
+    def _equivalent_working(original: NodeTree, working: NodeTree) -> bool:
         """Reuse an equivalent authority without mutating it or its local UI state."""
         old_fp = stored_fingerprint(original)
         contract = stored_interface_contract(original)
@@ -591,11 +645,16 @@ class BlenderGroupBackend:
                 and has_named_results(original) == has_named_results(working)):
             return False
         ignored = {TRANSACTION_PRIVATE_PROP, generated_resources.GROUP_MANIFEST_PROP}
-        def metadata(group):
+        def metadata(group: NodeTree) -> dict[str, object]:
             return {key: _idprop_to_plain(group[key]) for key in group.keys() if key not in ignored}
         return metadata(original) == metadata(working)
 
-    def _populate(self, group, request, resource_tx):
+    def _populate(
+        self,
+        group: NodeTree,
+        request: BlenderGroupBuildRequest,
+        resource_tx: generated_resources.GeneratedResourceTransaction,
+    ) -> object:
         """Populate an owned candidate from prepared semantics only."""
         return self._populate_candidate(
             group,

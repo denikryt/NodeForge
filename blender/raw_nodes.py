@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
+import logging
+
 import json
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Iterable, TypeAlias, cast
+
+from ..core.nf_types import NFType
+
+if TYPE_CHECKING:
+    from bpy.types import Node, NodeSocket, NodeTree, bpy_struct
 
 from ..semantic.constants import (
     TYPE_BOOL,
@@ -21,10 +29,13 @@ from ..semantic.constants import (
 from ..core.errors import CompileError
 from ..core.value_defaults import canonicalize_color_components
 from ..core.class_types import ClassType
-from .socket_types import runtime_socket_nf_type
+from .socket_types import runtime_socket_nf_type, node_inputs, node_outputs
 from .constant_nodes import _new_node
 from .values import Value, DeferredConstant, AbsentOperand, make_value
-from .input_delivery import deliver_input, validate_input
+from .input_delivery import deliver_input, validate_input, _WritableDefaultSocket
+
+
+_logger = logging.getLogger(__name__)
 
 
 RAW_NODE_PROP = "nodeforge_raw_node"
@@ -77,26 +88,22 @@ class RawPhysicalSocketRef:
             raise ValueError("raw physical socket type must be a non-empty string")
 
 
-def build_materialized_raw_node(
-    group,
-    *,
-    bl_idname,
-    props,
-    inputs,
-    output,
-    typ,
-    outputs,
-    x=0,
-    y=0,
-    context="raw node",
-):
-    """Build a raw Blender node after full selector/contract preflight.
+_RawInputs: TypeAlias = list[tuple[object, object]] | tuple[tuple[object, object], ...]
+_RawOutputs: TypeAlias = list[tuple[str, object, NFType]] | tuple[tuple[str, object, NFType], ...]
+_PreparedRawInput: TypeAlias = tuple["NodeSocket", RawPhysicalSocketRef, str | None, object]
+_PreparedRawOutput: TypeAlias = tuple[str | None, "NodeSocket", RawPhysicalSocketRef, NFType]
 
-    ``inputs`` is an ordered iterable of ``(selector, value_spec)`` pairs.
-    ``outputs`` is ``None`` for single-output mode or an ordered iterable of
-    ``(alias, selector, NFType)`` triples. Source selectors never become
-    persisted physical identity.
-    """
+
+def _preflight_raw_call(
+    bl_idname: str,
+    props: dict[str, object],
+    inputs: _RawInputs,
+    output: object,
+    typ: NFType | None,
+    outputs: _RawOutputs | None,
+    context: str,
+) -> None:
+    """Validate the complete normalized declaration before allocating a Blender node."""
     if not isinstance(bl_idname, str) or not bl_idname:
         raise CompileError(f"{context}: bl_idname must be a non-empty string")
     if not isinstance(props, dict):
@@ -122,6 +129,11 @@ def build_materialized_raw_node(
         if any(isinstance(getattr(value, "typ", None), ClassType) for value in values):
             raise CompileError(f"{context}: raw node inputs cannot accept class values")
 
+
+def _create_raw_node(
+    group: NodeTree, bl_idname: str, props: dict[str, object], x: float, y: float, context: str
+) -> Node:
+    """Create the node and apply properties before resolving its physical socket schema."""
     try:
         node = _new_node(group, bl_idname, x, y)
     except Exception as exc:
@@ -129,14 +141,16 @@ def build_materialized_raw_node(
 
     for prop_name, prop_value in props.items():
         _set_node_property(node, prop_name, prop_value, context)
+    return node
 
-    # Phase B: resolve every declared socket and validate every contract before
-    # any defaults or links are applied to the graph.
+
+def _prepare_raw_inputs(group: NodeTree, node: Node, inputs: _RawInputs, context: str) -> list[_PreparedRawInput]:
+    """Resolve and validate every raw input without applying defaults or graph links."""
     prepared_inputs = []
     resolved_input_sockets = []
     for selector, value_spec in inputs:
         selector_label = _selector_label(selector)
-        socket = resolve_socket(node.inputs, selector, direction="input", context=context)
+        socket = resolve_socket(node_inputs(node), selector, direction="input", context=context)
         socket_ref = _capture_physical_socket_ref(
             socket,
             direction="input",
@@ -164,38 +178,19 @@ def build_materialized_raw_node(
                 payload = _normalize_input_literal(value_spec, context, selector_label, socket=socket)
             validate_input(group, socket, payload, context=f"{context}: input {selector_label}")
             prepared_inputs.append((socket, socket_ref, None, payload))
+    return prepared_inputs
 
+
+def _prepare_named_raw_outputs(node: Node, outputs: _RawOutputs, context: str) -> list[_PreparedRawOutput]:
+    """Resolve ordered named outputs and reject duplicate physical socket targets."""
     prepared_outputs = []
     resolved_output_sockets = []
-    if outputs is not None:
-        for alias, selector, out_typ in outputs:
-            selector_label = _selector_label(selector)
-            socket = resolve_socket(node.outputs, selector, direction="output", context=context)
-            _validate_runtime_socket_type(
-                socket,
-                out_typ,
-                direction="output",
-                context=context,
-                socket_name=selector_label,
-            )
-            socket_ref = _capture_physical_socket_ref(
-                socket,
-                direction="output",
-                context=f"{context}: output {alias!r}",
-            )
-            _reject_duplicate_physical_socket(
-                resolved_output_sockets,
-                socket,
-                context=f"{context}: two output selectors resolve to the same physical socket",
-            )
-            resolved_output_sockets.append(socket)
-            prepared_outputs.append((alias, socket, socket_ref, out_typ))
-    else:
-        selector_label = _selector_label(output)
-        socket = resolve_socket(node.outputs, output, direction="output", context=context)
+    for alias, selector, out_typ in outputs:
+        selector_label = _selector_label(selector)
+        socket = resolve_socket(node_outputs(node), selector, direction="output", context=context)
         _validate_runtime_socket_type(
             socket,
-            typ,
+            out_typ,
             direction="output",
             context=context,
             socket_name=selector_label,
@@ -203,19 +198,47 @@ def build_materialized_raw_node(
         socket_ref = _capture_physical_socket_ref(
             socket,
             direction="output",
-            context=f"{context}: output {selector_label}",
+            context=f"{context}: output {alias!r}",
         )
-        prepared_outputs.append((None, socket, socket_ref, typ))
+        _reject_duplicate_physical_socket(
+            resolved_output_sockets,
+            socket,
+            context=f"{context}: two output selectors resolve to the same physical socket",
+        )
+        resolved_output_sockets.append(socket)
+        prepared_outputs.append((alias, socket, socket_ref, out_typ))
+    return prepared_outputs
 
-    # Phase C: all semantic/socket contracts are known valid. Blender mutation
-    # may still fail physically; the existing generated-group transaction owns
-    # rollback for such failures.
+
+def _prepare_single_raw_output(node: Node, output: object, typ: NFType | None, context: str) -> _PreparedRawOutput:
+    """Validate the selected single output and capture its durable schema-v2 socket reference."""
+    selector_label = _selector_label(output)
+    socket = resolve_socket(node_outputs(node), output, direction="output", context=context)
+    _validate_runtime_socket_type(
+        socket,
+        typ,
+        direction="output",
+        context=context,
+        socket_name=selector_label,
+    )
+    socket_ref = _capture_physical_socket_ref(
+        socket,
+        direction="output",
+        context=f"{context}: output {selector_label}",
+    )
+    return None, socket, socket_ref, cast(NFType, typ)
+
+
+def _deliver_raw_inputs(
+    group: NodeTree, prepared_inputs: list[_PreparedRawInput], context: str
+) -> list[dict[str, object]]:
+    """Realize the preflighted inputs and retain only connected or authored default contracts."""
     input_contracts = []
     for socket, socket_ref, mode, payload in prepared_inputs:
         input_context = f"{context}: input {socket_ref.identifier}"
         if mode == INPUT_MULTI_LINK:
             links = 0
-            for value in payload:
+            for value in cast(Iterable[object], payload):
                 realization = deliver_input(group, socket, value, context=input_context)
                 if realization.mode not in {INPUT_SINGLE_LINK, "unconnected"}:
                     raise CompileError(f"{input_context}: multi-input items must be connected")
@@ -232,9 +255,20 @@ def build_materialized_raw_node(
             if realization.mode == INPUT_SINGLE_LINK:
                 contract["links"] = 1
             else:
-                contract["default"] = _normalize_socket_default(socket.default_value, input_context)
+                contract["default"] = _normalize_socket_default(cast(_WritableDefaultSocket, socket).default_value, input_context)
             input_contracts.append(contract)
+    return input_contracts
 
+
+def _publish_raw_results(
+    node: Node,
+    bl_idname: str,
+    props: dict[str, object],
+    input_contracts: list[dict[str, object]],
+    prepared_outputs: list[_PreparedRawOutput],
+    outputs: _RawOutputs | None,
+) -> Value | tuple[Value, ...]:
+    """Write unchanged schema-v2 metadata after delivery and project the selected result carrier."""
     output_refs = tuple(item[2] for item in prepared_outputs)
     mode = RAW_MULTI_MODE if outputs is not None else RAW_SINGLE_MODE
     _write_raw_metadata(node, bl_idname, props, input_contracts, output_refs, mode)
@@ -245,8 +279,49 @@ def build_materialized_raw_node(
     return make_value(socket, out_typ)
 
 
-def read_existing_raw_group_input(node, *, props, inputs, output, typ, outputs,
-                                  context="node()"):
+def build_materialized_raw_node(
+    group: NodeTree,
+    *,
+    bl_idname: str,
+    props: dict[str, object],
+    inputs: _RawInputs,
+    output: object,
+    typ: NFType | None,
+    outputs: _RawOutputs | None,
+    x: float = 0,
+    y: float = 0,
+    context: str = "raw node",
+) -> Value | tuple[Value, ...]:
+    """Build a raw Blender node after full selector/contract preflight.
+
+    ``inputs`` is an ordered iterable of ``(selector, value_spec)`` pairs.
+    ``outputs`` is ``None`` for single-output mode or an ordered iterable of
+    ``(alias, selector, NFType)`` triples. Source selectors never become
+    persisted physical identity.
+    """
+    _preflight_raw_call(bl_idname, props, inputs, output, typ, outputs, context)
+    node = _create_raw_node(group, bl_idname, props, x, y, context)
+    # Resolve all sockets before applying any defaults or links.
+    prepared_inputs = _prepare_raw_inputs(group, node, inputs, context)
+    if outputs is not None:
+        prepared_outputs = _prepare_named_raw_outputs(node, outputs, context)
+    else:
+        prepared_outputs = [_prepare_single_raw_output(node, output, typ, context)]
+    # Physical failures remain owned by the existing generated-group transaction.
+    input_contracts = _deliver_raw_inputs(group, prepared_inputs, context)
+    return _publish_raw_results(node, bl_idname, props, input_contracts, prepared_outputs, outputs)
+
+
+def read_existing_raw_group_input(
+    node: Node,
+    *,
+    props: dict[str, object],
+    inputs: _RawInputs,
+    output: object,
+    typ: NFType | None,
+    outputs: _RawOutputs | None,
+    context: str = "node()",
+) -> Value | tuple[Value, ...]:
     """Read one retained Group Input without changing its RNA, links or metadata.
 
     The root compositor has selected the canonical physical node. This uses
@@ -288,7 +363,7 @@ def read_existing_raw_group_input(node, *, props, inputs, output, typ, outputs,
             raise CompileError(f"{context}: output aliases must be non-empty strings")
         _validate_public_type(out_typ, f"{context}: output type")
         label = _selector_label(selector)
-        socket = resolve_socket(node.outputs, selector, direction='output', context=context)
+        socket = resolve_socket(node_outputs(node), selector, direction='output', context=context)
         _validate_runtime_socket_type(socket, out_typ, direction='output', context=context, socket_name=label)
         _capture_physical_socket_ref(socket, direction='output', context=f"{context}: output {label}")
         _reject_duplicate_physical_socket(
@@ -299,7 +374,7 @@ def read_existing_raw_group_input(node, *, props, inputs, output, typ, outputs,
     return values if outputs is not None else values[0]
 
 
-def _selector_label(selector) -> str:
+def _selector_label(selector: object) -> str:
     """Return a user-facing diagnostic label for one normalized source selector."""
     if isinstance(selector, str):
         return repr(selector)
@@ -315,13 +390,13 @@ def _selector_label(selector) -> str:
     return repr(selector)
 
 
-def _direction_matches(socket, direction: str) -> bool:
+def _direction_matches(socket: NodeSocket, direction: str) -> bool:
     """Return whether *socket* belongs to the requested input/output direction."""
     actual_is_output = bool(getattr(socket, "is_output", direction == "output"))
     return actual_is_output if direction == "output" else not actual_is_output
 
 
-def _is_addressable_socket(socket, *, direction: str) -> bool:
+def _is_addressable_socket(socket: NodeSocket, *, direction: str) -> bool:
     """Return whether a Blender socket is an ordinary addressable data socket."""
     if not _direction_matches(socket, direction):
         return False
@@ -330,12 +405,12 @@ def _is_addressable_socket(socket, *, direction: str) -> bool:
     return not bool(socket.is_unavailable)
 
 
-def _addressable_sockets(sockets, *, direction: str):
+def _addressable_sockets(sockets: Iterable[NodeSocket], *, direction: str) -> tuple[NodeSocket, ...]:
     """Return the ordered source-addressable view of one Blender socket collection."""
     return tuple(socket for socket in sockets if _is_addressable_socket(socket, direction=direction))
 
 
-def resolve_socket(sockets, selector, *, direction, context):
+def resolve_socket(sockets: Iterable[NodeSocket], selector: object, *, direction: str, context: str) -> NodeSocket:
     """Resolve one normalized source selector to an addressable Blender socket."""
     if isinstance(selector, str):
         addressable = _addressable_sockets(sockets, direction=direction)
@@ -393,7 +468,7 @@ def resolve_socket(sockets, selector, *, direction, context):
     raise CompileError(f"{context}: invalid normalized {direction} socket selector {_selector_label(selector)}")
 
 
-def _capture_physical_socket_ref(socket, *, direction: str, context: str) -> RawPhysicalSocketRef:
+def _capture_physical_socket_ref(socket: NodeSocket, *, direction: str, context: str) -> RawPhysicalSocketRef:
     """Capture schema-v2 identity from one already-resolved declared socket."""
     if not _is_addressable_socket(socket, direction=direction):
         raise CompileError(f"{context}: resolved Blender socket is not addressable")
@@ -408,7 +483,9 @@ def _capture_physical_socket_ref(socket, *, direction: str, context: str) -> Raw
     return RawPhysicalSocketRef(identifier, socket_type)
 
 
-def _resolve_physical_socket_ref(sockets, ref, *, direction: str, context: str):
+def _resolve_physical_socket_ref(
+    sockets: Iterable[NodeSocket], ref: RawPhysicalSocketRef, *, direction: str, context: str
+) -> NodeSocket:
     """Resolve one schema-v2 persisted physical reference exactly and fail closed."""
     if not isinstance(ref, RawPhysicalSocketRef):
         raise TypeError("persisted raw socket reference must be RawPhysicalSocketRef")
@@ -434,18 +511,21 @@ def _resolve_physical_socket_ref(sockets, ref, *, direction: str, context: str):
     return socket
 
 
-def _reject_duplicate_physical_socket(existing, socket, *, context: str) -> None:
+def _reject_duplicate_physical_socket(existing: Iterable[NodeSocket], socket: NodeSocket, *, context: str) -> None:
     """Reject a second declared contract for the same Blender RNA socket."""
     if any(_same_blender_ref(candidate, socket) for candidate in existing):
         raise CompileError(context)
 
 
-def _validate_public_type(typ, context):
+def _validate_public_type(typ: object, context: str) -> None:
+    """Require a supported public NodeForge raw-socket type."""
     if typ not in _SUPPORTED_TYPES:
         raise CompileError(f"{context} must be a NodeForge type token")
 
 
-def _validate_runtime_socket_type(socket, typ, *, direction, context, socket_name):
+def _validate_runtime_socket_type(
+    socket: NodeSocket, typ: NFType | None, *, direction: str, context: str, socket_name: str
+) -> None:
     """Reject raw-node runtime declarations/links for unsupported or mismatched sockets."""
     socket_type = runtime_socket_nf_type(socket)
     bl_idname = getattr(socket, "bl_idname", "<unknown>")
@@ -457,11 +537,12 @@ def _validate_runtime_socket_type(socket, typ, *, direction, context, socket_nam
     if direction == "input" and socket_type == TYPE_FLOAT:
         allowed.add(TYPE_INT)
     if typ not in allowed:
-        expected = socket_type if len(allowed) == 1 else " or ".join(sorted(allowed))
+        expected = socket_type if len(allowed) == 1 else " or ".join(sorted(item.value for item in allowed))
         raise CompileError(f"{context}: {direction} socket {socket_name!r} expects {expected}, got {typ}")
 
 
-def _set_node_property(node, prop_name, prop_value, context):
+def _set_node_property(node: Node, prop_name: str, prop_value: object, context: str) -> None:
+    """Assign one declared RNA property and verify its normalized value."""
     if not isinstance(prop_name, str) or not prop_name:
         raise CompileError(f"{context}: property names must be non-empty strings")
     if prop_name.startswith("["):
@@ -484,7 +565,8 @@ def _set_node_property(node, prop_name, prop_value, context):
         raise CompileError(f"{context}: property {prop_name!r} was not assigned equivalently")
 
 
-def _require_multi_input(socket, context, socket_name):
+def _require_multi_input(socket: NodeSocket, context: str, socket_name: str) -> None:
+    """Require native multi-input metadata before delivering fanout links."""
     if hasattr(socket, "is_multi_input"):
         try:
             if not bool(socket.is_multi_input):
@@ -497,7 +579,9 @@ def _require_multi_input(socket, context, socket_name):
     raise CompileError(f"{context}: Blender did not expose multi-input metadata for socket {socket_name!r}")
 
 
-def _normalize_input_literal(literal, context, socket_name, *, socket=None):
+def _normalize_input_literal(
+    literal: object, context: str, socket_name: str, *, socket: NodeSocket | None = None
+) -> object:
     """Validate literals against the physical destination after semantic normalization."""
     is_color = socket is not None and runtime_socket_nf_type(socket) is TYPE_COLOR
     if isinstance(literal, tuple):
@@ -517,11 +601,13 @@ def _normalize_input_literal(literal, context, socket_name, *, socket=None):
     raise CompileError(f"{context}: unsupported literal default for input {socket_name!r}")
 
 
-def _normalize_socket_default(value, context):
+def _normalize_socket_default(value: object, context: str) -> object:
+    """Normalize one realized socket default for persisted raw metadata."""
     return _normalize_json_value(value, context)
 
 
-def _normalize_json_value(value, context="value"):
+def _normalize_json_value(value: object, context: str = "value") -> object:
+    """Detach supported scalar and sequence values for raw metadata."""
     if isinstance(value, bool):
         return bool(value)
     if isinstance(value, int) and not isinstance(value, bool):
@@ -534,16 +620,18 @@ def _normalize_json_value(value, context="value"):
         return [_normalize_json_value(v, context) for v in value]
     try:
         if not isinstance(value, (str, bytes)):
-            return [_normalize_json_value(v, context) for v in value]
+            return [_normalize_json_value(v, context) for v in cast(Iterable[object], value)]
     except Exception:
-        pass
+        _logger.debug("%s: could not normalize %s as a raw metadata sequence",
+                      context, type(value).__name__, exc_info=True)
     raise CompileError(f"{context}: value is not supported by raw-node metadata")
 
 
-def _normalized_equal(a, b):
+def _normalized_equal(a: object, b: object) -> bool:
+    """Compare normalized values with the existing float tolerance."""
     if isinstance(a, float) or isinstance(b, float):
         try:
-            return abs(float(a) - float(b)) <= 1e-6
+            return abs(float(cast(float, a)) - float(cast(float, b))) <= 1e-6
         except Exception:
             return False
     if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
@@ -558,17 +646,24 @@ def _serialize_physical_socket_ref(ref: RawPhysicalSocketRef) -> dict[str, str]:
     return {"identifier": ref.identifier, "socket_type": ref.socket_type}
 
 
-def _parse_physical_socket_ref(value, *, context: str) -> RawPhysicalSocketRef:
+def _parse_physical_socket_ref(value: object, *, context: str) -> RawPhysicalSocketRef:
     """Parse one schema-v2 raw socket reference from JSON-compatible data."""
     if not isinstance(value, dict):
         raise CompileError(f"{context}: raw socket reference must be an object")
     try:
-        return RawPhysicalSocketRef(value.get("identifier"), value.get("socket_type"))
+        return RawPhysicalSocketRef(cast(str, value.get("identifier")), cast(str, value.get("socket_type")))
     except (TypeError, ValueError) as exc:
         raise CompileError(f"{context}: invalid raw socket reference: {exc}") from exc
 
 
-def _write_raw_metadata(node, bl_idname, props, inputs, outputs, mode):
+def _write_raw_metadata(
+    node: Node,
+    bl_idname: str,
+    props: dict[str, object],
+    inputs: list[dict[str, object]],
+    outputs: tuple[RawPhysicalSocketRef, ...],
+    mode: str,
+) -> None:
     """Write one complete schema-v2 raw-node metadata record."""
     try:
         node[RAW_NODE_PROP] = True
@@ -582,11 +677,13 @@ def _write_raw_metadata(node, bl_idname, props, inputs, outputs, mode):
         raise CompileError(f"raw node metadata could not be written for {bl_idname!r}: {exc}") from exc
 
 
-def _json_dumps(value):
+def _json_dumps(value: object) -> str:
+    """Encode raw metadata with stable ordering and compact separators."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
 
-def _json_loads_node(node, key, default=None):
+def _json_loads_node(node: Node, key: str, default: object = None) -> object:
+    """Read JSON metadata or return the supplied missing-value default."""
     try:
         raw = node.get(key, None)
     except Exception:
@@ -596,26 +693,27 @@ def _json_loads_node(node, key, default=None):
             return default
         raise CompileError(f"raw node metadata {key!r} is missing on {getattr(node, 'name', '<node>')}")
     try:
-        return json.loads(raw)
+        return json.loads(cast(str, raw))
     except Exception as exc:
         raise CompileError(f"raw node metadata {key!r} is invalid JSON") from exc
 
 
-def is_raw_node(node):
+def is_raw_node(node: Node) -> bool:
+    """Read the raw-node marker without propagating unavailable RNA access."""
     try:
         return bool(node.get(RAW_NODE_PROP, False))
     except Exception:
         return False
 
 
-def _validate_raw_mode(mode, *, context: str) -> str:
+def _validate_raw_mode(mode: str, *, context: str) -> str:
     """Validate one persisted raw-node output mode."""
     if mode not in {RAW_SINGLE_MODE, RAW_MULTI_MODE}:
         raise CompileError(f"{context}: invalid raw output mode {mode!r}")
     return mode
 
 
-def raw_node_spec(node):
+def raw_node_spec(node: Node) -> dict[str, object]:
     """Parse one versioned raw-node metadata record without mutating the node."""
     if not is_raw_node(node):
         raise CompileError("node is not marked as a NodeForge raw node")
@@ -684,7 +782,7 @@ def raw_node_spec(node):
     }
 
 
-def _same_blender_ref(left, right):
+def _same_blender_ref(left: bpy_struct, right: bpy_struct) -> bool:
     """Return true for distinct Python proxies wrapping the same Blender RNA object."""
     if left is right:
         return True
@@ -692,7 +790,7 @@ def _same_blender_ref(left, right):
         if left == right:
             return True
     except Exception:
-        pass
+        _logger.debug("Could not compare Blender references by equality; trying native pointers", exc_info=True)
     try:
         return left.as_pointer() == right.as_pointer()
     except Exception:

@@ -2,6 +2,17 @@
 
 from __future__ import annotations
 
+import logging
+
+from typing import TYPE_CHECKING, Iterable, TypeAlias, TypedDict, cast
+
+if TYPE_CHECKING:
+    from bpy.types import (
+        ID, NodeTree, GeometryNodeGroup, Mesh, Curve, Object,
+        BlendDataCurves, BlendDataMeshes, BlendDataObjects, BlendDataNodeTrees,
+    )
+    from .mesh_compute.runtime import PreparedMeshComputeStage
+
 import json
 import uuid
 import warnings
@@ -11,6 +22,21 @@ import bpy
 from .group_authority import is_authority_ineligible_group
 
 
+_logger = logging.getLogger(__name__)
+
+
+class ResourceManifest(TypedDict):
+    """Persist the validated generation and its ordered resource references."""
+
+    schema_version: int
+    owner_group_uuid: str
+    generation_uuid: str
+    resources: list[dict[str, str]]
+
+
+_IDCollection: TypeAlias = "BlendDataCurves | BlendDataMeshes | BlendDataObjects | BlendDataNodeTrees"
+
+
 GROUP_MANIFEST_PROP = "nodeforge_generated_resources_v1"
 ID_METADATA_PROP = "nodeforge_generated_id_v1"
 SCHEMA_VERSION = 1
@@ -18,15 +44,16 @@ SCHEMA_VERSION = 1
 # Same-process provenance. Copied datablocks inherit ID properties; only IDs
 # that this process actually created and committed can be automatically
 # retired. After reopening a .blend, ambiguous preexisting IDs are preserved.
-_SESSION_COMMITTED_IDS: dict[int, tuple[object, GeneratedResourceRef]] = {}
+_SESSION_COMMITTED_IDS: dict[int, tuple[ID, GeneratedResourceRef]] = {}
 
 
-def _physical_identity(id_obj) -> int:
+def _physical_identity(id_obj: ID) -> int:
     """Use Blender's stable datablock pointer, not its mutable display name."""
     return id_obj.as_pointer()
 
 
-def _json_load(value):
+def _json_load(value: object) -> dict[str, object] | None:
+    """Read mapping metadata while preserving invalid-value fallbacks."""
     if not value:
         return None
     if isinstance(value, str):
@@ -40,21 +67,25 @@ def _json_load(value):
     return None
 
 
-def _json_dump(data) -> str:
+def _json_dump(data: object) -> str:
+    """Encode ownership metadata with stable ordering."""
     return json.dumps(data, sort_keys=True, separators=(",", ":"))
 
 
 
-def _id_collection(kind: str):
+def _id_collection(kind: str) -> _IDCollection | None:
+    """Select the native ID collection for one supported resource kind."""
     if kind == "CURVE":
-        return bpy.data.curves
-    if kind == "MESH":
-        return bpy.data.meshes
-    if kind == "OBJECT":
-        return bpy.data.objects
-    if kind == "NODE_GROUP":
-        return bpy.data.node_groups
-    return None
+        collection = bpy.data.curves
+    elif kind == "MESH":
+        collection = bpy.data.meshes
+    elif kind == "OBJECT":
+        collection = bpy.data.objects
+    elif kind == "NODE_GROUP":
+        collection = bpy.data.node_groups
+    else:
+        return None
+    return collection
 
 
 @dataclass(frozen=True)
@@ -67,7 +98,8 @@ class GeneratedResourceRef:
     generation_uuid: str
     role: str
 
-    def to_dict(self):
+    def to_dict(self) -> dict[str, str]:
+        """Return the stable serialized fields of this resource reference."""
         return {
             "kind": self.kind,
             "name": self.name,
@@ -77,7 +109,8 @@ class GeneratedResourceRef:
         }
 
     @classmethod
-    def from_dict(cls, data):
+    def from_dict(cls, data: object) -> GeneratedResourceRef | None:
+        """Validate one serialized resource reference or return None."""
         if not isinstance(data, dict):
             return None
         kind = data.get("kind")
@@ -97,10 +130,11 @@ class GeneratedResourceTransaction:
     owner_group_uuid: str
     generation_uuid: str = field(default_factory=lambda: uuid.uuid4().hex)
     resources: list[GeneratedResourceRef] = field(default_factory=list)
-    _owned_ids: list[tuple[object, str]] = field(default_factory=list)
+    _owned_ids: list[tuple[ID, str]] = field(default_factory=list)
     committed: bool = False
+    mesh_compute_stage: PreparedMeshComputeStage | None = field(default=None, init=False, repr=False, compare=False)
 
-    def add(self, id_obj, kind: str, role: str) -> GeneratedResourceRef:
+    def add(self, id_obj: ID, kind: str, role: str) -> GeneratedResourceRef:
         """Own one exact new ID before publishing generated-resource metadata."""
         if kind not in {"CURVE", "MESH", "OBJECT", "NODE_GROUP"}:
             raise ValueError("generated resource kind must be CURVE, MESH, OBJECT, or NODE_GROUP")
@@ -120,7 +154,7 @@ class GeneratedResourceTransaction:
         self.resources.append(ref)
         return ref
 
-    def manifest(self, *, empty: bool = False):
+    def manifest(self, *, empty: bool = False) -> ResourceManifest:
         """Return the persisted manifest represented by this transaction."""
         return build_manifest(
             self.owner_group_uuid,
@@ -128,7 +162,7 @@ class GeneratedResourceTransaction:
             generation_uuid=self.generation_uuid,
         )
 
-    def rollback(self):
+    def rollback(self) -> None:
         """Best-effort remove every uncommitted exact ID in reverse creation order."""
         if self.committed:
             return
@@ -150,7 +184,7 @@ class GeneratedResourceTransaction:
                 f"Generated-resource rollback failed for {len(failures)} ID(s): {summary}"
             ) from failures[0][2]
 
-    def mark_committed(self):
+    def mark_committed(self) -> None:
         """Record exact committed IDs for safe same-session retirement."""
         self.committed = True
         for id_obj, kind in self._owned_ids:
@@ -160,15 +194,28 @@ class GeneratedResourceTransaction:
                     break
 
 
-def _remove_owned_id_exact(id_obj, kind: str) -> None:
-    """Remove one exact transaction-owned Blender ID without metadata lookup."""
-    collection = _id_collection(kind)
-    if collection is None:
+def _remove_owned_id_exact(id_obj: ID, kind: str) -> None:
+    """Remove an exact owned ID through its corresponding native collection.
+
+    Kind/ID pairs come from fixed native constructors during rollback, or from
+    verified membership of the kind's collection during committed retirement.
+    """
+    if kind == "CURVE":
+        bpy.data.curves.remove(cast("Curve", id_obj), do_unlink=True)
+    elif kind == "MESH":
+        bpy.data.meshes.remove(cast("Mesh", id_obj), do_unlink=True)
+    elif kind == "OBJECT":
+        bpy.data.objects.remove(cast("Object", id_obj), do_unlink=True)
+    elif kind == "NODE_GROUP":
+        bpy.data.node_groups.remove(cast("NodeTree", id_obj), do_unlink=True)
+    else:
         raise ValueError(f"unsupported generated resource kind {kind!r}")
-    collection.remove(id_obj, do_unlink=True)
 
 
-def build_manifest(owner_group_uuid: str, resources: list[dict], *, generation_uuid: str | None = None):
+def build_manifest(
+    owner_group_uuid: str, resources: list[dict[str, str]], *, generation_uuid: str | None = None
+) -> ResourceManifest:
+    """Build one generation manifest from ordered serialized references."""
     return {
         "schema_version": SCHEMA_VERSION,
         "owner_group_uuid": owner_group_uuid,
@@ -177,14 +224,16 @@ def build_manifest(owner_group_uuid: str, resources: list[dict], *, generation_u
     }
 
 
-def read_group_manifest(group):
+def read_group_manifest(group: NodeTree) -> ResourceManifest | None:
+    """Read and validate a group manifest without propagating invalid metadata."""
     try:
         return _normalize_manifest(_json_load(group.get(GROUP_MANIFEST_PROP)))
     except Exception:
         return None
 
 
-def _normalize_manifest(data):
+def _normalize_manifest(data: object) -> ResourceManifest | None:
+    """Validate persisted ownership and normalize every resource reference."""
     if not isinstance(data, dict) or data.get("schema_version") != SCHEMA_VERSION:
         return None
     owner = data.get("owner_group_uuid")
@@ -202,28 +251,29 @@ def _normalize_manifest(data):
     return build_manifest(owner, resources, generation_uuid=str(data.get("generation_uuid") or ""))
 
 
-def ensure_owner_group_uuid(group) -> str:
+def ensure_owner_group_uuid(group: NodeTree) -> str:
     manifest = read_group_manifest(group)
     if manifest is not None:
         return manifest["owner_group_uuid"]
     return uuid.uuid4().hex
 
 
-def write_group_manifest(group, manifest) -> None:
+def write_group_manifest(group: NodeTree, manifest: object) -> None:
     group[GROUP_MANIFEST_PROP] = _json_dump(_normalize_manifest(manifest) or manifest)
 
 
-def write_empty_manifest(group, owner_group_uuid: str) -> None:
+def write_empty_manifest(group: NodeTree, owner_group_uuid: str) -> None:
     write_group_manifest(group, build_manifest(owner_group_uuid, []))
 
 
-def clear_group_manifest(group) -> None:
+def clear_group_manifest(group: NodeTree) -> None:
     """Remove a present manifest; propagate failure to the owning operation."""
     if GROUP_MANIFEST_PROP in group:
         del group[GROUP_MANIFEST_PROP]
 
 
-def manifest_resources(manifest) -> list[GeneratedResourceRef]:
+def manifest_resources(manifest: object) -> list[GeneratedResourceRef]:
+    """Read ordered validated resource references from a manifest."""
     manifest = _normalize_manifest(manifest)
     if manifest is None:
         return []
@@ -235,7 +285,8 @@ def manifest_resources(manifest) -> list[GeneratedResourceRef]:
     return result
 
 
-def _write_id_metadata(id_obj, ref: GeneratedResourceRef) -> None:
+def _write_id_metadata(id_obj: ID, ref: GeneratedResourceRef) -> None:
+    """Persist ownership metadata on the exact generated ID."""
     id_obj[ID_METADATA_PROP] = _json_dump({
         "schema_version": SCHEMA_VERSION,
         "kind": ref.kind,
@@ -246,7 +297,7 @@ def _write_id_metadata(id_obj, ref: GeneratedResourceRef) -> None:
     })
 
 
-def read_id_metadata(id_obj):
+def read_id_metadata(id_obj: ID) -> GeneratedResourceRef | None:
     try:
         data = _json_load(id_obj.get(ID_METADATA_PROP))
     except Exception:
@@ -259,7 +310,7 @@ def read_id_metadata(id_obj):
     return ref
 
 
-def _lookup_ref(ref: GeneratedResourceRef):
+def _lookup_ref(ref: GeneratedResourceRef) -> ID | None:
     collection = _id_collection(ref.kind)
     if collection is None:
         return None
@@ -277,7 +328,7 @@ def _metadata_matches_ref(meta: GeneratedResourceRef | None, ref: GeneratedResou
     )
 
 
-def _authoritative_object_refs(group) -> set:
+def _authoritative_object_refs(group: NodeTree) -> set[ID]:
     """Collect actual ObjectInfo pointers; generated labels alone are not proof."""
     result = set()
     for node in getattr(group, "nodes", ()):
@@ -289,7 +340,7 @@ def _authoritative_object_refs(group) -> set:
     return result
 
 
-def capture_owned_resource_ids(group, manifest):
+def capture_owned_resource_ids(group: NodeTree, manifest: object) -> tuple[tuple[GeneratedResourceRef, ID], ...]:
     """Capture exact physically linked IDs before an authoritative group is changed.
 
     Manifest names locate candidates but never confer deletion rights: the
@@ -330,7 +381,7 @@ def capture_owned_resource_ids(group, manifest):
     return tuple(verified)
 
 
-def _has_external_object_ref(obj, *, retired_owner_group=None) -> bool:
+def _has_external_object_ref(obj: ID, *, retired_owner_group: NodeTree | None = None) -> bool:
     """Do not delete a proxy used by a different user-authored node group."""
     for group in bpy.data.node_groups:
         if group is retired_owner_group:
@@ -340,7 +391,7 @@ def _has_external_object_ref(obj, *, retired_owner_group=None) -> bool:
     return False
 
 
-def _other_object_users(data_block) -> bool:
+def _other_object_users(data_block: ID) -> bool:
     """Any Object not physically captured as a retired proxy blocks data removal."""
     for obj in bpy.data.objects:
         try:
@@ -351,7 +402,7 @@ def _other_object_users(data_block) -> bool:
     return False
 
 
-def _delete_captured_ref(ref, id_obj, *, owner_group=None) -> bool:
+def _delete_captured_ref(ref: GeneratedResourceRef, id_obj: ID, *, owner_group: NodeTree | None = None) -> bool:
     """Retire a captured physical ID only if no external references remain."""
     if not _metadata_matches_ref(read_id_metadata(id_obj), ref):
         return False
@@ -371,7 +422,7 @@ def _delete_captured_ref(ref, id_obj, *, owner_group=None) -> bool:
             if _has_external_object_ref(id_obj, retired_owner_group=owner_group):
                 return False
             physical_id = _physical_identity(id_obj)
-            coll.remove(id_obj, do_unlink=True)
+            _remove_owned_id_exact(id_obj, ref.kind)
             _SESSION_COMMITTED_IDS.pop(physical_id, None)
             return True
         if ref.kind in {"MESH", "CURVE"}:
@@ -381,11 +432,11 @@ def _delete_captured_ref(ref, id_obj, *, owner_group=None) -> bool:
             if any(getattr(mod, "node_group", None) is id_obj
                    for obj in bpy.data.objects for mod in obj.modifiers):
                 return False
-            if any(node.node_tree is id_obj for group in bpy.data.node_groups
+            if any(cast("GeometryNodeGroup", node).node_tree is id_obj for group in bpy.data.node_groups
                    for node in group.nodes if getattr(node, "bl_idname", None) == "GeometryNodeGroup"):
                 return False
         physical_id = _physical_identity(id_obj)
-        coll.remove(id_obj, do_unlink=True)
+        _remove_owned_id_exact(id_obj, ref.kind)
         _SESSION_COMMITTED_IDS.pop(physical_id, None)
         return True
     except ReferenceError:
@@ -397,12 +448,14 @@ def delete_generated_ref(ref: GeneratedResourceRef) -> bool:
     return False
 
 
-def delete_generated_id_object(id_obj, *, expected_owner_group_uuid: str | None = None) -> bool:
+def delete_generated_id_object(id_obj: ID, *, expected_owner_group_uuid: str | None = None) -> bool:
     """Reject metadata-only deletion, even when the object retains a valid UUID."""
     return False
 
 
-def cleanup_previous_after_commit(old_manifest, new_manifest, *, captured_ids=()) -> None:
+def cleanup_previous_after_commit(
+    old_manifest: object, new_manifest: object, *, captured_ids: Iterable[tuple[GeneratedResourceRef, ID]] = ()
+) -> None:
     """Retire only old exact IDs captured from the authoritative group before cutover."""
     new_keys = {(r.kind, r.name, r.owner_group_uuid, r.generation_uuid) for r in manifest_resources(new_manifest)}
     eligible = [(ref, id_obj) for ref, id_obj in captured_ids
@@ -445,13 +498,14 @@ def _can_access_blender_id_collections() -> bool:
     return True
 
 
-def cleanup_restart_orphans_deferred():
+def cleanup_restart_orphans_deferred() -> None:
     """Run restart-orphan cleanup immediately when possible, otherwise defer until bpy.data is unrestricted."""
     if _can_access_blender_id_collections():
         cleanup_restart_orphans()
         return None
 
-    def _run_when_unrestricted():
+    def _run_when_unrestricted() -> float | None:
+        """Retry cleanup once Blender exposes its ID collections."""
         if not _can_access_blender_id_collections():
             return 0.1
         cleanup_restart_orphans()
@@ -460,7 +514,7 @@ def cleanup_restart_orphans_deferred():
     try:
         bpy.app.timers.register(_run_when_unrestricted, first_interval=0.0)
     except Exception:
-        pass
+        _logger.warning("Could not register deferred generated-resource restart cleanup", exc_info=True)
     return None
 
 def cleanup_restart_orphans() -> None:
@@ -476,7 +530,7 @@ def cleanup_restart_orphans() -> None:
     live = live_manifest_resource_keys()
     suspects = []
     for kind in ("OBJECT", "CURVE", "MESH", "NODE_GROUP"):
-        for obj in list(_id_collection(kind)):
+        for obj in list(cast(_IDCollection, _id_collection(kind))):
             meta = read_id_metadata(obj)
             if meta is None or meta.kind != kind:
                 continue

@@ -1,3 +1,3 @@
 """Canonical NodeForge release version."""
 
-NODEFORGE_VERSION = (0, 113, 2)
+NODEFORGE_VERSION = (0, 113, 4)

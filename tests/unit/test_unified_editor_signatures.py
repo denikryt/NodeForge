@@ -68,7 +68,6 @@ def test_directory_member_completes_as_module_not_callable(index):
 def test_no_legacy_root_input_completion(index):
     """Old root-interface operations no longer appear as DSL callable completions."""
     names = index.symbols('') ['']
-    assert 'input_float' not in names
     assert 'output' not in names
 
 def test_extension_signature_displays_none_as_optional_without_changing_required_defaults():
@@ -128,7 +127,7 @@ def test_unresolved_source_does_not_change_core_or_parameter_contract(index):
     assert local.signatures[0].parameters[1].keyword == 'offset'
 
 def test_root_input_completion_and_help(index):
-    """Input is available as a new directive, without restoring input_* spellings."""
+    """Input is available as a new directive, with its own signature and completion."""
     hint = _at("size = inpu|", index)
     assert any(candidate.insert == "input" for candidate in hint.candidates)
     hint = _at("size = input(|", index)

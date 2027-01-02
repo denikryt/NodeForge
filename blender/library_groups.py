@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
-import bpy
+
+if TYPE_CHECKING:
+    from bpy.types import NodeTree, GeometryNodeGroup, NodeSocket
+    from ..semantic.source_callables import PreparedSourceCallable
+    from ..semantic.source_callable_session import SourceCallableSession
+    from .group_backend import BlenderGroupBuildTransaction, BlenderGroupBackend
 
 from ..core.errors import CompileError, InternalCompilerError
 from .group_authority import is_authority_ineligible_group, find_unique_authoritative_group
@@ -34,7 +39,7 @@ from ..environment.catalog import _validate_resolved_record, load_library_entry_
 
 
 if TYPE_CHECKING:
-    from ..environment.resolved_environment import ResolvedEnvironment
+    from ..semantic.services import SourceEnvironment
 
 _logger = logging.getLogger(__name__)
 
@@ -46,14 +51,14 @@ def display_name_for_function(name: str) -> str:
     return "".join(part[:1].upper() + part[1:] for part in parts)
 
 
-def display_name_for_group(group) -> str:
+def display_name_for_group(group: NodeTree) -> str:
     """Return a clean title for a generated function node group."""
     try:
         module_name = group.get("nodeforge_module_name")
         if isinstance(module_name, str) and "." in module_name:
             return module_name
     except Exception:
-        pass
+        _logger.debug("Could not read nodeforge_module_name for function-group display; trying fallback names", exc_info=True)
     try:
         local_name = group.get("nodeforge_local_function_name")
     except Exception:
@@ -75,7 +80,7 @@ def display_name_for_group(group) -> str:
     return name
 
 
-def apply_function_node_display_name(node, function_group) -> None:
+def apply_function_node_display_name(node: GeometryNodeGroup, function_group: NodeTree) -> None:
     """Set the visible node title to a clean entry name instead of an internal id."""
     title = display_name_for_group(function_group)
     try:
@@ -88,7 +93,7 @@ def apply_function_node_display_name(node, function_group) -> None:
         _logger.warning("Could not set node label for %s", title, exc_info=True)
 
 
-def apply_function_group_display_name(group, function_name: str):
+def apply_function_group_display_name(group: NodeTree, function_name: str) -> NodeTree:
     """Rename legacy function groups to a clean user-facing name when safe."""
     title = display_name_for_function(function_name)
     try:
@@ -137,17 +142,17 @@ def _group_name_for_record(record: "LibraryEntryRecord") -> str:
         return _group_name(record.namespace, record.name)
     package_part = _safe_package_component(record.package_id)
     return f"NodeForge.package.{package_part}.{record.namespace}.{record.name}"
-def _input_sockets(node):
+def _input_sockets(node: GeometryNodeGroup) -> list[NodeSocket]:
     """Return real, non-hidden input sockets for a group node."""
     return [s for s in node.inputs if not getattr(s, "is_output", False) and getattr(s, "enabled", True) and not getattr(s, "hide", False)]
 
 
-def _output_sockets(node):
+def _output_sockets(node: GeometryNodeGroup) -> list[NodeSocket]:
     """Return real, non-hidden output sockets for a group node."""
     return [s for s in node.outputs if getattr(s, "is_output", True) and getattr(s, "enabled", True) and not getattr(s, "hide", False)]
 
 
-def _group_catalog_provenance(group) -> tuple[str, str]:
+def _group_catalog_provenance(group: NodeTree) -> tuple[str, str]:
     """Return authoritative catalog namespace/name stored on a materialized group."""
     if is_authority_ineligible_group(group):
         raise CompileError("Selected node group is transaction-private or was not published")
@@ -162,8 +167,11 @@ def _group_catalog_provenance(group) -> tuple[str, str]:
 
 
 def resolve_reloadable_library_entry(
-    group, namespace: str | None = None, name: str | None = None,
-    *, resolved_environment: ResolvedEnvironment,
+    group: NodeTree,
+    namespace: str | None = None,
+    name: str | None = None,
+    *,
+    resolved_environment: SourceEnvironment,
 ) -> LibraryEntryRecord:
     """Resolve persisted ownership from the supplied compilation snapshot."""
     stored_namespace, stored_name = _group_catalog_provenance(group)
@@ -189,7 +197,9 @@ def resolve_reloadable_library_entry(
         local_catalog._raise_if_failed()
         record = None if local_catalog.local_index is None else local_catalog.local_index.find_origin(origin)
     elif namespace == "functions":
-        record = resolved_environment.package_function_record(package_id, name)
+        package = resolved_environment.package_by_id(cast(str, package_id))
+        export = None if package is None else (package.find_path(name) if "." in name else package.find(name))
+        record = None if export is None else export.record
     elif namespace == "examples":
         selected = resolved_environment.catalog("examples")
         selected._raise_if_failed()
@@ -208,7 +218,7 @@ def resolve_reloadable_library_entry(
     return validate_reloadable_library_entry_record(group, record)
 
 
-def validate_reloadable_library_entry_record(group, record: LibraryEntryRecord) -> LibraryEntryRecord:
+def validate_reloadable_library_entry_record(group: NodeTree, record: LibraryEntryRecord) -> LibraryEntryRecord:
     """Validate an exact selected record against an existing group's provenance."""
     _validate_resolved_record(record)
     stored_namespace, stored_name = _group_catalog_provenance(group)
@@ -247,7 +257,9 @@ def validate_reloadable_library_entry_record(group, record: LibraryEntryRecord) 
     return record
 
 
-def update_materialized_library_entry_group(namespace: str, name: str, group, group_backend):
+def update_materialized_library_entry_group(
+    namespace: str, name: str, group: NodeTree, group_backend: BlenderGroupBackend
+) -> NodeTree:
     """Recompile the current editable catalog source into an existing root group."""
     session = group_backend.new_source_callable_session()
     record = resolve_reloadable_library_entry(
@@ -259,8 +271,12 @@ def update_materialized_library_entry_group(namespace: str, name: str, group, gr
 
 
 def update_materialized_library_entry_group_for_record(
-    record: LibraryEntryRecord, group, group_backend, *, source_callable_session=None,
-):
+    record: LibraryEntryRecord,
+    group: NodeTree,
+    group_backend: BlenderGroupBackend,
+    *,
+    source_callable_session: SourceCallableSession | None = None,
+) -> NodeTree:
     """Update an existing root group through one prepared semantic compilation."""
     validate_reloadable_library_entry_record(group, record)
     _validate_selected_library_owner(
@@ -292,7 +308,7 @@ def update_materialized_library_entry_group_for_record(
     return FunctionMaterializer(group_backend=group_backend).update_library_group(spec)
 
 
-def _write_package_metadata(group, record: LibraryEntryRecord) -> None:
+def _write_package_metadata(group: NodeTree, record: LibraryEntryRecord) -> None:
     """Record package ownership metadata on materialized library groups."""
     group["nodeforge_library_namespace"] = record.namespace
     group["nodeforge_library_name"] = record.name
@@ -310,7 +326,7 @@ def _write_package_metadata(group, record: LibraryEntryRecord) -> None:
         group["nodeforge_package_version"] = record.package_version
 
 
-def _library_metadata_matches(group, record: LibraryEntryRecord, *, instance_key: str | None) -> bool:
+def _library_metadata_matches(group: NodeTree, record: LibraryEntryRecord, *, instance_key: str | None) -> bool:
     """Return True when *group* is the exact metadata owner for *record*."""
     try:
         if group.get("nodeforge_library_namespace") != record.namespace:
@@ -335,7 +351,12 @@ def _library_metadata_matches(group, record: LibraryEntryRecord, *, instance_key
         return False
 
 
-def _find_owned_library_entry_group(record: LibraryEntryRecord, *, instance_key: str | None = None, transaction=None):
+def _find_owned_library_entry_group(
+    record: LibraryEntryRecord,
+    *,
+    instance_key: str | None = None,
+    transaction: BlenderGroupBuildTransaction | None = None,
+) -> NodeTree | None:
     """Find the sole live imported function group by ownership metadata."""
     return find_unique_authoritative_group(
         lambda group: _library_metadata_matches(group, record, instance_key=instance_key),
@@ -345,7 +366,9 @@ def _find_owned_library_entry_group(record: LibraryEntryRecord, *, instance_key:
     )
 
 
-def _validate_selected_library_owner(group, record, *, instance_key: str):
+def _validate_selected_library_owner(
+    group: NodeTree, record: LibraryEntryRecord, *, instance_key: str
+) -> NodeTree | None:
     """Reject ambiguous copies or a detached selected group before source mutation."""
     function_id = library_function_id_for_record(record)
     authoritative = group.get(FUNCTION_DEFINITION_OWNER_PROP)
@@ -376,7 +399,9 @@ def _validate_library_function_id(function_id: FunctionId, record: LibraryEntryR
 
 
 def _direct_library_compilation_identity(
-    function_id: FunctionId, *, instance_key: str | None = None,
+    function_id: FunctionId,
+    *,
+    instance_key: str | None = None,
 ) -> GroupCompilationIdentity:
     """Prepare a catalog definition, retaining a selected Local occurrence on reload."""
     owner_scope = direct_library_owner_scope_for_id(function_id, instance_key=instance_key)
@@ -392,7 +417,7 @@ def _direct_library_compilation_identity(
 def materialize_prepared_library_callable(
     record: LibraryEntryRecord,
     materializer: FunctionMaterializer,
-    prepared_callable,
+    prepared_callable: PreparedSourceCallable,
     *,
     materialization: IRFunctionMaterialization | None,
     materialization_context: FunctionMaterializationContext,
@@ -425,12 +450,12 @@ def materialize_prepared_library_callable(
 
 def get_or_create_library_entry_group_for_record(
     record: LibraryEntryRecord,
-    group_backend,
+    group_backend: BlenderGroupBackend,
     *,
     materialization: IRFunctionMaterialization | None = None,
     function_id: FunctionId | None = None,
     materialization_context: FunctionMaterializationContext | None = None,
-    prepared_callable=None,
+    prepared_callable: PreparedSourceCallable | None = None,
 ) -> MaterializedFunctionGroup:
     """Materialize an editable source definition from prepared semantics."""
     _validate_resolved_record(record)
@@ -444,7 +469,7 @@ def get_or_create_library_entry_group_for_record(
             raise InternalCompilerError("Internal error: prepared source call requires materialization context")
         return materialize_prepared_library_callable(
             record,
-            group_backend,
+            FunctionMaterializer(group_backend=group_backend),
             prepared_callable,
             materialization=materialization,
             materialization_context=materialization_context,
@@ -481,7 +506,7 @@ def get_or_create_library_entry_group_for_record(
 
 
 
-def materialize_library_entry_group_for_record(record: LibraryEntryRecord, group_backend):
+def materialize_library_entry_group_for_record(record: LibraryEntryRecord, group_backend: BlenderGroupBackend) -> NodeTree:
     """Create/update a GeometryNodeTree from one exact resolved catalog record."""
     _validate_resolved_record(record)
     namespace = record.namespace

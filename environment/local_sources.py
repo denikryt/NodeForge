@@ -265,12 +265,8 @@ def find_local_entry_record(name: str) -> LibraryEntryRecord | None:
 
 
 
-def local_browser_records(current_path: str = "") -> list[dict[str, object]]:
-    """Return direct children for the Local mini file browser's current directory."""
-    managed_root = _canonical_path(ensure_local_catalog_dir())
-    linked_folders = local_source_roots(include_missing=True)[1:]
-    linked_files = local_source_files(include_missing=True)
-
+def _local_browser_location(current_path, managed_root, linked_folders):
+    """Resolve the selected directory against managed and linked roots, retaining fallback behavior."""
     location = _canonical_path(current_path) if current_path else None
     if location is None:
         directory = managed_root
@@ -300,11 +296,11 @@ def local_browser_records(current_path: str = "") -> list[dict[str, object]]:
         else:
             source_root, managed, source_label = allowed
             directory = location
+    return directory, managed, source_root, source_label, location
 
-    # The browser shows direct children only. Full Local discovery also traverses
-    # unrelated linked trees and parses every Python utility in them; reserve that
-    # complete snapshot for semantic imports and compilation, not a UI refresh.
-    children = sorted(directory.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
+
+def _local_browser_candidates(children, source_root, location, linked_files):
+    """Select visible direct-child files and root-level links before one source discovery."""
     candidates = []
     for path in children:
         if path.name.startswith(("_", ".")) or path.is_dir():
@@ -320,10 +316,11 @@ def local_browser_records(current_path: str = "") -> list[dict[str, object]]:
             candidates.append(path)
     if location is None:
         candidates.extend(Path(record["path"]) for record in linked_files)
-    script_by_path = {
-        _path_key(record.path): record
-        for record in catalog.discover_local_sources((), candidates)[0]
-    }
+    return candidates
+
+
+def _local_browser_child_rows(children, script_by_path, source_root, source_label, managed):
+    """Project the already sorted direct children into folder and source rows."""
     rows: list[dict[str, object]] = []
     for path in children:
         if path.name.startswith("_") or path.name.startswith("."):
@@ -353,41 +350,68 @@ def local_browser_records(current_path: str = "") -> list[dict[str, object]]:
             "source_label": source_label,
             "managed": managed,
         })
+    return rows
 
-    if location is None:
-        for entry in linked_folders:
-            path = _canonical_path(entry["path"])
+
+def _local_browser_linked_rows(linked_folders, linked_files, script_by_path):
+    """Project linked folders and files in registry order after the managed children."""
+    rows = []
+    for entry in linked_folders:
+        path = _canonical_path(entry["path"])
+        rows.append({
+            "name": str(entry["label"]),
+            "kind": "linked_folder" if entry["exists"] else "missing_linked_folder",
+            "path": str(path),
+            "folder_path": "",
+            "root_path": str(path),
+            "source_label": str(entry["label"]),
+            "managed": False,
+        })
+    for entry in linked_files:
+        path = _canonical_path(entry["path"])
+        record = script_by_path.get(_path_key(path))
+        if record is not None:
             rows.append({
-                "name": str(entry["label"]),
-                "kind": "linked_folder" if entry["exists"] else "missing_linked_folder",
-                "path": str(path),
-                "folder_path": "",
-                "root_path": str(path),
-                "source_label": str(entry["label"]),
+                **record.as_dict(),
+                "kind": "linked_script",
+                "root_path": str(path.parent),
+                "source_label": "",
                 "managed": False,
             })
-        for entry in linked_files:
-            path = _canonical_path(entry["path"])
-            record = script_by_path.get(_path_key(path))
-            if record is not None:
-                rows.append({
-                    **record.as_dict(),
-                    "kind": "linked_script",
-                    "root_path": str(path.parent),
-                    "source_label": "",
-                    "managed": False,
-                })
-            elif not entry["exists"]:
-                rows.append({
-                    "name": path.name,
-                    "kind": "missing_linked_script",
-                    "path": str(path),
-                    "folder_path": "",
-                    "root_path": str(path.parent),
-                    "source_label": "",
-                    "managed": False,
-                })
+        elif not entry["exists"]:
+            rows.append({
+                "name": path.name,
+                "kind": "missing_linked_script",
+                "path": str(path),
+                "folder_path": "",
+                "root_path": str(path.parent),
+                "source_label": "",
+                "managed": False,
+            })
     return rows
+
+
+def local_browser_records(current_path: str = "") -> list[dict[str, object]]:
+    """Return direct children for the Local mini file browser's current directory."""
+    managed_root = _canonical_path(ensure_local_catalog_dir())
+    linked_folders = local_source_roots(include_missing=True)[1:]
+    linked_files = local_source_files(include_missing=True)
+    directory, managed, source_root, source_label, location = _local_browser_location(
+        current_path, managed_root, linked_folders,
+    )
+    # Sort direct children once; full unrelated trees belong to semantic discovery.
+    children = sorted(directory.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
+    candidates = _local_browser_candidates(children, source_root, location, linked_files)
+    script_by_path = {
+        _path_key(record.path): record
+        for record in catalog.discover_local_sources((), candidates)[0]
+    }
+    rows = _local_browser_child_rows(children, script_by_path, source_root, source_label, managed)
+    if location is None:
+        rows.extend(_local_browser_linked_rows(linked_folders, linked_files, script_by_path))
+    return rows
+
+
 def ensure_local_catalog_dir() -> Path:
     """Create and return the user-owned local catalog directory."""
     path = _default_local_catalog_dir()

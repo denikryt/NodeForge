@@ -6,7 +6,7 @@ import ast
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable, Mapping
 
-from ...core.compiler_identities import BindingId
+from ...core.compiler_identities import BindingId, InterfaceInputOrigin
 from ...core.errors import CompileError, InternalCompilerError
 from ..extension_semantics import ExtensionSemanticPayload
 from ...core.nf_types import NFType
@@ -231,19 +231,12 @@ def lower_if(
     _lower_runtime_if(cursor, stmt, accept_expression=accept_expression, lower_block=lower_block)
 
 
-def _lower_runtime_if(
-    cursor: _BlockCursor, stmt: ast.If, *,
-    accept_expression: Callable[[ast.expr, _BodySemanticState, CompileTimeState, list], _AnalyzedBodyExpression],
-    lower_block: Callable[..., IRBody],
-) -> None:
-    """Prepare shared builder inputs and lower both forked runtime branches."""
+def _prepare_runtime_if_builders(
+    cursor: _BlockCursor, stmt: ast.If, policy: BranchMergePolicy,
+) -> dict[str, BindingId]:
+    """Materialize inherited builder reads before capturing the branch identity baseline."""
     active = cursor.active
-    active_compile_time = cursor.active_compile_time
     statements = cursor.statements
-    control_policy = cursor.control_policy
-    repeat_merge_ids = cursor.repeat_merge_ids
-    repeat_merge_symbols = cursor.repeat_merge_symbols
-    policy = control_policy or BranchMergePolicy.TOP_LEVEL
     if policy is BranchMergePolicy.TOP_LEVEL:
         branch_region = tuple(stmt.body) + tuple(stmt.orelse)
         replaced_names = builder_ops.constructor_targets(branch_region)
@@ -255,7 +248,24 @@ def _lower_runtime_if(
         name: state_record.state_binding_id
         for name, state_record in active.builder_states.items()
     }
+    return branch_builder_baseline
+
+
+def _lower_runtime_if(
+    cursor: _BlockCursor, stmt: ast.If, *,
+    accept_expression: Callable[[ast.expr, _BodySemanticState, CompileTimeState, list], _AnalyzedBodyExpression],
+    lower_block: Callable[..., IRBody],
+) -> None:
+    """Prepare shared builder inputs and lower both forked runtime branches."""
+    active = cursor.active
+    active_compile_time = cursor.active_compile_time
+    statements = cursor.statements
+    policy = cursor.control_policy or BranchMergePolicy.TOP_LEVEL
+    repeat_merge_ids = cursor.repeat_merge_ids
+    repeat_merge_symbols = cursor.repeat_merge_symbols
+    branch_builder_baseline = _prepare_runtime_if_builders(cursor, stmt, policy)
     def branch_has_fresh_builder_identity(branch_state: _BodySemanticState) -> bool:
+        """Recognize a branch-local builder against the captured entry identities."""
         if policy is not BranchMergePolicy.TOP_LEVEL:
             return False
         for builder_name, state_record in branch_state.builder_states.items():
@@ -293,16 +303,10 @@ def _lower_runtime_if(
     _publish_runtime_if(cursor, result, policy, branch_builder_baseline, incoming_runtime_bindings)
 
 
-def _publish_runtime_if(
-    cursor: _BlockCursor,
-    result: RuntimeIfResult,
-    policy: BranchMergePolicy,
-    branch_builder_baseline: dict[str, BindingId],
-    incoming_runtime_bindings: dict[str, RuntimeBindingSymbol],
+def _validate_branch_builder_convergence(
+    result: RuntimeIfResult, policy: BranchMergePolicy, branch_builder_baseline: Mapping[str, BindingId],
 ) -> None:
-    """Validate convergence and publish the existing runtime/CT merge in order."""
-    active = cursor.active
-    active_compile_time = cursor.active_compile_time
+    """Reject independently created builder identities before any parent publication."""
     # A builder identity created/replaced independently in both runtime branches is not
     # mergeable as one frontend identity. Preserve the diagnostic instead of silently
     # treating two fresh branch-local identities as equivalent. One-sided branch-local
@@ -317,6 +321,20 @@ def _publish_runtime_if(
             false_is_local = inherited_id is None or false_id != inherited_id
             if true_is_local and false_is_local:
                 raise CompileError("geometry_builder cannot escape script scope")
+
+
+
+def _publish_runtime_if(
+    cursor: _BlockCursor,
+    result: RuntimeIfResult,
+    policy: BranchMergePolicy,
+    branch_builder_baseline: dict[str, BindingId],
+    incoming_runtime_bindings: dict[str, RuntimeBindingSymbol],
+) -> None:
+    """Validate convergence and publish the existing runtime/CT merge in order."""
+    active = cursor.active
+    active_compile_time = cursor.active_compile_time
+    _validate_branch_builder_convergence(result, policy, branch_builder_baseline)
 
     merged_extension_bindings = _merge_runtime_if_extension_bindings(active, result)
     cursor.emit(result.statement)
@@ -763,6 +781,36 @@ def _lower_output(lowerer: BodyLowerer, cursor: _BlockCursor, call: ast.Call) ->
         cursor.emit(IROutput(out_name, analyzed.program))
 
 
+def _extend_builder_from_array(
+    lowerer: BodyLowerer, cursor: _BlockCursor, builder_name: str, analyzed: _AnalyzedBodyExpression,
+) -> None:
+    """Validate the complete Geometry array before allocating or publishing builder leaves."""
+    active = cursor.active
+    statements = cursor.statements
+    if not isinstance(analyzed.result_shape, ArrayResultShape) or not isinstance(analyzed.program.result, IRArray):
+        raise CompileError("builder.extend(...) expects an array of Geometry values")
+    if len(analyzed.result_shape.items) != len(analyzed.program.result.items):
+        raise InternalCompilerError("Internal error: builder.extend array shape mismatch")
+    for item_shape, item_result in zip(analyzed.result_shape.items, analyzed.program.result.items):
+        if not isinstance(item_shape, RuntimeResultShape) or item_shape.typ is not NFType.GEOMETRY or not isinstance(item_result, IRValue):
+            raise CompileError("builder.extend(...) expects an array of Geometry values")
+    # Validate the complete array before publishing any builder mutation.
+    bindings = []
+    for item_result in analyzed.program.result.items:
+        binding_id = lowerer.identities.allocate_binding_id()
+        bindings.append((item_result, binding_id))
+    if bindings:
+        cursor.emit(
+            IRBindLeaves(
+                analyzed.program,
+                tuple(IRLeafBinding(result, binding_id, NFType.GEOMETRY) for result, binding_id in bindings),
+            )
+        )
+    active.adopt_object_snapshot(analyzed.object_semantics)
+    for _result, binding_id in bindings:
+        builder_ops.append_binding(active, builder_name, binding_id, statements)
+
+
 def _lower_builder_mutation(lowerer: BodyLowerer, cursor: _BlockCursor, method_call: ast.Call) -> None:
     """Validate builder add/extend and publish geometry in source order."""
     active = cursor.active
@@ -791,31 +839,32 @@ def _lower_builder_mutation(lowerer: BodyLowerer, cursor: _BlockCursor, method_c
         builder_ops.append_binding(active, builder_name, binding_id, statements)
     else:
         analyzed = lowerer.analyze_runtime_expression(method_call.args[0], active, active_compile_time, statements)
-        if not isinstance(analyzed.result_shape, ArrayResultShape) or not isinstance(analyzed.program.result, IRArray):
-            raise CompileError("builder.extend(...) expects an array of Geometry values")
-        if len(analyzed.result_shape.items) != len(analyzed.program.result.items):
-            raise InternalCompilerError("Internal error: builder.extend array shape mismatch")
-        for item_shape, item_result in zip(analyzed.result_shape.items, analyzed.program.result.items):
-            if not isinstance(item_shape, RuntimeResultShape) or item_shape.typ is not NFType.GEOMETRY or not isinstance(item_result, IRValue):
-                raise CompileError("builder.extend(...) expects an array of Geometry values")
-        # Validate the complete array before publishing any builder mutation.
-        bindings = []
-        for item_result in analyzed.program.result.items:
-            binding_id = lowerer.identities.allocate_binding_id()
-            bindings.append((item_result, binding_id))
-        if bindings:
-            cursor.emit(
-                IRBindLeaves(
-                    analyzed.program,
-                    tuple(IRLeafBinding(result, binding_id, NFType.GEOMETRY) for result, binding_id in bindings),
-                )
-            )
-        active.adopt_object_snapshot(analyzed.object_semantics)
-        for _result, binding_id in bindings:
-            builder_ops.append_binding(active, builder_name, binding_id, statements)
+        _extend_builder_from_array(lowerer, cursor, builder_name, analyzed)
     # Builder mutation clears implicit final-output selection even when no executable
     # IR is needed (for example, extend([])).
     active.clear_auto_final_output = True
+
+
+def _panel_member_origins(
+    active: _BodySemanticState, members_expr: ast.List | ast.Tuple,
+) -> list[InterfaceInputOrigin]:
+    """Validate all membership and duplicate rules before recording a panel."""
+    member_origins = []
+    seen_origins = set()
+    for member in members_expr.elts:
+        name = member.id
+        symbol = active.runtime_bindings.get(name)
+        origin = active.interface_input_origins.get(symbol.binding_id) if symbol is not None else None
+        if origin is None:
+            raise CompileError(f"panel() item {name} is not a group input")
+        if origin in seen_origins:
+            raise CompileError(f"panel() duplicate input: {name}")
+        existing_panel = active.panel_member_origins.get(origin)
+        if existing_panel is not None:
+            raise CompileError(f'panel() item {name} already belongs to panel "{existing_panel}"')
+        seen_origins.add(origin)
+        member_origins.append(origin)
+    return member_origins
 
 
 def _lower_panel(cursor: _BlockCursor, call: ast.Call) -> None:
@@ -849,21 +898,7 @@ def _lower_panel(cursor: _BlockCursor, call: ast.Call) -> None:
             raise CompileError("panel() collapsed= must be a compile-time bool")
     if panel_name in active.panel_names:
         raise CompileError(f"panel() duplicate panel name: {panel_name}")
-    member_origins = []
-    seen_origins = set()
-    for member in members_expr.elts:
-        name = member.id
-        symbol = active.runtime_bindings.get(name)
-        origin = active.interface_input_origins.get(symbol.binding_id) if symbol is not None else None
-        if origin is None:
-            raise CompileError(f"panel() item {name} is not a group input")
-        if origin in seen_origins:
-            raise CompileError(f"panel() duplicate input: {name}")
-        existing_panel = active.panel_member_origins.get(origin)
-        if existing_panel is not None:
-            raise CompileError(f'panel() item {name} already belongs to panel "{existing_panel}"')
-        seen_origins.add(origin)
-        member_origins.append(origin)
+    member_origins = _panel_member_origins(active, members_expr)
     active.panel_names.add(panel_name)
     for origin in member_origins:
         active.panel_member_origins[origin] = panel_name
@@ -1175,6 +1210,33 @@ def _lower_ordinary_for(lowerer: BodyLowerer, cursor: _BlockCursor, stmt: ast.Fo
                 lowerer.identities.ordinary_reservations[name] = previous
 
 
+def _repeat_iterations(
+    lowerer: BodyLowerer, cursor: _BlockCursor, iterations_expr: ast.expr,
+    repeat_compile_time: CompileTimeState,
+) -> _AnalyzedBodyExpression:
+    """Resolve a constant Repeat count or accept its runtime expression exactly once."""
+    active = cursor.active
+    active_compile_time = cursor.active_compile_time
+    statements = cursor.statements
+    try:
+        repeat_count_constant = _const_eval(iterations_expr, repeat_compile_time.values)
+    except ConstEvalUnavailable:
+        repeat_count_constant = None
+    if isinstance(repeat_count_constant, int) and not isinstance(repeat_count_constant, bool):
+        count_value = IRValue(0, NFType.INT)
+        iterations = _AnalyzedBodyExpression(
+            IRProgram((IRLiteral(count_value, 0, repeat_count_constant),), count_value),
+            RuntimeResultShape(NFType.INT),
+            active.object_snapshot(),
+        )
+    else:
+        iterations = lowerer.accept_expression(iterations_expr, active, active_compile_time, statements)
+        if not isinstance(iterations.result_shape, RuntimeResultShape) or iterations.result_shape.typ is not NFType.INT:
+            raise CompileError("repeat_range(n) expects an Int value")
+
+    return iterations
+
+
 def _lower_repeat(
     lowerer: BodyLowerer, cursor: _BlockCursor,
     iterations_expr: ast.expr, repeat_body: list[ast.stmt], iteration_name: str,
@@ -1191,21 +1253,7 @@ def _lower_repeat(
     # In particular, a module constant with this name must not fold
     # conditions in the loop body before runtime expression analysis.
     repeat_compile_time.discard(iteration_name)
-    try:
-        repeat_count_constant = _const_eval(iterations_expr, repeat_compile_time.values)
-    except ConstEvalUnavailable:
-        repeat_count_constant = None
-    if isinstance(repeat_count_constant, int) and not isinstance(repeat_count_constant, bool):
-        count_value = IRValue(0, NFType.INT)
-        iterations = _AnalyzedBodyExpression(
-            IRProgram((IRLiteral(count_value, 0, repeat_count_constant),), count_value),
-            RuntimeResultShape(NFType.INT),
-            active.object_snapshot(),
-        )
-    else:
-        iterations = lowerer.accept_expression(iterations_expr, active, active_compile_time, statements)
-        if not isinstance(iterations.result_shape, RuntimeResultShape) or iterations.result_shape.typ is not NFType.INT:
-            raise CompileError("repeat_range(n) expects an Int value")
+    iterations = _repeat_iterations(lowerer, cursor, iterations_expr, repeat_compile_time)
 
     state_records, builder_state_ids = _prepare_repeat_states(cursor, repeat_body, iteration_name)
     iteration_binding_id = lowerer.identities.allocate_binding_id()
@@ -1240,10 +1288,8 @@ def _lower_repeat(
     _publish_repeat_exit(cursor, repeat_compile_time, iteration_name, state_records, builder_state_ids)
 
 
-def _prepare_repeat_states(
-    cursor: _BlockCursor, repeat_body: list[ast.stmt], iteration_name: str,
-) -> tuple[list[IRRepeatState], set[BindingId]]:
-    """Scan mutations and construct ordered carried state after builder materialization."""
+def _repeat_candidate_names(cursor: _BlockCursor, repeat_body: list[ast.stmt]) -> tuple[str, ...]:
+    """Check the Repeat grammar and semantic owners before planning carried state."""
     active = cursor.active
     statements = cursor.statements
     if repeat_body_has_nonruntime_for(repeat_body):
@@ -1259,6 +1305,16 @@ def _prepare_repeat_states(
             raise CompileError(
                 f"repeat_range cannot carry or rebind package semantic value {name!r}"
             )
+    return candidate_names
+
+
+def _prepare_repeat_states(
+    cursor: _BlockCursor, repeat_body: list[ast.stmt], iteration_name: str,
+) -> tuple[list[IRRepeatState], set[BindingId]]:
+    """Scan mutations and construct ordered carried state after builder materialization."""
+    active = cursor.active
+    statements = cursor.statements
+    candidate_names = _repeat_candidate_names(cursor, repeat_body)
     state_records = []
     entry_symbols = dict(active.runtime_bindings)
     builder_state_ids = set()

@@ -69,7 +69,7 @@ class _BodyIdentityAllocator:
         return InputDeclarationId(self.declaration_owner, target_name, ordinal)
 
     @staticmethod
-    def _next_occurrence(occurrences, callee):
+    def _next_occurrence[T: (FunctionId, ExtensionCallableId)](occurrences: dict[T, int], callee: T) -> int:
         """Advance one shared, non-rewinding source or extension occurrence counter."""
         ordinal = occurrences.get(callee, 0)
         occurrences[callee] = ordinal + 1

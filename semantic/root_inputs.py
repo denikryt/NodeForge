@@ -2,11 +2,11 @@
 
 import ast
 from dataclasses import dataclass
+from typing import Iterable, TypeGuard
 
 from ..core.errors import CompileError
 from ..core.nf_types import NFType
 from ..core.result_keys import validate_named_result_key
-from .builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES
 from ..core.value_defaults import canonicalize_group_input_default, ConstVector
 from .constants import TYPE_TOKEN_NAMES
 from .consteval import ConstEvalUnavailable, _const_eval
@@ -69,7 +69,7 @@ def normalize_promotion(request, parameter_name, display_name, typ, default):
         default = canonicalize_group_input_default(typ, request.value)
     return InputDeclarationSemantics(label, typ, default)
 
-def is_input_call(node):
+def is_input_call(node: ast.AST) -> TypeGuard[ast.Call]:
     """Recognize only the reserved unqualified directive."""
     return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "input"
 
@@ -109,57 +109,67 @@ def _input_arguments(call, *, require_value):
     return (call.args[0] if call.args else None), label
 
 
-def validate_root_inputs(statements, *, allowed, source, module_kind=None):
+def _validate_input_name(node: ast.AST, module_kind: str | None) -> None:
+    """Reject bare input bindings before considering directive placement."""
+    if ((isinstance(node, ast.Name) and node.id == "input" and isinstance(node.ctx, ast.Store))
+            or (isinstance(node, ast.arg) and node.arg == "input")
+            or (isinstance(node, ast.FunctionDef) and node.name == "input" and module_kind != "PACKAGE")
+            or (isinstance(node, ast.alias) and (node.asname or node.name) == "input")):
+        raise _error(node, "the bare name is reserved")
+
+
+def _validate_statement_inputs(
+    statement: ast.stmt, *, allowed: bool, source: str | None, module_kind: str | None,
+) -> None:
+    """Validate one original statement's input binding and unconditional placement."""
+    direct = (statement.value, statement.targets[0]) if (
+        isinstance(statement, ast.Assign) and len(statement.targets) == 1
+        and isinstance(statement.targets[0], ast.Name)
+        and is_input_call(statement.value)
+    ) else None
+    parents = {child: parent for parent in ast.walk(statement) for child in ast.iter_child_nodes(parent)}
+    for node in ast.walk(statement):
+        _validate_input_name(node, module_kind)
+        if not is_input_call(node):
+            continue
+        if not allowed or not isinstance(statement, (ast.Assign, ast.Expr)):
+            raise _error(node, "requires an authorized top-level expression")
+        ancestor = parents.get(node)
+        while ancestor is not None:
+            if isinstance(ancestor, (ast.IfExp, ast.BoolOp, ast.Lambda, ast.comprehension)):
+                raise _error(node, "must be evaluated unconditionally")
+            ancestor = parents.get(ancestor)
+        if is_geometry_request(node):
+            if node.keywords:
+                raise _error(node, "incoming Geometry does not accept keywords")
+            continue
+        if direct is None or node is not direct[0]:
+            parent = parents.get(node)
+            if isinstance(parent, ast.keyword):
+                if parent.arg in {"__inline__", "__unique__"} or not isinstance(parents.get(parent), ast.Call):
+                    raise _error(node, "not a runtime parameter")
+                if parent.arg is None and (node.args or node.keywords):
+                    raise _error(node, "**input() must be empty")
+            elif not isinstance(parent, ast.Call) or node not in parent.args:
+                raise _error(node, "must be a direct assignment or complete source call argument")
+            _input_arguments(node, require_value=False)
+            continue
+        _, label = _input_arguments(node, require_value=True)
+        if label is None:
+            spelling = ast.get_source_segment(source, direct[1]) if source is not None else direct[1].id
+            validate_label(node, spelling)
+
+
+def validate_root_inputs(
+    statements: Iterable[ast.stmt], *, allowed: bool, source: str | None,
+    module_kind: str | None = None,
+) -> None:
     """Check original source placement and bare-name reservation before CTFE.
 
     Capture validates syntax in mixed modules but never authorizes execution.
     """
     for statement in statements:
-        assignment = (
-            isinstance(statement, ast.Assign) and len(statement.targets) == 1
-            and isinstance(statement.targets[0], ast.Name)
-            and is_input_call(statement.value)
-        )
-        direct = statement.value if assignment else None
-        parents = {child: parent for parent in ast.walk(statement) for child in ast.iter_child_nodes(parent)}
-        for node in ast.walk(statement):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in INPUT_DECLARATION_BUILTIN_NAMES:
-                diagnostic = ("obsolete group interface declaration" if isinstance(statement, ast.FunctionDef)
-                              else "Unsupported legacy .nf interface")
-                raise CompileError(f"{diagnostic} {node.func.id}() at line {node.lineno}, column {node.col_offset + 1}")
-            if ((isinstance(node, ast.Name) and node.id == "input" and isinstance(node.ctx, ast.Store))
-                    or (isinstance(node, ast.arg) and node.arg == "input")
-                    or (isinstance(node, ast.FunctionDef) and node.name == "input" and module_kind != "PACKAGE")
-                    or (isinstance(node, ast.alias) and (node.asname or node.name) == "input")):
-                raise _error(node, "the bare name is reserved")
-            if not is_input_call(node):
-                continue
-            if not allowed or not isinstance(statement, (ast.Assign, ast.Expr)):
-                raise _error(node, "requires an authorized top-level expression")
-            ancestor = parents.get(node)
-            while ancestor is not None:
-                if isinstance(ancestor, (ast.IfExp, ast.BoolOp, ast.Lambda, ast.comprehension)):
-                    raise _error(node, "must be evaluated unconditionally")
-                ancestor = parents.get(ancestor)
-            if is_geometry_request(node):
-                if node.keywords:
-                    raise _error(node, "incoming Geometry does not accept keywords")
-                continue
-            if node is not direct:
-                parent = parents.get(node)
-                if isinstance(parent, ast.keyword):
-                    if parent.arg in {"__inline__", "__unique__"} or not isinstance(parents.get(parent), ast.Call):
-                        raise _error(node, "not a runtime parameter")
-                    if parent.arg is None and (node.args or node.keywords):
-                        raise _error(node, "**input() must be empty")
-                elif not isinstance(parent, ast.Call) or node not in parent.args:
-                    raise _error(node, "must be a direct assignment or complete source call argument")
-                _input_arguments(node, require_value=False)
-                continue
-            _, label = _input_arguments(node, require_value=True)
-            if label is None:
-                spelling = ast.get_source_segment(source, statement.targets[0]) if source is not None else statement.targets[0].id
-                validate_label(node, spelling)
+        _validate_statement_inputs(statement, allowed=allowed, source=source, module_kind=module_kind)
 
 
 def normalize_independent_input(call, target, *, source, consts):

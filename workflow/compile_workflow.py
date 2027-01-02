@@ -1,6 +1,15 @@
 """Resolve an ordinary compile target, prepare once, then provision and publish."""
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Callable, cast
+
+if TYPE_CHECKING:
+    from bpy.types import Context, NodeTree, Object, NodesModifier, GeometryNodeTree, NodeGroupOutput, Text
+    from .source_workflow import SourceInput
+
+from ..blender.interface import _new_interface_socket
+from ..blender.socket_types import node_inputs, node_outputs
+
 from dataclasses import dataclass
 
 import bpy
@@ -21,9 +30,9 @@ _MODIFIER_OBJECT_TYPES = frozenset({
 class TargetPlan:
     """Exact invocation-local base or modifier target, including required provisioning."""
 
-    tree: object | None = None
-    owner: object | None = None
-    modifier: object | None = None
+    tree: NodeTree | None = None
+    owner: Object | None = None
+    modifier: NodesModifier | None = None
 
 
 @dataclass(frozen=True)
@@ -36,7 +45,7 @@ class CompileOutcome:
     exception: Exception | None = None
 
 
-def resolve_compile_target(context) -> TargetPlan:
+def resolve_compile_target(context: Context) -> TargetPlan:
     """Resolve the exact editor base or selected object's active GN modifier, read-only."""
     space = getattr(context, 'space_data', None)
     if getattr(space, 'type', None) == 'NODE_EDITOR':
@@ -70,33 +79,34 @@ def resolve_compile_target(context) -> TargetPlan:
     return TargetPlan(owner=obj)
 
 
-def _populate_scaffold(tree):
+def _populate_scaffold(tree: NodeTree) -> None:
     """Create Blender's conventional pass-through modifier scaffold."""
-    tree.is_modifier = True
-    tree.interface.new_socket(name='Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
-    tree.interface.new_socket(name='Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    cast("GeometryNodeTree", tree).is_modifier = True
+    _new_interface_socket(tree, name='Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
+    _new_interface_socket(tree, name='Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
     inp = tree.nodes.new('NodeGroupInput')
-    out = tree.nodes.new('NodeGroupOutput')
+    out = cast('NodeGroupOutput', tree.nodes.new('NodeGroupOutput'))
     out.is_active_output = True
     inp.location = (-340, 0)
     out.location = (200, 0)
-    tree.links.new(inp.outputs[0], out.inputs[0])
+    tree.links.new(node_outputs(inp)[0], node_inputs(out)[0])
 
 
 class _ProvisionError(CompileError):
     """An incomplete target allocation, including whether cleanup succeeded."""
 
-    def __init__(self, message, *, may_have_mutated):
+    def __init__(self, message: str, *, may_have_mutated: bool) -> None:
         """Carry the cleanup result without relying on exception text."""
         super().__init__(message)
         self.may_have_mutated = may_have_mutated
 
 
-def provision_target(plan: TargetPlan):
+def provision_target(plan: TargetPlan) -> NodeTree:
     """Create and attach a pass-through tree, cleaning only incomplete allocations."""
     if plan.tree is not None:
         return plan.tree
-    obj = plan.owner
+    # A tree-less plan comes from the resolved object/modifier target branch.
+    obj = cast("Object", plan.owner)
     modifier = plan.modifier
     previous_active = obj.modifiers.active
     tree = None
@@ -105,7 +115,7 @@ def provision_target(plan: TargetPlan):
         tree = bpy.data.node_groups.new('NodeForge', 'GeometryNodeTree')
         _populate_scaffold(tree)
         if modifier is None:
-            created_modifier = obj.modifiers.new('NodeForge', 'NODES')
+            created_modifier = cast('NodesModifier', obj.modifiers.new('NodeForge', 'NODES'))
             modifier = created_modifier
         modifier.node_group = tree
         if created_modifier is not None:
@@ -113,7 +123,7 @@ def provision_target(plan: TargetPlan):
         return tree
     except Exception as exc:
         cleanup_errors = []
-        def cleanup(action):
+        def cleanup(action: Callable[[], None]) -> None:
             """Attempt every bounded cleanup even after another cleanup fails."""
             try:
                 action()
@@ -124,7 +134,7 @@ def provision_target(plan: TargetPlan):
         elif modifier is not None:
             cleanup(lambda: setattr(modifier, 'node_group', None))
         if tree is not None:
-            def remove_tree():
+            def remove_tree() -> None:
                 """Remove the attempt-owned tree only after its binding is removed."""
                 if tree.users:
                     raise CompileError('Incomplete target tree is still in use')
@@ -137,7 +147,7 @@ def provision_target(plan: TargetPlan):
         raise _ProvisionError(message, may_have_mutated=bool(cleanup_errors)) from exc
 
 
-def compile_to_target(source_input, target_plan: TargetPlan) -> CompileOutcome:
+def compile_to_target(source_input: SourceInput, target_plan: TargetPlan) -> CompileOutcome:
     """Prepare before mutation and consume the same attempt exactly once."""
     try:
         attempt = compiler.prepare_direct_source(
@@ -153,7 +163,8 @@ def compile_to_target(source_input, target_plan: TargetPlan) -> CompileOutcome:
         return CompileOutcome(error=str(exc), may_have_mutated=exc.may_have_mutated, exception=exc)
 
     created = target_plan.tree is None
-    text = source_input.text
+    # Only Text-backed inputs can request tentative identity publication.
+    text = cast("Text", source_input.text)
     identity_written = False
     previous_identity = None
     had_identity = False

@@ -654,13 +654,13 @@ def nf_fixture(x: Float['Renamed'] = 2.0):
     bpy.data.node_groups.remove(group)
 
 
-def test_invalid_nested_input_update_fails_before_cutover():
-    """Legacy input declarations inside typed functions fail without changing the group."""
+def test_unknown_call_update_fails_before_cutover():
+    """An unknown function call fails without changing the published group."""
     source = '''def nf_fixture(x: Float['Scale'] = 1.0):
     return x
 '''
     invalid = '''def nf_fixture(x: Float['Scale'] = 1.0):
-    y = input_float('Other', default=7.0) + 1.0
+    y = missing_function() + 1.0
     return x + y
 '''
     group = compile_group(source, 'NFTest_nested_input_update_rejected')
@@ -668,7 +668,7 @@ def test_invalid_nested_input_update_fails_before_cutover():
     interface_before = tuple((item.name, item.in_out, getattr(item, 'socket_type', ''))
                              for item in group.interface.items_tree
                              if getattr(item, 'item_type', '') == 'SOCKET')
-    with pytest.raises(CompileError, match='obsolete group interface declaration input_float'):
+    with pytest.raises(CompileError, match='Unsupported function: missing_function'):
         group = compiler.update_expression_group(group, invalid)
     check(group.as_pointer() == pointer, 'invalid nested input replaced authoritative group')
     interface_after = tuple((item.name, item.in_out, getattr(item, 'socket_type', ''))

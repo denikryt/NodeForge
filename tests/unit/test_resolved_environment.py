@@ -405,7 +405,17 @@ def test_group_backend_public_callback_uses_semantic_preparation_before_publicat
         "mesh_compute_replaced_group",
     }
     source = Path(compiler.__file__).read_text(encoding="utf-8")
-    assert "def prepare(source, *, compilation_identity" in source
+    factory = next(node for node in ast.parse(source).body
+                   if isinstance(node, ast.FunctionDef) and node.name == "_new_group_backend")
+    prepare = next(node for node in factory.body
+                   if isinstance(node, ast.FunctionDef) and node.name == "prepare")
+    assert [argument.arg for argument in prepare.args.args] == ["source"]
+    assert prepare.args.kwonlyargs[0].arg == "compilation_identity"
+    assert prepare.args.kw_defaults[0] is None
+    returned = next(node.value for node in factory.body if isinstance(node, ast.Return))
+    assert isinstance(returned, ast.Call)
+    callback = next(keyword.value for keyword in returned.keywords if keyword.arg == "prepare_compilation")
+    assert isinstance(callback, ast.Name) and callback.id == prepare.name
     assert "analyze_group_source(" in source
 
 
@@ -458,3 +468,23 @@ def test_compilation_modules_do_not_call_live_resolution_apis():
     assert "resolved_environment" not in materializer_source
     assert "ResolvedEnvironment" not in backend_source
     assert "ResolvedEnvironment" not in materializer_source
+
+
+@pytest.mark.parametrize('same_identity', [True, False])
+def test_inherited_package_requires_selected_namespace_identity(same_identity):
+    """Equal namespace values cannot substitute for the package object selected by the environment."""
+    from dataclasses import replace
+    from NodeForge.semantic.group import _validate_package_import_bindings
+    from NodeForge.semantic.source_bindings import PackageNamespaceBinding
+
+    selected = ResolvedPackageNamespace('vendor.identity', 'pkg', 'Identity', '1.0', {})
+    other = selected if same_identity else replace(selected)
+    view = ResolvedEnvironment(_catalogs(), package_namespaces={selected.package_id: selected})
+    inherited = {'alias': PackageNamespaceBinding('alias', other)}
+    if same_identity:
+        bindings = _validate_package_import_bindings([], [], {}, view, inherited)
+        assert bindings['alias'].namespace is selected
+    else:
+        assert other == selected and other is not selected
+        with pytest.raises(CompileError, match='inherited package binding does not match resolved environment'):
+            _validate_package_import_bindings([], [], {}, view, inherited)

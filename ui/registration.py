@@ -1,5 +1,12 @@
 """Register and unregister the add-on UI and its startup catalog refresh."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from bpy.types import Menu, Context
+
 import logging
 from collections.abc import Callable
 from functools import partial
@@ -73,7 +80,7 @@ from .panels import (
 _logger = logging.getLogger(__name__)
 
 
-def menu_func(self, context):
+def menu_func(self: Menu, context: Context) -> None:
     """Function `menu_func` used by the NodeForge addon."""
     space = getattr(context, "space_data", None)
     tree = _base_gn_tree(context)
@@ -127,7 +134,7 @@ classes = (
 )
 
 
-def _refresh_startup_browser_items():
+def _refresh_startup_browser_items() -> None:
     """Fill Scene-owned browser lists after Blender releases registration restrictions."""
     for scene in bpy.data.scenes:
         props = getattr(scene, "nf_ui", None)
@@ -151,13 +158,13 @@ def _refresh_startup_browser_items():
 _ROLLBACK_ACTIONS: list[Callable[[], None] | None] = []
 
 
-def _cancel_startup_refresh():
+def _cancel_startup_refresh() -> None:
     """Cancel the UI-owned one-shot timer if Blender has not run it yet."""
     if bpy.app.timers.is_registered(_refresh_startup_browser_items):
         bpy.app.timers.unregister(_refresh_startup_browser_items)
 
 
-def register():
+def register() -> None:
     """Install NodeForge UI once, undoing successful partial steps on failure."""
     if _ROLLBACK_ACTIONS:
         if _ROLLBACK_ACTIONS[-1] is None:
@@ -205,7 +212,7 @@ def register():
         raise
 
 
-def unregister():
+def unregister() -> None:
     """Release completed UI registrations, retaining failed actions for retry."""
     if not _ROLLBACK_ACTIONS:
         return

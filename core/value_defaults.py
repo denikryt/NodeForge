@@ -18,8 +18,8 @@ class ConstVector(tuple):
     """Immutable three-component compile-time vector carrier."""
 
 
-def normalize_int_constant(value: int) -> int:
-    """Validate and return one statically known NodeForge signed-32 Int value."""
+def normalize_int_constant(value: object) -> int:
+    """Validate an exact Python int and return its signed-32 value."""
     if type(value) is not int or not INT_MIN <= value <= INT_MAX:
         raise CompileError(
             "NodeForge Int value must be in signed 32-bit range "

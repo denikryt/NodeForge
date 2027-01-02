@@ -1,5 +1,7 @@
 """Compile-time value carriers, isolated source domains, and conservative joins."""
 
+from typing import TypeGuard
+
 import copy
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -9,17 +11,17 @@ from ..core.errors import CompileError
 from ..core.value_defaults import ConstVector, normalize_float_constant
 
 
-def _is_const_vector(value):
+def _is_const_vector(value: object) -> TypeGuard[ConstVector]:
     """Return True for a three-component compiler-owned constant vector."""
     return isinstance(value, ConstVector) and len(value) == 3
 
 
-def _is_const_number(value):
+def _is_const_number(value: object) -> TypeGuard[int | float]:
     """Return True for static scalar numbers, excluding booleans."""
     return type(value) in {int, float}
 
 
-def _is_const_vector_like(value):
+def _is_const_vector_like(value: object) -> bool:
     """Return True for accepted static three-component vector carriers."""
     return _is_const_vector(value) or (
         isinstance(value, (tuple, list))
@@ -28,7 +30,7 @@ def _is_const_vector_like(value):
     )
 
 
-def _as_float_const(value, context="value"):
+def _as_float_const(value: object, context: str = "value") -> float:
     """Return one compile-time Number as a canonical NodeForge Float."""
     if _is_const_number(value):
         return normalize_float_constant(value)
@@ -39,7 +41,7 @@ class _UnsupportedConstEvalValue:
     """Fail-closed marker for non-detachable extension/Blender values."""
 
 
-def _seed_const_copy_memo(value, memo, seen):
+def _seed_const_copy_memo(value: object, memo: dict[int, object], seen: set[int]) -> None:
     """Seed a shared deepcopy memo without invoking foreign-object copy hooks.
 
     Only builtin list/tuple graphs can own mutable compile-time state. A single
@@ -50,7 +52,7 @@ def _seed_const_copy_memo(value, memo, seen):
         return
     if type(value) in (bool, int, float, str, type(None)):
         return
-    if type(value) in (list, tuple):
+    if type(value) is list or type(value) is tuple:
         identity = id(value)
         if identity in seen:
             return
@@ -92,7 +94,7 @@ class CompileTimeSnapshot:
 class CompileTimeState:
     """Own mutable const-evaluable source-name bindings for one compilation domain."""
 
-    def __init__(self, values=None, *, adopt_mapping=False):
+    def __init__(self, values: Mapping[str, object] | None = None, *, adopt_mapping: bool = False) -> None:
         """Initialize from *values*, optionally adopting an exact mutable dict object."""
         if adopt_mapping:
             if values is None:
@@ -113,7 +115,7 @@ class CompileTimeState:
         """Return whether *name* has a compile-time binding."""
         return name in self._values
 
-    def get(self, name: str, default=None):
+    def get(self, name: str, default: object = None) -> object:
         """Return one compile-time binding, or *default* when absent."""
         return self._values.get(name, default)
 

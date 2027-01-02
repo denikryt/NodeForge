@@ -1,6 +1,14 @@
 """Capture the exact source and identity of one editor or catalog invocation."""
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from bpy.types import Context, Text, Area, SpaceTextEditor, SpaceNodeEditor
+
+from ..semantic.services import SourceEnvironment
+from ..core.source_catalog import LibraryEntryRecord
+
 from dataclasses import dataclass
 
 from .compiler import ensure_source_text_context, resolve_catalog_script
@@ -20,12 +28,12 @@ class SourceInput:
     source: str
     module_context: str | None = None
     source_module_id: ModuleId | None = None
-    resolved_environment: object | None = None
-    text: object | None = None
+    resolved_environment: SourceEnvironment | None = None
+    text: Text | None = None
     tentative_identity: bool = False
 
 
-def resolve_editor_text(context):
+def resolve_editor_text(context: Context) -> Text:
     """Read the invoking Text or the sole distinct Text on this same screen."""
     space = getattr(context, 'space_data', None)
     if getattr(space, 'type', None) == 'TEXT_EDITOR':
@@ -37,7 +45,7 @@ def resolve_editor_text(context):
         texts = {}
         for area in getattr(getattr(context, 'screen', None), 'areas', ()):
             if area.type == 'TEXT_EDITOR':
-                text = area.spaces.active.text
+                text = cast("SpaceTextEditor", area.spaces.active).text
                 if text is not None:
                     texts[text.as_pointer()] = text
         if len(texts) == 1:
@@ -47,7 +55,7 @@ def resolve_editor_text(context):
     raise CompileError('Compile from the Text Editor or show one Text on this screen')
 
 
-def current_text_or_none(context):
+def current_text_or_none(context: Context) -> Text | None:
     """Resolve a current Text for read-only UI eligibility checks."""
     try:
         return resolve_editor_text(context)
@@ -55,7 +63,7 @@ def current_text_or_none(context):
         return None
 
 
-def read_editor_source(context):
+def read_editor_source(context: Context) -> tuple[Text, str]:
     """Read and validate the exact current Text without creating a source identity."""
     text = resolve_editor_text(context)
     source = text.as_string()
@@ -64,7 +72,7 @@ def read_editor_source(context):
     return text, source
 
 
-def capture_editor_source(context) -> SourceInput:
+def capture_editor_source(context: Context) -> SourceInput:
     """Snapshot unsaved content and reserve, but do not persist, its Text identity."""
     text, source = read_editor_source(context)
     tentative = not bool(text.get(TEXT_MODULE_CONTEXT_PROP))
@@ -72,14 +80,14 @@ def capture_editor_source(context) -> SourceInput:
     return SourceInput(source, module_context=identity, text=text, tentative_identity=tentative)
 
 
-def capture_catalog_source(namespace, source_origin, package_id='') -> SourceInput:
+def capture_catalog_source(namespace: str, source_origin: str, package_id: str = "") -> SourceInput:
     """Read the selected disk module once using its admitted compilation environment."""
     record, source, environment = resolve_catalog_script(namespace, source_origin, package_id)
     return SourceInput(source, source_module_id=ModuleId(namespace.upper(), record.source_origin),
                        resolved_environment=environment)
 
 
-def _text_reveal_area(context):
+def _text_reveal_area(context: Context) -> Area:
     """Choose the invoking Text area, the sole visible Text area, or the invoking GN area."""
     area = getattr(context, 'area', None)
     screen = getattr(context, 'screen', None)
@@ -87,24 +95,24 @@ def _text_reveal_area(context):
         raise CompileError('Open Script requires a live Text or Geometry Nodes editor')
     if area.type == 'TEXT_EDITOR':
         return area
-    if area.type == 'NODE_EDITOR' and area.spaces.active.tree_type == 'GeometryNodeTree':
+    if area.type == 'NODE_EDITOR' and cast('SpaceNodeEditor', area.spaces.active).tree_type == 'GeometryNodeTree':
         text_areas = [candidate for candidate in screen.areas if candidate.type == 'TEXT_EDITOR']
         return text_areas[0] if len(text_areas) == 1 else area
     raise CompileError('Open Script requires a Text or Geometry Nodes editor')
 
 
-def reveal_text(context, text, *, reset_view=False):
+def reveal_text(context: Context, text: Text, *, reset_view: bool = False) -> Text:
     """Reveal a Text, restoring the old editor and its display if assignment fails."""
     area = _text_reveal_area(context)
     old_type, old_ui_type = area.type, area.ui_type
-    old_text_space = next((space for space in area.spaces if space.type == 'TEXT_EDITOR'), None)
+    old_text_space = next((cast('SpaceTextEditor', space) for space in area.spaces if space.type == 'TEXT_EDITOR'), None)
     old_text = old_text_space.text if old_text_space is not None else None
     old_live_edit = old_text_space.use_live_edit if old_text_space is not None else False
     old_top = old_text_space.top if old_text_space is not None else 0
     try:
         if area.type != 'TEXT_EDITOR':
             area.type = 'TEXT_EDITOR'
-        space = area.spaces.active
+        space = cast("SpaceTextEditor", area.spaces.active)
         space.use_live_edit = False
         space.text = text
         if reset_view:
@@ -113,9 +121,9 @@ def reveal_text(context, text, *, reset_view=False):
     except Exception:
         try:
             if area.type == 'TEXT_EDITOR':
-                area.spaces.active.text = old_text
-                area.spaces.active.use_live_edit = old_live_edit
-                area.spaces.active.top = old_top
+                cast("SpaceTextEditor", area.spaces.active).text = old_text
+                cast("SpaceTextEditor", area.spaces.active).use_live_edit = old_live_edit
+                cast("SpaceTextEditor", area.spaces.active).top = old_top
             if area.type != old_type:
                 area.type = old_type
                 area.ui_type = old_ui_type
@@ -124,7 +132,7 @@ def reveal_text(context, text, *, reset_view=False):
     return text
 
 
-def _reveal_created_text(context, text, *, name=None):
+def _reveal_created_text(context: Context, text: Text, *, name: str | None = None) -> Text:
     """Keep an imported Text on success and remove only that new ID on failure."""
     import bpy
     try:
@@ -139,7 +147,7 @@ def _reveal_created_text(context, text, *, name=None):
         raise
 
 
-def open_internal_script(context, name, source):
+def open_internal_script(context: Context, name: str, source: str) -> Text:
     """Create an independent internal working copy without modifying other Texts."""
     import bpy
     _text_reveal_area(context)
@@ -152,7 +160,7 @@ def open_internal_script(context, name, source):
     return _reveal_created_text(context, text)
 
 
-def _canonical_file_text(path):
+def _canonical_file_text(path: Path) -> Text | None:
     """Find a unique local editable Text bound to the exact physical file."""
     import bpy
     matches = [text for text in bpy.data.texts
@@ -167,7 +175,7 @@ def _canonical_file_text(path):
     return None
 
 
-def open_file_script(context, path):
+def open_file_script(context: Context, path: Path | str) -> Text:
     """Open a validated UTF-8 .nf file, preserving any unique existing dirty buffer."""
     import bpy
     _text_reveal_area(context)
@@ -186,7 +194,9 @@ def open_file_script(context, path):
     return _reveal_created_text(context, text, name=path.stem)
 
 
-def resolve_structural_catalog_script(namespace: str, source_origin: str, package_id: str = ""):
+def resolve_structural_catalog_script(
+    namespace: str, source_origin: str, package_id: str = "",
+) -> tuple[LibraryEntryRecord, str]:
     """Coordinate physical source discovery without compiler or extension admission."""
     if namespace == "local":
         records = local_candidate_records()
@@ -202,7 +212,7 @@ def resolve_structural_catalog_script(namespace: str, source_origin: str, packag
     return record, catalog.read_selected_nf_script(record)
 
 
-def open_catalog_script(context, namespace, source_origin, package_id=''):
+def open_catalog_script(context: Context, namespace: str, source_origin: str, package_id: str = "") -> Text:
     """Open live managed Local as a file-backed Text, or a detached working copy."""
     record, source = resolve_structural_catalog_script(namespace, source_origin, package_id)
     path = Path(record.source_origin)

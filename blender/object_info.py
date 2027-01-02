@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Literal, cast
+
+if TYPE_CHECKING:
+    from bpy.types import NodeTree, NodeSocket, NodeInputs, NodeOutputs, NodeSocketBool, GeometryNodeObjectInfo
+
+
 from ..semantic.constants import OBJECT_PROPERTY_TYPES
+from .socket_types import node_inputs, node_outputs
 from ..core.errors import CompileError, InternalCompilerError
 from .constant_nodes import _new_node
-from .values import Value
+from .values import Value, ObjectValue, AbsentOperand
 from .input_delivery import deliver_input
 
 _PROPERTY_OUTPUT_NAMES = {
@@ -16,7 +23,7 @@ _PROPERTY_OUTPUT_NAMES = {
 }
 
 
-def _socket(sockets, name, context):
+def _socket(sockets: NodeInputs | NodeOutputs, name: str, context: str) -> NodeSocket:
     """Return one Blender socket by name with a controlled backend diagnostic."""
     try:
         return sockets[name]
@@ -25,15 +32,15 @@ def _socket(sockets, name, context):
 
 
 def resolve_object_property_explicit(
-    group,
-    obj,
-    name,
+    group: NodeTree,
+    obj: ObjectValue | AbsentOperand,
+    name: str,
     *,
     transform_space: str,
     as_instance: bool,
-    x=0,
-    y=0,
-):
+    x: float = 0,
+    y: float = 0,
+) -> Value:
     """Materialize one Object property using explicit frontend-owned configuration."""
     if name not in OBJECT_PROPERTY_TYPES:
         raise CompileError("Object values support only .geometry, .location, .rotation and .scale")
@@ -44,14 +51,14 @@ def resolve_object_property_explicit(
     config = (transform_space, as_instance)
     if obj._object_info_outputs is None:
         try:
-            node = _new_node(group, "GeometryNodeObjectInfo", x, y)
-            node.transform_space = transform_space
-            object_input = _socket(node.inputs, "Object", "input")
-            as_instance_socket = _socket(node.inputs, "As Instance", "input")
-            as_instance_socket.default_value = as_instance
+            node = cast("GeometryNodeObjectInfo", _new_node(group, "GeometryNodeObjectInfo", x, y))
+            node.transform_space = cast(Literal["ORIGINAL", "RELATIVE"], transform_space)
+            object_input = _socket(node_inputs(node), "Object", "input")
+            as_instance_socket = _socket(node_inputs(node), "As Instance", "input")
+            cast("NodeSocketBool", as_instance_socket).default_value = as_instance
             deliver_input(group, object_input, obj, context="Object Info Object")
             outputs = {
-                prop: Value(_socket(node.outputs, _PROPERTY_OUTPUT_NAMES[prop], "output"), typ)
+                prop: Value(_socket(node_outputs(node), _PROPERTY_OUTPUT_NAMES[prop], "output"), typ)
                 for prop, typ in OBJECT_PROPERTY_TYPES.items()
             }
         except CompileError:

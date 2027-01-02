@@ -86,7 +86,7 @@ class ModuleId:
         return _canonical_json({"kind": self.kind, "origin": self.origin, "package_id": self.package_id})
 
 
-def _is_declaration_path(name):
+def _is_declaration_path(name: object) -> bool:
     """Validate a free declaration or canonical Class.method declaration path."""
     return isinstance(name, str) and len(name.split(".")) in (1, 2) and all(part.isidentifier() for part in name.split("."))
 
@@ -117,7 +117,7 @@ class BindingId:
     owner_scope: str
     local_id: int
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Reject invalid local binding indices."""
         if not isinstance(self.local_id, int) or isinstance(self.local_id, bool) or self.local_id < 0:
             raise ValueError("BindingId.local_id must be a non-negative integer")
@@ -131,7 +131,7 @@ class InputDeclarationId:
     target_name: str
     declaration_ordinal: int
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Reject malformed owner/target identities and declaration ordinals."""
         if not isinstance(self.owner_scope, str) or not self.owner_scope:
             raise ValueError("InputDeclarationId.owner_scope must be a non-empty string")
@@ -193,7 +193,7 @@ class FunctionId:
     source_origin: str = ""
     module: ModuleId | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Reject mixed field combinations outside the supported identity forms."""
         if self.kind == _LOCAL_FUNCTION_KIND:
             if not self.definition_owner or not self.name or self.namespace or self.package_id or self.source_origin or self.module is not None:
@@ -243,7 +243,7 @@ class CallSiteId:
     callee: FunctionId
     ordinal: int
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Reject invalid occurrence indices or non-canonical callees."""
         if not isinstance(self.callee, FunctionId):
             raise TypeError("CallSiteId.callee must be a FunctionId")
@@ -259,7 +259,7 @@ class ExtensionCallSiteId:
     callee: ExtensionCallableId
     ordinal: int
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Reject partial owners, non-public callees and invalid occurrences."""
         if not isinstance(self.owner_scope, str) or not self.owner_scope:
             raise ValueError("ExtensionCallSiteId.owner_scope must be a non-empty string")

@@ -211,3 +211,64 @@ def test_selected_module_reload_reads_only_unique_live_text(binding):
             bpy.data.texts.remove(duplicate)
         if text is not None:
             bpy.data.texts.remove(text)
+
+
+def test_selected_module_metadata_failure_preserves_all_authorities_and_users(monkeypatch):
+    """A finalization failure leaves the selected source and all external instances untouched."""
+    from NodeForge.blender import function_materializer
+
+    target, groups = _materialized()
+    shared, first, second = groups
+    before = [_identity(group) for group in groups]
+    sources = [str(group['nodeforge_library_source']) for group in groups]
+    users = [node.node_tree.as_pointer() for node in target.nodes if node.bl_idname == 'GeometryNodeGroup']
+    all_groups = {group.as_pointer() for group in bpy.data.node_groups}
+    original = function_materializer.stamp_function_metadata
+    failure = RuntimeError('selected module metadata failure')
+    stamped = []
+
+    def fail(group, **kwargs):
+        """Fail after metadata stamping inside the existing backend finalization callback."""
+        original(group, **kwargs)
+        stamped.append(group.as_pointer())
+        raise failure
+
+    monkeypatch.setattr(function_materializer, 'stamp_function_metadata', fail)
+    with pytest.raises(RuntimeError) as caught:
+        compiler.update_library_catalog_group(first, source=_SOURCE.replace('x + 1', 'x + 17'), module_context=_CONTEXT)
+    assert caught.value is failure and len(stamped) == 1
+    assert [_identity(group) for group in (shared, first, second)] == before
+    assert [str(group['nodeforge_library_source']) for group in groups] == sources
+    assert [node.node_tree.as_pointer() for node in target.nodes if node.bl_idname == 'GeometryNodeGroup'] == users
+    assert {group.as_pointer() for group in bpy.data.node_groups} == all_groups
+
+
+@pytest.mark.parametrize('failure', ['owner', 'duplicate'])
+def test_selected_authority_rejects_before_source_capture(monkeypatch, failure):
+    """Invalid physical authority must fail before a session can read any revision."""
+    from NodeForge.semantic.source_callable_session import SourceCallableSession
+
+    _target, (_shared, selected, _second) = _materialized()
+    copied = None
+    if failure == 'owner':
+        selected[FUNCTION_DEFINITION_OWNER_PROP] = 'foreign-owner'
+        message = 'Selected MODULE_DEF metadata is incomplete, detached or inconsistent'
+    else:
+        copied = selected.copy()
+        message = 'Duplicate authoritative source owners'
+    before = tuple(group.as_pointer() for group in bpy.data.node_groups)
+    source = str(selected['nodeforge_library_source'])
+
+    def forbidden_capture(*args, **kwargs):
+        """Fail if source capture is reached before authority rejection."""
+        pytest.fail('Source capture must follow unique authority validation')
+
+    monkeypatch.setattr(SourceCallableSession, 'snapshot_for_selected_definition', forbidden_capture)
+    try:
+        with pytest.raises(CompileError, match=message):
+            compiler.update_library_catalog_group(selected, source=_SOURCE, module_context=_CONTEXT)
+        assert tuple(group.as_pointer() for group in bpy.data.node_groups) == before
+        assert str(selected['nodeforge_library_source']) == source
+    finally:
+        if copied is not None:
+            bpy.data.node_groups.remove(copied)

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Mapping
+from collections.abc import Iterable
+from typing import Mapping, cast
 
 from ...core.compiler_identities import BindingId
 from ...core.errors import InternalCompilerError
@@ -12,7 +13,7 @@ from ..constants import TYPE_OBJECT
 from ..consteval import ConstEvalUnavailable, _const_eval
 from ..ir import IRBindLeaves, IRBinding, IRLeafBinding, IRLiteral, IRProgram, IRValue
 from ...core.value_defaults import normalize_float_constant, normalize_int_constant
-from ..residualization import CompileTimeAppendExpression, CompileTimeBindExpression, CompileTimeForEffect
+from ..residualization import CompileTimeEffect, CompileTimeAppendExpression, CompileTimeBindExpression, CompileTimeForEffect
 from ..runtime_bindings import RuntimeBindingSymbol, validate_runtime_binding_target
 from ..values import (
     NamedOutputsResultShape, ObjectInfoState, ObjectSemanticId, RuntimeResultShape,
@@ -33,8 +34,49 @@ def bind_compile_time_name(
     active_compile_time.bind(name, value)
 
 
+def _replay_compile_time_loop(
+    effect: CompileTimeForEffect, active: _BodySemanticState, active_compile_time: CompileTimeState,
+) -> None:
+    """Replay erased iterations and restore the outer lexical target even on failure."""
+    had_old_target = active_compile_time.contains(effect.target)
+    old_target = active_compile_time.get(effect.target)
+    old_extension = active.extension_bindings.pop(effect.target, None)
+    try:
+        try:
+            iterable = _const_eval(effect.iterable_expression, active_compile_time.values)
+        except ConstEvalUnavailable as exc:
+            raise InternalCompilerError(
+                "Internal error: erased compile-time loop iterable became unavailable during replay"
+            ) from exc
+        iterator = iter(cast(Iterable[object], iterable))
+        for effects in effect.iteration_effects:
+            try:
+                item = next(iterator)
+            except StopIteration as exc:
+                raise InternalCompilerError(
+                    "Internal error: erased compile-time loop replay produced fewer iterations than preprocessing"
+                ) from exc
+            active_compile_time.bind(effect.target, item)
+            replay_compile_time_effects(effects, active, active_compile_time)
+        try:
+            next(iterator)
+        except StopIteration:
+            pass
+        else:
+            raise InternalCompilerError(
+                "Internal error: erased compile-time loop replay produced more iterations than preprocessing"
+            )
+    finally:
+        if had_old_target:
+            active_compile_time.bind(effect.target, old_target)
+        else:
+            active_compile_time.discard(effect.target)
+        if old_extension is not None:
+            active.extension_bindings[effect.target] = old_extension
+
+
 def replay_compile_time_effect(
-    effect, active: _BodySemanticState, active_compile_time: CompileTimeState
+    effect: CompileTimeEffect, active: _BodySemanticState, active_compile_time: CompileTimeState
 ) -> None:
     """Replay one erased preprocessing action against source-ordered CT and body ownership state."""
     if isinstance(effect, CompileTimeBindExpression):
@@ -45,41 +87,7 @@ def replay_compile_time_effect(
         bind_compile_time_name(active, active_compile_time, effect.name, value)
         return
     if isinstance(effect, CompileTimeForEffect):
-        had_old_target = active_compile_time.contains(effect.target)
-        old_target = active_compile_time.get(effect.target)
-        old_extension = active.extension_bindings.pop(effect.target, None)
-        try:
-            try:
-                iterable = _const_eval(effect.iterable_expression, active_compile_time.values)
-            except ConstEvalUnavailable as exc:
-                raise InternalCompilerError(
-                    "Internal error: erased compile-time loop iterable became unavailable during replay"
-                ) from exc
-            iterator = iter(iterable)
-            for effects in effect.iteration_effects:
-                try:
-                    item = next(iterator)
-                except StopIteration as exc:
-                    raise InternalCompilerError(
-                        "Internal error: erased compile-time loop replay produced fewer iterations than preprocessing"
-                    ) from exc
-                active_compile_time.bind(effect.target, item)
-                replay_compile_time_effects(effects, active, active_compile_time)
-            try:
-                next(iterator)
-            except StopIteration:
-                pass
-            else:
-                raise InternalCompilerError(
-                    "Internal error: erased compile-time loop replay produced more iterations than preprocessing"
-                )
-        finally:
-            if had_old_target:
-                active_compile_time.bind(effect.target, old_target)
-            else:
-                active_compile_time.discard(effect.target)
-            if old_extension is not None:
-                active.extension_bindings[effect.target] = old_extension
+        _replay_compile_time_loop(effect, active, active_compile_time)
         return
     if isinstance(effect, CompileTimeAppendExpression):
         target = active_compile_time.get(effect.name)
@@ -270,12 +278,9 @@ def restore_lexical_name(active: _BodySemanticState, active_compile_time: Compil
 
 
 def _bind_loop_runtime_leaf(
-    active: _BodySemanticState,
-    active_compile_time: CompileTimeState,
-    name: str,
-    item: StructuralRuntimeLeaf,
+    active: _BodySemanticState, active_compile_time: CompileTimeState, name: str, item: StructuralRuntimeLeaf,
     temp_binding_id: BindingId,
-):
+) -> IRBindLeaves:
     """Bind one runtime structural leaf to a lexical loop-target slot without Blender work."""
     _clear_name_runtime_structural(active, name)
     active.array_bindings.pop(name, None)
@@ -297,43 +302,51 @@ def _bind_loop_runtime_leaf(
     return IRBindLeaves(program, (IRLeafBinding(source, temp_binding_id, item.typ),))
 
 
+def _bind_loop_literal(
+    active: _BodySemanticState, active_compile_time: CompileTimeState, name: str,
+    item: bool | int | float | str, temp_binding_id: BindingId,
+) -> IRBindLeaves:
+    """Materialize one builder-loop literal through the canonical scalar literal contract."""
+    # Builder-loop literal materialization follows the canonical numeric literal
+    # contract while preserving the existing node-emission behavior of this narrow path.
+    if type(item) is bool:
+        typ = NFType.BOOL
+        literal = item
+    elif type(item) is int:
+        typ = NFType.INT
+        literal = normalize_int_constant(item)
+    elif type(item) is float:
+        typ = NFType.FLOAT
+        literal = normalize_float_constant(item)
+    else:
+        typ = NFType.STRING
+        literal = item
+    _clear_name_runtime_structural(active, name)
+    active.array_bindings.pop(name, None)
+    active_compile_time.discard(name)
+    active.runtime_bindings[name] = RuntimeBindingSymbol(temp_binding_id, typ)
+    clear_binding_object(active, temp_binding_id)
+    result = IRValue(0, typ)
+    program = IRProgram((IRLiteral(result, 0, literal),), result)
+    return IRBindLeaves(program, (IRLeafBinding(result, temp_binding_id, typ),))
+
+
 def bind_loop_item(
     active: _BodySemanticState,
     active_compile_time: CompileTimeState,
     name: str,
-    item,
+    item: object,
     temp_binding_id: BindingId,
     *,
     reserved_name_labels: Mapping[str, str],
     materialize_literal: bool = False,
-):
+) -> IRBindLeaves | None:
     """Bind one compile-time/structural iteration item and return optional runtime publication IR."""
     validate_runtime_binding_target(
         name, reserved_name_labels, temporary_loop_target=True,
     )
     if materialize_literal and isinstance(item, (bool, int, float, str)):
-        # Builder-loop literal materialization follows the canonical numeric literal
-        # contract while preserving the existing node-emission behavior of this narrow path.
-        if type(item) is bool:
-            typ = NFType.BOOL
-            literal = item
-        elif type(item) is int:
-            typ = NFType.INT
-            literal = normalize_int_constant(item)
-        elif type(item) is float:
-            typ = NFType.FLOAT
-            literal = normalize_float_constant(item)
-        else:
-            typ = NFType.STRING
-            literal = item
-        _clear_name_runtime_structural(active, name)
-        active.array_bindings.pop(name, None)
-        active_compile_time.discard(name)
-        active.runtime_bindings[name] = RuntimeBindingSymbol(temp_binding_id, typ)
-        clear_binding_object(active, temp_binding_id)
-        result = IRValue(0, typ)
-        program = IRProgram((IRLiteral(result, 0, literal),), result)
-        return IRBindLeaves(program, (IRLeafBinding(result, temp_binding_id, typ),))
+        return _bind_loop_literal(active, active_compile_time, name, item, temp_binding_id)
     if isinstance(item, StructuralRuntimeLeaf):
         return _bind_loop_runtime_leaf(active, active_compile_time, name, item, temp_binding_id)
     if isinstance(item, StructuralBindingSymbol):

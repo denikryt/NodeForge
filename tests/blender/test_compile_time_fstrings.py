@@ -101,7 +101,7 @@ def nf_fixture():
 
 def test_compile_time_fstrings_reject_runtime_or_non_string_interpolation():
     bad_sources = [
-        'x = input_float("Name")\noutput(f"{x}", 1)',
+        'x = input(Float, name="Name")\noutput(f"{x}", 1)',
         'count = 1\noutput(f"{count}", 1)',
         '''
 def nf_fixture(domain_name: Float['D']):

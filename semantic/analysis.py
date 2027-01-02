@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import ast
+from typing import TYPE_CHECKING, Callable, Iterable, Mapping, cast
+
+if TYPE_CHECKING:
+    from .source_callable_session import SourceCallableSession
 from types import MappingProxyType
 
+from ..core.extension_contracts import ExtensionCallableId
 from ..core.compiler_identities import (
-    BindingId, GroupCompilationIdentity, local_function_id, module_definition_function_id,
+    BindingId, FunctionId, CallSiteId, ExtensionCallSiteId, GroupCompilationIdentity, local_function_id, module_definition_function_id,
     inline_expansion_owner_scope,
 )
 from .call_resolution import (
-    AnalyzedCall,
+    CallableEnvironment, AnalyzedCall, CallResultSpec,
     AnalyzedCallOperand,
     AnalyzedStaticCallOperand,
     CallableKind,
@@ -27,12 +32,8 @@ from .call_resolution import (
     resolve_local_callable,
     resolve_simple_callable,
 )
-from .builtin_calls import (
-    IR_CAPABLE_BUILTIN_NAMES,
-    INPUT_DECLARATION_BUILTIN_NAMES,
-    INPUT_DECLARATION_PLACEMENT_ERROR,
-    analyze_builtin_call,
-)
+from .builtin_calls import analyze_builtin_call
+from .builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from .function_instances import (
     function_materialization_owner_scope, direct_library_owner_scope_for_id,
 )
@@ -64,7 +65,7 @@ from ..core.value_defaults import INT_MIN, normalize_float_constant, normalize_i
 from .numeric_semantics import resolve_numeric_binary, resolve_numeric_unary_minus
 from .runtime_bindings import RuntimeBindingSymbol
 from .group_context import GroupContextSlot
-from .callable_contracts import bind_imported_source_arguments, SourceCallableParameter
+from .callable_contracts import bind_imported_source_arguments, SourceCallableParameter, SourceCallableContract
 from .ir import (
     IRFunctionMaterialization, IRFunctionMaterializationMode,
 )
@@ -105,10 +106,11 @@ from .values import (
 )
 
 from .runtime_capabilities import RuntimeRole
-from .root_inputs import is_input_call, is_geometry_request, bind_root_source_arguments
+from .root_inputs import RootInputExpressionEffects, is_input_call, is_geometry_request, bind_root_source_arguments
 from .function_signatures import compile_function_signature
 from .parsing import annotation_path
 from .source_bindings import SourceDefinitionBinding, SourceModuleNamespaceBinding
+from .source_callables import PreparedSourceCallable
 
 
 _RESERVED_VALUE_LABELS = {
@@ -121,17 +123,17 @@ _RESERVED_VALUE_LABELS = {
 }
 
 
-def _is_number_type(typ):
+def _is_number_type(typ: RuntimeType) -> bool:
     """Return whether *typ* follows the existing scalar Math-node contract."""
     return typ in NUMERIC_NF_TYPES
 
 
-def _is_array_result(fact):
+def _is_array_result(fact: ExpressionFact) -> bool:
     """Return whether one analyzed expression yields compiler-structural array data."""
     return isinstance(fact.result_shape, ArrayResultShape)
 
 
-def _validate_known_int_domain(expr, environment):
+def _validate_known_int_domain(expr: ast.expr, environment: SemanticEnvironment) -> None:
     """Reject hard Int-domain errors when one typed numeric expression is statically known.
 
     This is semantic validation only. A successful compile-time evaluation does not
@@ -165,7 +167,7 @@ def _validate_binary(op_type, left_typ, right_typ):
     raise CompileError(f"Unsupported operation between {left_typ} and {right_typ}")
 
 
-def _validate_compare(left_typ, right_typ):
+def _validate_compare(left_typ: RuntimeType, right_typ: RuntimeType) -> None:
     """Apply the current comparison type contract without backend materialization."""
     if _is_number_type(left_typ) and _is_number_type(right_typ):
         return
@@ -174,7 +176,7 @@ def _validate_compare(left_typ, right_typ):
     raise CompileError("Comparison inputs must both be numeric, both Bool, or both Vector")
 
 
-def _normalize_semantic_constant_inner(value, active):
+def _normalize_semantic_constant_inner(value: object, active: set[int]) -> tuple[SemanticConstant, bool]:
     """Return one semantic constant plus whether its container graph contains a cycle."""
     if type(value) is bool:
         return SemanticConstant("scalar", TYPE_BOOL, value), False
@@ -218,13 +220,15 @@ def _normalize_semantic_constant_inner(value, active):
     return SemanticConstant("unsupported"), False
 
 
-def _normalize_semantic_constant(value):
+def _normalize_semantic_constant(value: object) -> SemanticConstant:
     """Return the immutable semantic runtime view of one detached compile-time constant, cycle-safely."""
     constant, _ = _normalize_semantic_constant_inner(value, set())
     return constant
 
 
-def build_semantic_constant_snapshot(compile_time: CompileTimeSnapshot):
+def build_semantic_constant_snapshot(
+    compile_time: CompileTimeSnapshot,
+) -> tuple[Mapping[str, SemanticConstant], Mapping[str, object]]:
     """Build detached semantic and const-eval mappings from one compile-time snapshot."""
     if not isinstance(compile_time, CompileTimeSnapshot):
         raise TypeError("compile_time must be a CompileTimeSnapshot")
@@ -237,16 +241,16 @@ def build_semantic_constant_snapshot(compile_time: CompileTimeSnapshot):
     return MappingProxyType(semantic), MappingProxyType(const_eval_values)
 
 
-def _shape_for_constant(constant):
+def _shape_for_constant(constant: SemanticConstant) -> SemanticResultShape:
     """Return the recursive semantic result shape for one supported constant."""
     if constant.kind in {"scalar", "vector"}:
-        return RuntimeResultShape(constant.typ)
+        return RuntimeResultShape(cast(NFType, constant.typ))
     if constant.kind == "array":
         return ArrayResultShape(tuple(_shape_for_constant(item) for item in constant.items))
     raise CompileError("Unsupported compile-time value in runtime expression")
 
 
-def _call_result_types(result):
+def _call_result_types(result: CallResultSpec) -> tuple[RuntimeType, ...]:
     """Return runtime leaf types from one normalized call result contract."""
     if isinstance(result, RuntimeCallResult):
         return (result.typ,)
@@ -263,18 +267,18 @@ def _call_result_types(result):
 
 
 
-def _source_result_spec(contract):
+def _source_result_spec(contract: SourceCallableContract) -> CallResultSpec:
     """Preserve the explicit carrier and ordered leaves of a prepared source call."""
     outputs = contract.outputs
     if not outputs:
         raise CompileError(f"Source function {contract.function_id.name}() has no outputs")
     if outputs[0].result_name is not None:
-        return NamedOutputsCallResult(tuple((output.result_name, output.typ) for output in outputs))
+        return NamedOutputsCallResult(tuple((cast(str, output.result_name), output.typ) for output in outputs))
     types = tuple(output.typ for output in outputs)
     return RuntimeCallResult(types[0]) if len(types) == 1 else TupleCallResult(types)
 
 
-def _unregistered_keyword_error(name):
+def _unregistered_keyword_error(name: str) -> CompileError:
     """Create the established diagnostic for keywords on an unresolved call."""
     return CompileError(
         f"Keyword arguments are only supported for builtins, library functions, local functions or local backend helpers; {name} is not registered as one"
@@ -283,32 +287,42 @@ def _unregistered_keyword_error(name):
 
 
 
-def build_semantic_environment(
-    *,
-    runtime_bindings,
-    compile_time,
-    reserved_name_labels,
-    callable_environment,
-    structural_bindings=None,
-    structural_arrays=None,
-    builder_bindings=None,
-    extension_bindings=None,
-    object_semantics=None,
-    available_group_context_slots=frozenset(),
-    source_callable_session=None,
-    source_definition_owner=None,
-    source_owner_scope=None,
-    source_call_site_allocator=None,
-    extension_call_site_allocator=None,
-    physical_owner_scope=None,
-    helper_namespace="Group",
-    extension_registry: ExtensionRegistryView | None = None,
-    runtime_role=None,
-    lexical_owned_names=frozenset(),
-    lexical_callable_aliases=frozenset(),
-    root_input_effects=None,
-):
-    """Build one immutable expression environment from detached compiler-owned snapshots."""
+def _validate_environment_objects(
+    object_semantics: ObjectSemanticSnapshot | None,
+    runtime_bindings: Mapping[str, RuntimeBindingSymbol],
+    structural_bindings: Mapping[str, StructuralBindingSymbol],
+) -> None:
+    """Require every active Object binding to retain its captured identity and state."""
+    if object_semantics is not None and not isinstance(object_semantics, ObjectSemanticSnapshot):
+        raise TypeError("object_semantics must be an ObjectSemanticSnapshot or None")
+    if object_semantics is not None:
+        object_ids = object_semantics.object_ids_by_binding
+        object_states = object_semantics.states
+        active_types = {symbol.binding_id: symbol.typ for symbol in runtime_bindings.values()}
+        for structural in structural_bindings.values():
+            for leaf in structural.leaves:
+                active_types[leaf.binding_id] = leaf.typ
+        for binding_id, typ in active_types.items():
+            if typ is NFType.OBJECT:
+                object_id = object_ids.get(binding_id)
+                if not isinstance(object_id, ObjectSemanticId):
+                    raise InternalCompilerError("Internal error: active Object binding has no ObjectSemanticId")
+                if object_id not in object_states:
+                    raise InternalCompilerError("Internal error: active Object binding references missing ObjectInfoState")
+            elif binding_id in object_ids:
+                raise InternalCompilerError("Internal error: non-Object binding has ObjectSemanticId")
+
+
+def _capture_environment_bindings(
+    runtime_bindings: Mapping[str, RuntimeBindingSymbol],
+    structural_bindings: Mapping[str, StructuralBindingSymbol] | None,
+    structural_arrays: StructuralArraySnapshot | None,
+    builder_bindings: Mapping[str, BindingId] | None,
+    extension_bindings: Mapping[str, ExtensionSemanticPayload] | None,
+    object_semantics: ObjectSemanticSnapshot | None,
+) -> tuple[dict[str, RuntimeBindingSymbol], dict[str, StructuralBindingSymbol], StructuralArraySnapshot,
+           dict[str, BindingId], dict[str, ExtensionSemanticPayload]]:
+    """Detach binding maps and validate exclusive ownership before freezing the environment."""
     structural_bindings = {} if structural_bindings is None else dict(structural_bindings)
     structural_arrays = StructuralArraySnapshot({}, {}) if structural_arrays is None else structural_arrays
     if not isinstance(structural_arrays, StructuralArraySnapshot):
@@ -331,24 +345,32 @@ def build_semantic_environment(
     )
     if any(ownership_sets[i] & ownership_sets[j] for i in range(len(ownership_sets)) for j in range(i + 1, len(ownership_sets))):
         raise InternalCompilerError("Internal error: source name is active in multiple semantic binding domains")
-    if object_semantics is not None and not isinstance(object_semantics, ObjectSemanticSnapshot):
-        raise TypeError("object_semantics must be an ObjectSemanticSnapshot or None")
-    if object_semantics is not None:
-        object_ids = object_semantics.object_ids_by_binding
-        object_states = object_semantics.states
-        active_types = {symbol.binding_id: symbol.typ for symbol in runtime_bindings.values()}
-        for structural in structural_bindings.values():
-            for leaf in structural.leaves:
-                active_types[leaf.binding_id] = leaf.typ
-        for binding_id, typ in active_types.items():
-            if typ is NFType.OBJECT:
-                object_id = object_ids.get(binding_id)
-                if not isinstance(object_id, ObjectSemanticId):
-                    raise InternalCompilerError("Internal error: active Object binding has no ObjectSemanticId")
-                if object_id not in object_states:
-                    raise InternalCompilerError("Internal error: active Object binding references missing ObjectInfoState")
-            elif binding_id in object_ids:
-                raise InternalCompilerError("Internal error: non-Object binding has ObjectSemanticId")
+    _validate_environment_objects(object_semantics, runtime_bindings, structural_bindings)
+    return runtime_bindings, structural_bindings, structural_arrays, builder_bindings, extension_bindings
+
+
+def build_semantic_environment(
+    *, runtime_bindings: Mapping[str, RuntimeBindingSymbol], compile_time: CompileTimeSnapshot,
+    reserved_name_labels: Mapping[str, str], callable_environment: CallableEnvironment,
+    structural_bindings: Mapping[str, StructuralBindingSymbol] | None = None,
+    structural_arrays: StructuralArraySnapshot | None = None,
+    builder_bindings: Mapping[str, BindingId] | None = None,
+    extension_bindings: Mapping[str, ExtensionSemanticPayload] | None = None,
+    object_semantics: ObjectSemanticSnapshot | None = None,
+    available_group_context_slots: Iterable[GroupContextSlot] = frozenset(),
+    source_callable_session: SourceCallableSession | None = None,
+    source_definition_owner: str | None = None, source_owner_scope: str | None = None,
+    source_call_site_allocator: Callable[[FunctionId], CallSiteId] | None = None,
+    extension_call_site_allocator: Callable[[ExtensionCallableId], ExtensionCallSiteId] | None = None,
+    physical_owner_scope: str | None = None, helper_namespace: str = "Group",
+    extension_registry: ExtensionRegistryView | None = None, runtime_role: RuntimeRole | str | None = None,
+    lexical_owned_names: Iterable[str] = frozenset(), lexical_callable_aliases: Iterable[str] = frozenset(),
+    root_input_effects: RootInputExpressionEffects | None = None,
+) -> SemanticEnvironment:
+    """Build one immutable expression environment from detached compiler-owned snapshots."""
+    runtime_bindings, structural_bindings, structural_arrays, builder_bindings, extension_bindings = _capture_environment_bindings(
+        runtime_bindings, structural_bindings, structural_arrays, builder_bindings, extension_bindings, object_semantics,
+    )
     semantic_constants, const_eval_values = build_semantic_constant_snapshot(compile_time)
     role = RuntimeRole.ROOT if runtime_role is None else RuntimeRole(runtime_role)
     return SemanticEnvironment(
@@ -692,70 +714,52 @@ class ExpressionAnalyzer:
             return self.record(node, self.runtime_fact(TYPE_STRING, literal_value=node.value))
         raise CompileError("Only numeric, boolean and string constants are supported")
 
-    def _analyze_name(self, node: ast.Name) -> ExpressionFact:
-        """Resolve a source name in its existing namespace and ownership order."""
-        if node.id in TYPE_TOKEN_NAMES:
-            raise CompileError(f"Type token {node.id} may only be used in node(...) type declarations")
-        if (node.id in self.environment.callable_environment.local_namespaces
-                and node.id not in self.environment.lexical_owned_names
-                and node.id not in self.environment.runtime_bindings and node.id not in self.environment.const_eval_values):
-            raise CompileError(f"Local directory namespace {node.id!r} cannot be used as a value")
-        if node.id in self.environment.callable_environment.package_namespaces and node.id not in self.environment.lexical_owned_names:
-            raise CompileError(f"Package namespace {node.id!r} cannot be used as a value")
-        if node.id in self.environment.runtime_bindings:
-            symbol = self.environment.runtime_bindings[node.id]
-            if symbol.typ is NFType.OBJECT:
-                object_id = self.require_body_object_semantics().object_id_for_binding(symbol.binding_id)
-                if not isinstance(object_id, ObjectSemanticId):
-                    raise InternalCompilerError("Internal error: Object runtime binding has no ObjectSemanticId")
-            else:
-                object_id = None
-            resolved = ResolvedName(
-                "runtime_binding",
-                symbol.typ,
-                name=node.id,
-                binding_id=symbol.binding_id,
-            )
-            return self.record(node, self.runtime_fact(symbol.typ, object_id=object_id, resolved_name=resolved))
-        if node.id in self.environment.structural_bindings:
-            structural = self.environment.structural_bindings[node.id]
-            if any(leaf.typ is NFType.OBJECT for leaf in structural.leaves):
-                self.require_body_object_semantics()
-            shape = structural.result_shape({} if self.objects is None else self.objects.object_ids_by_binding)
-            resolved = ResolvedName(
-                "structural_binding",
-                None,
-                name=node.id,
-                structural_binding=structural,
-            )
-            return self.record(node, ExpressionFact(shape, resolved_name=resolved))
-        if node.id in self.environment.structural_arrays.bindings:
-            array_id = self.environment.structural_arrays.bindings[node.id]
-            object_map = {} if self.objects is None else self.objects.object_ids_by_binding
-            shape = self.environment.structural_arrays.result_shape(array_id, object_map)
-            resolved = ResolvedName(
-                "structural_array",
-                None,
-                name=node.id,
-                array_id=array_id,
-            )
-            return self.record(node, ExpressionFact(shape, resolved_name=resolved, array_id=array_id))
-        if node.id in self.environment.builder_bindings:
-            raise CompileError("geometry_builder cannot escape script scope")
-        if node.id in self.environment.extension_bindings:
-            payload = self.environment.extension_bindings[node.id]
-            return self.record(
-                node,
-                ExpressionFact(
-                    _semantic_result_shape(payload.type_spec, payload.value),
-                    semantic_payload=payload,
-                ),
-            )
-        if node.id in self.environment.lexical_owned_names and node.id not in self.environment.constants:
-            raise CompileError(
-                f"Local name {node.id!r} used before assignment "
-                f"at line {node.lineno}, column {node.col_offset + 1}"
-            )
+    def _runtime_binding_name(self, node: ast.Name) -> ExpressionFact:
+        """Resolve one runtime binding and its existing Object identity."""
+        symbol = self.environment.runtime_bindings[node.id]
+        if symbol.typ is NFType.OBJECT:
+            object_id = self.require_body_object_semantics().object_id_for_binding(symbol.binding_id)
+            if not isinstance(object_id, ObjectSemanticId):
+                raise InternalCompilerError("Internal error: Object runtime binding has no ObjectSemanticId")
+        else:
+            object_id = None
+        resolved = ResolvedName(
+            "runtime_binding",
+            symbol.typ,
+            name=node.id,
+            binding_id=symbol.binding_id,
+        )
+        return self.record(node, self.runtime_fact(symbol.typ, object_id=object_id, resolved_name=resolved))
+
+    def _structural_binding_name(self, node: ast.Name) -> ExpressionFact:
+        """Resolve named structural leaves without changing their persistent bindings."""
+        structural = self.environment.structural_bindings[node.id]
+        if any(leaf.typ is NFType.OBJECT for leaf in structural.leaves):
+            self.require_body_object_semantics()
+        shape = structural.result_shape({} if self.objects is None else self.objects.object_ids_by_binding)
+        resolved = ResolvedName(
+            "structural_binding",
+            None,
+            name=node.id,
+            structural_binding=structural,
+        )
+        return self.record(node, ExpressionFact(shape, resolved_name=resolved))
+
+    def _structural_array_name(self, node: ast.Name) -> ExpressionFact:
+        """Resolve an array snapshot with the current Object identity map."""
+        array_id = self.environment.structural_arrays.bindings[node.id]
+        object_map = {} if self.objects is None else self.objects.object_ids_by_binding
+        shape = self.environment.structural_arrays.result_shape(array_id, object_map)
+        resolved = ResolvedName(
+            "structural_array",
+            None,
+            name=node.id,
+            array_id=array_id,
+        )
+        return self.record(node, ExpressionFact(shape, resolved_name=resolved, array_id=array_id))
+
+    def _constant_or_reserved_name(self, node: ast.Name) -> ExpressionFact:
+        """Resolve constants only after runtime domains and definite-assignment checks."""
         if node.id in self.environment.constants:
             constant = self.environment.constants[node.id]
             if constant.kind == "unsupported":
@@ -775,6 +779,41 @@ class ExpressionAnalyzer:
         if label in _RESERVED_VALUE_LABELS:
             raise CompileError(f"Name {node.id} is registered as {label} and cannot be used as a value")
         raise CompileError(f"Unknown name: {node.id}")
+
+
+    def _analyze_name(self, node: ast.Name) -> ExpressionFact:
+        """Resolve a source name in its existing namespace and ownership order."""
+        if node.id in TYPE_TOKEN_NAMES:
+            raise CompileError(f"Type token {node.id} may only be used in node(...) type declarations")
+        if (node.id in self.environment.callable_environment.local_namespaces
+                and node.id not in self.environment.lexical_owned_names
+                and node.id not in self.environment.runtime_bindings and node.id not in self.environment.const_eval_values):
+            raise CompileError(f"Local directory namespace {node.id!r} cannot be used as a value")
+        if node.id in self.environment.callable_environment.package_namespaces and node.id not in self.environment.lexical_owned_names:
+            raise CompileError(f"Package namespace {node.id!r} cannot be used as a value")
+        if node.id in self.environment.runtime_bindings:
+            return self._runtime_binding_name(node)
+        if node.id in self.environment.structural_bindings:
+            return self._structural_binding_name(node)
+        if node.id in self.environment.structural_arrays.bindings:
+            return self._structural_array_name(node)
+        if node.id in self.environment.builder_bindings:
+            raise CompileError("geometry_builder cannot escape script scope")
+        if node.id in self.environment.extension_bindings:
+            payload = self.environment.extension_bindings[node.id]
+            return self.record(
+                node,
+                ExpressionFact(
+                    _semantic_result_shape(payload.type_spec, payload.value),
+                    semantic_payload=payload,
+                ),
+            )
+        if node.id in self.environment.lexical_owned_names and node.id not in self.environment.constants:
+            raise CompileError(
+                f"Local name {node.id!r} used before assignment "
+                f"at line {node.lineno}, column {node.col_offset + 1}"
+            )
+        return self._constant_or_reserved_name(node)
 
     def _analyze_list(self, node: ast.List) -> ExpressionFact:
         """Analyze list items in source order."""
@@ -813,6 +852,60 @@ class ExpressionAnalyzer:
             items.append(item.result_shape)
         return self.record(node, ExpressionFact(ArrayResultShape(tuple(items))))
 
+    def _named_output_attribute(
+        self, node: ast.Attribute, base: ExpressionFact, result_shape: NamedOutputsResultShape,
+    ) -> ExpressionFact:
+        """Resolve one named output while retaining an existing structural leaf binding."""
+        shape = result_shape.get(node.attr)
+        resolved_name = None
+        structural = base.resolved_name.structural_binding if base.resolved_name is not None else None
+        if structural is not None:
+            leaf = structural.leaf_by_name(node.attr)
+            resolved_name = ResolvedName(
+                "runtime_binding",
+                leaf.typ,
+                name=base.resolved_name.name,
+                binding_id=leaf.binding_id,
+            )
+        return self.record(
+            node,
+            ExpressionFact(
+                shape,
+                operation="named_output",
+                literal_value=node.attr,
+                resolved_name=resolved_name,
+            ),
+        )
+
+    def _object_property_attribute(self, node: ast.Attribute, base_shape: RuntimeResultShape) -> ExpressionFact:
+        """Capture ObjectInfo state before marking the receiver as resolved."""
+        registry = self.require_body_object_semantics()
+        if node.attr not in OBJECT_PROPERTY_TYPES:
+            raise CompileError("Object values support only .geometry, .location, .rotation and .scale")
+        object_id = base_shape.object_id
+        if not isinstance(object_id, ObjectSemanticId):
+            raise InternalCompilerError("Internal error: Object property receiver has no ObjectSemanticId")
+        state = registry.get_state(object_id)
+        if not isinstance(state, ObjectInfoState):
+            raise InternalCompilerError("Internal error: Object property receiver has no ObjectInfoState")
+        property_state = state
+        registry.update_state(
+            object_id,
+            ObjectInfoState(
+                transform_space=state.transform_space,
+                as_instance=state.as_instance,
+                resolved=True,
+            ),
+        )
+        return self.record(
+            node,
+            self.runtime_fact(
+                OBJECT_PROPERTY_TYPES[node.attr],
+                operation=node.attr,
+                object_info_state=property_state,
+            ),
+        )
+
     def _analyze_attribute(self, node: ast.Attribute) -> ExpressionFact:
         """Resolve attribute access and Object properties."""
         if isinstance(node.value, ast.Name) and node.value.id in self.environment.builder_bindings:
@@ -828,26 +921,7 @@ class ExpressionAnalyzer:
             return self.record(node, self.runtime_fact(TYPE_GEOMETRY, resolved_name=resolved))
         base = self.analyze(node.value)
         if isinstance(base.result_shape, NamedOutputsResultShape):
-            shape = base.result_shape.get(node.attr)
-            resolved_name = None
-            structural = base.resolved_name.structural_binding if base.resolved_name is not None else None
-            if structural is not None:
-                leaf = structural.leaf_by_name(node.attr)
-                resolved_name = ResolvedName(
-                    "runtime_binding",
-                    leaf.typ,
-                    name=base.resolved_name.name,
-                    binding_id=leaf.binding_id,
-                )
-            return self.record(
-                node,
-                ExpressionFact(
-                    shape,
-                    operation="named_output",
-                    literal_value=node.attr,
-                    resolved_name=resolved_name,
-                ),
-            )
+            return self._named_output_attribute(node, base, base.result_shape)
         base_shape = _require_runtime_shape(base, "attribute access")
         base_typ = base_shape.typ
         if isinstance(base_typ, ClassType):
@@ -860,32 +934,7 @@ class ExpressionAnalyzer:
                 object_id=self.allocate_object_id() if field.typ is NFType.OBJECT else None,
             ))
         if base_typ == TYPE_OBJECT:
-            registry = self.require_body_object_semantics()
-            if node.attr not in OBJECT_PROPERTY_TYPES:
-                raise CompileError("Object values support only .geometry, .location, .rotation and .scale")
-            object_id = base_shape.object_id
-            if not isinstance(object_id, ObjectSemanticId):
-                raise InternalCompilerError("Internal error: Object property receiver has no ObjectSemanticId")
-            state = registry.get_state(object_id)
-            if not isinstance(state, ObjectInfoState):
-                raise InternalCompilerError("Internal error: Object property receiver has no ObjectInfoState")
-            property_state = state
-            registry.update_state(
-                object_id,
-                ObjectInfoState(
-                    transform_space=state.transform_space,
-                    as_instance=state.as_instance,
-                    resolved=True,
-                ),
-            )
-            return self.record(
-                node,
-                self.runtime_fact(
-                    OBJECT_PROPERTY_TYPES[node.attr],
-                    operation=node.attr,
-                    object_info_state=property_state,
-                ),
-            )
+            return self._object_property_attribute(node, base_shape)
         if node.attr in {"x", "y", "z"}:
             if base_typ != TYPE_VECTOR:
                 raise CompileError(".x/.y/.z can only be used on Vector values")
@@ -1149,6 +1198,35 @@ class ExpressionAnalyzer:
                                                    class_arguments=tuple(bound.get(i) for i in range(len(layout.fields)))))
         return None
 
+    def _resolve_receiver_call(
+        self, node: ast.Call, attribute: ast.Attribute, receiver_root: ast.expr,
+        attribute_path: list[str],
+    ) -> ExpressionFact:
+        """Reject unimported namespaces before analyzing one method receiver."""
+        if (isinstance(receiver_root, ast.Name)
+                and receiver_root.id in {"local", "examples", "packages"}
+                and receiver_root.id not in self.environment.lexical_owned_names
+                and receiver_root.id not in self.environment.reserved_name_labels
+                and not has_source_value_binding(
+                    receiver_root.id,
+                    runtime_bindings=self.environment.runtime_bindings,
+                    compile_time_values=self.environment.const_eval_values,
+                    structural_binding_names=self.environment.structural_bindings,
+                    structural_array_names=self.environment.structural_arrays.bindings,
+                    builder_binding_names=self.environment.builder_bindings,
+                    extension_binding_names=self.environment.extension_bindings,
+                )):
+            namespace = receiver_root.id
+            member = attribute_path[-1]
+            raise CompileError(
+                f"Namespace {namespace!r} is not imported; use "
+                f"'from {namespace} import {member}' and call its declared function."
+            )
+        receiver = self.analyze(attribute.value)
+        if isinstance(receiver.result_shape, RuntimeResultShape) and isinstance(receiver.result_shape.typ, ClassType):
+            return self.record(node, self.analyze_method_call(node, receiver.result_shape.typ))
+        return self._call_object_info(node, attribute, receiver)
+
     def _resolve_attribute_call(self, node: ast.Call, attribute: ast.Attribute) -> ExpressionFact:
         """Resolve a namespace target or analyze the method receiver exactly once."""
         receiver_root = attribute
@@ -1196,30 +1274,28 @@ class ExpressionAnalyzer:
                 node, name, self.environment.const_eval_values
             )
         else:
-            if (isinstance(receiver_root, ast.Name)
-                    and receiver_root.id in {"local", "examples", "packages"}
-                    and receiver_root.id not in self.environment.lexical_owned_names
-                    and receiver_root.id not in self.environment.reserved_name_labels
-                    and not has_source_value_binding(
-                        receiver_root.id,
-                        runtime_bindings=self.environment.runtime_bindings,
-                        compile_time_values=self.environment.const_eval_values,
-                        structural_binding_names=self.environment.structural_bindings,
-                        structural_array_names=self.environment.structural_arrays.bindings,
-                        builder_binding_names=self.environment.builder_bindings,
-                        extension_binding_names=self.environment.extension_bindings,
-                    )):
-                namespace = receiver_root.id
-                member = attribute_path[-1]
-                raise CompileError(
-                    f"Namespace {namespace!r} is not imported; use "
-                    f"'from {namespace} import {member}' and call its declared function."
-                )
-            receiver = self.analyze(attribute.value)
-            if isinstance(receiver.result_shape, RuntimeResultShape) and isinstance(receiver.result_shape.typ, ClassType):
-                return self.record(node, self.analyze_method_call(node, receiver.result_shape.typ))
-            return self._call_object_info(node, attribute, receiver)
+            return self._resolve_receiver_call(node, attribute, receiver_root, attribute_path)
         return self._dispatch_call(node, name, resolved, cleaned_call, modifiers)
+
+    def _object_info_options(self, kws: Mapping[str | None, ast.expr], state: ObjectInfoState) -> tuple[str, bool]:
+        """Resolve validated Object.info options against the receiver's previous state."""
+        transform_space = state.transform_space
+        as_instance = state.as_instance
+        if "transform_space" in kws:
+            try:
+                transform_space = _const_eval(kws["transform_space"], self.environment.const_eval_values)
+            except ConstEvalUnavailable as exc:
+                raise CompileError("Object.info() transform_space must be 'ORIGINAL' or 'RELATIVE'") from exc
+            if transform_space not in {"ORIGINAL", "RELATIVE"}:
+                raise CompileError("Object.info() transform_space must be 'ORIGINAL' or 'RELATIVE'")
+        if "as_instance" in kws:
+            try:
+                as_instance = _const_eval(kws["as_instance"], self.environment.const_eval_values)
+            except ConstEvalUnavailable as exc:
+                raise CompileError("Object.info() as_instance must be a compile-time Bool") from exc
+            if type(as_instance) is not bool:
+                raise CompileError("Object.info() as_instance must be a compile-time Bool")
+        return cast(str, transform_space), as_instance
 
     def _call_object_info(self, node: ast.Call, attribute: ast.Attribute, receiver: ExpressionFact) -> ExpressionFact:
         """Validate and update the configuration of the already analyzed Object receiver."""
@@ -1245,22 +1321,7 @@ class ExpressionAnalyzer:
         extra = set(kws) - {"transform_space", "as_instance"}
         if extra:
             raise CompileError("Object.info() accepts only transform_space= and as_instance=")
-        transform_space = state.transform_space
-        as_instance = state.as_instance
-        if "transform_space" in kws:
-            try:
-                transform_space = _const_eval(kws["transform_space"], self.environment.const_eval_values)
-            except ConstEvalUnavailable as exc:
-                raise CompileError("Object.info() transform_space must be 'ORIGINAL' or 'RELATIVE'") from exc
-            if transform_space not in {"ORIGINAL", "RELATIVE"}:
-                raise CompileError("Object.info() transform_space must be 'ORIGINAL' or 'RELATIVE'")
-        if "as_instance" in kws:
-            try:
-                as_instance = _const_eval(kws["as_instance"], self.environment.const_eval_values)
-            except ConstEvalUnavailable as exc:
-                raise CompileError("Object.info() as_instance must be a compile-time Bool") from exc
-            if type(as_instance) is not bool:
-                raise CompileError("Object.info() as_instance must be a compile-time Bool")
+        transform_space, as_instance = self._object_info_options(kws, state)
         new_state = ObjectInfoState(transform_space=transform_space, as_instance=as_instance, resolved=False)
         registry.update_state(object_id, new_state)
         target = ResolvedCallable(CallableKind.OBJECT_INFO, "Object.info", target="Object.info")
@@ -1281,25 +1342,8 @@ class ExpressionAnalyzer:
             ),
         )
 
-    def _resolve_simple_call(self, node: ast.Call, target: ast.Name) -> ExpressionFact:
-        """Resolve a bare name with lexical shadowing and namespace diagnostics."""
-        name = target.id
-        outer_callable_shadowed = (
-            (name in self.environment.runtime_bindings or name in self.environment.const_eval_values)
-            and (name in self.environment.callable_environment.local_functions
-                 or name in self.environment.callable_environment.imported_functions
-                 or name in self.environment.callable_environment.package_namespaces
-                 or name in self.environment.callable_environment.local_namespaces)
-        )
-        if outer_callable_shadowed or (name in self.environment.lexical_owned_names and (
-            name not in self.environment.lexical_callable_aliases
-            or name in self.environment.runtime_bindings
-            or name in self.environment.const_eval_values
-        )):
-            raise CompileError(
-                f"Cannot call {name!r}: local source value is not callable "
-                f"at line {node.lineno}, column {node.col_offset + 1}"
-            )
+    def _reject_namespace_call(self, name: str) -> None:
+        """Report module, directory and package calls before unqualified resolution."""
         if (name in self.environment.callable_environment.local_namespaces
                 and name not in self.environment.runtime_bindings
                 and name not in self.environment.const_eval_values):
@@ -1322,6 +1366,27 @@ class ExpressionAnalyzer:
             raise CompileError(
                 f"Package namespace {name!r} cannot be called directly; use {name}.<member>(...)"
             )
+
+    def _resolve_simple_call(self, node: ast.Call, target: ast.Name) -> ExpressionFact:
+        """Resolve a bare name with lexical shadowing and namespace diagnostics."""
+        name = target.id
+        outer_callable_shadowed = (
+            (name in self.environment.runtime_bindings or name in self.environment.const_eval_values)
+            and (name in self.environment.callable_environment.local_functions
+                 or name in self.environment.callable_environment.imported_functions
+                 or name in self.environment.callable_environment.package_namespaces
+                 or name in self.environment.callable_environment.local_namespaces)
+        )
+        if outer_callable_shadowed or (name in self.environment.lexical_owned_names and (
+            name not in self.environment.lexical_callable_aliases
+            or name in self.environment.runtime_bindings
+            or name in self.environment.const_eval_values
+        )):
+            raise CompileError(
+                f"Cannot call {name!r}: local source value is not callable "
+                f"at line {node.lineno}, column {node.col_offset + 1}"
+            )
+        self._reject_namespace_call(name)
         package_candidates = package_candidates_for_unqualified(
             name, self.environment.callable_environment
         )
@@ -1380,15 +1445,8 @@ class ExpressionAnalyzer:
             return self._call_library(node, name, resolved, cleaned_call, modifiers)
         raise InternalCompilerError(f"Internal error: unsupported resolved callable category {resolved.kind}")
 
-    def _call_builtin(self, node: ast.Call, name: str, resolved: ResolvedCallable, cleaned_call: ast.Call, modifiers: FunctionCallModifiers) -> ExpressionFact:
-        """Bind built-in arguments and record result shapes and group-context effects."""
-        reject_unsupported_modifiers(name, modifiers)
-        if name in INPUT_DECLARATION_BUILTIN_NAMES:
-            raise CompileError(INPUT_DECLARATION_PLACEMENT_ERROR)
-        if name not in IR_CAPABLE_BUILTIN_NAMES:
-            raise InternalCompilerError(f"Internal error: unclassified callable builtin {name!r}")
-        runtime_nodes = []
-
+    def _normalize_builtin_array_call(self, node: ast.Call, name: str, cleaned_call: ast.Call) -> ast.Call:
+        """Expand a stored join array into ordered projections using its single analyzed fact."""
         # join(array) is an existing compiler-structural calling form: normalize a
         # stored semantic array into the same ordered scalar runtime operands used by
         # join(geo_a, geo_b, ...). IRCallArgument remains runtime-scalar only.
@@ -1426,7 +1484,19 @@ class ExpressionAnalyzer:
                     )
                     ast.copy_location(cleaned_call, node)
 
-        def add_runtime(child, parameter_name, context):
+        return cleaned_call
+
+    def _call_builtin(self, node: ast.Call, name: str, resolved: ResolvedCallable, cleaned_call: ast.Call, modifiers: FunctionCallModifiers) -> ExpressionFact:
+        """Bind built-in arguments and record result shapes and group-context effects."""
+        reject_unsupported_modifiers(name, modifiers)
+        if name not in IR_CAPABLE_BUILTIN_NAMES:
+            raise InternalCompilerError(f"Internal error: unclassified callable builtin {name!r}")
+        runtime_nodes = []
+
+        cleaned_call = self._normalize_builtin_array_call(node, name, cleaned_call)
+
+        def add_runtime(child: ast.expr, parameter_name: str | None, context: str) -> NFType:
+            """Analyze one builtin runtime operand and retain its source occurrence."""
             child_fact = self.analyze(child)
             typ = _require_runtime_type(child_fact, context)
             if isinstance(typ, ClassType):
@@ -1531,13 +1601,11 @@ class ExpressionAnalyzer:
         self.used_extension_owners.add(tuple(resolved.target.owner))
         return self.record(node, extension_fact)
 
-    def _call_library(self, node: ast.Call, name: str, resolved: ResolvedCallable, cleaned_call: ast.Call, modifiers: FunctionCallModifiers) -> ExpressionFact:
-        """Prepare a library call and map its arguments to the physical contract."""
-        session = self.environment.source_callable_session
-        if session is None or not callable(self.environment.source_call_site_allocator):
-            raise InternalCompilerError("Internal error: imported source call has no semantic source-call session")
-        binding = resolved.target
-        library_record = binding.record
+    def _library_call_identity(
+        self, name: str, resolved: ResolvedCallable, binding: object, library_record: object,
+        modifiers: FunctionCallModifiers,
+    ) -> tuple[FunctionId, GroupCompilationIdentity, IRFunctionMaterialization | None]:
+        """Validate the source owner and select its shared, unique or inline identity."""
         if (
             getattr(library_record, "interface_path", None) is not None
             and getattr(library_record, "source_path", None) is not None
@@ -1552,7 +1620,8 @@ class ExpressionAnalyzer:
                 f"{name}() uses unsupported Extension API v1 native execution; "
                 "migrate the owner to interface.py (EXTENSION_API = 2)"
             )
-        function_id = resolved.library_function_id
+        # ResolvedCallable validates the LIBRARY FunctionId at construction.
+        function_id = cast(FunctionId, resolved.library_function_id)
         if binding.namespace == "local":
             # Keep the definition owner canonical so unmarked nested
             # helpers can remain shared across unique occurrences.
@@ -1579,11 +1648,12 @@ class ExpressionAnalyzer:
                 physical_owner_scope=(self.environment.physical_owner_scope if
                     materialization.mode is IRFunctionMaterializationMode.INLINE else owner_scope),
             )
-        prepared = session.prepare_library(
-            function_id=function_id,
-            identity=identity,
-            record=library_record,
-        )
+        return function_id, identity, materialization
+
+    def _library_call_operands(
+        self, name: str, prepared: PreparedSourceCallable, cleaned_call: ast.Call,
+    ) -> tuple[list[ast.expr], list[AnalyzedCallOperand], list[AnalyzedStaticCallOperand]]:
+        """Analyze all source arguments once before folding eligible static operands."""
         public_parameters = tuple(parameter for parameter in prepared.contract.parameters if parameter.public)
         bound_pairs = bind_imported_source_arguments(
             public_parameters,
@@ -1591,8 +1661,10 @@ class ExpressionAnalyzer:
             tuple((keyword.arg, keyword.value) for keyword in cleaned_call.keywords),
             name,
         )
-        bound: list[tuple[object, ast.expr, NFType]] = []
-        for parameter, child in bound_pairs:
+        bound: list[tuple[SourceCallableParameter, ast.expr, RuntimeType]] = []
+        for parameter, source_child in bound_pairs:
+            # The binder returns the exact AST operands supplied above.
+            child = cast(ast.expr, source_child)
             child_fact = self.analyze(child)
             if child_fact.semantic_payload is not None:
                 raise CompileError(
@@ -1616,6 +1688,22 @@ class ExpressionAnalyzer:
                 )
             else:
                 static_operands.append(AnalyzedStaticCallOperand(parameter.input_index, folded))
+        return runtime_nodes, runtime_operands, static_operands
+
+    def _call_library(self, node: ast.Call, name: str, resolved: ResolvedCallable, cleaned_call: ast.Call, modifiers: FunctionCallModifiers) -> ExpressionFact:
+        """Prepare a library call and map its arguments to the physical contract."""
+        session = self.environment.source_callable_session
+        if session is None or not callable(self.environment.source_call_site_allocator):
+            raise InternalCompilerError("Internal error: imported source call has no semantic source-call session")
+        binding = resolved.target
+        library_record = binding.record
+        function_id, identity, materialization = self._library_call_identity(name, resolved, binding, library_record, modifiers)
+        prepared = session.prepare_library(
+            function_id=function_id,
+            identity=identity,
+            record=library_record,
+        )
+        runtime_nodes, runtime_operands, static_operands = self._library_call_operands(name, prepared, cleaned_call)
         result_spec = _source_result_spec(prepared.contract)
         analyzed_call = AnalyzedCall(
             target=resolved,

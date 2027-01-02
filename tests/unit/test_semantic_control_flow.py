@@ -6,7 +6,7 @@ import pytest
 
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
 
-from NodeForge.semantic.builtin_calls import INPUT_DECLARATION_BUILTIN_NAMES, IR_CAPABLE_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.core.compiler_identities import BindingId
 from NodeForge.core.errors import CompileError
@@ -18,7 +18,7 @@ from NodeForge.semantic.ir import IRBranchMerge, IRIf, IRRepeat
 
 def _callables():
     return CallableEnvironment(
-        callable_builtins=frozenset(IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES),
+        callable_builtins=frozenset(IR_CAPABLE_BUILTIN_NAMES),
         local_functions={},
         imported_functions={},
     )
@@ -595,3 +595,75 @@ def test_runtime_control_flow_object_runtime_owner_metadata_is_not_usable_after_
         _lower(
             "obj = input(Object, name='Object')\nx = 0\nflag = input(False, name='Flag')\nif flag:\n    obj = [1, 2]\n    x = x + 1\nelse:\n    x = x + 2\nreturn {'out': obj.location}"
         )
+
+
+def test_runtime_if_fork_order_retains_allocator_and_shallow_ct_aliases(monkeypatch):
+    """Condition and branch callbacks retain ordered forks and existing shared identities."""
+    from NodeForge.semantic.body import BodyOwner, BodyEntryState, BodyServices, BodyMode, CompileTimeEffects
+    from NodeForge.semantic.body.lowerer import BodyLowerer
+    from NodeForge.semantic.body.state import _AnalyzedBodyExpression, _BodySemanticState
+    from NodeForge.semantic.compile_time import CompileTimeState
+    from NodeForge.semantic.control_flow import BranchMergePolicy, lower_runtime_if
+    from NodeForge.semantic.ir import IRBody, IRLiteral, IRProgram, IRValue
+    from NodeForge.semantic.values import RuntimeResultShape
+
+    shared = []
+    binding = RuntimeBindingSymbol(BindingId('fork-order', 0), NFType.FLOAT)
+    lowerer = BodyLowerer(
+        (), owner=BodyOwner(owner_scope='fork-order'),
+        entry=BodyEntryState(runtime_bindings={'x': binding},
+                             compile_time=CompileTimeSnapshot({'items': shared, 'alias': shared}),
+                             reserved_name_labels={}),
+        effects=CompileTimeEffects(), services=BodyServices(callable_environment=_callables()), mode=BodyMode(),
+    )
+    stmt = ast.parse('if flag:\n    pass\nelse:\n    pass').body[0]
+    condition = IRValue(0, NFType.BOOL)
+    condition_program = IRProgram((IRLiteral(condition, 0, False),), condition)
+    events, exits, allocated = [], [], []
+    state_fork, ct_fork = _BodySemanticState.fork, CompileTimeState.fork
+
+    def record_state_fork(state):
+        """Track state cloning without changing the shared allocator."""
+        events.append('state-fork')
+        return state_fork(state)
+
+    def record_ct_fork(state):
+        """Track CT cloning while retaining its existing shallow container identity."""
+        events.append('ct-fork')
+        return ct_fork(state)
+
+    def analyze_condition(expression, state, compile_time):
+        """Require condition analysis before either branch fork."""
+        events.append('condition')
+        assert expression is stmt.test and state is lowerer.state and compile_time is lowerer.compile_time
+        return _AnalyzedBodyExpression(condition_program, RuntimeResultShape(NFType.BOOL), state.object_snapshot())
+
+    def lower_branch(statements, state, compile_time, policy):
+        """Exercise monotonic allocation and source-ordered mutations through CT aliases."""
+        label = 'true' if statements is stmt.body else 'false'
+        events.append(label)
+        assert policy is BranchMergePolicy.TOP_LEVEL
+        assert state.identities is lowerer.identities
+        assert state.runtime_bindings is not lowerer.state.runtime_bindings
+        assert compile_time.get('items') is compile_time.get('alias') is shared
+        assert shared == ([] if label == 'true' else ['true'])
+        shared.append(label)
+        allocated.append(state.identities.allocate_binding_id())
+        state.changed_runtime_ids.add(binding.binding_id)
+        exits.append(state)
+        return IRBody(())
+
+    monkeypatch.setattr(_BodySemanticState, 'fork', record_state_fork)
+    monkeypatch.setattr(CompileTimeState, 'fork', record_ct_fork)
+    result = lower_runtime_if(
+        stmt, base_state=lowerer.state, compile_time=lowerer.compile_time,
+        policy=BranchMergePolicy.TOP_LEVEL, analyze_condition=analyze_condition, lower_branch=lower_branch,
+    )
+    assert events == ['condition', 'state-fork', 'ct-fork', 'true', 'state-fork', 'ct-fork', 'false']
+    assert result.true_state is exits[0] and result.false_state is exits[1]
+    assert result.statement.condition is condition_program
+    assert allocated == [BindingId('fork-order', 1), BindingId('fork-order', 2)]
+    assert lowerer.identities.next_local_id == 3
+    assert result.statement.merges == (IRBranchMerge(binding.binding_id, 'x', NFType.FLOAT),)
+    assert result.merged_compile_time.values['items'] is result.merged_compile_time.values['alias'] is shared
+    assert shared == ['true', 'false']

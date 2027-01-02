@@ -30,7 +30,7 @@ def source(root, relative, expression='x'):
     """Create a reusable single-input source callable."""
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f'x = input_float("X")\noutput({expression})\n')
+    path.write_text(f'x = input(Float, name="X")\noutput({expression})\n')
     return path
 
 

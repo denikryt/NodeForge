@@ -330,15 +330,15 @@ def nf_fixture(pos: Vector['Pos'] = (1, 2, 3)):
 ''', 'NFTest_point_runtime_vector_input_eval')
     obj, modifier = _evaluated_mesh_object(group, "NFTestPointRuntimeInputEval")
     vertices, edges, polygons = _snapshot_mesh_object(obj)
-    check(_same_positions(vertices, [(1, 2, 3)]), f"point(input_vector) default vertices were {vertices}")
-    check(edges == [], "point(input_vector) should not create edges")
-    check(polygons == [], "point(input_vector) should not create polygons")
+    check(_same_positions(vertices, [(1, 2, 3)]), f"point(input(Vector)) default vertices were {vertices}")
+    check(edges == [], "point(input(Vector)) should not create edges")
+    check(polygons == [], "point(input(Vector)) should not create polygons")
 
     _set_modifier_vector_input(modifier, group, "Pos", (4, 5, 6))
     vertices, edges, polygons = _snapshot_mesh_object(obj)
-    check(_same_positions(vertices, [(4, 5, 6)]), f"point(input_vector) updated vertices were {vertices}")
-    check(edges == [], "point(input_vector) update should not create edges")
-    check(polygons == [], "point(input_vector) update should not create polygons")
+    check(_same_positions(vertices, [(4, 5, 6)]), f"point(input(Vector)) updated vertices were {vertices}")
+    check(edges == [], "point(input(Vector)) update should not create edges")
+    check(polygons == [], "point(input(Vector)) update should not create polygons")
 
 
 def test_line_runtime_vector_inputs_evaluate_and_update():
@@ -351,16 +351,16 @@ def nf_fixture(start: Vector['Start'] = (0, 0, 1), end: Vector['End'] = (1, 2, 3
     wrapper = _curve_to_mesh_wrapper(group, "NFTestLineRuntimeInputEval")
     obj, modifier = _evaluated_mesh_object(wrapper, "NFTestLineRuntimeInputEval")
     vertices, edges, polygons = _snapshot_mesh_object(obj)
-    check(_same_positions(vertices, [(0, 0, 1), (1, 2, 3)]), f"line(input_vector) default vertices were {vertices}")
-    check(edges == [(0, 1)], f"line(input_vector) default edges were {edges}")
-    check(polygons == [], "line(input_vector) should not create polygons")
+    check(_same_positions(vertices, [(0, 0, 1), (1, 2, 3)]), f"line(input(Vector)) default vertices were {vertices}")
+    check(edges == [(0, 1)], f"line(input(Vector)) default edges were {edges}")
+    check(polygons == [], "line(input(Vector)) should not create polygons")
 
     _set_modifier_vector_input(modifier, wrapper, "Start", (2, 0, 0))
     _set_modifier_vector_input(modifier, wrapper, "End", (2, 3, 0))
     vertices, edges, polygons = _snapshot_mesh_object(obj)
-    check(_same_positions(vertices, [(2, 0, 0), (2, 3, 0)]), f"line(input_vector) updated vertices were {vertices}")
-    check(edges == [(0, 1)], f"line(input_vector) updated edges were {edges}")
-    check(polygons == [], "line(input_vector) update should not create polygons")
+    check(_same_positions(vertices, [(2, 0, 0), (2, 3, 0)]), f"line(input(Vector)) updated vertices were {vertices}")
+    check(edges == [(0, 1)], f"line(input(Vector)) updated edges were {edges}")
+    check(polygons == [], "line(input(Vector)) update should not create polygons")
 
 def test_empty_geometry_point_line_negative_cases():
     error_sources = [
@@ -415,3 +415,54 @@ def nf_fixture():
     ]
     for index, source in enumerate(error_sources):
         expect_compile_error(source, f"NFTest_empty_point_line_error_{index}")
+
+
+def test_line_mode_failure_preserves_endpoints_and_primary_delivery_error(monkeypatch, caplog):
+    """A rejected optional mode assignment keeps endpoint delivery and its failures intact."""
+    import logging
+    import pytest
+    from NodeForge.blender import geometry
+
+    group = bpy.data.node_groups.new('NFTest_line_mode_failure', 'GeometryNodeTree')
+    native = group.nodes.new('GeometryNodeCurvePrimitiveLine')
+    mode_error = RuntimeError('line mode sentinel')
+
+    class RejectedMode:
+        """Delegate native sockets while rejecting only the optional mode setter."""
+
+        def __getattr__(self, name):
+            """Read unmodified node fields from the live Blender node."""
+            return getattr(native, name)
+
+        @property
+        def mode(self):
+            """Keep mode discovery available to the geometry helper."""
+            return native.mode
+
+        @mode.setter
+        def mode(self, value):
+            """Simulate a Blender version rejecting the requested mode."""
+            raise mode_error
+
+    monkeypatch.setattr(geometry, '_new_node', lambda *args: RejectedMode())
+    try:
+        with caplog.at_level(logging.DEBUG, logger=geometry.__name__):
+            result = geometry._line_geometry(group, (0, 1, 2), (3, 4, 5))
+        assert result.typ == geometry.TYPE_GEOMETRY
+        assert tuple(native.inputs['Start'].default_value) == (0, 1, 2)
+        assert tuple(native.inputs['End'].default_value) == (3, 4, 5)
+        record, = caplog.records
+        assert record.levelno == logging.DEBUG and 'Curve Primitive Line mode to POINTS' in record.getMessage()
+        assert record.exc_info[1] is mode_error
+        primary_error = CompileError('endpoint delivery sentinel')
+
+        def fail_delivery(*args, **kwargs):
+            """Raise the primary endpoint failure after the optional setter fallback."""
+            raise primary_error
+
+        monkeypatch.setattr(geometry, '_set_vector_socket_value', fail_delivery)
+        with pytest.raises(CompileError) as caught:
+            geometry._line_geometry(group, (0, 1, 2), (3, 4, 5))
+        assert caught.value is primary_error
+    finally:
+        bpy.data.node_groups.remove(group)

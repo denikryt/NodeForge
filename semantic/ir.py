@@ -153,7 +153,7 @@ class IRFunctionMaterialization:
     mode: IRFunctionMaterializationMode
     call_site: CallSiteId | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Validate the semantic materialization invariants."""
         if not isinstance(self.callee, FunctionId):
             raise TypeError("callee must be a FunctionId")
@@ -177,7 +177,7 @@ class IRValue:
     id: int
     typ: RuntimeType
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Reject non-canonical semantic type identities."""
         if not isinstance(self.typ, RuntimeType):
             raise TypeError("typ must be an NFType or ClassType")
@@ -189,9 +189,9 @@ class IRArray:
 
     items: tuple["IRResult", ...]
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Reject class-valued leaves inside structural arrays."""
-        def contains_class(item):
+        def contains_class(item: IRResult) -> bool:
             if isinstance(item, IRValue):
                 return isinstance(item.typ, ClassType)
             if isinstance(item, (IRArray, IRTuple)):
@@ -271,79 +271,120 @@ def _detached_nf_type(value):
     return None
 
 
+def _validate_extension_optional_state(spec, value, arguments, registry) -> None:
+    """Validate detached optional state at the existing recursive boundary."""
+    if value is None:
+        return
+    _validate_extension_state(spec.item, value, arguments, registry)
+    return
+
+
+def _validate_extension_python_scalar_state(spec, value, arguments, registry) -> None:
+    """Validate detached python scalar state at the existing recursive boundary."""
+    expected = {
+        PythonScalarKind.BOOL: bool,
+        PythonScalarKind.INT: int,
+        PythonScalarKind.FLOAT: float,
+        PythonScalarKind.STRING: str,
+    }[spec.python_scalar_kind]
+    if type(value) is not expected:
+        raise TypeError("extension IR PY_SCALAR state has incompatible detached value")
+    return
+
+
+def _validate_extension_nf_state(spec, value, arguments, registry) -> None:
+    """Validate detached nf state at the existing recursive boundary."""
+    if isinstance(value, IRCallOperandRef):
+        if value.operand_index >= len(arguments):
+            raise ValueError("IRCallOperandRef references an out-of-range extension operand")
+        actual = arguments[value.operand_index].value.typ
+        if not any(source_argument_type_matches(expected, actual) for expected in spec.nf_types):
+            raise TypeError("IRCallOperandRef references a runtime operand incompatible with its TypeSpec")
+        return
+    actual = _detached_nf_type(value)
+    if actual is None or not any(source_argument_type_matches(expected, actual) for expected in spec.nf_types):
+        raise TypeError("extension IR static NF state is incompatible with its TypeSpec")
+    return
+
+
+def _validate_extension_record_state(spec, value, arguments, registry) -> None:
+    """Validate detached record state at the existing recursive boundary."""
+    if not isinstance(value, ExtensionValue):
+        raise TypeError("extension IR RECORD state must be ExtensionValue")
+    concrete = registry.type_spec(value.type_id)
+    if not registry.is_nominal_subtype(concrete.id, spec.record_type):
+        raise TypeError("extension IR RECORD state violates nominal TypeSpec")
+    if not isinstance(value.storage, tuple) or len(value.storage) != len(concrete.fields):
+        raise TypeError("extension IR RECORD state has invalid field storage")
+    for (_name, field_spec), field_value in zip(concrete.fields, value.storage):
+        _validate_extension_state(field_spec, field_value, arguments, registry)
+    return
+
+
+def _validate_extension_list_state(spec, value, arguments, registry) -> None:
+    """Validate detached list state at the existing recursive boundary."""
+    if not isinstance(value, tuple):
+        raise TypeError("extension IR LIST state must use immutable tuple storage")
+    for item in value:
+        _validate_extension_state(spec.item, item, arguments, registry)
+    return
+
+
+def _validate_extension_fixed_tuple_state(spec, value, arguments, registry) -> None:
+    """Validate detached fixed tuple state at the existing recursive boundary."""
+    if not isinstance(value, tuple) or len(value) != len(spec.items):
+        raise TypeError("extension IR fixed tuple state has invalid shape")
+    for item_spec, item in zip(spec.items, value):
+        _validate_extension_state(item_spec, item, arguments, registry)
+    return
+
+
+def _validate_extension_variadic_tuple_state(spec, value, arguments, registry) -> None:
+    """Validate detached variadic tuple state at the existing recursive boundary."""
+    if not isinstance(value, tuple):
+        raise TypeError("extension IR variadic tuple state must use tuple storage")
+    for item in value:
+        _validate_extension_state(spec.item, item, arguments, registry)
+    return
+
+
+def _validate_extension_dictionary_state(spec, value, arguments, registry) -> None:
+    """Validate detached dictionary state at the existing recursive boundary."""
+    if not isinstance(value, tuple):
+        raise TypeError("extension IR dict state must use immutable tuple storage")
+    for pair in value:
+        if not isinstance(pair, tuple) or len(pair) != 2 or type(pair[0]) is not str:
+            raise TypeError("extension IR dict state entry is malformed")
+        _validate_extension_state(spec.item, pair[1], arguments, registry)
+    return
+
+
+def _validate_extension_state(spec, value, arguments, registry) -> None:
+    """Dispatch state variants without adding nested TypeSpec validation."""
+    if spec.kind == "OPTIONAL":
+        return _validate_extension_optional_state(spec, value, arguments, registry)
+    if spec.kind == "PY_SCALAR":
+        return _validate_extension_python_scalar_state(spec, value, arguments, registry)
+    if spec.kind == "NF_SET":
+        return _validate_extension_nf_state(spec, value, arguments, registry)
+    if spec.kind == "RECORD":
+        return _validate_extension_record_state(spec, value, arguments, registry)
+    if spec.kind == "LIST":
+        return _validate_extension_list_state(spec, value, arguments, registry)
+    if spec.kind == "TUPLE_FIXED":
+        return _validate_extension_fixed_tuple_state(spec, value, arguments, registry)
+    if spec.kind == "TUPLE_VAR":
+        return _validate_extension_variadic_tuple_state(spec, value, arguments, registry)
+    if spec.kind == "DICT_STR":
+        return _validate_extension_dictionary_state(spec, value, arguments, registry)
+    raise TypeError(f"unsupported extension IR TypeSpec kind {spec.kind!r}")
+
+
 def validate_extension_ir_state(type_spec: TypeSpec, state, arguments, registry) -> None:
     """Validate detached extension semantic state against TypeSpec and referenced IRValue types."""
-
-    def validate(spec, value):
-        if spec.kind == "OPTIONAL":
-            if value is None:
-                return
-            validate(spec.item, value)
-            return
-        if spec.kind == "PY_SCALAR":
-            expected = {
-                PythonScalarKind.BOOL: bool,
-                PythonScalarKind.INT: int,
-                PythonScalarKind.FLOAT: float,
-                PythonScalarKind.STRING: str,
-            }[spec.python_scalar_kind]
-            if type(value) is not expected:
-                raise TypeError("extension IR PY_SCALAR state has incompatible detached value")
-            return
-        if spec.kind == "NF_SET":
-            if isinstance(value, IRCallOperandRef):
-                if value.operand_index >= len(arguments):
-                    raise ValueError("IRCallOperandRef references an out-of-range extension operand")
-                actual = arguments[value.operand_index].value.typ
-                if not any(source_argument_type_matches(expected, actual) for expected in spec.nf_types):
-                    raise TypeError("IRCallOperandRef references a runtime operand incompatible with its TypeSpec")
-                return
-            actual = _detached_nf_type(value)
-            if actual is None or not any(source_argument_type_matches(expected, actual) for expected in spec.nf_types):
-                raise TypeError("extension IR static NF state is incompatible with its TypeSpec")
-            return
-        if spec.kind == "RECORD":
-            if not isinstance(value, ExtensionValue):
-                raise TypeError("extension IR RECORD state must be ExtensionValue")
-            concrete = registry.type_spec(value.type_id)
-            if not registry.is_nominal_subtype(concrete.id, spec.record_type):
-                raise TypeError("extension IR RECORD state violates nominal TypeSpec")
-            if not isinstance(value.storage, tuple) or len(value.storage) != len(concrete.fields):
-                raise TypeError("extension IR RECORD state has invalid field storage")
-            for (_name, field_spec), field_value in zip(concrete.fields, value.storage):
-                validate(field_spec, field_value)
-            return
-        if spec.kind == "LIST":
-            if not isinstance(value, tuple):
-                raise TypeError("extension IR LIST state must use immutable tuple storage")
-            for item in value:
-                validate(spec.item, item)
-            return
-        if spec.kind == "TUPLE_FIXED":
-            if not isinstance(value, tuple) or len(value) != len(spec.items):
-                raise TypeError("extension IR fixed tuple state has invalid shape")
-            for item_spec, item in zip(spec.items, value):
-                validate(item_spec, item)
-            return
-        if spec.kind == "TUPLE_VAR":
-            if not isinstance(value, tuple):
-                raise TypeError("extension IR variadic tuple state must use tuple storage")
-            for item in value:
-                validate(spec.item, item)
-            return
-        if spec.kind == "DICT_STR":
-            if not isinstance(value, tuple):
-                raise TypeError("extension IR dict state must use immutable tuple storage")
-            for pair in value:
-                if not isinstance(pair, tuple) or len(pair) != 2 or type(pair[0]) is not str:
-                    raise TypeError("extension IR dict state entry is malformed")
-                validate(spec.item, pair[1])
-            return
-        raise TypeError(f"unsupported extension IR TypeSpec kind {spec.kind!r}")
-
     if not isinstance(type_spec, TypeSpec):
         raise TypeError("extension_state_type must be TypeSpec")
-    validate(type_spec, state)
+    _validate_extension_state(type_spec, state, arguments, registry)
 
 
 @dataclass(frozen=True)
@@ -425,6 +466,14 @@ class IRCall:
 
     def __post_init__(self) -> None:
         """Validate call records before backend realization."""
+        self._validate_call_fields()
+        self._validate_call_target()
+        self._validate_call_options()
+        self._validate_raw_mode()
+        self._validate_result_names()
+
+    def _validate_call_fields(self) -> None:
+        """Freeze and validate common call fields before target-specific validation."""
         object.__setattr__(self, "results", tuple(self.results))
         object.__setattr__(self, "arguments", tuple(self.arguments))
         object.__setattr__(self, "options", tuple(self.options))
@@ -457,54 +506,72 @@ class IRCall:
         validate_structured_static_positions(self.static_arguments, self.structured_arguments)
         if self.target.kind is not IRCallableKind.EXTENSION and self.extension_materialization is not None:
             raise ValueError("only extension calls can carry IRExtensionMaterialization")
-        if self.target.kind is IRCallableKind.BUILTIN:
-            if self.materialization is not None or self.static_arguments:
-                raise ValueError("builtin calls cannot carry source-function materialization/static arguments")
-            if any(item.parameter_index is not None or item.variadic_index is not None for item in self.arguments):
-                raise ValueError("builtin runtime arguments cannot carry source/extension positions")
-        elif self.target.kind is IRCallableKind.SOURCE_FUNCTION:
-            if self.target.function_id is None:
-                raise ValueError("source-function IRCall requires target FunctionId")
-            dynamic_positions = [item.parameter_index for item in self.arguments]
-            if any(position is None for position in dynamic_positions):
-                raise ValueError("source-function runtime arguments require parameter positions")
-            if any(item.variadic_index is not None for item in (*self.arguments, *self.static_arguments)):
-                raise ValueError("source-function arguments cannot carry extension variadic positions")
-            static_positions = [item.parameter_index for item in self.static_arguments]
-            all_positions = [int(position) for position in dynamic_positions] + static_positions
-            if len(all_positions) != len(set(all_positions)):
-                raise ValueError("source-function parameter positions must be unique across runtime/static arguments")
-            if self.materialization is not None and self.materialization.callee != self.target.function_id:
-                raise ValueError("source-function materialization must target IRCall FunctionId")
-        elif self.target.kind is IRCallableKind.EXTENSION:
-            if self.extension_materialization is not None:
-                if not isinstance(self.extension_materialization, IRExtensionMaterialization):
-                    raise TypeError("extension_materialization must be IRExtensionMaterialization")
-                site = self.extension_materialization.call_site
-                if site is not None and site.callee != self.target.extension_callable_id:
-                    raise ValueError("extension occurrence callee does not match call target")
-            if self.materialization is not None:
-                raise ValueError("extension IRCall cannot carry source-function materialization")
-            if self.extension_state_type is None:
-                if self.extension_state is not None:
-                    raise ValueError("extension_state requires extension_state_type")
-                validate_extension_argument_positions(
-                    ((item.parameter_index, item.variadic_index)
-                     for item in (*self.arguments, *self.static_arguments)), self.structured_arguments
-                )
-            else:
-                if not isinstance(self.extension_state_type, TypeSpec):
-                    raise TypeError("extension_state_type must be TypeSpec")
-                if self.target.extension_overload_index is not None:
-                    raise ValueError("semantic-state extension IRCall cannot be overloaded")
-                if self.static_arguments:
-                    raise ValueError("semantic-state extension IRCall cannot carry public static arguments")
-                if any(item.parameter_index is not None or item.variadic_index is not None for item in self.arguments):
-                    raise ValueError("semantic-state extension dependency operands cannot carry public positions")
+
+    def _validate_builtin_target(self) -> None:
+        """Require builtin calls to omit source materialization and parameter positions."""
+        if self.materialization is not None or self.static_arguments:
+            raise ValueError("builtin calls cannot carry source-function materialization/static arguments")
+        if any(item.parameter_index is not None or item.variadic_index is not None for item in self.arguments):
+            raise ValueError("builtin runtime arguments cannot carry source/extension positions")
+
+    def _validate_source_target(self) -> None:
+        """Validate source identity, fixed parameter positions and materialization."""
+        if self.target.function_id is None:
+            raise ValueError("source-function IRCall requires target FunctionId")
+        dynamic_positions = [item.parameter_index for item in self.arguments]
+        if any(position is None for position in dynamic_positions):
+            raise ValueError("source-function runtime arguments require parameter positions")
+        if any(item.variadic_index is not None for item in (*self.arguments, *self.static_arguments)):
+            raise ValueError("source-function arguments cannot carry extension variadic positions")
+        static_positions = [item.parameter_index for item in self.static_arguments]
+        all_positions = [int(position) for position in dynamic_positions] + static_positions
+        if len(all_positions) != len(set(all_positions)):
+            raise ValueError("source-function parameter positions must be unique across runtime/static arguments")
+        if self.materialization is not None and self.materialization.callee != self.target.function_id:
+            raise ValueError("source-function materialization must target IRCall FunctionId")
+
+    def _validate_extension_target(self) -> None:
+        """Validate extension materialization before backend or semantic-state positions."""
+        if self.extension_materialization is not None:
+            if not isinstance(self.extension_materialization, IRExtensionMaterialization):
+                raise TypeError("extension_materialization must be IRExtensionMaterialization")
+            site = self.extension_materialization.call_site
+            if site is not None and site.callee != self.target.extension_callable_id:
+                raise ValueError("extension occurrence callee does not match call target")
+        if self.materialization is not None:
+            raise ValueError("extension IRCall cannot carry source-function materialization")
+        if self.extension_state_type is None:
+            if self.extension_state is not None:
+                raise ValueError("extension_state requires extension_state_type")
+            validate_extension_argument_positions(
+                ((item.parameter_index, item.variadic_index)
+                 for item in (*self.arguments, *self.static_arguments)), self.structured_arguments
+            )
         else:
-            raise ValueError("unsupported IRCall target kind")
+            if not isinstance(self.extension_state_type, TypeSpec):
+                raise TypeError("extension_state_type must be TypeSpec")
+            if self.target.extension_overload_index is not None:
+                raise ValueError("semantic-state extension IRCall cannot be overloaded")
+            if self.static_arguments:
+                raise ValueError("semantic-state extension IRCall cannot carry public static arguments")
+            if any(item.parameter_index is not None or item.variadic_index is not None for item in self.arguments):
+                raise ValueError("semantic-state extension dependency operands cannot carry public positions")
+
+    def _validate_call_target(self) -> None:
+        """Apply target-kind checks before non-extension semantic-state rejection."""
+        if self.target.kind is IRCallableKind.BUILTIN:
+            self._validate_builtin_target()
+        elif self.target.kind is IRCallableKind.SOURCE_FUNCTION:
+            self._validate_source_target()
+        elif self.target.kind is IRCallableKind.EXTENSION:
+            self._validate_extension_target()
+        else:
+            raise ValueError('unsupported IRCall target kind')
         if self.target.kind is not IRCallableKind.EXTENSION and (self.extension_state_type is not None or self.extension_state is not None):
             raise ValueError("only EXTENSION IRCall may carry extension semantic state")
+
+    def _validate_call_options(self) -> None:
+        """Validate ordered detached option pairs and duplicate names."""
         option_names = []
         for option in self.options:
             if not isinstance(option, tuple) or len(option) != 2:
@@ -517,66 +584,84 @@ class IRCall:
             option_names.append(name)
         if len(option_names) != len(set(option_names)):
             raise ValueError("IRCall option names must be unique")
+
+    def _validate_raw_inputs(self, option_map: dict[str, object]) -> None:
+        """Validate raw input metadata shape, selector forms and uniqueness."""
+        inputs = option_map.get("inputs")
+        if not isinstance(inputs, tuple):
+            raise TypeError("raw node IRCall inputs metadata must be a tuple")
+        input_selectors = []
+        for input_item in inputs:
+            if not isinstance(input_item, tuple) or len(input_item) != 2:
+                raise TypeError("raw node IRCall inputs metadata must contain (selector, spec) pairs")
+            selector, _spec = input_item
+            if not _is_raw_socket_selector(selector):
+                raise ValueError("raw node IRCall input selectors must be canonical socket selectors")
+            input_selectors.append(selector)
+        if len(input_selectors) != len(set(input_selectors)):
+            raise ValueError("raw node IRCall input selectors must be unique")
+
+    def _validate_single_raw_output(self, option_map: dict[str, object]) -> None:
+        """Validate single-output name prohibition, arity and explicit selector/type metadata."""
+        if self.result_names is not None:
+            raise ValueError("SINGLE_OUTPUT raw node IRCall cannot carry named results")
+        if len(self.results) != 1:
+            raise ValueError("SINGLE_OUTPUT raw node IRCall requires exactly one result")
+        if option_map.get("outputs") is not None:
+            raise ValueError("SINGLE_OUTPUT raw node IRCall cannot carry named outputs")
+        if not _is_raw_socket_selector(option_map.get("output")):
+            raise ValueError("SINGLE_OUTPUT raw node IRCall requires output metadata")
+        if not isinstance(option_map.get("typ"), NFType):
+            raise TypeError("SINGLE_OUTPUT raw node IRCall requires an NFType typ option")
+
+    def _validate_named_raw_outputs(self, option_map: dict[str, object]) -> None:
+        """Validate named rows in source order before selectors, arity and mixed-mode rejection."""
+        outputs = option_map.get("outputs")
+        if not isinstance(outputs, tuple) or not outputs:
+            raise ValueError("NAMED_OUTPUTS raw node IRCall requires named output metadata")
+        names = []
+        selectors = []
+        for output_item in outputs:
+            if not isinstance(output_item, tuple) or len(output_item) != 3:
+                raise TypeError("NAMED_OUTPUTS metadata must contain (alias, selector, NFType) triples")
+            output_name, selector, output_type = output_item
+            if not isinstance(output_name, str) or not output_name:
+                raise ValueError("NAMED_OUTPUTS aliases must be non-empty strings")
+            if not _is_raw_socket_selector(selector):
+                raise ValueError("NAMED_OUTPUTS selectors must be canonical socket selectors")
+            if not isinstance(output_type, NFType):
+                raise TypeError("NAMED_OUTPUTS types must be NFType members")
+            names.append(output_name)
+            selectors.append(selector)
+        if len(names) != len(set(names)):
+            raise ValueError("NAMED_OUTPUTS raw node IRCall requires unique output aliases")
+        if len(selectors) != len(set(selectors)):
+            raise ValueError("NAMED_OUTPUTS raw node IRCall requires unique output selectors")
+        if len(outputs) != len(self.results):
+            raise ValueError("NAMED_OUTPUTS raw node IRCall result count must match declared outputs")
+        if self.result_names != tuple(names):
+            raise ValueError("NAMED_OUTPUTS raw node IRCall result names must match declared outputs")
+        if option_map.get("output") is not None or option_map.get("typ") is not None:
+            raise ValueError("NAMED_OUTPUTS raw node IRCall cannot carry single-output metadata")
+
+    def _validate_raw_mode(self) -> None:
+        """Validate raw-mode ownership and normalized node input/output contracts."""
         if self.target.kind is not IRCallableKind.BUILTIN and self.raw_output_mode is not None:
             raise ValueError("raw output mode is valid only for builtin calls")
         if self.target.kind is IRCallableKind.BUILTIN and self.target.name == "node":
             if not isinstance(self.raw_output_mode, IRRawNodeOutputMode):
                 raise ValueError("raw node IRCall requires an explicit raw output mode")
             option_map = dict(self.options)
-            inputs = option_map.get("inputs")
-            if not isinstance(inputs, tuple):
-                raise TypeError("raw node IRCall inputs metadata must be a tuple")
-            input_selectors = []
-            for input_item in inputs:
-                if not isinstance(input_item, tuple) or len(input_item) != 2:
-                    raise TypeError("raw node IRCall inputs metadata must contain (selector, spec) pairs")
-                selector, _spec = input_item
-                if not _is_raw_socket_selector(selector):
-                    raise ValueError("raw node IRCall input selectors must be canonical socket selectors")
-                input_selectors.append(selector)
-            if len(input_selectors) != len(set(input_selectors)):
-                raise ValueError("raw node IRCall input selectors must be unique")
+            self._validate_raw_inputs(option_map)
             if self.raw_output_mode is IRRawNodeOutputMode.SINGLE_OUTPUT:
-                if self.result_names is not None:
-                    raise ValueError("SINGLE_OUTPUT raw node IRCall cannot carry named results")
-                if len(self.results) != 1:
-                    raise ValueError("SINGLE_OUTPUT raw node IRCall requires exactly one result")
-                if option_map.get("outputs") is not None:
-                    raise ValueError("SINGLE_OUTPUT raw node IRCall cannot carry named outputs")
-                if not _is_raw_socket_selector(option_map.get("output")):
-                    raise ValueError("SINGLE_OUTPUT raw node IRCall requires output metadata")
-                if not isinstance(option_map.get("typ"), NFType):
-                    raise TypeError("SINGLE_OUTPUT raw node IRCall requires an NFType typ option")
+                self._validate_single_raw_output(option_map)
             else:
-                outputs = option_map.get("outputs")
-                if not isinstance(outputs, tuple) or not outputs:
-                    raise ValueError("NAMED_OUTPUTS raw node IRCall requires named output metadata")
-                names = []
-                selectors = []
-                for output_item in outputs:
-                    if not isinstance(output_item, tuple) or len(output_item) != 3:
-                        raise TypeError("NAMED_OUTPUTS metadata must contain (alias, selector, NFType) triples")
-                    output_name, selector, output_type = output_item
-                    if not isinstance(output_name, str) or not output_name:
-                        raise ValueError("NAMED_OUTPUTS aliases must be non-empty strings")
-                    if not _is_raw_socket_selector(selector):
-                        raise ValueError("NAMED_OUTPUTS selectors must be canonical socket selectors")
-                    if not isinstance(output_type, NFType):
-                        raise TypeError("NAMED_OUTPUTS types must be NFType members")
-                    names.append(output_name)
-                    selectors.append(selector)
-                if len(names) != len(set(names)):
-                    raise ValueError("NAMED_OUTPUTS raw node IRCall requires unique output aliases")
-                if len(selectors) != len(set(selectors)):
-                    raise ValueError("NAMED_OUTPUTS raw node IRCall requires unique output selectors")
-                if len(outputs) != len(self.results):
-                    raise ValueError("NAMED_OUTPUTS raw node IRCall result count must match declared outputs")
-                if self.result_names != tuple(names):
-                    raise ValueError("NAMED_OUTPUTS raw node IRCall result names must match declared outputs")
-                if option_map.get("output") is not None or option_map.get("typ") is not None:
-                    raise ValueError("NAMED_OUTPUTS raw node IRCall cannot carry single-output metadata")
+                self._validate_named_raw_outputs(option_map)
         elif self.raw_output_mode is not None:
             raise ValueError("raw output mode is valid only for node() builtin calls")
+
+    def _validate_result_names(self) -> None:
+        """Validate generic result names only after all raw-node-specific checks."""
         if self.result_names is not None:
             if (not isinstance(self.result_names, tuple)
                     or len(self.result_names) != len(self.results)
@@ -635,7 +720,7 @@ class IRLiteral:
     depth: int
     value: object
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """A class is a runtime record rather than a literal."""
         if isinstance(self.result.typ, ClassType):
             raise TypeError("Class values cannot be runtime literals")
@@ -768,7 +853,7 @@ class IRClassConstruct:
     layout: ClassLayout
     operands: tuple[IRValue, ...]
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.result.typ != self.layout.typ or len(self.operands) != len(self.layout.fields):
             raise ValueError("Invalid class construction IR")
         if any(not source_argument_type_matches(field.typ, value.typ)
@@ -785,7 +870,7 @@ class IRClassField:
     value: IRValue
     name: str
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.value.typ != self.layout.typ or not any(
                 field.name == self.name and field.typ == self.result.typ for field in self.layout.fields):
             raise ValueError("Invalid class field IR")
@@ -801,7 +886,7 @@ class IRClassStore:
     path: tuple[str, ...]
     leaf_type: RuntimeType
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not isinstance(self.value.typ, ClassType) or self.result.typ != self.value.typ:
             raise ValueError("Invalid class store receiver")
         if not self.path or any(not name.isidentifier() or name == "Type" for name in self.path):

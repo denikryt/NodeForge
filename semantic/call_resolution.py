@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from types import MappingProxyType
-from typing import Mapping, TYPE_CHECKING
+from typing import Mapping, TYPE_CHECKING, cast
 
 from ..core.compiler_identities import (
     FunctionId,
@@ -13,7 +13,7 @@ from ..core.compiler_identities import (
     library_function_id,
     library_function_id_for_record,
 )
-from ..core.source_catalog import ambiguous_callable_error
+from ..core.source_catalog import LibraryEntryRecord, ambiguous_callable_error
 from ..core.errors import CompileError
 from .group_context import GROUP_CONTEXT_SPECS, GroupContextSlot
 from ..core.extension_contracts import (
@@ -28,7 +28,7 @@ from .ir import IRFunctionMaterialization, IRExtensionMaterialization
 
 from .source_bindings import (
     SourceDefinitionBinding, LocalDirectoryNamespaceBinding, SourceModuleNamespaceBinding,
-    LibraryBinding,
+    LibraryBinding, PackageNamespaceBinding,
 )
 from ..core.local_index import LocalDirectoryCandidate
 
@@ -84,9 +84,9 @@ class CallableEnvironment:
 
     callable_builtins: frozenset[str]
     local_functions: Mapping[str, object]
-    imported_functions: Mapping[str, object]
-    package_namespaces: Mapping[str, object] = field(default_factory=dict)
-    local_namespaces: Mapping[str, object] = field(default_factory=dict)
+    imported_functions: Mapping[str, LibraryBinding | SourceDefinitionBinding]
+    package_namespaces: Mapping[str, PackageNamespaceBinding] = field(default_factory=dict)
+    local_namespaces: Mapping[str, LocalDirectoryNamespaceBinding | SourceModuleNamespaceBinding] = field(default_factory=dict)
     local_definition_refs: Mapping[str, SourceDefinitionRef] = field(default_factory=dict)
 
     class_types: Mapping[str, ClassType] = field(default_factory=dict)
@@ -251,7 +251,7 @@ class ContextReadCallResult:
 class NamedOutputsCallResult:
     """Describe structural named results in declared source order."""
 
-    items: tuple[tuple[str, NFType], ...]
+    items: tuple[tuple[str, RuntimeType], ...]
 
     def __post_init__(self) -> None:
         """Require one or more unique named typed outputs."""
@@ -289,6 +289,24 @@ class AnalyzedCall:
 
     def __post_init__(self) -> None:
         """Freeze normalized fields and reject non-core call targets."""
+        self._validate_analyzed_fields()
+        if self.target.kind in {CallableKind.LOCAL_FUNCTION, CallableKind.LIBRARY, CallableKind.MODULE_DEFINITION}:
+            self._validate_source_call()
+        elif self.target.kind is CallableKind.EXTENSION:
+            self._validate_extension_call()
+        elif self.source_function_id is not None or self.materialization is not None or self.static_operands:
+            raise ValueError("only source-backed or extension analyzed calls may carry static metadata")
+        elif self.extension_state_type is not None or self.extension_state is not None:
+            raise ValueError("only extension analyzed calls may carry extension semantic state")
+        elif self.extension_overload_index is not None:
+            raise ValueError("only extension analyzed calls may carry extension overload index")
+        elif any(item.variadic_index is not None for item in self.runtime_operands):
+            raise ValueError("only extension analyzed calls may carry variadic positions")
+        if not isinstance(self.result, (RuntimeCallResult, TupleCallResult, NamedOutputsCallResult, ProjectedCallResult, ContextReadCallResult)):
+            raise TypeError("result must be a call result specification")
+
+    def _validate_analyzed_fields(self) -> None:
+        """Validate early metadata, freeze operands and validate shared position fields."""
         if self.extension_materialization is not None and not isinstance(self.extension_materialization, IRExtensionMaterialization):
             raise TypeError("extension_materialization must be IRExtensionMaterialization")
         if self.structured_arguments and (self.target.kind is not CallableKind.EXTENSION
@@ -309,60 +327,54 @@ class AnalyzedCall:
         if not all(isinstance(item, AnalyzedStaticCallOperand) for item in self.static_operands):
             raise TypeError("static_operands must contain AnalyzedStaticCallOperand records")
         validate_structured_static_positions(self.static_operands, self.structured_arguments)
-        if self.target.kind in {CallableKind.LOCAL_FUNCTION, CallableKind.LIBRARY, CallableKind.MODULE_DEFINITION}:
-            if not isinstance(self.source_function_id, FunctionId):
-                raise TypeError("source-backed analyzed call requires FunctionId")
-            if self.materialization is not None and self.materialization.callee != self.source_function_id:
-                raise ValueError("source-call materialization must target source_function_id")
-            positions = [item.parameter_index for item in self.runtime_operands]
-            if any(position is None for position in positions):
-                raise ValueError("source-call runtime operands require parameter positions")
-            if any(item.variadic_index is not None for item in (*self.runtime_operands, *self.static_operands)):
-                raise ValueError("source-call operands cannot carry extension variadic positions")
-            positions = [int(position) for position in positions] + [item.parameter_index for item in self.static_operands]
-            if len(positions) != len(set(positions)):
-                raise ValueError("source-call parameter positions must be unique")
+
+    def _validate_source_call(self) -> None:
+        """Validate canonical source identity and ordered fixed parameter positions."""
+        if not isinstance(self.source_function_id, FunctionId):
+            raise TypeError("source-backed analyzed call requires FunctionId")
+        if self.materialization is not None and self.materialization.callee != self.source_function_id:
+            raise ValueError("source-call materialization must target source_function_id")
+        positions = [item.parameter_index for item in self.runtime_operands]
+        if any(position is None for position in positions):
+            raise ValueError("source-call runtime operands require parameter positions")
+        if any(item.variadic_index is not None for item in (*self.runtime_operands, *self.static_operands)):
+            raise ValueError("source-call operands cannot carry extension variadic positions")
+        positions = [int(position) for position in positions] + [item.parameter_index for item in self.static_operands]
+        if len(positions) != len(set(positions)):
+            raise ValueError("source-call parameter positions must be unique")
+        if self.extension_overload_index is not None:
+            raise ValueError("source-backed analyzed calls cannot carry extension overload index")
+
+    def _validate_extension_call(self) -> None:
+        """Validate extension occurrence, overload and semantic-state transport rules."""
+        if (self.extension_materialization is not None
+                and self.extension_materialization.call_site is not None
+                and self.extension_materialization.call_site.callee != self.target.target):
+            raise ValueError("extension occurrence does not match target")
+        if self.source_function_id is not None or self.materialization is not None:
+            raise ValueError("extension analyzed calls cannot carry source-call identity")
+        if self.extension_overload_index is not None and (
+            not isinstance(self.extension_overload_index, int)
+            or isinstance(self.extension_overload_index, bool)
+            or self.extension_overload_index < 0
+        ):
+            raise ValueError("extension_overload_index must be None or a non-negative integer")
+        if self.extension_state_type is None:
+            if self.extension_state is not None:
+                raise ValueError("extension_state requires extension_state_type")
+            validate_extension_argument_positions(
+                ((item.parameter_index, item.variadic_index)
+                 for item in (*self.runtime_operands, *self.static_operands)), self.structured_arguments
+            )
+        else:
+            if not isinstance(self.extension_state_type, TypeSpec):
+                raise TypeError("extension_state_type must be TypeSpec")
             if self.extension_overload_index is not None:
-                raise ValueError("source-backed analyzed calls cannot carry extension overload index")
-        elif self.target.kind is CallableKind.EXTENSION:
-            if (self.extension_materialization is not None
-                    and self.extension_materialization.call_site is not None
-                    and self.extension_materialization.call_site.callee != self.target.target):
-                raise ValueError("extension occurrence does not match target")
-            if self.source_function_id is not None or self.materialization is not None:
-                raise ValueError("extension analyzed calls cannot carry source-call identity")
-            if self.extension_overload_index is not None and (
-                not isinstance(self.extension_overload_index, int)
-                or isinstance(self.extension_overload_index, bool)
-                or self.extension_overload_index < 0
-            ):
-                raise ValueError("extension_overload_index must be None or a non-negative integer")
-            if self.extension_state_type is None:
-                if self.extension_state is not None:
-                    raise ValueError("extension_state requires extension_state_type")
-                validate_extension_argument_positions(
-                    ((item.parameter_index, item.variadic_index)
-                     for item in (*self.runtime_operands, *self.static_operands)), self.structured_arguments
-                )
-            else:
-                if not isinstance(self.extension_state_type, TypeSpec):
-                    raise TypeError("extension_state_type must be TypeSpec")
-                if self.extension_overload_index is not None:
-                    raise ValueError("semantic-state extension calls cannot be overloaded")
-                if self.static_operands:
-                    raise ValueError("semantic-state extension calls cannot carry public static operands")
-                if any(item.parameter_index is not None or item.variadic_index is not None for item in self.runtime_operands):
-                    raise ValueError("semantic-state dependency operands cannot carry public parameter positions")
-        elif self.source_function_id is not None or self.materialization is not None or self.static_operands:
-            raise ValueError("only source-backed or extension analyzed calls may carry static metadata")
-        elif self.extension_state_type is not None or self.extension_state is not None:
-            raise ValueError("only extension analyzed calls may carry extension semantic state")
-        elif self.extension_overload_index is not None:
-            raise ValueError("only extension analyzed calls may carry extension overload index")
-        elif any(item.variadic_index is not None for item in self.runtime_operands):
-            raise ValueError("only extension analyzed calls may carry variadic positions")
-        if not isinstance(self.result, (RuntimeCallResult, TupleCallResult, NamedOutputsCallResult, ProjectedCallResult, ContextReadCallResult)):
-            raise TypeError("result must be a call result specification")
+                raise ValueError("semantic-state extension calls cannot be overloaded")
+            if self.static_operands:
+                raise ValueError("semantic-state extension calls cannot carry public static operands")
+            if any(item.parameter_index is not None or item.variadic_index is not None for item in self.runtime_operands):
+                raise ValueError("semantic-state dependency operands cannot carry public parameter positions")
 
 
 @dataclass(frozen=True)
@@ -437,9 +449,10 @@ def qualified_package_spellings(name: str, environment: CallableEnvironment) -> 
     return tuple(f"{alias}.{name}" for alias, _ in package_candidates_for_unqualified(name, environment))
 
 
-def _local_candidate_spelling(alias, binding, environment):
+def _local_candidate_spelling(alias: str, binding: LibraryBinding, environment: CallableEnvironment) -> str | None:
     """Offer a qualification only when ordinary lookup selects the same source."""
-    namespace = environment.local_namespaces[alias]
+    # Only directory candidates reach this qualification check.
+    namespace = cast(LocalDirectoryNamespaceBinding, environment.local_namespaces[alias])
     try:
         selected = namespace.index_snapshot.resolve_member(namespace.directory, binding.canonical_name)
     except CompileError:
@@ -447,7 +460,9 @@ def _local_candidate_spelling(alias, binding, environment):
     return f"{alias}.{binding.canonical_name}" if selected is binding.record else None
 
 
-def local_directory_candidates_for_unqualified(name, environment):
+def local_directory_candidates_for_unqualified(
+    name: str, environment: CallableEnvironment,
+) -> tuple[tuple[str, LibraryBinding], ...]:
     """Select canonical .nf candidates from opted-in frozen directory namespaces."""
 
     if name in environment.callable_builtins or name in {"output", "store", "panel"}:
@@ -456,6 +471,7 @@ def local_directory_candidates_for_unqualified(name, environment):
     for alias, namespace in sorted(environment.local_namespaces.items()):
         if not getattr(namespace, "expose_unqualified", False):
             continue
+        namespace = cast(LocalDirectoryNamespaceBinding, namespace)
         record = namespace.index_snapshot.resolve_member(
             namespace.directory, name, source_extensions=(".nf",),
         )
@@ -473,7 +489,7 @@ def local_directory_candidates_for_unqualified(name, environment):
     return tuple(candidates.values())
 
 
-def _qualified_local_spellings(name, environment):
+def _qualified_local_spellings(name: str, environment: CallableEnvironment) -> tuple[str, ...]:
     """Return verified Local qualifications for a value-bound or ambiguous name."""
     return tuple(spelling for alias, binding in local_directory_candidates_for_unqualified(name, environment)
                  if (spelling := _local_candidate_spelling(alias, binding, environment)) is not None)
@@ -533,7 +549,7 @@ def resolve_package_callable(
     return _resolved_from_package_export(f"{package_alias}.{member}", export)
 
 
-def resolve_local_callable(alias, member, environment):
+def resolve_local_callable(alias: str, member: str, environment: CallableEnvironment) -> ResolvedCallable:
     """Resolve one frontend-only directory alias to an existing library call target."""
 
     binding = environment.local_namespaces[alias]
@@ -544,12 +560,13 @@ def resolve_local_callable(alias, member, environment):
         raise CompileError(f"{binding.namespace.title()} directory {binding.directory.physical_directory_origin!r} has no callable member {member!r}")
     if isinstance(record, LocalDirectoryCandidate):
         raise CompileError(f"{binding.namespace.title()} directory {member!r} is not callable; import a specific .nf file and function")
-    if getattr(record, "source_path", None) is not None and record.source_path.suffix == ".nf":
+    source_path = getattr(record, "source_path", None)
+    if source_path is not None and source_path.suffix == ".nf":
         raise CompileError(f"{binding.namespace.title()} file {member!r} is a module, not a callable; import a function from that file")
     return _resolved_from_library_binding(f"{alias}.{member}", LibraryBinding(binding.namespace, record.name, record))
 
 
-def resolve_simple_callable(name: str, environment: CallableEnvironment):
+def resolve_simple_callable(name: str, environment: CallableEnvironment) -> ResolvedCallable | _UnresolvedCallable:
     """Resolve one bare callable with core reservation and candidate ambiguity rules."""
     if name in environment.callable_builtins:
         return ResolvedCallable(CallableKind.BUILTIN, name, target=name)
@@ -563,9 +580,9 @@ def resolve_simple_callable(name: str, environment: CallableEnvironment):
     if binding is not None and binding.namespace in {"local", "examples"}:
         # Runtime owners are extension targets, not .nf library FunctionIds.
         # Deduplicate against directory candidates by their exact source owner.
-        def owner_identity(record):
+        def owner_identity(record: LibraryEntryRecord | None) -> FunctionId | tuple[str, str, str, str]:
             """Identify the selected runtime or DSL owner for candidate deduplication."""
-            if getattr(record, "kind", None) == "runtime":
+            if record is not None and getattr(record, "kind", None) == "runtime":
                 return ("runtime", record.namespace, record.package_id, record.source_origin)
             return library_function_id_for_record(record)
         identity = owner_identity(binding.record)

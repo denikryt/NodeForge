@@ -6,7 +6,7 @@ from NodeForge.core.compiler_identities import ModuleId
 from NodeForge.core.errors import CompileError
 from NodeForge.core.nf_types import NFType
 from NodeForge.tests.unit.body_fixture import lower_body_fixture
-from NodeForge.semantic.builtin_calls import IR_CAPABLE_BUILTIN_NAMES
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import CallableEnvironment
 from NodeForge.semantic.compile_time import CompileTimeSnapshot
 from NodeForge.semantic.ir import IRInputDeclaration
@@ -57,7 +57,6 @@ def test_root_independent_types(expression, typ, default):
     "def f():\n    x=input(1)\n    return x",
     "input=1", "def input():\n    return cube(1)",
     "def f(input: Float):\n    return input",
-    "x=input_float('Size')",
     "x=input(1)\ny=input(2,name='x')",
     "x=input(1)\nx=input(2,name='other')",
     "x=input(1,name='')", "x=input(1,name='\\0')",
@@ -191,7 +190,7 @@ def test_root_mode_is_independent_of_authored_directions():
     assert root_compile_mode(_prepare("output(cube(1.0))").body) == "ROOT_REPLACEMENT"
     assert root_compile_mode(_prepare("g=node('NodeGroupInput', output='Geometry', typ=Geometry)").body) == "ROOT_REPLACEMENT"
     prepared, session = _prepare_module("def f(g: Geometry, __inline__=True):\n    return g\noutput(f(input(Geometry), **input()))")
-    assert root_compile_mode(prepared.body, session) == "GROUPS_ONLY"
+    assert root_compile_mode(prepared.body, session.get_inline_prepared) == "GROUPS_ONLY"
     assert prepared.body.root_input_authored
 
 
@@ -278,7 +277,7 @@ def test_inline_root_mode_matches_argument_and_return_materialization(source, mo
     """Prepared ownership follows actual inline delivery, not argument presence."""
     from NodeForge.semantic.root_outputs import root_compile_mode
     prepared, session = _prepare_module(source)
-    assert root_compile_mode(prepared.body, session) == mode
+    assert root_compile_mode(prepared.body, session.get_inline_prepared) == mode
 
 
 def test_promotion_normalization_is_pure_and_allocation_is_idempotent():
@@ -304,3 +303,20 @@ def test_promotion_normalization_is_pure_and_allocation_is_idempotent():
     statements = []
     effects.commit({binding}, statements)
     assert len(statements) == 1 and effects.owner.authored
+
+
+@pytest.mark.parametrize('source,allowed,message', [
+    ('input = input(1)', True, 'input(): the bare name is reserved at line 1, column 1'),
+    ('x = input(1) if True else input()', True,
+     'input(): must be evaluated unconditionally at line 1, column 5'),
+    ('x = input(1) if True else input()', False,
+     'input(): requires an authorized top-level expression at line 1, column 5'),
+])
+def test_input_validation_preserves_first_error_before_argument_checks(source, allowed, message):
+    """Reservation and authorization precede conditional placement and argument checks."""
+    import ast
+    from NodeForge.semantic.root_inputs import validate_root_inputs
+
+    with pytest.raises(CompileError) as caught:
+        validate_root_inputs(ast.parse(source).body, allowed=allowed, source=source)
+    assert str(caught.value) == message

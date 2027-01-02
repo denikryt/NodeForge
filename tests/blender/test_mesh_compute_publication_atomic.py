@@ -147,3 +147,29 @@ def test_copied_resource_ref_cannot_be_retired_by_reused_physical_key(monkeypatc
         resources._SESSION_COMMITTED_IDS.pop(original_mesh.as_pointer(), None)
         if any(mesh is original_mesh for mesh in bpy.data.meshes):
             bpy.data.meshes.remove(original_mesh)
+
+
+def test_retirement_warning_keeps_public_caller_location(configured_local, mesh_object, monkeypatch):
+    """Post-commit warnings retain the original public caller after phase extraction."""
+    import inspect
+
+    create_mesh_compute_modifier(SOURCE, mesh_object)
+    binding = runtime.get_modifier_binding(mesh_object)
+    runtime.evaluate_modifier_binding(mesh_object)
+    old = binding.last_published
+
+    def fail_retire(*args):
+        """Fail only nonauthoritative retirement after the new Mesh is committed."""
+        raise RuntimeError('retirement location probe')
+
+    monkeypatch.setattr(runtime, '_retire_previous_published', fail_retire)
+    try:
+        with pytest.warns(RuntimeWarning, match='retained previous Mesh') as recorded:
+            call_line = inspect.currentframe().f_lineno + 1
+            updated = runtime.evaluate_modifier_binding(mesh_object)
+        assert recorded[0].filename == __file__ and recorded[0].lineno == call_line
+        assert updated is binding.last_published and updated is binding.prepared.result_proxy.data
+        assert binding.status == 'READY'
+    finally:
+        if old.users == 0:
+            bpy.data.meshes.remove(old)

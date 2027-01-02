@@ -359,7 +359,7 @@ def test_local_catalog_cache_miss_supplies_real_fingerprint_inputs_and_hit_reuse
             finalize_before_commit(group)
             return group
 
-    source = 'x = input_float("X")\noutput(x)\n'
+    source = 'x = input(Float, name="X")\noutput(x)\n'
     from NodeForge.core.source_catalog import _path_key
     from NodeForge.semantic.function_instances import direct_library_owner_scope_for_id
     record = _Record("local", "demo", Path("demo.nf").resolve(), package_id="", package_version="", source_origin=_path_key("demo.nf"))
@@ -428,7 +428,7 @@ def test_selected_library_update_forwards_prepared_semantics_only():
     function_id = library_function_id("functions", "vendor.pkg", "demo")
     owner = function_group_owner_scope("LIBRARY", "functions", function_id.package_id, "demo")
     prepared = _prepared_group(
-        'x = input_float("X")\noutput(x)\n',
+        'x = input(Float, name="X")\noutput(x)\n',
         GroupCompilationIdentity(None, owner, function_id.stable_key(), function_id.stable_key()),
     )
     record = _Record("functions", "demo", Path("demo.nf"))
@@ -575,3 +575,48 @@ def test_legacy_source_call_entrypoints_are_absent():
     assert 'CallableKind.LOCAL_FUNCTION' in semantic_source
     assert 'CallableKind.LIBRARY' in semantic_source
     assert 'IRCallableKind.SOURCE_FUNCTION' in lowering_source
+
+
+@pytest.mark.parametrize('entry', ['definition', 'library'])
+def test_preparation_cache_precedes_recursion_and_source_capture(monkeypatch, entry):
+    """A cached owner wins over activity; a new owner rejects before source work."""
+    import ast
+    from NodeForge.semantic.call_resolution import CallableEnvironment
+    from NodeForge.semantic.builtin_registry import BUILTIN_NAMES
+
+    prepared, session, snapshot = _prepare_definition_session(
+        'def demo(x: Float) -> Float:\n    return x\n', 'demo', owner='TEST/cached',
+    )
+    function_id = prepared.contract.function_id
+    environment = CallableEnvironment(frozenset(BUILTIN_NAMES), dict(snapshot.definitions), {})
+
+    def forbidden_source(*args, **kwargs):
+        """Detect any source read or AST serialization before the cache/recursion gate."""
+        pytest.fail('Cache/recursion gate must precede source capture')
+
+    def invoke(owner):
+        """Exercise either preparation frontend with the same canonical definition."""
+        identity = GroupCompilationIdentity(None, owner, function_id.stable_key(), function_id.stable_key())
+        if entry == 'library':
+            return session._prepare(
+                function_id=function_id, identity=identity, source_supplier=forbidden_source,
+                helper_namespace='demo', source_record=None,
+            )
+        return session.prepare_definition(
+            function_id=function_id, identity=identity, fn=snapshot.definitions['demo'],
+            callable_environment=environment, compile_time_values={}, helper_namespace='demo',
+            source_module=snapshot,
+        )
+
+    monkeypatch.setattr(ast, 'unparse', forbidden_source)
+    session._active_stack.append(function_id)
+    try:
+        assert invoke('TEST/cached') is prepared
+        with pytest.raises(CompileError) as caught:
+            invoke('TEST/new-owner')
+        assert str(caught.value) == 'Recursive source function calls are not supported: demo -> demo'
+        assert session._active_stack == [function_id]
+        assert list(session.prepared.values()) == [prepared]
+        assert session.module_snapshots[snapshot.module_id] is snapshot
+    finally:
+        session._active_stack.pop()

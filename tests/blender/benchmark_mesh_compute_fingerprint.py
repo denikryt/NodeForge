@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix="mesh_compute_bench23_") as directory:
     local_sources._default_local_catalog_dir = lambda: local
     local_sources._local_sources_registry_path = lambda: root / "registry.json"
 
-    source = 'from local import passthrough\ngeo = input_geometry("Geometry")\ngeo = passthrough(geo)\noutput("Geometry", geo)\n'
+    source = 'from local import passthrough\ngeo = input(Geometry)\ngeo = passthrough(geo)\noutput("Geometry", geo)\n'
     owners = []
     for side in SIZES:
         owner = grid_with_layers(side)

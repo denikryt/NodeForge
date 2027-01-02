@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 from types import MappingProxyType
-from typing import Mapping, cast
+from typing import TYPE_CHECKING, Callable, Mapping, cast
 
-from .callable_contracts import SourceCallableContract, SourceCallableParameter, normalize_callable_keyword
+if TYPE_CHECKING:
+    from .call_resolution import CallableEnvironment
+    from .group import SemanticGroupCompilation
+
+from .source_snapshots import SourceModuleSnapshot
+from ..core.source_catalog import LibraryEntryRecord
+
+from .callable_contracts import SourceCallableContract, SourceCallableParameter, GroupInputContract, GroupOutputContract, normalize_callable_keyword
 from ..core.compiler_identities import (
     FunctionId, GroupCompilationIdentity, ModuleId, library_function_id_for_record,
     inline_expansion_owner_scope,
@@ -34,17 +41,17 @@ class SourceCallableSession:
         """Share one eager environment or compiler demand view through recursive preparation."""
         self.resolved_environment = resolved_environment
         self.source_snapshots: dict[FunctionId, str] = {}
-        self.module_snapshots = {}
-        self.module_environments = {}
-        self.module_final_compile_time = {}
-        self.validated_module_contracts = set()
-        self.class_layouts = {}
-        self.class_schema_ids = {}
-        self._active_class_layouts = []
+        self.module_snapshots: dict[ModuleId, SourceModuleSnapshot] = {}
+        self.module_environments: dict[ModuleId, tuple[CallableEnvironment, Mapping[str, object]]] = {}
+        self.module_final_compile_time: dict[ModuleId, Mapping[str, object]] = {}
+        self.validated_module_contracts: set[ModuleId] = set()
+        self.class_layouts: dict[ClassType, ClassLayout] = {}
+        self.class_schema_ids: dict[ClassType, str] = {}
+        self._active_class_layouts: list[tuple[ClassType, str | None]] = []
         self.prepared: dict[SourceCallablePreparationKey, PreparedSourceCallable] = {}
         self._active_stack: list[FunctionId] = []
 
-    def capture_source_module(self, record):
+    def capture_source_module(self, record: LibraryEntryRecord) -> SourceModuleSnapshot:
         """Freeze a selected Local or Examples .nf module within this attempt."""
         if (record.namespace not in {"local", "examples"}
                 or record.source_path is None or record.source_path.suffix != ".nf"):
@@ -56,16 +63,42 @@ class SourceCallableSession:
             self.module_snapshots[module_id] = snapshot
         return snapshot
 
-    def capture_local_module(self, record):
+    def capture_local_module(self, record: LibraryEntryRecord) -> SourceModuleSnapshot:
         """Retain the Local-specific entry point for source-module callers."""
         if record.namespace != "local":
             raise CompileError("Selected Local module must be a Local .nf source file")
         return self.capture_source_module(record)
 
+    def _selected_package_snapshot(self, module: ModuleId) -> SourceModuleSnapshot:
+        """Use the selected physical module from the environment's frozen exports."""
+        package = self.resolved_environment.package_by_id(module.package_id)
+        if package is None:
+            raise CompileError('Selected package module definition is no longer exported')
+        # Reload uses its saved physical module, never an ambiguous leaf
+        # alias that may now belong to another package module.
+        if package.failure is not None:
+            package.failure.raise_error()
+        snapshot = package.source_modules.get(module)
+        if snapshot is None:
+            raise CompileError('Selected package module definition is no longer exported')
+        return snapshot
+
+    def _selected_file_snapshot(self, module: ModuleId) -> SourceModuleSnapshot:
+        """Read only the canonical Local or Examples origin selected by the index."""
+        catalog = self.resolved_environment.catalog(module.kind.lower())
+        catalog._raise_if_failed()
+        index = catalog.local_index if module.kind == 'LOCAL' else catalog.examples_index
+        record = None if index is None else index.find_origin(module.origin)
+        if (record is None or record.source_path is None or record.source_path.suffix != '.nf'
+                or _path_key(record.source_path) != module.origin):
+            raise CompileError(f'Selected {module.kind} module source is unavailable: {module.origin}')
+        snapshot = parse_source_module(record.source_path.read_text(encoding='utf-8'), module)
+        return snapshot
+
     def snapshot_for_selected_definition(
-        self, function_id: FunctionId, *, explicit_source=None, module_context=None,
+        self, function_id: FunctionId, *, explicit_source: str | None = None, module_context: str | None = None,
         reader: SelectedTextSource | None = None,
-    ):
+    ) -> SourceModuleSnapshot:
         """Resolve the selected definition's current exact module revision once.
 
         Package selection uses environment-frozen exports; Local and Examples
@@ -75,25 +108,9 @@ class SourceCallableSession:
         # Selected module-definition identities require a ModuleId at construction.
         module = cast(ModuleId, function_id.module)
         if module.kind == 'PACKAGE':
-            package = self.resolved_environment.package_by_id(module.package_id)
-            if package is None:
-                raise CompileError('Selected package module definition is no longer exported')
-            # Reload uses its saved physical module, never an ambiguous leaf
-            # alias that may now belong to another package module.
-            if package.failure is not None:
-                package.failure.raise_error()
-            snapshot = package.source_modules.get(module)
-            if snapshot is None:
-                raise CompileError('Selected package module definition is no longer exported')
+            snapshot = self._selected_package_snapshot(module)
         elif module.kind in {'LOCAL', 'EXAMPLES'}:
-            catalog = self.resolved_environment.catalog(module.kind.lower())
-            catalog._raise_if_failed()
-            index = catalog.local_index if module.kind == 'LOCAL' else catalog.examples_index
-            record = None if index is None else index.find_origin(module.origin)
-            if (record is None or record.source_path is None or record.source_path.suffix != '.nf'
-                    or _path_key(record.source_path) != module.origin):
-                raise CompileError(f'Selected {module.kind} module source is unavailable: {module.origin}')
-            snapshot = parse_source_module(record.source_path.read_text(encoding='utf-8'), module)
+            snapshot = self._selected_file_snapshot(module)
         else:
             if explicit_source is not None:
                 if module_context != module.origin:
@@ -116,7 +133,9 @@ class SourceCallableSession:
             raise CompileError('Source revision changed during selected Reload')
         return snapshot
 
-    def callable_environment_for_module(self, snapshot):
+    def callable_environment_for_module(
+        self, snapshot: SourceModuleSnapshot,
+    ) -> tuple[CallableEnvironment, Mapping[str, object]]:
         """Resolve an imported module's own names once, without executing its body."""
         from .group import resolve_module_callable_environment
         stored = self.module_snapshots.setdefault(snapshot.module_id, snapshot)
@@ -131,7 +150,9 @@ class SourceCallableSession:
             self.module_environments[snapshot.module_id] = result
         return result
 
-    def remember_module_final_compile_time(self, snapshot, values):
+    def remember_module_final_compile_time(
+        self, snapshot: SourceModuleSnapshot, values: Mapping[str, object],
+    ) -> Mapping[str, object]:
         """Freeze one defining module's final CT bindings for this source revision.
 
         This is not the caller's lexical state at any invocation point. Imported
@@ -146,7 +167,9 @@ class SourceCallableSession:
             self.module_final_compile_time[snapshot.module_id] = existing
         return existing
 
-    def preflight_module_contracts(self, snapshot, final_values=None):
+    def preflight_module_contracts(
+        self, snapshot: SourceModuleSnapshot, final_values: Mapping[str, object] | None = None,
+    ) -> Mapping[str, object]:
         """Validate every selected declaration once, before physical publication.
 
         Only source-level signature/shape restrictions are eager. Runtime body
@@ -159,10 +182,10 @@ class SourceCallableSession:
             return values
         for declaration in snapshot.classes.values():
             self.resolve_class_layout(declaration.typ)
-        definitions = [(name, fn, None) for name, fn in snapshot.definitions.items()]
+        definitions: list[tuple[str, ast.FunctionDef, ClassType | None]] = [(name, fn, None) for name, fn in snapshot.definitions.items()]
         definitions.extend((f"{decl.typ.name}.{name}", fn, decl.typ)
                            for decl in snapshot.classes.values() for name, fn in decl.methods.items())
-        def resolve_type(token):
+        def resolve_type(token: ast.expr) -> ClassType:
             typ = self.resolve_class_annotation(snapshot, token)
             self.resolve_class_layout(typ)
             return typ
@@ -179,7 +202,7 @@ class SourceCallableSession:
         self.validated_module_contracts.add(snapshot.module_id)
         return values
 
-    def resolve_class_annotation(self, snapshot, token):
+    def resolve_class_annotation(self, snapshot: SourceModuleSnapshot, token: ast.expr) -> ClassType:
         """Resolve only the import named by this type reference, without preflight recursion."""
         from .group import _validate_import_bindings, _validate_package_import_bindings
         path = annotation_path(token)
@@ -207,7 +230,7 @@ class SourceCallableSession:
             return typ
         raise CompileError(f"Unsupported function parameter annotation: {'.'.join(path)} (unknown class)")
 
-    def resolve_class_layout(self, typ, *, incoming_field=None):
+    def resolve_class_layout(self, typ: ClassType, *, incoming_field: str | None = None) -> ClassLayout:
         """Resolve the finite field graph and memoize transitive layout identities."""
         if typ in self.class_layouts:
             return self.class_layouts[typ]
@@ -229,25 +252,27 @@ class SourceCallableSession:
         try:
             fields = []
             for field in declaration.fields:
+                # Source snapshot capture already validated simple annotated targets.
+                target = cast(ast.Name, field.target)
                 token = field.annotation
                 field_type = TYPE_TOKEN_NAMES.get(token.id) if isinstance(token, ast.Name) else None
                 if field_type is None:
                     field_type = self.resolve_class_annotation(snapshot, token)
                 if isinstance(field_type, ClassType):
-                    self.resolve_class_layout(field_type, incoming_field=field.target.id)
+                    self.resolve_class_layout(field_type, incoming_field=target.id)
                 has_default = field.value is not None
                 default = None
                 if has_default:
                     if isinstance(field_type, ClassType):
-                        raise CompileError(f"Class field {typ.name}.{field.target.id} cannot have a class default")
+                        raise CompileError(f"Class field {typ.name}.{target.id} cannot have a class default")
                     try:
                         default = _const_eval(field.value, values)
                     except ConstEvalUnavailable as exc:
-                        raise CompileError(f"Field {typ.name}.{field.target.id} requires a compile-time default") from exc
+                        raise CompileError(f"Field {typ.name}.{target.id} requires a compile-time default") from exc
                 try:
-                    fields.append(ClassField(field.target.id, field_type, has_default, default))
+                    fields.append(ClassField(target.id, field_type, has_default, default))
                 except (ValueError, TypeError, CompileError) as exc:
-                    raise CompileError(f"Invalid field {typ.name}.{field.target.id}: {exc}") from exc
+                    raise CompileError(f"Invalid field {typ.name}.{target.id}: {exc}") from exc
             layout = ClassLayout(typ, tuple(fields))
             self.class_schema_ids[typ] = class_schema_id(layout, self.class_schema_ids)
             self.class_layouts[typ] = layout
@@ -256,16 +281,16 @@ class SourceCallableSession:
             self._active_class_layouts.pop()
 
     @staticmethod
-    def method_self_type(snapshot, name):
+    def method_self_type(snapshot: SourceModuleSnapshot, name: str) -> ClassType | None:
         """Resolve a private declaration's implicit receiver without exposing it publicly."""
         if "." not in name:
             return None
         snapshot.definition_ref(name)
         return snapshot.classes[name.split(".")[0]].typ
 
-    def type_resolver(self, environment):
+    def type_resolver(self, environment: CallableEnvironment) -> Callable[[ast.expr], ClassType]:
         """Create a type resolver using the defining lexical namespace."""
-        def resolve(token):
+        def resolve(token: ast.expr) -> ClassType:
             path = annotation_path(token)
             typ = resolve_visible_class(path, environment.class_types, environment.local_namespaces,
                                         environment.package_namespaces, self)
@@ -275,7 +300,9 @@ class SourceCallableSession:
             return typ
         return resolve
 
-    def interface_class_schemas(self, inputs, outputs):
+    def interface_class_schemas(
+        self, inputs: tuple[GroupInputContract, ...], outputs: tuple[GroupOutputContract, ...],
+    ) -> tuple[tuple[ClassType, str], ...]:
         """Detach the unique transitive schema IDs needed by the prepared interface."""
         types = {item.typ for item in (*inputs, *outputs) if isinstance(item.typ, ClassType)}
         for typ in types:
@@ -292,41 +319,11 @@ class SourceCallableSession:
             self.source_snapshots[function_id] = source
         return source
 
-    def _prepare(
-        self,
-        *,
-        function_id: FunctionId,
-        identity: GroupCompilationIdentity,
-        source_supplier,
-        helper_namespace: str,
-        source_record,
+    def _cache_library_preparation(
+        self, key: SourceCallablePreparationKey, function_id: FunctionId,
+        group: "SemanticGroupCompilation", source_record: LibraryEntryRecord,
     ) -> PreparedSourceCallable:
-        """Prepare/cache one exact library-source group and callable contract."""
-        key = SourceCallablePreparationKey(function_id, identity.owner_scope)
-        cached = self.prepared.get(key)
-        if cached is not None:
-            return cached
-        if function_id in self._active_stack:
-            chain = " -> ".join(item.name for item in self._active_stack + [function_id])
-            raise CompileError(f"Recursive source function calls are not supported: {chain}")
-        source = self._source_snapshot(function_id, source_supplier)
-        self._active_stack.append(function_id)
-        try:
-            from .group import analyze_group_source
-            group = analyze_group_source(
-                source,
-                compilation_identity=identity,
-                resolved_environment=self.resolved_environment,
-                helper_namespace=helper_namespace,
-                source_callable_session=self,
-                runtime_role=RuntimeRole.NESTED,
-            )
-        finally:
-            popped = self._active_stack.pop()
-            if popped != function_id:
-                raise InternalCompilerError("Internal error: source-call semantic activity stack was corrupted")
-        if group.source != source:
-            raise InternalCompilerError("Internal error: prepared source callable changed its captured source snapshot")
+        """Build the library parameter contract and verify its physical cache owner."""
         parameters = tuple(
             SourceCallableParameter(
                 input_index=input_index,
@@ -345,30 +342,103 @@ class SourceCallableSession:
         self.prepared[key] = prepared
         return prepared
 
+    def _preparation_cache_hit(self, key: SourceCallablePreparationKey) -> PreparedSourceCallable | None:
+        """Reuse a prepared owner or reject a recursive miss before source capture."""
+        cached = self.prepared.get(key)
+        if cached is not None:
+            return cached
+        if key.function_id in self._active_stack:
+            chain = " -> ".join(item.name for item in self._active_stack + [key.function_id])
+            raise CompileError(f"Recursive source function calls are not supported: {chain}")
+        return None
+
+    def _prepare(
+        self,
+        *,
+        function_id: FunctionId,
+        identity: GroupCompilationIdentity,
+        source_supplier: Callable[[], str],
+        helper_namespace: str,
+        source_record: LibraryEntryRecord,
+    ) -> PreparedSourceCallable:
+        """Prepare/cache one exact library-source group and callable contract."""
+        key = SourceCallablePreparationKey(function_id, identity.owner_scope)
+        cached = self._preparation_cache_hit(key)
+        if cached is not None:
+            return cached
+        source = self._source_snapshot(function_id, source_supplier)
+        self._active_stack.append(function_id)
+        try:
+            from .group import analyze_group_source
+            group = analyze_group_source(
+                source,
+                compilation_identity=identity,
+                resolved_environment=self.resolved_environment,
+                helper_namespace=helper_namespace,
+                source_callable_session=self,
+                runtime_role=RuntimeRole.NESTED,
+            )
+        finally:
+            popped = self._active_stack.pop()
+            if popped != function_id:
+                raise InternalCompilerError("Internal error: source-call semantic activity stack was corrupted")
+        if group.source != source:
+            raise InternalCompilerError("Internal error: prepared source callable changed its captured source snapshot")
+        return self._cache_library_preparation(key, function_id, group, source_record)
+
+    def _cache_definition_preparation(
+        self, key: SourceCallablePreparationKey, function_id: FunctionId,
+        group: "SemanticGroupCompilation", source_record: LibraryEntryRecord | None,
+    ) -> PreparedSourceCallable:
+        """Build the definition contract from ordered declarations and cache it."""
+        inputs = {item.source_name: (index, item) for index, item in enumerate(group.interface.inputs)}
+        parameters = []
+        for declaration in group.body.statements:
+            if not isinstance(declaration, IRInputDeclaration):
+                continue
+            indexed = inputs.get(declaration.target_name)
+            if indexed is None:
+                raise InternalCompilerError(f"Internal error: function interface lost parameter {declaration.target_name!r}")
+            input_index, contract = indexed
+            parameters.append(SourceCallableParameter(
+                input_index=input_index,
+                source_name=declaration.target_name,
+                display_name=contract.display_name,
+                keyword_key=declaration.target_name,
+                typ=contract.typ,
+                public=True,
+                has_default=contract.has_default,
+                interface_origin=contract.interface_origin,
+            ))
+        prepared = PreparedSourceCallable(
+            SourceCallableContract(function_id, tuple(parameters), group.interface.outputs),
+            group,
+            source_record,
+        )
+        self.prepared[key] = prepared
+        return prepared
+
     def prepare_definition(
         self,
         *,
         function_id: FunctionId,
         identity: GroupCompilationIdentity,
-        fn,
-        callable_environment,
-        compile_time_values,
+        fn: ast.FunctionDef,
+        callable_environment: "CallableEnvironment",
+        compile_time_values: Mapping[str, object] | None,
         helper_namespace: str,
-        source_record=None,
-        source_module=None,
-        runtime_role=None,
+        source_record: LibraryEntryRecord | None = None,
+        source_module: SourceModuleSnapshot | None = None,
+        runtime_role: RuntimeRole | None = None,
     ) -> PreparedSourceCallable:
         """Compile one FunctionDef AST directly under its physical shared/unique owner."""
 
         from .function_bodies import compile_function_definition
 
         key = SourceCallablePreparationKey(function_id, identity.owner_scope)
-        cached = self.prepared.get(key)
+        cached = self._preparation_cache_hit(key)
         if cached is not None:
             return cached
-        if function_id in self._active_stack:
-            chain = " -> ".join(item.name for item in self._active_stack + [function_id])
-            raise CompileError(f"Recursive source function calls are not supported: {chain}")
         source = ast.unparse(fn)
         if source_module is not None:
             stored = self.module_snapshots.setdefault(source_module.module_id, source_module)
@@ -396,32 +466,7 @@ class SourceCallableSession:
                 raise InternalCompilerError("Internal error: source function compilation stack was corrupted")
         if group.identity.owner_scope != key.owner_scope:
             raise InternalCompilerError("Internal error: function body changed its physical owner")
-        inputs = {item.source_name: (index, item) for index, item in enumerate(group.interface.inputs)}
-        parameters = []
-        for declaration in group.body.statements:
-            if not isinstance(declaration, IRInputDeclaration):
-                continue
-            indexed = inputs.get(declaration.target_name)
-            if indexed is None:
-                raise InternalCompilerError(f"Internal error: function interface lost parameter {declaration.target_name!r}")
-            input_index, contract = indexed
-            parameters.append(SourceCallableParameter(
-                input_index=input_index,
-                source_name=declaration.target_name,
-                display_name=contract.display_name,
-                keyword_key=declaration.target_name,
-                typ=contract.typ,
-                public=True,
-                has_default=contract.has_default,
-                interface_origin=contract.interface_origin,
-            ))
-        prepared = PreparedSourceCallable(
-            SourceCallableContract(function_id, tuple(parameters), group.interface.outputs),
-            group,
-            source_record,
-        )
-        self.prepared[key] = prepared
-        return prepared
+        return self._cache_definition_preparation(key, function_id, group, source_record)
 
     def prepare_library(
         self,

@@ -7,11 +7,15 @@ Blender-facing builtin implementations.
 
 from __future__ import annotations
 
+from collections.abc import Collection, Mapping, Sequence
+from typing import Never
+
 import ast
 from dataclasses import dataclass
 from typing import Callable
 
 from ..core.type_capabilities import ATTRIBUTE_DATA_TYPES, CAPTURE_ITEM_TYPES
+from .builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from .attribute_domains import normalize_attribute_domain
 from .call_resolution import (
     AnalyzedCallOperand,
@@ -52,53 +56,13 @@ from ..core.value_defaults import normalize_int_constant
 from .group_context import GroupContextSlot
 
 
+# Detached metadata preserves scalar kinds and recursively frozen container values.
+type _DetachedLiteral = bool | int | float | str | None | tuple[_DetachedLiteral, ...]
+type _RawLiteral = bool | int | float | str | tuple[_RawLiteral, ...]
+type _SocketSelector = str | int | tuple[str, str]
+
 _COMPILE_TIME_ONLY = EvaluationMode.COMPILE_TIME_ONLY
 _COMPILE_TIME_OR_RUNTIME = EvaluationMode.COMPILE_TIME_OR_RUNTIME
-
-
-INPUT_DECLARATION_PLACEMENT_ERROR = (
-    "Legacy input_*() declarations are unsupported; use root input()"
-)
-
-INPUT_DECLARATION_BUILTIN_NAMES = frozenset({
-    "input_geometry",
-    "input_float",
-    "input_int",
-    "input_bool",
-    "input_vector",
-    "input_material",
-    "input_object",
-    "input_string",
-})
-
-IR_CAPABLE_BUILTIN_NAMES = frozenset(
-    {"vector"}
-    | set(_VECTOR_MATH_FLOAT_OUTPUT)
-    | set(_VECTOR_MATH_VECTOR_OUTPUT_1)
-    | set(_VECTOR_MATH_VECTOR_OUTPUT_2)
-    | {"position", "normal", "index", "id"}
-    | {
-        "grid",
-        "grid_uv",
-        "empty_geometry",
-        "points",
-        "point",
-        "line",
-        "set_position",
-        "store_named_attribute",
-        "capture_attribute",
-        "sample_index",
-        "set_material",
-        "cube",
-        "join",
-        "transform",
-        "polyline",
-        "instance_on_points",
-        "realize_instances",
-        "node",
-        "geometry_builder",
-    }
-)
 
 
 @dataclass(frozen=True)
@@ -115,7 +79,7 @@ class BuiltinCallSemantics:
 RuntimeAnalyzer = Callable[[ast.expr, str | None, str], NFType]
 
 
-def _freeze(value):
+def _freeze(value: object) -> _DetachedLiteral:
     """Convert supported compile-time containers to immutable detached values."""
     if isinstance(value, ConstVector):
         return tuple(float(item) for item in value)
@@ -132,7 +96,7 @@ def _freeze(value):
     raise CompileError(f"Unsupported compile-time call value: {type(value).__name__}")
 
 
-def _const(expr, consts, context):
+def _const(expr: ast.expr, consts: Mapping[str, object], context: str) -> _DetachedLiteral:
     """Evaluate and detach one compile-time-only call expression."""
     try:
         selection = resolve_argument_evaluation(expr, consts, _COMPILE_TIME_ONLY)
@@ -143,7 +107,7 @@ def _const(expr, consts, context):
     return _freeze(selection.value)
 
 
-def _literal_string(expr, consts, context):
+def _literal_string(expr: ast.expr | None, consts: Mapping[str, object], context: str) -> str:
     """Return a non-empty detached compile-time string with established diagnostics."""
     try:
         selection = resolve_argument_evaluation(expr, consts, _COMPILE_TIME_ONLY)
@@ -157,7 +121,7 @@ def _literal_string(expr, consts, context):
     raise CompileError(f"Expected a non-empty compile-time string for {context}")
 
 
-def _node_literal_string(expr, consts, context):
+def _node_literal_string(expr: ast.expr | None, consts: Mapping[str, object], context: str) -> str:
     """Return a raw-node compile-time string using raw-node diagnostics."""
     try:
         selection = resolve_argument_evaluation(expr, consts, _COMPILE_TIME_ONLY)
@@ -171,7 +135,7 @@ def _node_literal_string(expr, consts, context):
     raise CompileError(f"node(...) {context} must be a non-empty compile-time string")
 
 
-def _node_socket_selector(expr, consts, context):
+def _node_socket_selector(expr: ast.expr | None, consts: Mapping[str, object], context: str) -> _SocketSelector:
     """Normalize one contextual raw-node socket selector without Blender access."""
     if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id == "ID":
         if expr.keywords:
@@ -201,7 +165,7 @@ def _node_socket_selector(expr, consts, context):
     )
 
 
-def _raw_selector_label(selector):
+def _raw_selector_label(selector: _SocketSelector) -> str:
     """Return a stable diagnostic/runtime-operand label for one normalized selector."""
     if isinstance(selector, str):
         return selector
@@ -217,7 +181,7 @@ def _raw_selector_label(selector):
     return repr(selector)
 
 
-def _kw_dict(expr):
+def _kw_dict(expr: ast.Call) -> dict[str, ast.expr]:
     """Build the shared keyword map and preserve duplicate/**kwargs diagnostics."""
     out = {}
     for kw in expr.keywords:
@@ -229,20 +193,20 @@ def _kw_dict(expr):
     return out
 
 
-def _check_extra(kws, allowed):
+def _check_extra(kws: Mapping[str, ast.expr], allowed: Collection[str]) -> None:
     """Apply the shared unsupported-keyword diagnostic."""
     extra = set(kws) - set(allowed)
     if extra:
         raise CompileError("Unsupported keyword argument(s): " + ", ".join(sorted(extra)))
 
 
-def _require_type(typ, expected, message):
+def _require_type(typ: NFType, expected: Collection[NFType], message: str) -> None:
     """Require one canonical runtime type or raise the supplied public diagnostic."""
     if typ not in expected:
         raise CompileError(message)
 
 
-def _ordered_vector_args(expr):
+def _ordered_vector_args(expr: ast.Call) -> list[ast.expr]:
     """Return vector component expressions after shared keyword binding."""
     names = ["x", "y", "z"]
     if len(expr.args) > 3:
@@ -265,7 +229,7 @@ def _ordered_vector_args(expr):
     return out
 
 
-def _ordered_vector_helper_args(name, expr):
+def _ordered_vector_helper_args(name: str, expr: ast.Call) -> tuple[list[ast.expr], Sequence[str | None]]:
     """Return positionalized vector-helper arguments with current keyword rules."""
     specs = {
         "rotate2d": ["v", "angle"],
@@ -298,7 +262,7 @@ def _ordered_vector_helper_args(name, expr):
     return out, names
 
 
-def _normalize_polyline_points(value):
+def _normalize_polyline_points(value: object) -> tuple[tuple[float, ...], ...]:
     """Validate and freeze the existing compile-time polyline point contract."""
     if not isinstance(value, (list, tuple)) or len(value) < 2:
         raise CompileError("polyline(points) expects a compile-time list with at least 2 vector points")
@@ -313,7 +277,7 @@ def _normalize_polyline_points(value):
     return tuple(out)
 
 
-def _raw_json_value(value, context="value"):
+def _raw_json_value(value: object, context: str = "value") -> _RawLiteral:
     """Normalize one raw-node metadata value to immutable JSON-compatible data."""
     if _is_const_vector(value):
         return tuple(float(v) for v in value)
@@ -330,7 +294,7 @@ def _raw_json_value(value, context="value"):
     raise CompileError(f"{context}: value is not supported by raw-node metadata")
 
 
-def _raw_input_literal(value, context, socket_name):
+def _raw_input_literal(value: object, context: str, socket_name: str) -> bool | int | float | str | tuple[float, ...]:
     """Normalize one compile-time raw-node input default using current rules."""
     if _is_const_vector(value):
         return tuple(float(v) for v in value)
@@ -347,8 +311,8 @@ def _raw_input_literal(value, context, socket_name):
     raise CompileError(f"{context}: unsupported literal default for input {socket_name!r}")
 
 
-def _analyze_raw_node(expr, consts, add_runtime, runtime_binding_names=frozenset()):
-    """Normalize ``node(...)`` source syntax without querying Blender sockets."""
+def _raw_node_keywords(expr):
+    """Validate the raw-node call shape and preserve keyword error precedence."""
     if len(expr.args) != 1:
         raise CompileError("node(...) expects exactly one positional bl_idname argument")
     if any(kw.arg is None for kw in expr.keywords):
@@ -363,6 +327,47 @@ def _analyze_raw_node(expr, consts, add_runtime, runtime_binding_names=frozenset
     if extra:
         raise CompileError("node(...) got unsupported keyword argument(s): " + ", ".join(sorted(extra)))
 
+    return kws
+
+
+def _raw_named_outputs(raw: ast.expr, consts: Mapping[str, object]) -> tuple[tuple[str, _SocketSelector, NFType], ...]:
+    """Normalize ordered output aliases, selectors and canonical type tokens."""
+    if not isinstance(raw, ast.Dict):
+        raise CompileError("node(...) outputs= must be written as a literal dict")
+    if not raw.keys:
+        raise CompileError("node(...) outputs= cannot be empty")
+    items = []
+    seen_aliases = set()
+    seen_selectors = set()
+    for key_expr, value_expr in zip(raw.keys, raw.values):
+        alias = _node_literal_string(key_expr, consts, "outputs key")
+        if alias in seen_aliases:
+            raise CompileError(f"node(...) outputs= has duplicate alias {alias!r}")
+        seen_aliases.add(alias)
+        if isinstance(value_expr, ast.Name) and value_expr.id in TYPE_TOKEN_NAMES:
+            selector = alias
+            out_typ = TYPE_TOKEN_NAMES[value_expr.id]
+        elif isinstance(value_expr, ast.Tuple) and len(value_expr.elts) == 2:
+            selector = _node_socket_selector(value_expr.elts[0], consts, f"outputs[{alias!r}] selector")
+            token = value_expr.elts[1]
+            if not isinstance(token, ast.Name) or token.id not in TYPE_TOKEN_NAMES:
+                raise CompileError(
+                    f"node(...) outputs[{alias!r}] type must be one of: {', '.join(sorted(TYPE_TOKEN_NAMES))}"
+                )
+            out_typ = TYPE_TOKEN_NAMES[token.id]
+        else:
+            raise CompileError(
+                f"node(...) outputs[{alias!r}] must be a type token or (selector, TypeToken)"
+            )
+        if selector in seen_selectors:
+            raise CompileError(f"node(...) outputs= has duplicate selector {_raw_selector_label(selector)!r}")
+        seen_selectors.add(selector)
+        items.append((alias, selector, out_typ))
+    return tuple(items)
+
+
+def _raw_output_contract(kws, consts):
+    """Validate single versus named output syntax before other raw-node fields."""
     output = _node_socket_selector(kws["output"], consts, "output=") if "output" in kws else None
     typ = None
     if "typ" in kws:
@@ -373,39 +378,7 @@ def _analyze_raw_node(expr, consts, add_runtime, runtime_binding_names=frozenset
 
     outputs = None
     if "outputs" in kws:
-        raw = kws["outputs"]
-        if not isinstance(raw, ast.Dict):
-            raise CompileError("node(...) outputs= must be written as a literal dict")
-        if not raw.keys:
-            raise CompileError("node(...) outputs= cannot be empty")
-        items = []
-        seen_aliases = set()
-        seen_selectors = set()
-        for key_expr, value_expr in zip(raw.keys, raw.values):
-            alias = _node_literal_string(key_expr, consts, "outputs key")
-            if alias in seen_aliases:
-                raise CompileError(f"node(...) outputs= has duplicate alias {alias!r}")
-            seen_aliases.add(alias)
-            if isinstance(value_expr, ast.Name) and value_expr.id in TYPE_TOKEN_NAMES:
-                selector = alias
-                out_typ = TYPE_TOKEN_NAMES[value_expr.id]
-            elif isinstance(value_expr, ast.Tuple) and len(value_expr.elts) == 2:
-                selector = _node_socket_selector(value_expr.elts[0], consts, f"outputs[{alias!r}] selector")
-                token = value_expr.elts[1]
-                if not isinstance(token, ast.Name) or token.id not in TYPE_TOKEN_NAMES:
-                    raise CompileError(
-                        f"node(...) outputs[{alias!r}] type must be one of: {', '.join(sorted(TYPE_TOKEN_NAMES))}"
-                    )
-                out_typ = TYPE_TOKEN_NAMES[token.id]
-            else:
-                raise CompileError(
-                    f"node(...) outputs[{alias!r}] must be a type token or (selector, TypeToken)"
-                )
-            if selector in seen_selectors:
-                raise CompileError(f"node(...) outputs= has duplicate selector {_raw_selector_label(selector)!r}")
-            seen_selectors.add(selector)
-            items.append((alias, selector, out_typ))
-        outputs = tuple(items)
+        outputs = _raw_named_outputs(kws["outputs"], consts)
 
     has_single = output is not None or typ is not None
     has_named = outputs is not None
@@ -416,8 +389,11 @@ def _analyze_raw_node(expr, consts, add_runtime, runtime_binding_names=frozenset
     if not has_single and not has_named:
         raise CompileError("node(...) requires output=/typ= or outputs=")
 
-    bl_idname = _node_literal_string(expr.args[0], consts, "bl_idname")
+    return output, typ, outputs, has_single
 
+
+def _raw_properties(kws, consts):
+    """Detach literal properties in their declared order."""
     props = ()
     if "props" in kws:
         raw = kws["props"]
@@ -434,6 +410,40 @@ def _analyze_raw_node(expr, consts, add_runtime, runtime_binding_names=frozenset
             prop_items.append((key, _raw_json_value(value, f"node(...) props={key!r}")))
         props = tuple(prop_items)
 
+    return props
+
+
+def _raw_input_source(
+    value_expr: ast.expr, parameter_name: str, consts: Mapping[str, object], add_runtime: RuntimeAnalyzer,
+    runtime_binding_names: Collection[str], operands: list[AnalyzedCallOperand],
+) -> tuple[str, _RawLiteral]:
+    """Select one literal or runtime raw input while honoring runtime-name shadowing."""
+    # Runtime names shadow compile-time snapshots at ordinary expression
+    # sites. Raw input evaluation must honor the same binding precedence;
+    # otherwise named Vector producers become orphaned while their
+    # consumers silently receive copied static defaults.
+    runtime_expression = any(
+        isinstance(child, ast.Name) and child.id in runtime_binding_names
+        for child in ast.walk(value_expr)
+    )
+    if not runtime_expression:
+        try:
+            literal = _const_eval(value_expr, consts)
+        except ConstEvalUnavailable:
+            pass
+        else:
+            return ("literal", _raw_input_literal(literal, "node()", parameter_name))
+    typ_i = add_runtime(value_expr, parameter_name, f"node() input {parameter_name!r}")
+    ref = len(operands)
+    operands.append(AnalyzedCallOperand(parameter_name, typ_i))
+    return ("runtime", ref)
+
+
+def _raw_inputs(
+    kws: Mapping[str, ast.expr], consts: Mapping[str, object], add_runtime: RuntimeAnalyzer,
+    runtime_binding_names: Collection[str],
+) -> tuple[tuple[AnalyzedCallOperand, ...], tuple[tuple[_SocketSelector, tuple[str, _RawLiteral]], ...]]:
+    """Normalize input selectors and acquire each runtime or multi-input leaf once."""
     operands = []
     input_specs = []
     if "inputs" in kws:
@@ -457,31 +467,26 @@ def _analyze_raw_node(expr, consts, add_runtime, runtime_binding_names=frozenset
                     operands.append(AnalyzedCallOperand(parameter_name, typ_i))
                 input_specs.append((selector, ("multi", tuple(refs))))
                 continue
-            # Runtime names shadow compile-time snapshots at ordinary expression
-            # sites. Raw input evaluation must honor the same binding precedence;
-            # otherwise named Vector producers become orphaned while their
-            # consumers silently receive copied static defaults.
-            runtime_expression = any(
-                isinstance(child, ast.Name) and child.id in runtime_binding_names
-                for child in ast.walk(value_expr)
-            )
-            if not runtime_expression:
-                try:
-                    literal = _const_eval(value_expr, consts)
-                except ConstEvalUnavailable:
-                    pass
-                else:
-                    input_specs.append((selector, ("literal", _raw_input_literal(literal, "node()", parameter_name))))
-                    continue
-            typ_i = add_runtime(value_expr, parameter_name, f"node() input {parameter_name!r}")
-            ref = len(operands)
-            operands.append(AnalyzedCallOperand(parameter_name, typ_i))
-            input_specs.append((selector, ("runtime", ref)))
+            input_specs.append((selector, _raw_input_source(
+                value_expr, parameter_name, consts, add_runtime, runtime_binding_names, operands,
+            )))
+    return tuple(operands), tuple(input_specs)
 
+
+def _analyze_raw_node(
+    expr: ast.Call, consts: Mapping[str, object], add_runtime: RuntimeAnalyzer,
+    runtime_binding_names: Collection[str] = frozenset(),
+) -> BuiltinCallSemantics:
+    """Normalize raw-node contracts, properties and ordered input operands."""
+    kws = _raw_node_keywords(expr)
+    output, typ, outputs, has_single = _raw_output_contract(kws, consts)
+    bl_idname = _node_literal_string(expr.args[0], consts, "bl_idname")
+    props = _raw_properties(kws, consts)
+    operands, input_specs = _raw_inputs(kws, consts, add_runtime, runtime_binding_names)
     options = (
         ("bl_idname", bl_idname),
         ("props", props),
-        ("inputs", tuple(input_specs)),
+        ("inputs", input_specs),
         ("raw_output_mode", "SINGLE_OUTPUT" if has_single else "NAMED_OUTPUTS"),
         ("output", output),
         ("typ", typ),
@@ -490,65 +495,80 @@ def _analyze_raw_node(expr, consts, add_runtime, runtime_binding_names=frozenset
     result = RuntimeCallResult(typ) if has_single else NamedOutputsCallResult(
         tuple((alias, out_typ) for alias, _selector, out_typ in outputs)
     )
-    return BuiltinCallSemantics(tuple(operands), options, result)
+    return BuiltinCallSemantics(operands, options, result)
 
 
-def analyze_builtin_call(name: str, expr: ast.Call, consts, add_runtime: RuntimeAnalyzer, *, runtime_binding_names=frozenset()) -> BuiltinCallSemantics:
-    """Normalize one IR-capable builtin call using detached compile-time state."""
-    if name not in IR_CAPABLE_BUILTIN_NAMES:
-        raise KeyError(name)
-    operands: list[AnalyzedCallOperand] = []
+class _BuiltinCallAnalyzer:
+    """Normalize one builtin using call-local runtime acquisition and ordered operands."""
 
-    def runtime(node, parameter_name, context):
-        typ = add_runtime(node, parameter_name, context)
-        operands.append(AnalyzedCallOperand(parameter_name, typ))
+    def __init__(
+        self, name: str, expr: ast.Call, consts: Mapping[str, object], add_runtime: RuntimeAnalyzer,
+        runtime_binding_names: Collection[str],
+    ) -> None:
+        """Own one builtin call and its source-ordered runtime operand records."""
+        self.name = name
+        self.expr = expr
+        self.compile_time_values = consts
+        self.add_runtime = add_runtime
+        self.runtime_binding_names = runtime_binding_names
+        self.operands: list[AnalyzedCallOperand] = []
+
+    def runtime(self, node: ast.expr, parameter_name: str | None, context: str) -> NFType:
+        """Acquire one explicit runtime operand and record its canonical type."""
+        typ = self.add_runtime(node, parameter_name, context)
+        self.operands.append(AnalyzedCallOperand(parameter_name, typ))
         return typ
 
-    if name == "sample_index":
-        return _analyze_sample_index_operation(expr, consts, add_runtime)
+    def _sample_index(self) -> BuiltinCallSemantics:
+        """Normalize sample index arguments and preserve its result contract."""
+        return _analyze_sample_index_operation(self.expr, self.compile_time_values, self.add_runtime)
 
-    if name == "geometry_builder":
-        if expr.args or expr.keywords:
+    def _geometry_builder(self) -> Never:
+        """Normalize geometry builder arguments and preserve its result contract."""
+        if self.expr.args or self.expr.keywords:
             raise CompileError("geometry_builder() accepts no arguments")
         raise CompileError("geometry_builder() must be assigned to a simple name")
 
-    if name in {"position", "normal", "index", "id"}:
-        if expr.keywords:
-            raise CompileError(f"{name}() does not support keyword arguments")
-        if expr.args:
-            raise CompileError(f"{name}() expects no arguments")
-        typ = TYPE_VECTOR if name in {"position", "normal"} else TYPE_INT
+    def _field(self) -> BuiltinCallSemantics:
+        """Normalize field arguments and preserve its result contract."""
+        if self.expr.keywords:
+            raise CompileError(f"{self.name}() does not support keyword arguments")
+        if self.expr.args:
+            raise CompileError(f"{self.name}() expects no arguments")
+        typ = TYPE_VECTOR if self.name in {"position", "normal"} else TYPE_INT
         return BuiltinCallSemantics((), (), RuntimeCallResult(typ))
 
-    if name == "vector":
+    def _vector(self) -> BuiltinCallSemantics:
+        """Normalize vector arguments and preserve its result contract."""
         components = []
         runtime_component_types = []
-        for index, child in enumerate(_ordered_vector_args(expr)):
+        for index, child in enumerate(_ordered_vector_args(self.expr)):
             try:
-                raw_value = _const_eval(child, consts)
+                raw_value = _const_eval(child, self.compile_time_values)
             except ConstEvalUnavailable:
-                typ = runtime(child, ("x", "y", "z")[index], "vector() component")
+                typ = self.runtime(child, ("x", "y", "z")[index], "vector() component")
                 runtime_component_types.append(typ)
-                components.append(("runtime", len(operands) - 1))
+                components.append(("runtime", len(self.operands) - 1))
             else:
                 try:
                     value = _as_float_const(raw_value, "vector component")
                 except CompileError:
-                    typ = runtime(child, ("x", "y", "z")[index], "vector() component")
+                    typ = self.runtime(child, ("x", "y", "z")[index], "vector() component")
                     runtime_component_types.append(typ)
-                    components.append(("runtime", len(operands) - 1))
+                    components.append(("runtime", len(self.operands) - 1))
                 else:
                     components.append(("const", float(value)))
         for typ in runtime_component_types:
             _require_type(typ, NUMERIC_NF_TYPES, "vector(x, y, z) expects numeric arguments")
-        return BuiltinCallSemantics(tuple(operands), (("components", tuple(components)),), RuntimeCallResult(TYPE_VECTOR))
+        return BuiltinCallSemantics(tuple(self.operands), (("components", tuple(components)),), RuntimeCallResult(TYPE_VECTOR))
 
-    if name in _VECTOR_MATH_FLOAT_OUTPUT or name in _VECTOR_MATH_VECTOR_OUTPUT_1 or name in _VECTOR_MATH_VECTOR_OUTPUT_2:
-        args, parameter_names = _ordered_vector_helper_args(name, expr)
-        if name in _VECTOR_MATH_FLOAT_OUTPUT:
-            expected = 2 if name in {"distance", "dot"} else 1
+    def _vector_math(self) -> BuiltinCallSemantics:
+        """Normalize vector math arguments and preserve its result contract."""
+        args, parameter_names = _ordered_vector_helper_args(self.name, self.expr)
+        if self.name in _VECTOR_MATH_FLOAT_OUTPUT:
+            expected = 2 if self.name in {"distance", "dot"} else 1
             result_type = TYPE_FLOAT
-        elif name in _VECTOR_MATH_VECTOR_OUTPUT_1:
+        elif self.name in _VECTOR_MATH_VECTOR_OUTPUT_1:
             expected = 1
             result_type = TYPE_VECTOR
         else:
@@ -557,40 +577,41 @@ def analyze_builtin_call(name: str, expr: ast.Call, consts, add_runtime: Runtime
         argument_types = []
         for index, child in enumerate(args):
             param = parameter_names[index] if index < len(parameter_names) else None
-            argument_types.append(runtime(child, param, f"{name}() arguments"))
+            argument_types.append(self.runtime(child, param, f"{self.name}() arguments"))
         if len(args) != expected:
-            suffix = "argument" if expected == 1 and name not in _VECTOR_MATH_FLOAT_OUTPUT else "argument(s)"
-            raise CompileError(f"{name}() expects {expected} {suffix}")
+            suffix = "argument" if expected == 1 and self.name not in _VECTOR_MATH_FLOAT_OUTPUT else "argument(s)"
+            raise CompileError(f"{self.name}() expects {expected} {suffix}")
         for typ in argument_types:
             if typ not in NUMERIC_NF_TYPES and typ != TYPE_VECTOR:
-                raise CompileError(f"Vector Math {_vector_operation(name)} got unsupported type {typ}")
+                raise CompileError(f"Vector Math {_vector_operation(self.name)} got unsupported type {typ}")
         return BuiltinCallSemantics(
-            tuple(operands),
-            (("vector_operation", _vector_operation(name)),),
+            tuple(self.operands),
+            (("vector_operation", _vector_operation(self.name)),),
             RuntimeCallResult(result_type),
         )
 
-    if name == "grid":
-        kws = _kw_dict(expr)
+    def _grid(self) -> BuiltinCallSemantics:
+        """Normalize grid arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
         if kws:
             raise CompileError("grid() does not support keyword arguments")
-        if len(expr.args) != 2:
+        if len(self.expr.args) != 2:
             raise CompileError("grid(width, height) expects two Int arguments")
         slots = []
-        for child, label in zip(expr.args, ("width", "height")):
+        for child, label in zip(self.expr.args, ("width", "height")):
             diagnostic = f"grid() {label} expects Float/Int"
             try:
-                value = _const_eval(child, consts)
+                value = _const_eval(child, self.compile_time_values)
             except ConstEvalUnavailable:
-                typ = runtime(child, label, f"grid() {label}")
+                typ = self.runtime(child, label, f"grid() {label}")
                 _require_type(typ, NUMERIC_NF_TYPES, diagnostic)
-                slots.append(("runtime", len(operands) - 1))
+                slots.append(("runtime", len(self.operands) - 1))
             else:
                 if isinstance(value, bool) or not isinstance(value, (int, float)):
                     raise CompileError(diagnostic)
                 slots.append(("const", value))
         return BuiltinCallSemantics(
-            tuple(operands),
+            tuple(self.operands),
             (("slots", tuple(slots)),),
             ProjectedCallResult(
                 (TYPE_GEOMETRY, TYPE_VECTOR),
@@ -599,205 +620,211 @@ def analyze_builtin_call(name: str, expr: ast.Call, consts, add_runtime: Runtime
             ),
         )
 
-    if name == "grid_uv":
-        kws = _kw_dict(expr)
+    def _grid_uv(self) -> BuiltinCallSemantics:
+        """Normalize grid uv arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
         if kws:
             raise CompileError("grid_uv() does not support keyword arguments")
-        if expr.args:
+        if self.expr.args:
             raise CompileError("grid_uv() expects no arguments")
         return BuiltinCallSemantics((), (), ContextReadCallResult(GroupContextSlot.GRID_UV, TYPE_VECTOR))
 
-    if name == "empty_geometry":
-        kws = _kw_dict(expr)
+    def _empty_geometry(self) -> BuiltinCallSemantics:
+        """Normalize empty geometry arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
         if kws:
             raise CompileError("empty_geometry() does not support keyword arguments")
-        if expr.args:
+        if self.expr.args:
             raise CompileError("empty_geometry() expects no arguments")
         return BuiltinCallSemantics((), (), RuntimeCallResult(TYPE_GEOMETRY))
 
-    if name in {"point", "line"}:
-        kws = _kw_dict(expr)
+    def _point_line(self) -> BuiltinCallSemantics:
+        """Normalize point line arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
         if kws:
-            raise CompileError(f"{name}() does not support keyword arguments")
-        expected = 1 if name == "point" else 2
-        if len(expr.args) != expected:
-            raise CompileError("point(position) expects one Vector argument" if name == "point" else "line(start, end) expects two Vector arguments")
+            raise CompileError(f"{self.name}() does not support keyword arguments")
+        expected = 1 if self.name == "point" else 2
+        if len(self.expr.args) != expected:
+            raise CompileError("point(position) expects one Vector argument" if self.name == "point" else "line(start, end) expects two Vector arguments")
         slots = []
         runtime_slot_types = []
-        labels = ("position",) if name == "point" else ("start", "end")
-        for child, label in zip(expr.args, labels):
+        labels = ("position",) if self.name == "point" else ("start", "end")
+        for child, label in zip(self.expr.args, labels):
             try:
-                value = _freeze(_const_eval(child, consts))
+                value = _freeze(_const_eval(child, self.compile_time_values))
             except ConstEvalUnavailable:
-                typ = runtime(child, label, f"{name}() {label}")
+                typ = self.runtime(child, label, f"{self.name}() {label}")
                 runtime_slot_types.append((label, typ))
-                slots.append(("runtime", len(operands) - 1))
+                slots.append(("runtime", len(self.operands) - 1))
             else:
                 slots.append(("const", value))
         for label, typ in runtime_slot_types:
-            _require_type(typ, {TYPE_VECTOR}, f"{name}() {label} expects Vector")
-        return BuiltinCallSemantics(tuple(operands), (("slots", tuple(slots)),), RuntimeCallResult(TYPE_GEOMETRY))
+            _require_type(typ, {TYPE_VECTOR}, f"{self.name}() {label} expects Vector")
+        return BuiltinCallSemantics(tuple(self.operands), (("slots", tuple(slots)),), RuntimeCallResult(TYPE_GEOMETRY))
 
-    if name == "points":
-        kws = _kw_dict(expr)
+    def _points(self) -> BuiltinCallSemantics:
+        """Normalize points arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
         if kws:
             raise CompileError("points() does not support keyword arguments")
-        if len(expr.args) != 1:
+        if len(self.expr.args) != 1:
             raise CompileError("points(count) expects one Int argument")
         try:
-            value = _freeze(_const_eval(expr.args[0], consts))
+            value = _freeze(_const_eval(self.expr.args[0], self.compile_time_values))
         except ConstEvalUnavailable:
-            typ = runtime(expr.args[0], "count", "points() count")
+            typ = self.runtime(self.expr.args[0], "count", "points() count")
             _require_type(typ, NUMERIC_NF_TYPES, "points(count) expects an Int count")
             slot = ("runtime", 0)
         else:
             slot = ("const", value)
-        return BuiltinCallSemantics(tuple(operands), (("count", slot),), RuntimeCallResult(TYPE_GEOMETRY))
+        return BuiltinCallSemantics(tuple(self.operands), (("count", slot),), RuntimeCallResult(TYPE_GEOMETRY))
 
-    if name == "set_position":
-        kws = _kw_dict(expr)
+    def _set_position(self) -> BuiltinCallSemantics:
+        """Normalize set position arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
         _check_extra(kws, {"selection"})
-        if len(expr.args) != 2:
+        if len(self.expr.args) != 2:
             raise CompileError("set_position(geo, position, selection=...) expects Geometry and Vector")
         return _analyze_set_position_operation(
-            expr.args[0],
-            expr.args[1],
-            list(expr.keywords),
-            add_runtime,
+            self.expr.args[0],
+            self.expr.args[1],
+            list(self.expr.keywords),
+            self.add_runtime,
             geometry_error=CompileError("set_position(geo, position) first argument must be Geometry"),
             position_error="set_position(geo, position) second argument must be Vector",
             selection_error="set_position(..., selection=...) expects Bool selection",
         )
 
-    if name == "store_named_attribute":
-        kws = _kw_dict(expr)
+    def _store_named_attribute(self) -> BuiltinCallSemantics:
+        """Normalize store named attribute arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
         _check_extra(kws, {"selection", "domain", "type"})
-        if len(expr.args) != 3:
+        if len(self.expr.args) != 3:
             raise CompileError('store_named_attribute(geometry, name, value, selection=..., domain="POINT", type=...) expects 3 positional arguments')
         return _analyze_store_operation(
-            expr.args[0],
-            expr.args[1],
-            expr.args[2],
-            list(expr.keywords),
-            consts,
-            add_runtime,
+            self.expr.args[0],
+            self.expr.args[1],
+            self.expr.args[2],
+            list(self.expr.keywords),
+            self.compile_time_values,
+            self.add_runtime,
             call_name="store_named_attribute",
             name_context="store_named_attribute() name",
             value_context="store_named_attribute() value",
             geometry_type_error=CompileError("store_named_attribute() first argument must be Geometry"),
         )
 
-    if name == "capture_attribute":
-        kws = _kw_dict(expr)
+    def _capture_attribute(self) -> BuiltinCallSemantics:
+        """Normalize capture attribute arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
         _check_extra(kws, {"selection", "domain", "type"})
-        if len(expr.args) != 2:
+        if len(self.expr.args) != 2:
             raise CompileError('capture_attribute(geometry, value, selection=..., domain="POINT", type=...) expects 2 positional arguments')
-        geo_typ = runtime(expr.args[0], "geometry", "capture_attribute() geometry")
+        geo_typ = self.runtime(self.expr.args[0], "geometry", "capture_attribute() geometry")
         options = []
-        value_typ = runtime(expr.args[1], "value", "capture_attribute() value")
+        value_typ = self.runtime(self.expr.args[1], "value", "capture_attribute() value")
         if "selection" in kws:
-            selection_typ = runtime(kws["selection"], "selection", "selection= expression")
+            selection_typ = self.runtime(kws["selection"], "selection", "selection= expression")
             if selection_typ != TYPE_BOOL:
                 raise CompileError("selection= must be a Bool expression")
         domain = "POINT"
         if "domain" in kws:
             domain = normalize_attribute_domain(
-                _literal_string(kws["domain"], consts, "domain="),
+                _literal_string(kws["domain"], self.compile_time_values, "domain="),
                 "capture_attribute()",
             )
         data_type = None
         if "type" in kws:
-            data_type = _literal_string(kws["type"], consts, "type=")
+            data_type = _literal_string(kws["type"], self.compile_time_values, "type=")
         options.extend((("domain", domain), ("data_type", data_type)))
         if geo_typ != TYPE_GEOMETRY:
             raise CompileError("capture_attribute() expects Geometry")
         result_typ = _capture_result_type(value_typ, data_type)
-        return BuiltinCallSemantics(tuple(operands), tuple(options), TupleCallResult((TYPE_GEOMETRY, result_typ)))
+        return BuiltinCallSemantics(tuple(self.operands), tuple(options), TupleCallResult((TYPE_GEOMETRY, result_typ)))
 
-    if name == "set_material":
-        kws = _kw_dict(expr)
+    def _set_material(self) -> BuiltinCallSemantics:
+        """Normalize set material arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
         if kws:
             raise CompileError("set_material() does not support keyword arguments")
-        if len(expr.args) != 2:
+        if len(self.expr.args) != 2:
             raise CompileError('set_material(geometry, material) expects Geometry and Material or a compile-time material name')
-        geo_typ = runtime(expr.args[0], "geometry", "set_material() geometry")
+        geo_typ = self.runtime(self.expr.args[0], "geometry", "set_material() geometry")
         try:
-            material = _const_eval(expr.args[1], consts)
+            material = _const_eval(self.expr.args[1], self.compile_time_values)
         except ConstEvalUnavailable:
-            material_typ = runtime(expr.args[1], "material", "set_material() material")
+            material_typ = self.runtime(self.expr.args[1], "material", "set_material() material")
             if material_typ != TYPE_MATERIAL:
                 raise CompileError("set_material() second argument must be Material or a compile-time material name")
-            mode = ("runtime", len(operands) - 1)
+            mode = ("runtime", len(self.operands) - 1)
         else:
             if isinstance(material, str) and material:
                 mode = ("const", material)
             else:
-                material_typ = runtime(expr.args[1], "material", "set_material() material")
+                material_typ = self.runtime(self.expr.args[1], "material", "set_material() material")
                 if material_typ != TYPE_MATERIAL:
                     raise CompileError("set_material() second argument must be Material or a compile-time material name")
-                mode = ("runtime", len(operands) - 1)
+                mode = ("runtime", len(self.operands) - 1)
         if geo_typ != TYPE_GEOMETRY:
             raise CompileError("set_material() first argument must be Geometry")
-        return BuiltinCallSemantics(tuple(operands), (("material", mode),), RuntimeCallResult(TYPE_GEOMETRY))
+        return BuiltinCallSemantics(tuple(self.operands), (("material", mode),), RuntimeCallResult(TYPE_GEOMETRY))
 
-    if name == "cube":
-        kws = _kw_dict(expr)
+    def _cube(self) -> BuiltinCallSemantics:
+        """Normalize cube arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
         _check_extra(kws, {"size"})
-        if len(expr.args) > 1:
+        if len(self.expr.args) > 1:
             raise CompileError("cube(size) expects 0 or 1 positional argument")
-        if expr.args and "size" in kws:
+        if self.expr.args and "size" in kws:
             # The current _kw_dict + selection logic effectively prefers positional size;
             # preserve that behavior rather than introducing generic duplicate binding.
-            size_expr = expr.args[0]
-        elif expr.args:
-            size_expr = expr.args[0]
+            size_expr = self.expr.args[0]
+        elif self.expr.args:
+            size_expr = self.expr.args[0]
         elif "size" in kws:
             size_expr = kws["size"]
         else:
             return BuiltinCallSemantics((), (("size", ("const", 1.0)),), RuntimeCallResult(TYPE_GEOMETRY))
         try:
-            value = _freeze(_const_eval(size_expr, consts))
+            value = _freeze(_const_eval(size_expr, self.compile_time_values))
             slot = ("const", value)
         except ConstEvalUnavailable:
-            typ = runtime(size_expr, "size", "cube() size")
+            typ = self.runtime(size_expr, "size", "cube() size")
             if typ not in NUMERIC_NF_TYPES and typ != TYPE_VECTOR:
                 raise CompileError("cube(size) expects Float/Int or Vector size")
-            slot = ("runtime", len(operands) - 1)
-        return BuiltinCallSemantics(tuple(operands), (("size", slot),), RuntimeCallResult(TYPE_GEOMETRY))
+            slot = ("runtime", len(self.operands) - 1)
+        return BuiltinCallSemantics(tuple(self.operands), (("size", slot),), RuntimeCallResult(TYPE_GEOMETRY))
 
-    if name == "join":
-        kws = _kw_dict(expr)
+    def _join(self) -> BuiltinCallSemantics:
+        """Normalize join arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
         if kws:
             raise CompileError("join() does not support keyword arguments")
-        if len(expr.args) < 1:
+        if len(self.expr.args) < 1:
             raise CompileError("join([geo_a, geo_b, ...]) or join(geo_a, geo_b, ...) expects Geometry")
-        source_args = list(expr.args[0].elts) if len(expr.args) == 1 and isinstance(expr.args[0], (ast.List, ast.Tuple)) else list(expr.args)
-        geometry_types = [runtime(child, "geometry", "join() argument") for child in source_args]
+        source_args = list(self.expr.args[0].elts) if len(self.expr.args) == 1 and isinstance(self.expr.args[0], (ast.List, ast.Tuple)) else list(self.expr.args)
+        geometry_types = [self.runtime(child, "geometry", "join() argument") for child in source_args]
         for typ in geometry_types:
             if typ != TYPE_GEOMETRY:
                 raise CompileError("join() expects Geometry arguments")
-        return BuiltinCallSemantics(tuple(operands), (), RuntimeCallResult(TYPE_GEOMETRY))
+        return BuiltinCallSemantics(tuple(self.operands), (), RuntimeCallResult(TYPE_GEOMETRY))
 
-    if name == "transform":
-        kws = _kw_dict(expr)
-        _check_extra(kws, {"translation", "scale", "rotation"})
-        if not expr.args or len(expr.args) > 3:
-            raise CompileError("transform(geo, translation=..., scale=..., rotation=...) expects Geometry")
-        geo_typ = runtime(expr.args[0], "geometry", "transform() geometry")
-        if geo_typ != TYPE_GEOMETRY:
-            raise CompileError("transform() first argument must be Geometry")
+    def _transform_options(
+        self, kws: Mapping[str, ast.expr],
+    ) -> tuple[list[tuple[str, tuple[str, _DetachedLiteral] | None]], list[tuple[str, NFType]]]:
+        """Select static or runtime transform slots in their established order."""
         entries = []
         runtime_option_types = []
         source_options = {
-            "translation": kws.get("translation", expr.args[1] if len(expr.args) > 1 else None),
-            "scale": kws.get("scale", expr.args[2] if len(expr.args) > 2 else None),
+            "translation": kws.get("translation", self.expr.args[1] if len(self.expr.args) > 1 else None),
+            "scale": kws.get("scale", self.expr.args[2] if len(self.expr.args) > 2 else None),
             "rotation": kws.get("rotation", None),
         }
         for key, child in source_options.items():
             if child is None:
                 entries.append((key, None))
                 continue
-            selection = resolve_argument_evaluation(child, consts, _COMPILE_TIME_OR_RUNTIME)
+            selection = resolve_argument_evaluation(child, self.compile_time_values, _COMPILE_TIME_OR_RUNTIME)
             if isinstance(selection, CompileTimeSelection):
                 value = selection.value
                 if key == "translation" and not _is_const_vector_like(value):
@@ -810,9 +837,21 @@ def analyze_builtin_call(name: str, expr: ast.Call, consts, add_runtime: Runtime
                 continue
             if not isinstance(selection, RuntimeRequired):
                 raise TypeError("mixed transform evaluation returned an unknown selection")
-            typ = runtime(child, key, f"transform() {key}")
+            typ = self.runtime(child, key, f"transform() {key}")
             runtime_option_types.append((key, typ))
-            entries.append((key, ("runtime", len(operands) - 1)))
+            entries.append((key, ("runtime", len(self.operands) - 1)))
+        return entries, runtime_option_types
+
+    def _transform(self) -> BuiltinCallSemantics:
+        """Normalize transform arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
+        _check_extra(kws, {"translation", "scale", "rotation"})
+        if not self.expr.args or len(self.expr.args) > 3:
+            raise CompileError("transform(geo, translation=..., scale=..., rotation=...) expects Geometry")
+        geo_typ = self.runtime(self.expr.args[0], "geometry", "transform() geometry")
+        if geo_typ != TYPE_GEOMETRY:
+            raise CompileError("transform() first argument must be Geometry")
+        entries, runtime_option_types = self._transform_options(kws)
         runtime_option_type_map = dict(runtime_option_types)
         translation_typ = runtime_option_type_map.get("translation")
         if translation_typ is not None and translation_typ != TYPE_VECTOR:
@@ -823,39 +862,30 @@ def analyze_builtin_call(name: str, expr: ast.Call, consts, add_runtime: Runtime
         scale_typ = runtime_option_type_map.get("scale")
         if scale_typ is not None and scale_typ not in NUMERIC_NF_TYPES and scale_typ != TYPE_VECTOR:
             raise CompileError("scale= must be Float/Int or Vector")
-        return BuiltinCallSemantics(tuple(operands), tuple(entries), RuntimeCallResult(TYPE_GEOMETRY))
+        return BuiltinCallSemantics(tuple(self.operands), tuple(entries), RuntimeCallResult(TYPE_GEOMETRY))
 
-    if name == "polyline":
-        kws = _kw_dict(expr)
+    def _polyline(self) -> BuiltinCallSemantics:
+        """Normalize polyline arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
         if kws:
             raise CompileError("polyline() does not support keyword arguments")
-        if len(expr.args) != 1:
+        if len(self.expr.args) != 1:
             raise CompileError("polyline(points) expects one compile-time list of vector points")
-        raw = _const(expr.args[0], consts, "polyline(points) expects one compile-time list of vector points")
+        raw = _const(self.expr.args[0], self.compile_time_values, "polyline(points) expects one compile-time list of vector points")
         points = _normalize_polyline_points(raw)
         return BuiltinCallSemantics((), (("points", points),), RuntimeCallResult(TYPE_GEOMETRY))
 
-    if name == "instance_on_points":
-        kws = _kw_dict(expr)
-        _check_extra(kws, {"selection", "scale", "rotation", "realize"})
-        if len(expr.args) != 2:
-            raise CompileError("instance_on_points(instance, points, ...) expects two Geometry arguments")
-        first = runtime(expr.args[0], "instance", "instance_on_points() instance")
-        second = runtime(expr.args[1], "points", "instance_on_points() points")
-        if first != TYPE_GEOMETRY or second != TYPE_GEOMETRY:
-            raise CompileError("instance_on_points(instance, points, ...) expects two Geometry arguments")
-        options = []
-        if "selection" in kws:
-            typ = runtime(kws["selection"], "selection", "selection= expression")
-            if typ != TYPE_BOOL:
-                raise CompileError("selection= must be a Bool expression")
+    def _instancing_slots(
+        self, kws: Mapping[str, ast.expr], options: list[tuple[str, object]],
+    ) -> list[tuple[str, NFType]]:
+        """Append scale and rotation slots while preserving explicit omission."""
         runtime_option_types = []
         for key in ("scale", "rotation"):
             if key not in kws:
                 options.append((key, None))
                 continue
             child = kws[key]
-            selection = resolve_argument_evaluation(child, consts, _COMPILE_TIME_OR_RUNTIME)
+            selection = resolve_argument_evaluation(child, self.compile_time_values, _COMPILE_TIME_OR_RUNTIME)
             if isinstance(selection, CompileTimeSelection):
                 value = selection.value
                 if key == "scale" and not (_is_const_number(value) or _is_const_vector_like(value)):
@@ -866,14 +896,32 @@ def analyze_builtin_call(name: str, expr: ast.Call, consts, add_runtime: Runtime
                 continue
             if not isinstance(selection, RuntimeRequired):
                 raise TypeError("mixed instance_on_points evaluation returned an unknown selection")
-            typ = runtime(child, key, "instancing builtin argument")
+            typ = self.runtime(child, key, "instancing builtin argument")
             runtime_option_types.append((key, typ))
-            options.append((key, ("runtime", len(operands) - 1)))
+            options.append((key, ("runtime", len(self.operands) - 1)))
+        return runtime_option_types
+
+    def _instance_on_points(self) -> BuiltinCallSemantics:
+        """Normalize instance on points arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
+        _check_extra(kws, {"selection", "scale", "rotation", "realize"})
+        if len(self.expr.args) != 2:
+            raise CompileError("instance_on_points(instance, points, ...) expects two Geometry arguments")
+        first = self.runtime(self.expr.args[0], "instance", "instance_on_points() instance")
+        second = self.runtime(self.expr.args[1], "points", "instance_on_points() points")
+        if first != TYPE_GEOMETRY or second != TYPE_GEOMETRY:
+            raise CompileError("instance_on_points(instance, points, ...) expects two Geometry arguments")
+        options = []
+        if "selection" in kws:
+            typ = self.runtime(kws["selection"], "selection", "selection= expression")
+            if typ != TYPE_BOOL:
+                raise CompileError("selection= must be a Bool expression")
+        runtime_option_types = self._instancing_slots(kws, options)
         realize = True
         if "realize" in kws:
             realize = _const(
                 kws["realize"],
-                consts,
+                self.compile_time_values,
                 "instance_on_points realize= must be a compile-time bool",
             )
             if type(realize) is not bool:
@@ -884,40 +932,81 @@ def analyze_builtin_call(name: str, expr: ast.Call, consts, add_runtime: Runtime
             if key == "scale" and typ not in NUMERIC_NF_TYPES and typ != TYPE_VECTOR:
                 raise CompileError("scale= must be Float/Int or Vector")
         options.append(("realize", realize))
-        return BuiltinCallSemantics(tuple(operands), tuple(options), RuntimeCallResult(TYPE_GEOMETRY))
+        return BuiltinCallSemantics(tuple(self.operands), tuple(options), RuntimeCallResult(TYPE_GEOMETRY))
 
-    if name == "realize_instances":
-        kws = _kw_dict(expr)
+    def _realize_instances(self) -> BuiltinCallSemantics:
+        """Normalize realize instances arguments and preserve its result contract."""
+        kws = _kw_dict(self.expr)
         if kws:
             raise CompileError("realize_instances() does not support keyword arguments")
-        if len(expr.args) != 1:
+        if len(self.expr.args) != 1:
             raise CompileError("realize_instances(geo) expects one Geometry")
-        typ = runtime(expr.args[0], "geometry", "realize_instances() geometry")
+        typ = self.runtime(self.expr.args[0], "geometry", "realize_instances() geometry")
         if typ != TYPE_GEOMETRY:
             raise CompileError("realize_instances() expects Geometry")
-        return BuiltinCallSemantics(tuple(operands), (), RuntimeCallResult(TYPE_GEOMETRY))
+        return BuiltinCallSemantics(tuple(self.operands), (), RuntimeCallResult(TYPE_GEOMETRY))
 
-    if name == "node":
-        return _analyze_raw_node(expr, consts, add_runtime, runtime_binding_names)
+    def _node(self) -> BuiltinCallSemantics:
+        """Normalize node arguments and preserve its result contract."""
+        return _analyze_raw_node(self.expr, self.compile_time_values, self.add_runtime, self.runtime_binding_names)
 
-    raise InternalCompilerError(f"Internal error: missing semantic builtin analyzer for {name}")
+    def run(self) -> BuiltinCallSemantics:
+        """Dispatch the selected inventory member to its semantic operation."""
+        if self.name == 'sample_index':
+            return self._sample_index()
+        if self.name == 'geometry_builder':
+            return self._geometry_builder()
+        if self.name in {'position', 'normal', 'index', 'id'}:
+            return self._field()
+        if self.name == 'vector':
+            return self._vector()
+        if self.name in _VECTOR_MATH_FLOAT_OUTPUT or self.name in _VECTOR_MATH_VECTOR_OUTPUT_1 or self.name in _VECTOR_MATH_VECTOR_OUTPUT_2:
+            return self._vector_math()
+        if self.name == 'grid':
+            return self._grid()
+        if self.name == 'grid_uv':
+            return self._grid_uv()
+        if self.name == 'empty_geometry':
+            return self._empty_geometry()
+        if self.name in {'point', 'line'}:
+            return self._point_line()
+        if self.name == 'points':
+            return self._points()
+        if self.name == 'set_position':
+            return self._set_position()
+        if self.name == 'store_named_attribute':
+            return self._store_named_attribute()
+        if self.name == 'capture_attribute':
+            return self._capture_attribute()
+        if self.name == 'set_material':
+            return self._set_material()
+        if self.name == 'cube':
+            return self._cube()
+        if self.name == 'join':
+            return self._join()
+        if self.name == 'transform':
+            return self._transform()
+        if self.name == 'polyline':
+            return self._polyline()
+        if self.name == 'instance_on_points':
+            return self._instance_on_points()
+        if self.name == 'realize_instances':
+            return self._realize_instances()
+        if self.name == 'node':
+            return self._node()
+        raise InternalCompilerError(f"Internal error: missing semantic builtin analyzer for {self.name}")
+
+
+def analyze_builtin_call(name: str, expr: ast.Call, consts, add_runtime: RuntimeAnalyzer, *, runtime_binding_names=frozenset()) -> BuiltinCallSemantics:
+    """Normalize one IR-capable builtin call using detached compile-time state."""
+    if name not in IR_CAPABLE_BUILTIN_NAMES:
+        raise KeyError(name)
+    return _BuiltinCallAnalyzer(name, expr, consts, add_runtime, runtime_binding_names).run()
 
 
 
-def _analyze_sample_index_operation(
-    expr: ast.Call,
-    consts,
-    add_runtime: RuntimeAnalyzer,
-) -> BuiltinCallSemantics:
-    """Normalize ``sample_index`` into ordinary typed builtin-call semantics."""
-    kws = _kw_dict(expr)
-    _check_extra(kws, {"domain", "clamp"})
-    if len(expr.args) != 3:
-        raise CompileError(
-            'sample_index(geometry, value, index, domain="POINT", clamp=False) '
-            'expects 3 positional arguments'
-        )
-
+def _sample_index_options(kws: Mapping[str, ast.expr], consts: Mapping[str, object]) -> tuple[str, bool]:
+    """Validate static domain and clamp before acquiring runtime operands."""
     domain = "POINT"
     if "domain" in kws:
         raw_domain = _const(
@@ -941,6 +1030,11 @@ def _analyze_sample_index_operation(
         if type(clamp) is not bool:
             raise CompileError("sample_index() clamp= must be a compile-time Bool")
 
+    return domain, clamp
+
+
+def _sample_index_selection(expr: ast.Call, consts: Mapping[str, object]) -> tuple[tuple[str, int] | None, bool]:
+    """Select the static index or defer exactly one runtime Int operand."""
     index_selection = resolve_argument_evaluation(
         expr.args[2],
         consts,
@@ -957,9 +1051,17 @@ def _analyze_sample_index_operation(
     else:
         raise TypeError("mixed sample_index evaluation returned an unknown selection")
 
+    return index_slot, runtime_index
+
+
+def _sample_index_result(
+    expr: ast.Call, add_runtime: RuntimeAnalyzer, index_slot: tuple[str, int] | None, runtime_index: bool,
+    domain: str, clamp: bool,
+) -> BuiltinCallSemantics:
+    """Acquire typed inputs in order and construct the sampling result."""
     operands: list[AnalyzedCallOperand] = []
 
-    def runtime(child, parameter_name, context):
+    def runtime(child: ast.expr, parameter_name: str | None, context: str) -> NFType:
         typ = add_runtime(child, parameter_name, context)
         operands.append(AnalyzedCallOperand(parameter_name, typ))
         return typ
@@ -993,7 +1095,26 @@ def _analyze_sample_index_operation(
         RuntimeCallResult(value_typ),
     )
 
-def _vector_operation(name):
+
+def _analyze_sample_index_operation(
+    expr: ast.Call,
+    consts,
+    add_runtime: RuntimeAnalyzer,
+) -> BuiltinCallSemantics:
+    """Normalize sample binding, static evaluation and runtime result phases."""
+    kws = _kw_dict(expr)
+    _check_extra(kws, {"domain", "clamp"})
+    if len(expr.args) != 3:
+        raise CompileError(
+            'sample_index(geometry, value, index, domain="POINT", clamp=False) '
+            'expects 3 positional arguments'
+        )
+
+    domain, clamp = _sample_index_options(kws, consts)
+    index_slot, runtime_index = _sample_index_selection(expr, consts)
+    return _sample_index_result(expr, add_runtime, index_slot, runtime_index, domain, clamp)
+
+def _vector_operation(name: str) -> str:
     """Return the existing Blender Vector Math operation for one helper name."""
     if name in _VECTOR_MATH_FLOAT_OUTPUT:
         return _VECTOR_MATH_FLOAT_OUTPUT[name]
@@ -1013,6 +1134,42 @@ def _capture_result_type(value_typ: NFType, data_type: str | None) -> NFType:
     return result
 
 
+def _store_name_mode(
+    name_expr: ast.expr, consts: Mapping[str, object], runtime: RuntimeAnalyzer,
+    operands: list[AnalyzedCallOperand], name_context: str,
+) -> tuple[str, str | int]:
+    """Resolve a literal attribute name or acquire its runtime String exactly once."""
+    try:
+        attr_name = _const_eval(name_expr, consts)
+    except ConstEvalUnavailable:
+        attr_typ = runtime(name_expr, "name", name_context)
+        if attr_typ != TYPE_STRING:
+            raise CompileError(f"{name_context} must be a compile-time string or runtime String, got {attr_typ}")
+        return ("runtime", len(operands) - 1)
+    else:
+        if isinstance(attr_name, str) and attr_name:
+            return ("const", attr_name)
+        else:
+            attr_typ = runtime(name_expr, "name", name_context)
+            if attr_typ != TYPE_STRING:
+                raise CompileError(f"{name_context} must be a compile-time string or runtime String, got {attr_typ}")
+            return ("runtime", len(operands) - 1)
+
+
+def _store_options(kws: Mapping[str, ast.expr], consts: Mapping[str, object]) -> tuple[tuple[str, str | None], ...]:
+    """Normalize store domain and optional data type after runtime operand checks."""
+    domain = "POINT"
+    if "domain" in kws:
+        domain = normalize_attribute_domain(
+            _literal_string(kws["domain"], consts, "domain="),
+            "store()",
+        )
+    data_type = None
+    if "type" in kws:
+        data_type = _literal_string(kws["type"], consts, "type=")
+    return (("domain", domain), ("data_type", data_type))
+
+
 def _analyze_store_operation(
     geometry_expr: ast.expr,
     name_expr: ast.expr,
@@ -1026,10 +1183,10 @@ def _analyze_store_operation(
     value_context: str,
     geometry_type_error: CompileError,
 ) -> BuiltinCallSemantics:
-    """Normalize one store operation while preserving caller-specific diagnostics."""
+    """Normalize store binding, name evaluation and result construction in order."""
     operands: list[AnalyzedCallOperand] = []
 
-    def runtime(child, parameter_name, context):
+    def runtime(child: ast.expr, parameter_name: str | None, context: str) -> NFType:
         typ = add_runtime(child, parameter_name, context)
         operands.append(AnalyzedCallOperand(parameter_name, typ))
         return typ
@@ -1038,36 +1195,13 @@ def _analyze_store_operation(
     _check_extra(kws, {"selection", "domain", "type"})
     geo_typ = runtime(geometry_expr, "geometry", f"{call_name}() geometry")
     options = []
-    try:
-        attr_name = _const_eval(name_expr, consts)
-    except ConstEvalUnavailable:
-        attr_typ = runtime(name_expr, "name", name_context)
-        if attr_typ != TYPE_STRING:
-            raise CompileError(f"{name_context} must be a compile-time string or runtime String, got {attr_typ}")
-        options.append(("name_mode", ("runtime", len(operands) - 1)))
-    else:
-        if isinstance(attr_name, str) and attr_name:
-            options.append(("name_mode", ("const", attr_name)))
-        else:
-            attr_typ = runtime(name_expr, "name", name_context)
-            if attr_typ != TYPE_STRING:
-                raise CompileError(f"{name_context} must be a compile-time string or runtime String, got {attr_typ}")
-            options.append(("name_mode", ("runtime", len(operands) - 1)))
+    options.append(("name_mode", _store_name_mode(name_expr, consts, runtime, operands, name_context)))
     runtime(value_expr, "value", value_context)
     if "selection" in kws:
         selection_typ = runtime(kws["selection"], "selection", "selection= expression")
         if selection_typ != TYPE_BOOL:
             raise CompileError("selection= must be a Bool expression")
-    domain = "POINT"
-    if "domain" in kws:
-        domain = normalize_attribute_domain(
-            _literal_string(kws["domain"], consts, "domain="),
-            "store()",
-        )
-    data_type = None
-    if "type" in kws:
-        data_type = _literal_string(kws["type"], consts, "type=")
-    options.extend((("domain", domain), ("data_type", data_type)))
+    options.extend(_store_options(kws, consts))
     if geo_typ != TYPE_GEOMETRY:
         raise geometry_type_error
     return BuiltinCallSemantics(tuple(operands), tuple(options), RuntimeCallResult(TYPE_GEOMETRY))
@@ -1086,7 +1220,7 @@ def _analyze_set_position_operation(
     """Normalize one set-position operation while preserving caller-specific diagnostics."""
     operands: list[AnalyzedCallOperand] = []
 
-    def runtime(child, parameter_name, context):
+    def runtime(child: ast.expr, parameter_name: str | None, context: str) -> NFType:
         typ = add_runtime(child, parameter_name, context)
         operands.append(AnalyzedCallOperand(parameter_name, typ))
         return typ
@@ -1140,8 +1274,6 @@ def analyze_contextual_set_position_call(expr: ast.Call, consts, add_runtime: Ru
 __all__ = [
     "BuiltinCallSemantics",
     "IR_CAPABLE_BUILTIN_NAMES",
-    "INPUT_DECLARATION_BUILTIN_NAMES",
-    "INPUT_DECLARATION_PLACEMENT_ERROR",
     "analyze_builtin_call",
     "analyze_contextual_store_call",
     "analyze_contextual_set_position_call",

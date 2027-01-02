@@ -30,8 +30,8 @@ from NodeForge.workflow.compiler import create_mesh_compute_modifier, update_mes
 
 SOURCE = (
     'from local import shift\n'
-    'geo = input_geometry("Geometry")\n'
-    'amount = input_float("Amount", default=2.0)\n'
+    'geo = input(Geometry)\n'
+    'amount = input(2.0, name="Amount")\n'
     'geo = shift(geo, amount=amount)\n'
     'output("Geometry", geo)\n'
 )

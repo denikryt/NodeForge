@@ -1,5 +1,13 @@
 """Node Editor and Text Editor panels and shared drawing helpers."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from bpy.types import Context, UILayout
+    from .properties import NF_FunctionItem
+
 from pathlib import Path
 
 from bpy.types import Panel
@@ -31,7 +39,7 @@ from .operators_local import (
 from ..blender.mesh_compute.runtime import get_modifier_binding, saved_runtime_status
 
 
-def _draw_local_selected_action(layout, item) -> None:
+def _draw_local_selected_action(layout: UILayout, item: NF_FunctionItem | None) -> None:
     """Draw the ownership-specific destructive action for one selected Local row."""
     if item is None:
         return
@@ -54,7 +62,9 @@ def _draw_local_selected_action(layout, item) -> None:
         op.kind = "file"
 
 
-def _draw_library_catalog_panel(layout, context, namespace: str, collection_name: str, index_name: str, rows: int):
+def _draw_library_catalog_panel(
+    layout: UILayout, context: Context, namespace: str, collection_name: str, index_name: str, rows: int,
+) -> None:
     """Draw one collapsible library catalog panel body."""
     props = context.scene.nf_ui
     row = layout.row(align=True)
@@ -92,7 +102,7 @@ def _draw_library_catalog_panel(layout, context, namespace: str, collection_name
         _draw_local_selected_action(layout, item)
 
 
-def _draw_compile_panel(layout, context):
+def _draw_compile_panel(layout: UILayout, context: Context) -> None:
     """Draw ordinary compilation and Mesh Compute installation actions."""
     text = current_text_or_none(context)
     row = layout.row(align=True)
@@ -107,7 +117,7 @@ def _draw_compile_panel(layout, context):
                      text="Install Mesh Compute", icon='NODETREE')
 
 
-def _draw_mesh_compute_status(layout, context):
+def _draw_mesh_compute_status(layout: UILayout, context: Context) -> None:
     """Draw status and Reload only for an installed Mesh Compute binding."""
     owner = getattr(context, "active_object", None)
     if owner is not None and getattr(owner, "type", None) == "MESH" and owner.modifiers:
@@ -132,7 +142,7 @@ def _draw_mesh_compute_status(layout, context):
                 layout.label(text=stage.last_error[:100], icon='ERROR')
 
 
-def _draw_selected_group_tools(layout, context):
+def _draw_selected_group_tools(layout: UILayout, context: Context) -> None:
     """Keep source ownership, Reload and recovery actions exclusive to Geometry Nodes."""
     selected_group = _selected_group_node(context)
     row = layout.row()
@@ -159,25 +169,25 @@ class NF_PT_panel(Panel):
     bl_category = "NodeForge"
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: Context) -> bool:
         """Function `poll` used by the NodeForge addon."""
         space = getattr(context, "space_data", None)
         return bool(space and getattr(space, "type", None) == 'NODE_EDITOR'
                     and getattr(space, 'tree_type', None) == 'GeometryNodeTree')
 
-    def draw(self, context):
+    def draw(self, context: Context) -> None:
         """Draw both shared compilation and GN-specific selected-group controls."""
         _draw_compile_panel(self.layout, context)
         _draw_mesh_compute_status(self.layout, context)
         _draw_selected_group_tools(self.layout, context)
 
 
-def _draw_library_header(layout, context):
+def _draw_library_header(layout: UILayout, context: Context) -> None:
     """Describe the shared script catalog workflow."""
     layout.label(text="Browse, open, and compile scripts.", icon='ASSET_MANAGER')
 
 
-def _draw_local_panel(layout, context):
+def _draw_local_panel(layout: UILayout, context: Context) -> None:
     """Draw Local navigation and its ownership-aware actions."""
     props = context.scene.nf_ui
     nav = layout.row(align=True)
@@ -192,12 +202,12 @@ def _draw_local_panel(layout, context):
     _draw_library_catalog_panel(layout, context, "local", "local_items", "local_index", rows=7)
 
 
-def _draw_examples_panel(layout, context):
+def _draw_examples_panel(layout: UILayout, context: Context) -> None:
     """Draw installed and bundled examples."""
     _draw_library_catalog_panel(layout, context, "examples", "example_items", "example_index", rows=3)
 
 
-def _draw_packages_panel(layout, context):
+def _draw_packages_panel(layout: UILayout, context: Context) -> None:
     """Draw package inventory and canonical management actions."""
     props = getattr(context.scene, "nf_ui", None)
     if props is None:
@@ -228,10 +238,10 @@ class NF_PT_library(Panel):
     bl_order = 10
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: Context) -> bool:
         return NF_PT_panel.poll(context)
 
-    def draw(self, context):
+    def draw(self, context: Context) -> None:
         _draw_library_header(self.layout, context)
 
 
@@ -246,10 +256,10 @@ class NF_PT_library_local(Panel):
     bl_options = {'DEFAULT_CLOSED'}
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: Context) -> bool:
         return NF_PT_panel.poll(context)
 
-    def draw(self, context):
+    def draw(self, context: Context) -> None:
         """Draw the shared Local browser."""
         _draw_local_panel(self.layout, context)
 
@@ -265,10 +275,10 @@ class NF_PT_library_examples(Panel):
     bl_options = {'DEFAULT_CLOSED'}
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: Context) -> bool:
         return NF_PT_panel.poll(context)
 
-    def draw(self, context):
+    def draw(self, context: Context) -> None:
         _draw_examples_panel(self.layout, context)
 
 
@@ -284,10 +294,10 @@ class NF_PT_library_packages(Panel):
     bl_options = {'DEFAULT_CLOSED'}
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: Context) -> bool:
         return NF_PT_panel.poll(context)
 
-    def draw(self, context):
+    def draw(self, context: Context) -> None:
         """Draw the shared package manager."""
         _draw_packages_panel(self.layout, context)
 
@@ -303,11 +313,11 @@ class NF_PT_text_compile(Panel):
 
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: Context) -> bool:
         """Restrict the shared panel to the Text Editor."""
         return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
 
-    def draw(self, context):
+    def draw(self, context: Context) -> None:
         """Reuse the same content as the Geometry Nodes sidebar."""
         _draw_compile_panel(self.layout, context)
         _draw_mesh_compute_status(self.layout, context)
@@ -324,11 +334,11 @@ class NF_PT_text_library(Panel):
 
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: Context) -> bool:
         """Restrict the shared panel to the Text Editor."""
         return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
 
-    def draw(self, context):
+    def draw(self, context: Context) -> None:
         """Reuse the same content as the Geometry Nodes sidebar."""
         _draw_library_header(self.layout, context)
 
@@ -346,11 +356,11 @@ class NF_PT_text_library_local(Panel):
 
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: Context) -> bool:
         """Restrict the shared panel to the Text Editor."""
         return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
 
-    def draw(self, context):
+    def draw(self, context: Context) -> None:
         """Reuse the same content as the Geometry Nodes sidebar."""
         _draw_local_panel(self.layout, context)
 
@@ -368,11 +378,11 @@ class NF_PT_text_library_examples(Panel):
 
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: Context) -> bool:
         """Restrict the shared panel to the Text Editor."""
         return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
 
-    def draw(self, context):
+    def draw(self, context: Context) -> None:
         """Reuse the same content as the Geometry Nodes sidebar."""
         _draw_examples_panel(self.layout, context)
 
@@ -390,10 +400,10 @@ class NF_PT_text_library_packages(Panel):
 
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: Context) -> bool:
         """Restrict the shared panel to the Text Editor."""
         return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
 
-    def draw(self, context):
+    def draw(self, context: Context) -> None:
         """Reuse the same content as the Geometry Nodes sidebar."""
         _draw_packages_panel(self.layout, context)

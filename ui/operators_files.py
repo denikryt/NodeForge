@@ -1,5 +1,11 @@
 """File and catalog script operators."""
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from bpy.types import Context, Event
+    from .properties import NF_FunctionItem
+
 import bpy
 from bpy.types import Operator
 from bpy.props import StringProperty
@@ -22,7 +28,7 @@ class NF_OT_open_catalog_script(Operator):
     bl_options = {'REGISTER', 'UNDO'}
     namespace: StringProperty(default="local")
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Read the exact current catalog selection and reveal its Text."""
         try:
             item = _selected_script_item(context, self.namespace)
@@ -43,11 +49,11 @@ class NF_OT_open_nf_file(Operator, ImportHelper):
     filter_glob: StringProperty(default="*.nf", options={'HIDDEN'})
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: "Context") -> bool:
         """Limit the file-browser action to the Text Editor."""
         return getattr(getattr(context, 'space_data', None), 'type', None) == 'TEXT_EDITOR'
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Validate and open the selected file without executing it."""
         try:
             open_file_script(context, self.filepath)
@@ -66,13 +72,13 @@ class NF_OT_save_nf_file(Operator, ExportHelper):
     filter_glob: StringProperty(default="*.nf", options={'HIDDEN'})
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context: "Context") -> bool:
         """Require an editable Text in the invoking editor."""
         space = getattr(context, 'space_data', None)
         text = getattr(space, 'text', None)
         return getattr(space, 'type', None) == 'TEXT_EDITOR' and text is not None and text.is_editable
 
-    def invoke(self, context, event):
+    def invoke(self, context: "Context", event: "Event") -> set[str]:
         """Suggest the current path, or the Text name with an .nf extension."""
         text = context.space_data.text
         if not self.filepath:
@@ -80,7 +86,7 @@ class NF_OT_save_nf_file(Operator, ExportHelper):
             self.filepath = bpy.path.ensure_ext(self.filepath, self.filename_ext)
         return ExportHelper.invoke(self, context, event)
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Delegate saving, file binding and dirty-state changes to native Save As."""
         if not self.filepath:
             self.report({'ERROR'}, "Choose an .nf destination")
@@ -94,13 +100,13 @@ class NF_OT_save_nf_file(Operator, ExportHelper):
         return result
 
 
-def _is_catalog_script(item):
+def _is_catalog_script(item: "NF_FunctionItem | None") -> bool:
     """Check row eligibility without reading files or resolving package environments."""
     return bool(item is not None and item.kind in {"script", "linked_script"}
                 and item.path.endswith(".nf"))
 
 
-def _selected_script_item(context, namespace):
+def _selected_script_item(context: "Context", namespace: str) -> "NF_FunctionItem":
     """Require an ordinary Local/Examples row before exact disk admission."""
     if namespace not in {"local", "examples"}:
         raise CompileError("Select a Local or Examples .nf script")
@@ -120,7 +126,7 @@ class NF_OT_compile_catalog_script(Operator):
     bl_options = {'REGISTER', 'UNDO'}
     namespace: StringProperty(default="local")
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Use the same ordinary compilation service as Compile Script."""
         try:
             item = _selected_script_item(context, self.namespace)
@@ -143,7 +149,7 @@ class NF_OT_install_catalog_mesh_compute(Operator):
     bl_options = {'REGISTER', 'UNDO'}
     namespace: StringProperty(default="local")
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Resolve only the selected script, then use the existing runtime installation."""
         try:
             item = _selected_script_item(context, self.namespace)

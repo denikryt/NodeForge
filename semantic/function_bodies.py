@@ -1,7 +1,7 @@
 """Compile FunctionDef bodies directly from AST to typed nested-group IR.
 
 This is the function-body counterpart to unified module declaration collection.
-It consumes original AST nodes, not generated ``input_*`` / ``output()`` source.
+It consumes original AST nodes, not generated interface source.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from ..core.errors import CompileError
 from .call_resolution import CallableEnvironment
 from .callable_contracts import GroupInterfaceContract, GroupOutputContract
 from ..core.class_types import source_argument_type_matches
-from .compile_time import CompileTimeSnapshot, detached_compile_time_mapping
+from .compile_time import detached_compile_time_mapping
 from .source_definition_contract import validate_source_definition_contract
 from .ir import IRBody
 from .parsing import normalized_statements

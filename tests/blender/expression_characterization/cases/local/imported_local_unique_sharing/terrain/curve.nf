@@ -1,3 +1,3 @@
 from local import leaf
-x=input_float("X")
+x=input(Float, name="X")
 output("Value", leaf(x))

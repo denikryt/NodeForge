@@ -46,10 +46,10 @@ def test_local_browser_shows_direct_managed_folders_and_linked_roots():
 def test_duplicate_names_across_managed_and_linked_roots_remain_rejected():
     managed = local_sources.ensure_local_catalog_dir()
     managed_source = managed / 'linked_duplicate_probe.nf'
-    _write(managed_source, 'x = input_float("X")\noutput("x", x)\n')
+    _write(managed_source, 'x = input(Float, name="X")\noutput("x", x)\n')
     with tempfile.TemporaryDirectory(prefix='nodeforge_linked_duplicate_') as temp:
         root = Path(temp)
-        _write(root / 'linked_duplicate_probe.nf', 'x = input_float("X")\noutput("x", x * 2.0)\n')
+        _write(root / 'linked_duplicate_probe.nf', 'x = input(Float, name="X")\noutput("x", x * 2.0)\n')
         local_sources.link_local_source_folder(str(root))
         try:
             try:
@@ -83,7 +83,7 @@ def test_linked_source_roots_reject_overlapping_registrations():
 def test_individually_linked_local_file_is_live_and_browser_visible():
     with tempfile.TemporaryDirectory(prefix='nodeforge_linked_file_') as temp:
         source = Path(temp) / 'linked_file_probe.nf'
-        _write(source, 'x = input_float("X")\noutput("x", x * 2.0)\n')
+        _write(source, 'x = input(Float, name="X")\noutput("x", x * 2.0)\n')
         _register_legacy_linked_file(source)
         try:
             record = local_sources.find_local_entry_record('linked_file_probe')
@@ -100,8 +100,8 @@ def test_local_browser_returns_only_current_directory_children():
     root = managed / 'browser_nav_probe'
     child = root / 'child'
     child.mkdir(parents=True, exist_ok=True)
-    _write(root / 'root_probe.nf', 'x = input_float("X")\noutput("x", x)\n')
-    _write(child / 'child_probe.nf', 'x = input_float("X")\noutput("x", x)\n')
+    _write(root / 'root_probe.nf', 'x = input(Float, name="X")\noutput("x", x)\n')
+    _write(child / 'child_probe.nf', 'x = input(Float, name="X")\noutput("x", x)\n')
     try:
         top = local_sources.local_browser_records(str(root))
         check(any(r.get('kind') == 'folder' and r.get('name') == 'child' for r in top), 'child folder missing from current directory')
@@ -124,7 +124,7 @@ def test_imported_root_remove_preserves_external_files_and_missing_registration(
         root = Path(temp) / 'external_root'
         root.mkdir()
         source = root / 'remove_probe.nf'
-        _write(source, 'x = input_float("X")\noutput("x", x)\n')
+        _write(source, 'x = input(Float, name="X")\noutput("x", x)\n')
         local_sources.link_local_source_folder(str(root))
         local_sources.unlink_local_source_folder(str(root))
         check(source.exists(), 'removing imported root deleted external source')
@@ -178,7 +178,7 @@ def test_imported_roots_reject_managed_overlap_and_are_idempotent():
 def test_legacy_linked_file_can_be_removed_without_deleting_external_file():
     with tempfile.TemporaryDirectory(prefix='nodeforge_legacy_file_') as temp:
         source = Path(temp) / 'legacy_link_probe.nf'
-        _write(source, 'x = input_float("X")\noutput("x", x)\n')
+        _write(source, 'x = input(Float, name="X")\noutput("x", x)\n')
         _register_legacy_linked_file(source)
         rows = local_sources.local_browser_records('')
         check(any(r.get('kind') == 'linked_script' and r.get('path') == str(source.resolve()) for r in rows), 'legacy linked file missing from cleanup UI model')
@@ -192,11 +192,11 @@ def test_managed_delete_and_overwrite_use_concrete_path_when_public_name_is_ambi
     managed_dir = managed / 'path_identity_probe'
     managed_dir.mkdir(exist_ok=True)
     managed_source = managed_dir / 'same_leaf.nf'
-    _write(managed_source, 'x = input_float("X")\noutput("x", x)\n')
+    _write(managed_source, 'x = input(Float, name="X")\noutput("x", x)\n')
     with tempfile.TemporaryDirectory(prefix='nodeforge_path_identity_') as temp:
         external = Path(temp)
         external_source = external / 'same_leaf.nf'
-        _write(external_source, 'x = input_float("X")\noutput("x", x * 2.0)\n')
+        _write(external_source, 'x = input(Float, name="X")\noutput("x", x * 2.0)\n')
         local_sources.link_local_source_folder(str(external))
         try:
             try:
@@ -208,7 +208,7 @@ def test_managed_delete_and_overwrite_use_concrete_path_when_public_name_is_ambi
 
             local_sources.save_local_source('same_leaf', 'x = 3\noutput("x", x)\n', folder_path='path_identity_probe', overwrite=True)
             check(managed_source.read_text(encoding='utf-8').startswith('x = 3'), 'concrete managed overwrite failed under public-name ambiguity')
-            check(external_source.read_text(encoding='utf-8').startswith('x = input_float'), 'managed overwrite modified external source')
+            check(external_source.read_text(encoding='utf-8').startswith('x = input('), 'managed overwrite modified external source')
 
             other = local_sources.save_local_source('same_leaf', 'x = 4\noutput("x", x)\n', folder_path='path_identity_probe/other')
             check(other.exists(), 'same-name managed save at a distinct concrete path was rejected')

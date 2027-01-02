@@ -7,12 +7,11 @@ import ast
 import pytest
 
 from NodeForge.semantic.builtin_calls import (
-    INPUT_DECLARATION_BUILTIN_NAMES,
-    IR_CAPABLE_BUILTIN_NAMES,
     analyze_builtin_call,
     analyze_contextual_store_call,
     analyze_contextual_set_position_call,
 )
+from NodeForge.semantic.builtin_registry import IR_CAPABLE_BUILTIN_NAMES
 from NodeForge.semantic.root_inputs import normalize_independent_input
 from NodeForge.semantic.builtin_registry import BUILTIN_NAMES, CALLABLE_BUILTIN_NAMES
 from NodeForge.semantic.call_resolution import (
@@ -48,14 +47,12 @@ def _analyze(name, source, types=None, consts=None):
     return analyze_builtin_call(name, _call(source), consts or {}, add_runtime)
 
 
-def test_every_callable_builtin_is_explicitly_ir_capable_or_input_declaration():
-    assert IR_CAPABLE_BUILTIN_NAMES.isdisjoint(INPUT_DECLARATION_BUILTIN_NAMES)
-    assert IR_CAPABLE_BUILTIN_NAMES | INPUT_DECLARATION_BUILTIN_NAMES == frozenset(CALLABLE_BUILTIN_NAMES)
+def test_every_callable_builtin_is_explicitly_ir_capable():
+    assert IR_CAPABLE_BUILTIN_NAMES == frozenset(CALLABLE_BUILTIN_NAMES)
     assert {"grid", "grid_uv", "sample_index"} <= IR_CAPABLE_BUILTIN_NAMES
     assert "sample_index" in CALLABLE_BUILTIN_NAMES
     assert "sample_index" in BUILTIN_NAMES
-    assert "input_float" in INPUT_DECLARATION_BUILTIN_NAMES
-    assert not {"bundle", "bundle_get", "bundle_set", "input_bundle"} & BUILTIN_NAMES
+    assert not {"bundle", "bundle_get", "bundle_set"} & BUILTIN_NAMES
 
 
 def test_unknown_name_does_not_become_a_core_builtin_when_sample_index_is_registered():
@@ -1096,3 +1093,62 @@ def test_geometry_helpers_distinguish_context_invariant_from_user_operand_error(
 
     with pytest.raises(InternalCompilerError, match="requires Geometry context"):
         contextual(_call(source), {}, add_runtime)
+
+
+@pytest.mark.parametrize('name,source,types,order', [
+    ('vector', 'vector(x, x, 1)', {'x': TYPE_FLOAT}, ['x', 'x']),
+    ('transform', 'transform(g, rotation=r, scale=s, translation=t)',
+     {'g': TYPE_GEOMETRY, 't': TYPE_VECTOR, 's': TYPE_FLOAT, 'r': TYPE_VECTOR}, ['g', 't', 's', 'r']),
+    ('instance_on_points', 'instance_on_points(a, b, selection=sel, rotation=r, scale=s)',
+     {'a': TYPE_GEOMETRY, 'b': TYPE_GEOMETRY, 'sel': TYPE_BOOL, 's': TYPE_FLOAT, 'r': TYPE_VECTOR},
+     ['a', 'b', 'sel', 's', 'r']),
+    ('sample_index', 'sample_index(g, v, i, domain="face", clamp=True)',
+     {'g': TYPE_GEOMETRY, 'v': TYPE_FLOAT, 'i': TYPE_INT}, ['g', 'v', 'i']),
+    ('store_named_attribute', 'store_named_attribute(g, name, v, selection=sel)',
+     {'g': TYPE_GEOMETRY, 'name': TYPE_STRING, 'v': TYPE_FLOAT, 'sel': TYPE_BOOL}, ['g', 'name', 'v', 'sel']),
+    ('node', 'node("ShaderNodeMath", inputs={"Value": [x, x], "Other": y}, output="Value", typ=Float)',
+     {'x': TYPE_FLOAT, 'y': TYPE_FLOAT}, ['x', 'x', 'y']),
+])
+def test_builtin_runtime_acquisition_is_once_per_occurrence_and_call(name, source, types, order):
+    """Distinct occurrences acquire once, and repeated calls restart their operand indices."""
+    from collections import Counter
+
+    expr = _call(source)
+    results = []
+    for _ in range(2):
+        calls = []
+
+        def acquire(node, _parameter, _context):
+            """Record the actual source occurrence before returning its runtime type."""
+            calls.append(node)
+            return types[node.id]
+
+        results.append(analyze_builtin_call(name, expr, {}, acquire))
+        assert [node.id for node in calls] == order
+        assert set(Counter(map(id, calls)).values()) == {1}
+        assert len(results[-1].operands) == len(order)
+    assert results[0] == results[1]
+    assert results[0].operands is not results[1].operands
+
+
+@pytest.mark.parametrize('name,source,types,order,message', [
+    ('node', 'node("ShaderNodeMath", output="Value", typ=Float, outputs={"Value": Float}, '
+     'props={"operation": missing}, inputs={"Value": x})', {}, [], 'not both'),
+    ('node', 'node("ShaderNodeMath", inputs={"Value": x, "Value": y}, output="Value", typ=Float)',
+     {'x': TYPE_FLOAT}, ['x'], 'duplicate selector'),
+    ('sample_index', 'sample_index(g, v, i, clamp=1)', {}, [], 'clamp= must be a compile-time Bool'),
+    ('transform', 'transform(g, translation=not 1, scale=s)',
+     {'g': TYPE_GEOMETRY}, ['g'], 'not expects Bool'),
+])
+def test_builtin_invalid_contract_preserves_acquisition_cutoff(name, source, types, order, message):
+    """Malformed static metadata stops at the same stage before later operands are touched."""
+    calls = []
+
+    def acquire(node, _parameter, _context):
+        """Fail the test if normalization acquires an unexpected later operand."""
+        calls.append(node.id)
+        return types[node.id]
+
+    with pytest.raises(CompileError, match=message):
+        analyze_builtin_call(name, _call(source), {}, acquire)
+    assert calls == order

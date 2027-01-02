@@ -122,7 +122,7 @@ def _start_render():
         owner = bpy.data.objects.new('NFRenderCancelOwner', mesh)
         bpy.context.scene.collection.objects.link(owner)
         source = ('from local import shift\n'
-                  'geo = input_geometry("Geometry")\n'
+                  'geo = input(Geometry)\n'
                   'geo = shift(geo, amount=2.)\n'
                   'output("Geometry", geo)\n')
         create_mesh_compute_modifier(source, owner)

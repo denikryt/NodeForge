@@ -1,5 +1,10 @@
 """Package management and catalog refresh operators."""
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from bpy.types import Context, Event
+
 from bpy.types import Operator
 from bpy.props import StringProperty, BoolProperty
 
@@ -16,7 +21,7 @@ class NF_OT_refresh_function_library(Operator):
 
     namespace: StringProperty(default="local")
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Reload catalog entries into the N-panel list."""
         props = getattr(context.scene, "nf_ui", None)
         if props is None:
@@ -39,7 +44,7 @@ class NF_OT_refresh_packages(Operator):
     bl_description = "Reload installed NodeForge package records"
     bl_options = {'REGISTER'}
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Reload package rows into the N-panel list."""
         props = getattr(context.scene, "nf_ui", None)
         if props is None:
@@ -65,7 +70,7 @@ class NF_OT_import_package(Operator):
     filepath: StringProperty(name="Package Archive", subtype="FILE_PATH", default="")
     replace: BoolProperty(name="Replace existing package", default=False)
 
-    def invoke(self, context, event):
+    def invoke(self, context: "Context", event: "Event") -> set[str]:
         """Open Blender's file selector for zip package import."""
         props = getattr(context.scene, "nf_ui", None)
         if props is not None:
@@ -73,7 +78,7 @@ class NF_OT_import_package(Operator):
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Install the selected package archive and refresh package/catalog UI."""
         props = getattr(context.scene, "nf_ui", None)
         try:
@@ -99,7 +104,7 @@ class NF_OT_uninstall_package(Operator):
 
     package_id: StringProperty(name="Package ID", default="")
 
-    def execute(self, context):
+    def execute(self, context: "Context") -> set[str]:
         """Remove active package state and refresh package/catalog UI."""
         props = getattr(context.scene, "nf_ui", None)
         item = _selected_package_item(props)

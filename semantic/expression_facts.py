@@ -42,7 +42,7 @@ class SemanticConstant:
     value: object | None = None
     items: tuple["SemanticConstant", ...] = ()
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Reject non-canonical runtime type identities when a type is present."""
         if self.typ is not None and not isinstance(self.typ, NFType):
             raise TypeError("typ must be an NFType or None")
@@ -89,7 +89,7 @@ class ResolvedName:
     structural_binding: StructuralBindingSymbol | None = None
     array_id: StructuralArrayId | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Reject inconsistent canonical source-name resolution metadata."""
         if self.typ is not None and not isinstance(self.typ, RuntimeType):
             raise TypeError("typ must be an NFType or ClassType or None")
@@ -154,7 +154,7 @@ def _require_runtime_shape(fact: ExpressionFact, context: str) -> RuntimeResultS
     raise CompileError(f"{context} requires a runtime value")
 
 
-def _require_runtime_type(fact, context):
+def _require_runtime_type(fact: ExpressionFact, context: str) -> RuntimeType:
     """Return a runtime type or reject a structural result in *context*."""
     return _require_runtime_shape(fact, context).typ
 
